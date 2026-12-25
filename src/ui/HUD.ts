@@ -41,6 +41,47 @@ export class HUD {
   private notifs = this.$('notifications');
 
   private last: Record<string, string | number> = {};
+  private bubbleLayer = this.$('bubbles');
+  private bubbleEls = new Map<object, HTMLDivElement>();
+
+  /** Speech bubbles over vendors who are calling out, sized by distance. */
+  bubbles(list: ReadonlyArray<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } | null }>, camera: THREE.Camera, viewer: { x: number; z: number }): void {
+    const seen = new Set<object>();
+    for (const p of list) {
+      const v = p.vendor;
+      if (!v || v.shoutLeft <= 0) continue;
+      const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
+      if (d > 40) continue;
+      this.v.set(p.x, 2.15, p.z).project(camera);
+      if (this.v.z > 1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) continue;
+      seen.add(v);
+      let el = this.bubbleEls.get(v);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'bubble';
+        this.bubbleLayer.append(el);
+        this.bubbleEls.set(v, el);
+      }
+      const text = `${v.shout}|${v.type.label}`;
+      if (el.dataset.text !== text) {
+        el.dataset.text = text;
+        el.textContent = v.shout;
+        const s = document.createElement('small');
+        s.textContent = v.type.label;
+        el.prepend(s);
+      }
+      const x = (this.v.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-this.v.y * 0.5 + 0.5) * window.innerHeight;
+      const k = Math.max(0.6, Math.min(1.1, 9 / Math.max(d, 1)));
+      el.style.opacity = String(Math.min(1, v.shoutLeft / 0.3));
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${k.toFixed(2)})`;
+    }
+    for (const [k, el] of this.bubbleEls) {
+      if (seen.has(k)) continue;
+      el.remove();
+      this.bubbleEls.delete(k);
+    }
+  }
 
   setVisible(v: boolean): void {
     this.hud.classList.toggle('hidden', !v);

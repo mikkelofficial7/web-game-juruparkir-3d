@@ -12,17 +12,19 @@ export interface HumanLook {
   bottom: number;
   shoes: number;
   hair: number;
-  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet';
+  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping';
   headColor: number;
   sleeves: 'short' | 'long';
   skirt?: boolean;
+  shorts?: boolean;
+  towel?: number; // small towel over the shoulder, as street vendors wear
   vest?: boolean;
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
   scale: number;
 }
 
-export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride';
+export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call';
 
 const SKIN = [0xc68a5e, 0xb5794f, 0xd29a6e, 0x9c6541, 0xc08058];
 const TOPS = [0xf0eee6, 0x2f4d73, 0x8a2f35, 0x3f6b4f, 0xd6a53a, 0x6a6f78, 0x2a2c30, 0x9c5d7c, 0x4f8fa8, 0x5e2430, 0x7d8f4e];
@@ -54,6 +56,25 @@ export function randomLook(rnd: () => number, rider = false): HumanLook {
   };
 }
 
+/** Morning runner in sports clothes. */
+export function joggerLook(rnd: () => number): HumanLook {
+  const l = randomLook(rnd);
+  const bright = [0xe8452c, 0x1f8fd6, 0x22a35a, 0xf2c230, 0xffffff, 0x8e44ad, 0x16181c];
+  return { ...l, top: bright[Math.floor(rnd() * bright.length)], bottom: 0x1b1d22, shoes: rnd() < 0.5 ? 0xf2f2f2 : 0x2c63c9, skirt: false, bag: false, shorts: l.head !== 'hijab', sleeves: l.head === 'hijab' ? 'long' : 'short', head: l.head === 'long' ? 'hair' : l.head };
+}
+
+/** Street vendor: worn everyday clothes, often a towel, a cap or a straw hat. */
+export function vendorLook(rnd: () => number, female = false): HumanLook {
+  const l = randomLook(rnd);
+  const r = rnd();
+  const head = female ? 'hijab' : r < 0.3 ? 'caping' : r < 0.55 ? 'cap' : 'hair';
+  const tops = [0xece8dc, 0x6a6f78, 0x8a2f35, 0x2f4d73, 0x7d8f4e, 0xc9b48a, 0x3b3f45];
+  return {
+    ...l, head, headColor: head === 'caping' ? 0xcfae6a : l.headColor, top: tops[Math.floor(rnd() * tops.length)], bottom: female ? 0x5b3a2a : l.bottom,
+    skirt: female, shorts: !female && rnd() < 0.25, sleeves: female ? 'long' : l.sleeves, bag: false, towel: !female && rnd() < 0.6 ? (rnd() < 0.5 ? 0xf1efe8 : 0xd9c27a) : undefined, scale: (female ? 0.93 : 1) * (0.95 + rnd() * 0.07),
+  };
+}
+
 export const ATTENDANT: HumanLook = {
   skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: true, scale: 1.02,
 };
@@ -63,10 +84,12 @@ const THIGH = 0.42;
 const SHIN = 0.41;
 const ANKLE = 0.08;
 const HIP_X = 0.095;
-const SHOULDER: [number, number] = [0.205, 1.4];
+const STAND = 0.9; // hip height with the knees nearly straight
+const SHOULDER: [number, number] = [0.19, 1.395];
+const BALL = 0.1; // ball of the foot ahead of the ankle, where it bends
 
-type BoneName = 'hips' | 'chest' | 'head' | 'armL' | 'foreL' | 'armR' | 'foreR' | 'legL' | 'shinL' | 'footL' | 'legR' | 'shinR' | 'footR';
-const ORDER: BoneName[] = ['hips', 'chest', 'head', 'armL', 'foreL', 'armR', 'foreR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'];
+type BoneName = 'hips' | 'chest' | 'head' | 'armL' | 'foreL' | 'armR' | 'foreR' | 'legL' | 'shinL' | 'footL' | 'toeL' | 'legR' | 'shinR' | 'footR' | 'toeR';
+const ORDER: BoneName[] = ['hips', 'chest', 'head', 'armL', 'foreL', 'armR', 'foreR', 'legL', 'shinL', 'footL', 'toeL', 'legR', 'shinR', 'footR', 'toeR'];
 const REST: Record<BoneName, { parent: BoneName | null; at: [number, number, number] }> = {
   hips: { parent: null, at: [0, HIP, 0] },
   chest: { parent: 'hips', at: [0, 1.04, 0] },
@@ -78,10 +101,33 @@ const REST: Record<BoneName, { parent: BoneName | null; at: [number, number, num
   legL: { parent: 'hips', at: [HIP_X, HIP, 0] },
   shinL: { parent: 'legL', at: [HIP_X, HIP - THIGH, 0] },
   footL: { parent: 'shinL', at: [HIP_X, ANKLE, 0] },
+  toeL: { parent: 'footL', at: [HIP_X, 0.02, BALL] },
   legR: { parent: 'hips', at: [-HIP_X, HIP, 0] },
   shinR: { parent: 'legR', at: [-HIP_X, HIP - THIGH, 0] },
   footR: { parent: 'shinR', at: [-HIP_X, ANKLE, 0] },
+  toeR: { parent: 'footR', at: [-HIP_X, 0.02, BALL] },
 };
+
+type Region = 'torso' | 'head' | 'armL' | 'armR' | 'legL' | 'legR' | 'footL' | 'footR' | 'skirt';
+type Weights = Array<[BoneName, number]>;
+const blend = (a: BoneName, b: BoneName, w: number): Weights => [[a, 1 - w], [b, w]];
+
+/** Which bones carry a point. Weights fade across each joint, so it bends like cloth and skin. */
+function weigh(r: Region, x: number, y: number, z: number): Weights {
+  if (r === 'torso') return blend('hips', 'chest', smoothstep((y - 0.97) / 0.2));
+  if (r === 'head') return blend('chest', 'head', smoothstep((y - 1.41) / 0.11));
+  const knee = smoothstep((HIP - THIGH + 0.055 - y) / 0.11);
+  const hip = smoothstep((0.97 - y) / 0.12);
+  if (r === 'skirt') {
+    const left = smoothstep(x / 0.2 + 0.5);
+    if (y > 0.6) return [['hips', 1 - hip], ['legL', hip * left], ['legR', hip * (1 - left)]];
+    return [['legL', left * (1 - knee)], ['legR', (1 - left) * (1 - knee)], ['shinL', left * knee], ['shinR', (1 - left) * knee]];
+  }
+  const s = r.endsWith('L') ? 'L' : 'R';
+  if (r.startsWith('foot')) return blend(`foot${s}`, `toe${s}`, smoothstep((z - BALL + 0.03) / 0.06));
+  if (r.startsWith('arm')) return y > 1.28 ? blend('chest', `arm${s}`, smoothstep((1.465 - y) / 0.1)) : blend(`arm${s}`, `fore${s}`, smoothstep((1.18 - y) / 0.1));
+  return y > 0.7 ? blend('hips', `leg${s}`, hip) : blend(`leg${s}`, `shin${s}`, knee);
+}
 
 /** Loft of elliptical rings stacked in y: [y, rx, rz, z offset, colour?]. */
 function body(b: MeshBatch, rings: Array<[number, number, number, number, RGB?]>, col: RGB, x = 0, seg = 14): void {
@@ -94,9 +140,21 @@ function body(b: MeshBatch, rings: Array<[number, number, number, number, RGB?]>
   );
 }
 
+type Ring = [number, number, number, number, number, RGB];
+/** Loft along a limb: [y, x, z, rx, rz, colour], from the bottom up. */
+function limb(b: MeshBatch, rings: Ring[], seg = 12): void {
+  b.loft(
+    rings.map(([y, x, z, rx, rz]) => Array.from({ length: seg }, (_, i) => {
+      const t = (i / seg) * Math.PI * 2;
+      return [x + Math.cos(t) * rx, y, z - Math.sin(t) * rz] as [number, number, number];
+    })),
+    (r) => rings[r][5],
+  );
+}
+
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
-  const parts = new Map<BoneName, MeshBatch>();
-  const on = (n: BoneName) => {
+  const parts = new Map<Region, MeshBatch>();
+  const on = (n: Region) => {
     let b = parts.get(n);
     if (!b) parts.set(n, (b = new MeshBatch()));
     return b;
@@ -109,16 +167,15 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   const silver = rgb(0xdfe4e6);
 
   // Pelvis, torso.
-  body(on('hips'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
-  body(on('hips'), [[1.0, 0.156, 0.112, 0], [1.035, 0.156, 0.112, 0]], rgb(0x1c1714)); // belt
-  body(on('chest'), [
-    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.19, 0.12, 0.004], [1.405, 0.172, 0.1, -0.004], [1.45, 0.09, 0.07, -0.006], [1.47, 0.052, 0.055, 0],
+  body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
+  body(on('torso'), [
+    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.188, 0.12, 0.004], [1.385, 0.184, 0.108, 0], [1.422, 0.152, 0.092, -0.004], [1.45, 0.095, 0.072, -0.006], [1.472, 0.052, 0.055, 0],
   ], top);
   if (l.vest) {
-    const v = on('chest');
+    const v = on('torso');
     body(v, [
       [0.985, 0.176, 0.131, 0, orange], [1.075, 0.171, 0.128, 0.004, orange], [1.076, 0.173, 0.13, 0.004, silver], [1.125, 0.176, 0.131, 0.005, silver], [1.126, 0.174, 0.129, 0.005, orange],
-      [1.22, 0.189, 0.136, 0.008, orange], [1.33, 0.196, 0.131, 0.004, orange], [1.412, 0.178, 0.11, -0.004, orange], [1.44, 0.12, 0.09, -0.006, orange],
+      [1.22, 0.189, 0.136, 0.008, orange], [1.33, 0.196, 0.131, 0.004, orange], [1.388, 0.193, 0.118, 0, orange], [1.428, 0.158, 0.101, -0.004, orange], [1.456, 0.1, 0.08, -0.006, orange],
     ], orange);
     for (const x of [-0.1, 0.1]) v.box(x, 1.26, 0.137, 0.035, 0.27, 0.012, silver);
     v.box(0, 1.2, 0.137, 0.012, 0.4, 0.012, rgb(0x2b2b2b));
@@ -160,43 +217,62 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     h.ball(0, 1.59, -0.03, 0.095, 0.12, 0.09, hc, 14, 9);
     body(h, [[1.33, 0.15, 0.142, 0.005], [1.42, 0.125, 0.125, 0.004], [1.5, 0.075, 0.085, 0.006], [1.53, 0.06, 0.07, 0.01]], shade(hc, 0.96));
   }
+  if (l.head === 'caping') {
+    // Conical woven hat, wide and shallow.
+    h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
+    body(h, [[1.69, 0.3, 0.3, 0.012], [1.692, 0.3, 0.3, 0.012], [1.73, 0.2, 0.2, 0.01], [1.78, 0.09, 0.09, 0.008], [1.81, 0.01, 0.01, 0.006]], hc, 0, 18);
+    body(h, [[1.665, 0.092, 0.104, 0.005], [1.695, 0.12, 0.12, 0.008]], shade(hc, 0.7), 0, 14);
+  }
+  if (l.towel !== undefined) {
+    const t = rgb(l.towel);
+    const v = on('torso');
+    v.box(0.13, 1.43, 0, 0.1, 0.03, 0.26, t);
+    v.box(0.15, 1.3, 0.12, 0.09, 0.26, 0.02, t);
+    v.box(0.15, 1.3, -0.12, 0.09, 0.26, 0.02, t);
+  }
   if (l.bag) {
-    const b = on('chest');
+    const b = on('torso');
     b.box(-0.02, 1.2, -0.17, 0.25, 0.34, 0.12, shade(hc, 0.7), 0, { bottom: true });
     for (const x of [-0.1, 0.1]) b.box(x, 1.3, 0.122, 0.03, 0.26, 0.015, shade(hc, 0.55));
   }
-  // Limbs.
+  // Limbs: each a single sleeve or trouser leg running through its joints.
   for (const [s, L] of [[1, 'L'], [-1, 'R']] as const) {
     const x = s * SHOULDER[0];
-    const arm = on(`arm${L}` as BoneName);
-    const sleeve = l.sleeves === 'long' ? top : skin;
-    arm.ball(x, 1.395, 0, 0.06, 0.058, 0.058, top, 12, 8);
-    arm.tube([x, 1.4, 0], [x + s * 0.012, 1.25, 0], 0.056, 0.053, 11, top);
-    arm.tube([x + s * 0.012, 1.26, 0], [x + s * 0.02, 1.13, 0], l.sleeves === 'long' ? 0.049 : 0.041, 0.039, 10, sleeve);
-    const fore = on(`fore${L}` as BoneName);
-    fore.ball(x + s * 0.02, 1.13, 0, 0.0395, 0.0395, 0.0395, sleeve, 9, 7);
-    fore.tube([x + s * 0.02, 1.13, 0], [x + s * 0.02, 0.9, 0.005], 0.0385, 0.028, 10, sleeve);
-    fore.ball(x + s * 0.02, 0.855, 0.008, 0.021, 0.05, 0.034, skin, 9, 7);
-    fore.ball(x + s * 0.012, 0.855, 0.042, 0.01, 0.03, 0.012, skin, 6, 5);
+    const arm = on(`arm${L}`);
+    const long = l.sleeves === 'long';
+    const sleeve = long ? top : skin;
+    const k = long ? 1.14 : 1;
+    limb(arm, [
+      [0.888, 0.02, 0.026 * k, 0.029 * k], [0.94, 0.02, 0.029 * k, 0.032 * k], [1.02, 0.02, 0.036 * k, 0.038 * k], [1.08, 0.02, 0.0385 * k, 0.04 * k], [1.11, 0.02, 0.038 * k, 0.039 * k],
+      [1.14, 0.019, 0.038 * k, 0.039 * k], [1.17, 0.017, 0.039 * k, 0.041 * k], [1.21, 0.014, 0.042 * k, 0.044 * k], [1.244, 0.012, 0.044 * k, 0.046 * k],
+    ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, sleeve] as Ring));
+    limb(arm, [
+      [1.238, 0.012, 0.045, 0.047], [1.24, 0.012, 0.055, 0.057], [1.29, 0.008, 0.055, 0.058], [1.34, 0.002, 0.057, 0.06], [1.385, -0.004, 0.057, 0.06], [1.418, -0.014, 0.047, 0.053], [1.44, -0.028, 0.028, 0.036], [1.448, -0.034, 0.004, 0.006],
+    ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, top] as Ring));
+    arm.ball(x + s * 0.019, 0.85, 0.006, 0.021, 0.052, 0.034, skin, 9, 7);
+    arm.ball(x + s * 0.008, 0.862, 0.036, 0.011, 0.031, 0.013, skin, 6, 5);
 
     const hx = s * HIP_X;
-    const leg = on(`leg${L}` as BoneName);
-    leg.ball(hx, HIP, 0, 0.086, 0.08, 0.092, pants, 12, 8);
-    leg.tube([hx, HIP, 0], [hx, HIP - THIGH, 0.004], 0.086, 0.058, 12, pants);
-    const shin = on(`shin${L}` as BoneName);
-    shin.ball(hx, HIP - THIGH, 0.004, 0.0585, 0.0585, 0.0585, pants, 10, 7);
-    shin.tube([hx, HIP - THIGH, 0.004], [hx, 0.1, 0], 0.057, 0.05, 12, pants, true);
-    if (l.skirt) {
-      body(leg, [[0.44, 0.115, 0.13, 0], [0.7, 0.108, 0.125, 0], [0.95, 0.1, 0.1, 0]], pants, hx * 0.7);
-      body(shin, [[0.1, 0.12, 0.13, 0], [0.3, 0.115, 0.13, 0], [0.5, 0.108, 0.12, 0]], pants, hx * 0.75);
-    }
-    const foot = on(`foot${L}` as BoneName);
+    if (!l.skirt) {
+      limb(on(`leg${L}`), [
+        [0.088, 0.012, 0.012, 0], [0.09, 0.05, 0.054, -0.002], [0.18, 0.05, 0.053, -0.004], [0.28, 0.054, 0.058, -0.009], [0.36, 0.056, 0.06, -0.008], [0.42, 0.055, 0.057, -0.001], [0.455, 0.056, 0.057, 0.004],
+        [0.49, 0.057, 0.059, 0.005], [0.525, 0.06, 0.062, 0.004], [0.6, 0.067, 0.071, 0.003], [0.7, 0.076, 0.082, 0.001], [0.8, 0.083, 0.092, 0], [0.88, 0.082, 0.097, -0.003], [0.95, 0.066, 0.088, -0.004],
+      ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring));
+    } else limb(on(`leg${L}`), [[0.088, 0.036, 0.04], [0.16, 0.036, 0.04], [0.3, 0.045, 0.05]].map(([y, rx, rz]) => [y, hx, 0, rx, rz, skin] as Ring));
+
+    const foot = on(`foot${L}`);
     foot.tube([hx, 0.05, -0.015], [hx, 0.12, 0], 0.045, 0.042, 9, shoes);
-    foot.ball(hx, 0.042, 0.055, 0.045, 0.045, 0.115, shoes, 12, 7);
-    foot.box(hx, 0.012, 0.045, 0.082, 0.024, 0.22, shade(shoes, 0.45));
+    foot.ball(hx, 0.042, 0.052, 0.045, 0.043, 0.115, shoes, 14, 8);
+    foot.box(hx, 0.012, 0.004, 0.08, 0.024, 0.132, shade(shoes, 0.45));
+    foot.box(hx, 0.012, 0.115, 0.074, 0.024, 0.09, shade(shoes, 0.45));
+  }
+  if (l.skirt) {
+    body(on('skirt'), [
+      [0.14, 0.2, 0.165, 0], [0.24, 0.196, 0.16, 0], [0.34, 0.191, 0.155, 0], [0.43, 0.187, 0.15, 0], [0.48, 0.185, 0.147, 0], [0.53, 0.183, 0.145, 0], [0.62, 0.181, 0.14, 0], [0.75, 0.178, 0.134, 0], [0.86, 0.173, 0.126, -0.003], [0.95, 0.166, 0.12, -0.004], [1.02, 0.156, 0.112, 0],
+    ], pants, 0, 20);
   }
 
-  // Merge into one geometry, each part rigidly bound to its bone.
+  // Merge into one geometry, skinned across the joints.
   const pos: number[] = [], nor: number[] = [], col: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
   for (const [name, b] of parts) {
     const g = b.build();
@@ -204,10 +280,13 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     pos.push(...(g.attributes.position.array as Float32Array));
     nor.push(...(g.attributes.normal.array as Float32Array));
     col.push(...(g.attributes.color.array as Float32Array));
-    const bone = ORDER.indexOf(name);
-    for (let i = 0; i < g.attributes.position.count; i++) {
-      si.push(bone, 0, 0, 0);
-      sw.push(1, 0, 0, 0);
+    const at = g.attributes.position;
+    for (let i = 0; i < at.count; i++) {
+      const w = weigh(name, at.getX(i), at.getY(i), at.getZ(i));
+      for (let k = 0; k < 4; k++) {
+        si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);
+        sw.push(w[k]?.[1] ?? 0);
+      }
     }
     for (const i of Array.from(g.index!.array)) idx.push(base + i);
   }
@@ -226,6 +305,7 @@ interface Foot {
   y: number;
   z: number;
   pitch: number; // positive with the heel up
+  toe: number; // bend at the ball, keeping the toes on the ground
   slack: number; // how far this leg is from limiting the hips; 0 while planted
 }
 const tmp = new THREE.Vector3();
@@ -234,6 +314,10 @@ const inv = new THREE.Quaternion();
 export class Human {
   readonly group = new THREE.Group();
   pose: HumanPose = 'stand';
+  /** In the air after a jump. */
+  air = false;
+  private airW = 0;
+  private crouch = 0; // knees giving on take-off and landing
   private bones = {} as Record<BoneName, THREE.Bone>;
   private mesh: THREE.SkinnedMesh;
   private badge: THREE.Mesh | null = null;
@@ -242,18 +326,21 @@ export class Human {
   private gait = 0; // 0 standing .. 1 moving
   private shuffle = 0; // stepping on the spot while turning
   private pace = 0;
-  private hipY = HIP;
+  private runs = false;
+  private run = 0; // 0 walking .. 1 running; nobody stays in between
+  private surge = 0; // leaning into a start, back against a stop
+  private hipY = STAND;
   private gaze = 0;
   private lastYaw = 0;
   private yawRate = 0;
-  private feet: [Foot, Foot] = [{ x: 0, y: 0, z: 0, pitch: 0, slack: 0 }, { x: 0, y: 0, z: 0, pitch: 0, slack: 0 }];
+  private feet: [Foot, Foot] = [{ x: 0, y: 0, z: 0, pitch: 0, toe: 0, slack: 0 }, { x: 0, y: 0, z: 0, pitch: 0, toe: 0, slack: 0 }];
   private arms = { L: [0, 0, 0, 0], R: [0, 0, 0, 0] };
   /** Small lasting differences, so no two people walk in step. */
   private manner = {
     seed: Math.random() * 9, stride: 0.95 + Math.random() * 0.1, sway: 0.8 + Math.random() * 0.5,
     arms: 0.75 + Math.random() * 0.5, tempo: 0.8 + Math.random() * 0.4, posture: (Math.random() - 0.4) * 0.035,
   };
-  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0 };
+  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0 };
 
   constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
     const list = ORDER.map((n) => {
@@ -280,6 +367,14 @@ export class Human {
     }
     this.group.scale.setScalar(look.scale);
     this.group.add(this.mesh);
+  }
+
+  takeOff(): void {
+    this.crouch = Math.max(this.crouch, 0.55);
+  }
+
+  land(impact: number): void {
+    this.crouch = Math.max(this.crouch, 0.35 + impact * 0.65);
   }
 
   get chest(): THREE.Object3D {
@@ -311,23 +406,37 @@ export class Human {
     this.yawRate = damp(this.yawRate, dt > 0 ? clamp(dy / dt, -5, 5) : 0, 9, dt);
 
     const raw = speed / this.look.scale;
+    const last = this.pace;
     this.pace = damp(this.pace, raw, 9, dt);
     const v = this.pace;
-    const run = smoothstep((v - 2.5) / 1.9);
+    this.surge = damp(this.surge, dt > 0 ? clamp(((v - last) / dt) * 0.028, -0.09, 0.13) : 0, 7, dt);
+    // Walking and running are different gaits: people switch, they do not blend.
+    this.runs = v > (this.runs ? 2.3 : 2.55);
+    this.run = clamp(this.run + (this.runs ? dt : -dt) / 0.32, 0, 1);
+    const run = smoothstep(this.run);
+    const fast = clamp((v - 2.5) / 2.5, 0, 1); // jog .. sprint
     if (this.gait < 0.04 && raw > 0.12) this.phase = Math.random() < 0.5 ? 0.6 : 0.1; // set off with one foot, not mid-stride
     this.gait = damp(this.gait, raw > 0.12 ? smoothstep(raw / 0.55) : 0, raw > 0.12 ? 9 : 5, dt);
     this.shuffle = damp(this.shuffle, raw < 0.3 ? smoothstep((Math.abs(this.yawRate) - 0.25) / 1.2) : 0, 7, dt);
     const g = this.gait;
     const step = Math.max(g, this.shuffle * 0.75); // feet lift for a turn on the spot, too
-    const cycle = 1.08 * m.stride * Math.pow(Math.max(v, 0.35), 0.55);
-    const duty = lerp(lerp(0.63, 0.57, clamp(v / 2.4, 0, 1)), 0.34, run);
+    // Two steps, in metres. About 120 steps a minute strolling, 170 to 185 running.
+    const vr = Math.max(v, 2);
+    const cycle = lerp(1.12 * Math.pow(Math.max(v, 0.35), 0.42), (120 * vr) / (150 + 7 * vr), run) * m.stride * (this.look.skirt ? 0.88 : 1);
+    // Share of the cycle a foot is down: over half walking, well under half running.
+    // Running, the foot is down only briefly and the rest is flight: a long
+    // stance on these legs would drop the hips into a lunge.
+    const duty = lerp(lerp(0.64, 0.56, clamp(v / 2.4, 0, 1)), Math.min(lerp(0.34, 0.27, fast), 0.6 / cycle), run);
     // Once stopped, the last step is completed instead of the feet sliding home.
     this.phase = (this.phase + Math.max((raw * dt) / cycle, raw < 0.3 ? step * dt * 0.95 : 0)) % 1;
-    const stride = duty * cycle * g;
+    const stride0 = duty * cycle;
+    const stride = stride0 * g;
+    // Feet land close under the body and push off far behind it; running most of all.
+    const trail = (lerp(0.03, 0.05, run) + stride0 * lerp(0, 0.12, run)) * g;
 
     // --- Feet: roll over the heel, lie flat, peel off the toes, swing ------
     const tau = Math.PI * 2;
-    const toeOff = lerp(0.3 + 0.26 * clamp(v / 1.6, 0, 1), 1.0, run) * step;
+    const toeOff = lerp(0.3 + 0.3 * clamp(v / 1.6, 0, 1), lerp(0.9, 1.1, fast), run) * step;
     const strike = lerp(0.3, 0.06, run) * g;
     const feet = this.feet;
     for (const [i, off, s] of [[0, 0, 1], [1, 0.5, -1]] as const) {
@@ -339,6 +448,7 @@ export class Human {
         const t = p / duty;
         z = stride * (0.5 - t);
         f.pitch = t < 0.2 ? -strike * (1 - smoothstep(t / 0.2)) : toeOff * smoothstep((t - 0.5) / 0.5) ** 1.3;
+        f.toe = Math.max(0, f.pitch);
         f.slack = 0;
       } else {
         // Leaves and meets the ground at ground speed: no jolt at either end.
@@ -346,17 +456,36 @@ export class Human {
         const slope = (-stride * (1 - duty)) / duty;
         const t2 = t * t, t3 = t2 * t;
         z = stride * (-0.5 * (2 * t3 - 3 * t2 + 1) + 0.5 * (3 * t2 - 2 * t3)) + slope * (2 * t3 - 3 * t2 + t);
-        const bump = Math.sin(Math.PI * Math.pow(t, 0.8)) ** 2;
-        lift = bump * lerp(0.035 + 0.012 * v, 0.24, run) * step;
+        // Walking, the heel comes up early and the leg reaches. Running, the heel kicks
+        // up behind first, then the folded leg is carried through.
+        const bump = Math.sin(Math.PI * Math.pow(t, lerp(0.72, 0.55, run))) ** 2;
+        lift = bump * lerp(0.045 + 0.022 * v, lerp(0.22, 0.36, fast), run) * step;
         f.pitch = t < 0.75 ? lerp(toeOff, -strike * 0.7, smoothstep(t / 0.75)) : lerp(-strike * 0.7, -strike, smoothstep((t - 0.75) / 0.25));
-        f.slack = 0.16 * t * (1 - t);
+        f.toe = Math.max(0, f.pitch) * (1 - smoothstep(t / 0.35));
+        f.slack = 0.3 * t * (1 - t);
       }
       // Ankle carried around the ball of the foot (heel up) or the heel (toes up).
-      const arm = lerp(0.05, -0.115, smoothstep(f.pitch / 0.16 + 0.5));
+      const arm = lerp(0.05, -BALL, smoothstep(f.pitch / 0.16 + 0.5));
       const c = Math.cos(f.pitch), q = Math.sin(f.pitch);
-      f.z = z - arm + arm * c + ANKLE * q;
+      f.z = z - trail - arm + arm * c + ANKLE * q;
       f.y = ANKLE * c - arm * q + lift;
       f.x = s * lerp(HIP_X + 0.012, lerp(0.07, 0.035, run), g);
+    }
+
+    // In the air the legs fold up under the body, one a little ahead.
+    this.airW = damp(this.airW, this.air ? 1 : 0, this.air ? 14 : 30, dt);
+    this.crouch = Math.max(0, this.crouch - dt * 3.2);
+    if (this.airW > 0.001) {
+      const a = smoothstep(this.airW);
+      for (const [i, s] of [[0, 1], [1, -1]] as const) {
+        const f = feet[i];
+        f.y = lerp(f.y, 0.3 + s * 0.04, a);
+        f.z = lerp(f.z, s * 0.12 - 0.04, a);
+        f.x = lerp(f.x, s * (HIP_X + 0.01), a);
+        f.pitch = lerp(f.pitch, 0.35, a);
+        f.toe = lerp(f.toe, 0, a);
+        f.slack = 0;
+      }
     }
 
     // --- Pelvis -----------------------------------------------------------
@@ -367,21 +496,27 @@ export class Human {
     const breath = Math.sin(this.clock * 1.6 + m.seed);
     const side = Math.cos(ph - mid); // +1 over the left foot
     const px = side * lerp(0.021, 0.008, run) * g * m.sway + smoothstep(Math.abs(shift)) * Math.sign(shift) * 0.026;
-    // As high as the supporting legs allow: the body vaults over each foot.
-    const reach = (THIGH + SHIN) * lerp(0.984, 0.97, run);
-    let top = HIP - 0.012;
+    // Walking, the body rises over each standing leg and sinks between steps, with
+    // the knee giving a little as it takes the weight. Running is the reverse:
+    // lowest with the foot down, highest in the air.
+    const bob = Math.cos(2 * (ph - mid));
+    const reach = (THIGH + SHIN) * 0.998;
+    const lead = stride / 2 - trail;
+    const low = Math.min(STAND - 0.006, ANKLE + 0.006 + Math.sqrt(reach * reach - Math.min(0.3, lead * lead)));
+    const walkY = STAND - (STAND - low) * (0.5 - 0.5 * bob) * g;
+    const runY = lerp(0.872, 0.862, fast) - bob * lerp(0.022, 0.027, fast);
+    let top = lerp(walkY, runY, run);
     for (const f of feet) {
-      const need = f.y + Math.sqrt(Math.max(0.2, reach * reach - f.z * f.z - (f.x - px * 0.5) ** 2));
-      const h = need + f.slack;
-      const k = 0.025; // smooth minimum: no corner where the weight changes feet
+      // Never higher than a leg can reach.
+      const h = f.y + f.slack + Math.sqrt(Math.max(0.2, reach * reach - f.z * f.z - (f.x - px * 0.5) ** 2));
+      const k = 0.012; // smooth minimum: no corner where the weight changes feet
       const e = clamp(0.5 + (0.5 * (h - top)) / k, 0, 1);
       top = lerp(h, top, e) - k * e * (1 - e);
     }
-    const spring = 0.835 - Math.cos(2 * (ph - mid)) * 0.032; // running: deepest at mid-stance
-    this.hipY = damp(this.hipY, lerp(top, Math.min(top + 0.05, spring), run), 26, dt);
-    const lean = lerp(0.015 + 0.022 * v * g, 0.17, run) + m.posture;
+    this.hipY = damp(this.hipY, top - smoothstep(this.crouch) * 0.13, 55, dt);
+    const lean = lerp(0.015 + 0.022 * v * g, lerp(0.1, 0.17, fast), run) + m.posture + this.surge + w.push * 0.12 - w.call * 0.04;
     const twist = -Math.cos(ph) * lerp(0.085, 0.13, run) * g; // hip of the leading leg comes forward
-    const list = -side * lerp(0.05, 0.03, run) * g * m.sway - shift * 0.035;
+    const list = side * lerp(0.045, 0.035, run) * g * m.sway + shift * 0.035; // the unsupported hip drops
     const bank = clamp(-this.yawRate * v * 0.035, -0.16, 0.16);
     B.hips.position.set(px, this.hipY, 0);
     B.hips.rotation.set(lean * 0.55, twist, list + bank * 0.6);
@@ -390,22 +525,25 @@ export class Human {
     this.leg('R', -1, feet[1]);
 
     // --- Upper body: shoulders answer the hips, the head stays level -------
-    const amp = lerp((0.13 + 0.17 * Math.min(v, 2)) * m.arms, 0.72, run) * g;
+    const amp = lerp((0.12 + 0.17 * Math.min(v, 2)) * m.arms, lerp(0.42, 0.62, fast), run) * g;
     const yawChest = -twist * 1.75;
-    B.chest.rotation.set(lean * 0.45 + breath * 0.007 - Math.cos(2 * (ph - mid)) * 0.012 * g, yawChest, -list * 1.15 + bank * 0.4);
+    B.chest.rotation.set(lean * 0.45 + breath * 0.007 - bob * 0.012 * g, yawChest, -list * 1.15 + bank * 0.4);
     const ahead = clamp(this.yawRate * 0.22 + turn * 0.6, -0.65, 0.65);
     this.gaze = damp(this.gaze, ahead + (Math.sin(this.clock * 0.37 + m.seed) * 0.16 + Math.sin(this.clock * 0.9 + m.seed * 2) * 0.05) * lerp(1, 0.35, g), 6, dt);
-    B.head.rotation.set(-lean * 0.85 + Math.cos(2 * (ph - mid)) * 0.01 * g, this.gaze - (twist + yawChest) * 0.8, list * 0.1 - bank * 0.6);
+    B.head.rotation.set(-lean * 0.6 + 0.05 + lerp(0, 0.04, run) + bob * 0.008 * g, this.gaze - (twist + yawChest) * 0.8, list * 0.1 - bank * 0.6);
 
     const arm = this.arms;
     for (const [s, key, k] of [[1, 'L', 0], [-1, 'R', Math.PI]] as const) {
       const a = Math.cos(ph + k - 0.12); // +1 with the same-side foot forward: arm back
       const late = Math.cos(ph + k - 0.55); // forearm trails the upper arm
       const o = arm[key];
-      o[0] = a * amp - lerp(0.05, 0.1, run) * g + 0.03;
-      o[1] = 0;
+      // Running, the elbow drives back further than the hand comes forward.
+      o[0] = a * amp - lerp(0.05, -0.16, run) * g + 0.03;
+      o[1] = -s * lerp(0.1 + 0.08 * g, 0.22, run); // hands turn in a little
       o[2] = s * (0.085 + 0.02 * m.arms - 0.02 * g) - list * 0.4;
-      o[3] = -(0.17 + lerp(0.13, 1.25, run) * g) + (late - 1) * 0.5 * lerp(0.26, 0.4, run) * g;
+      // Elbow near a right angle, closing as the arm comes forward so the hand
+      // rises to the ribs, never out in front of the face.
+      o[3] = -(0.17 + lerp(0.02 + 0.05 * v, 1.2 + 0.28 * Math.max(0, -a), run) * g) + (late - 1) * 0.5 * lerp(0.24, 0.12, run) * g;
     }
     const wave = Math.sin(this.clock * 6.2);
     const mixTo = (a: number[], b: number[], k: number) => a.forEach((_, i) => (a[i] = lerp(a[i], b[i], k)));
@@ -414,6 +552,15 @@ export class Human {
     mixTo(arm.L, [-1.35, 0, 0.75, -0.08], w.direct);
     mixTo(arm.R, [-1.5, 0, 0.05, -0.12], w.stop);
     mixTo(arm.L, [-1.5, 0, -0.05, -0.12], w.stop);
+    // Arms lift and spread for balance in the air.
+    const air = smoothstep(this.airW);
+    mixTo(arm.L, [-0.55, 0, 0.5, -0.7], air * 0.8);
+    mixTo(arm.R, [-0.55, 0, -0.5, -0.7], air * 0.8);
+    // Pushing a cart: both hands forward on the handles at hip height.
+    mixTo(arm.R, [-0.58, -0.25, -0.1, -0.62], w.push);
+    mixTo(arm.L, [-0.58, 0.25, 0.1, -0.62], w.push);
+    // Calling out: a hand cupped beside the mouth.
+    mixTo(arm.R, [-1.05, 0.3, 0.42, -2.25], w.call);
     mixTo(arm.R, [-0.85, 0, 0.05, -0.75], w.interact);
     mixTo(arm.L, [-0.45, 0, 0, -0.9], w.interact);
     for (const s of ['L', 'R'] as const) {
@@ -440,6 +587,7 @@ export class Human {
     const hip = Math.atan2(-d.z, -d.y) - Math.atan2(Math.sin(a), Math.cos(splay) * Math.cos(a));
     B[`leg${s}`].rotation.set(hip, 0, splay);
     B[`shin${s}`].rotation.x = knee;
+    B[`toe${s}`].rotation.x = -f.toe * 0.92;
     B[`foot${s}`].rotation.set(f.pitch - (hips.rotation.x + hip + knee), side * 0.11 - hips.rotation.y * 0.8, -splay - hips.rotation.z);
   }
 

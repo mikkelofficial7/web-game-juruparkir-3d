@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
-import { circleVsObb } from '../sim/obb';
+import { circleVsObb, type OBB } from '../sim/obb';
 import { ATTENDANT, Human, type HumanPose } from '../world/Human';
 import { labelTexture } from '../world/Textures';
 import { CONFIG } from './GameConfig';
@@ -21,6 +21,10 @@ export class PlayerController {
   private vel = new THREE.Vector2();
   private facing: { x: number; z: number } | null = null;
   private poseHold = 0;
+  private y = 0;
+  private vy = 0;
+  /** Landing, with how hard it was (0..1). */
+  onLand: ((impact: number) => void) | null = null;
 
   constructor(scene: THREE.Scene, material: THREE.Material) {
     this.human = new Human(ATTENDANT, material);
@@ -45,7 +49,20 @@ export class PlayerController {
     return this.vel.length();
   }
 
+  get airborne(): boolean {
+    return this.y > 0 || this.vy > 0;
+  }
+
+  /** Jump if standing on the ground; false when already in the air. */
+  jump(): boolean {
+    if (this.airborne) return false;
+    this.vy = CONFIG.player.jumpSpeed;
+    this.human.takeOff();
+    return true;
+  }
+
   place(x: number, z: number, heading: number): void {
+    this.y = this.vy = 0;
     this.position.set(x, 0, z);
     this.heading = heading;
     this.vel.set(0, 0);
@@ -59,12 +76,13 @@ export class PlayerController {
     this.facing = toward ?? null;
   }
 
-  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[]): void {
+  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = []): void {
     const c = CONFIG.player;
     const max = move.sprint && this.poseHold <= 0 ? c.sprintSpeed : c.speed;
     const wx = (forward.x * move.y + right.x * move.x) * max;
     const wz = (forward.z * move.y + right.z * move.x) * max;
-    const rate = (Math.hypot(wx, wz) > 0.01 ? c.accel : c.decel) * dt;
+    // Little steering in the air: the run-up carries the jump.
+    const rate = (Math.hypot(wx, wz) > 0.01 ? c.accel : c.decel) * dt * (this.airborne ? 0.2 : 1);
     const dx = wx - this.vel.x;
     const dz = wz - this.vel.y;
     const d = Math.hypot(dx, dz);
@@ -82,6 +100,13 @@ export class PlayerController {
           p.z += push.z;
         }
       }
+      for (const b of carts) {
+        const push = circleVsObb(p.x, p.z, c.radius, b);
+        if (push) {
+          p.x += push.x;
+          p.z += push.z;
+        }
+      }
       world.resolve(p, c.radius);
     }
     const r = Math.hypot(p.x, p.z);
@@ -89,7 +114,18 @@ export class PlayerController {
       p.x *= c.roamRadius / r;
       p.z *= c.roamRadius / r;
     }
-    this.position.set(p.x, 0, p.z);
+    if (this.airborne) {
+      this.vy -= c.gravity * dt;
+      this.y += this.vy * dt;
+      if (this.y <= 0) {
+        const impact = Math.min(1, -this.vy / 6);
+        this.y = this.vy = 0;
+        this.human.land(impact);
+        this.onLand?.(impact);
+      }
+    }
+    this.human.air = this.airborne;
+    this.position.set(p.x, this.y, p.z);
     // Animate from distance actually covered: no running on the spot at walls.
     const real = dt > 0 ? Math.min(this.vel.length() + 0.3, Math.hypot(p.x - before.x, p.z - before.z) / dt) : 0;
 

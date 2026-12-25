@@ -31,7 +31,7 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
 
 function asExtract(data: unknown): OsmExtract {
   const e = (data as OsmExtract | null)?.elements;
-  if (!Array.isArray(e)) throw new Error('Respons OSM tidak valid');
+  if (!Array.isArray(e)) throw new Error('Data OSM-nya nggak valid');
   return data as OsmExtract;
 }
 
@@ -68,7 +68,7 @@ export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => 
 
   let last: unknown = null;
   for (let i = 0; i < GEO.endpoints.length; i++) {
-    onStatus?.(i === 0 ? 'Mengambil data OpenStreetMap…' : `Server sibuk, mencoba server ${i + 1}…`);
+    onStatus?.(i === 0 ? 'Ambil data peta…' : `Peta masih sibuk, coba server ${i + 1}…`);
     try {
       const data = asExtract(
         await fetchJson(
@@ -83,5 +83,5 @@ export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => 
       last = err;
     }
   }
-  throw last instanceof Error ? last : new Error('Layanan OpenStreetMap tidak tersedia');
+  throw last instanceof Error ? last : new Error('Server peta lagi nggak bisa diakses');
 }

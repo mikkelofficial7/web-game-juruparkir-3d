@@ -3,11 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Simulasi Juru Parkir — 3D</title>
-    <meta name="description" content="Simulasi juru parkir 3D di jalanan kota Indonesia dari data OpenStreetMap." />
+    <title>Juru Parkir 3D</title>
+    <meta name="description" content="Jadi juru parkir di jalanan Jakarta beneran. Arahkan mobil dan motor, tagih uangnya, jangan sampai kena razia." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231758a8'/%3E%3Cpath d='M11 25V7h6.5a5.5 5.5 0 0 1 0 11H11' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E" />
+    <style>
+      html, body { background: #000; }
+      #boot { position: fixed; inset: 0; background: #000; z-index: 1000; }
+    </style>
   </head>
   <body>
+    <div id="boot"></div>
     <canvas id="game-canvas"></canvas>
 
     <!-- ===================== HUD ===================== -->
@@ -28,7 +33,7 @@
           <div class="meter-track"><div id="goal-fill" class="meter-fill goal" style="width: 0%"></div></div>
           <div class="tx-row">
             <span>Target <b id="hud-goal">Rp 0</b></span>
-            <span><b id="hud-tx">0</b> transaksi</span>
+            <span><b id="hud-tx">0</b> sudah bayar</span>
           </div>
         </div>
       </div>
@@ -46,11 +51,11 @@
             </tbody>
           </table>
           <div class="meter">
-            <div class="meter-head"><span>Reputasi</span><span id="rep-val">50%</span></div>
+            <div class="meter-head"><span>Nama baik</span><span id="rep-val">50%</span></div>
             <div class="meter-track"><div id="rep-fill" class="meter-fill rep" style="width: 50%"></div></div>
           </div>
           <div class="meter">
-            <div class="meter-head"><span>Risiko penertiban</span><span id="risk-val">0%</span></div>
+            <div class="meter-head"><span>Risiko razia</span><span id="risk-val">0%</span></div>
             <div class="meter-track"><div id="risk-fill" class="meter-fill risk" style="width: 0%"></div></div>
           </div>
         </div>
@@ -59,9 +64,10 @@
       <div id="prompt" class="hidden">
         <span class="prompt-key">E</span>
         <span id="prompt-label"></span>
-        <span id="prompt-cycle" class="prompt-alt hidden"><span class="prompt-key alt">Q</span> ganti slot</span>
+        <span id="prompt-cycle" class="prompt-alt hidden"><span class="prompt-key alt">Q</span> ganti tempat</span>
       </div>
       <div id="callout" class="hidden"></div>
+      <div id="bubbles" aria-hidden="true"></div>
 
       <div id="notifications" aria-live="polite"></div>
     </div>
@@ -70,13 +76,13 @@
     <div id="screen-menu" class="screen">
       <div class="panel menu-panel">
         <h1 class="game-title">Juru Parkir<span>3D</span></h1>
-        <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Lokasi dipilih: <strong id="menu-place-name"></strong><button id="btn-location" class="link-btn">Ganti lokasi</button></p>
+        <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Main di: <strong id="menu-place-name"></strong><button id="btn-location" class="link-btn">Ganti jalan</button></p>
         <p id="menu-notice" class="menu-notice hidden"></p>
         <div class="menu-buttons">
-          <button id="btn-start" class="btn primary">Mulai Sesi</button>
-          <button id="btn-settings" class="btn ghost">Pengaturan</button>
-          <button id="btn-keys" class="btn ghost">Keys</button>
-          <button id="btn-credits" class="btn ghost">Kredit</button>
+          <button id="btn-start" class="btn primary">Mulai Main</button>
+          <button id="btn-settings" class="btn ghost">Setelan</button>
+          <button id="btn-keys" class="btn ghost">Kontrol</button>
+          <button id="btn-credits" class="btn ghost">Tentang</button>
         </div>
         <p id="menu-best" class="menu-best hidden"></p>
       </div>
@@ -87,11 +93,11 @@
       <div class="panel">
         <h2>Jeda</h2>
         <div class="menu-buttons">
-          <button id="btn-resume" class="btn primary">Lanjutkan</button>
-          <button id="btn-restart" class="btn ghost">Ulangi Sesi</button>
-          <button id="btn-settings-2" class="btn ghost">Pengaturan</button>
-          <button id="btn-keys-2" class="btn ghost">Keys</button>
-          <button id="btn-quit" class="btn ghost">Menu Utama</button>
+          <button id="btn-resume" class="btn primary">Lanjut</button>
+          <button id="btn-restart" class="btn ghost">Main Ulang</button>
+          <button id="btn-settings-2" class="btn ghost">Setelan</button>
+          <button id="btn-keys-2" class="btn ghost">Kontrol</button>
+          <button id="btn-quit" class="btn ghost">Ke Menu</button>
         </div>
       </div>
     </div>
@@ -99,13 +105,13 @@
     <!-- ===================== SESSION SUMMARY ===================== -->
     <div id="screen-summary" class="screen hidden">
       <div class="panel result-panel">
-        <h2 id="summary-title">Sesi Selesai</h2>
+        <h2 id="summary-title">Jamnya habis</h2>
         <div id="summary-rating" class="summary-rating">★★★</div>
         <div id="summary-rows" class="result-rows"></div>
         <div id="summary-bonus" class="result-bonus hidden"></div>
         <div class="menu-buttons">
           <button id="btn-again" class="btn primary">Main Lagi</button>
-          <button id="btn-menu" class="btn ghost">Menu Utama</button>
+          <button id="btn-menu" class="btn ghost">Ke Menu</button>
         </div>
       </div>
     </div>
@@ -113,25 +119,25 @@
     <!-- ===================== SETTINGS ===================== -->
     <div id="modal-settings" class="modal hidden">
       <div class="modal-panel">
-        <h3>Pengaturan</h3>
+        <h3>Setelan</h3>
         <label class="setting-row">
-          <span>Volume Utama</span>
+          <span>Volume</span>
           <input id="set-volume" type="range" min="0" max="100" value="80" />
         </label>
         <label class="setting-row">
-          <span>Sensitivitas Kamera</span>
+          <span>Sensitivitas kamera</span>
           <input id="set-sens" type="range" min="20" max="200" value="100" />
         </label>
         <label class="setting-row toggle hidden">
-          <span>Balik Sumbu Y Kamera</span>
+          <span>Balik arah kamera (atas/bawah)</span>
           <input id="set-invert" type="checkbox" />
         </label>
         <label class="setting-row toggle">
-          <span>Kurangi Gerakan</span>
+          <span>Kurangi animasi</span>
           <input id="set-reduced" type="checkbox" />
         </label>
         <label class="setting-row">
-          <span>Kualitas Grafis</span>
+          <span>Kualitas gambar</span>
           <select id="set-quality">
             <option value="low">Rendah</option>
             <option value="medium">Sedang</option>
@@ -147,7 +153,7 @@
     <!-- ===================== KEYS ===================== -->
     <div id="modal-keys" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keys-title">
       <div class="modal-panel keys-panel">
-        <h3 id="keys-title">Keys</h3>
+        <h3 id="keys-title">Kontrol</h3>
         <div class="key-move">
           <div class="key-pad">
             <kbd class="up">W<small>Maju</small></kbd><kbd>A<small>Kiri</small></kbd><kbd>S<small>Mundur</small></kbd><kbd>D<small>Kanan</small></kbd>
@@ -158,13 +164,14 @@
           </div>
         </div>
         <dl class="key-list">
-          <div class="key-row"><dt><kbd class="wide">Shift</kbd></dt><dd>Lari (tahan sambil bergerak)</dd></div>
-          <div class="key-row"><dt><kbd>E</kbd><i>atau</i><kbd class="space">Spasi</kbd></dt><dd>Aksi: pilih slot, tagih, rapikan parkir</dd></div>
-          <div class="key-row"><dt><kbd>E</kbd><i>tahan</i></dt><dd>Pandu pengemudi masuk slot</dd></div>
-          <div class="key-row"><dt><kbd>Q</kbd></dt><dd>Ganti pilihan slot</dd></div>
-          <div class="key-row"><dt><kbd>R</kbd></dt><dd>Kamera ke belakang pemain</dd></div>
+          <div class="key-row"><dt><kbd class="wide">Shift</kbd></dt><dd>Lari (tahan)</dd></div>
+          <div class="key-row"><dt><kbd class="space">Spasi</kbd></dt><dd>Lompat</dd></div>
+          <div class="key-row"><dt><kbd>E</kbd></dt><dd>Aksi: tunjuk tempat, tagih, suruh rapikan</dd></div>
+          <div class="key-row"><dt><kbd>E</kbd><i>tahan</i></dt><dd>Pandu pengemudi masuk</dd></div>
+          <div class="key-row"><dt><kbd>Q</kbd></dt><dd>Ganti tempat</dd></div>
+          <div class="key-row"><dt><kbd>R</kbd></dt><dd>Kamera balik ke belakang</dd></div>
           <div class="key-row"><dt><kbd class="wide">Mouse</kbd></dt><dd>Lihat sekeliling (klik atau seret)</dd></div>
-          <div class="key-row"><dt><kbd class="wide">Scroll</kbd></dt><dd>Zoom kamera</dd></div>
+          <div class="key-row"><dt><kbd class="wide">Scroll</kbd></dt><dd>Perbesar / perkecil</dd></div>
           <div class="key-row"><dt><kbd class="wide">Esc</kbd></dt><dd>Jeda</dd></div>
         </dl>
         <div class="menu-buttons">
@@ -176,13 +183,12 @@
     <!-- ===================== CREDITS ===================== -->
     <div id="modal-credits" class="modal hidden">
       <div class="modal-panel">
-        <h3>Kredit</h3>
+        <h3>Tentang</h3>
         <p class="credits-text">
-          Jalan, bangunan, dan lingkungan disusun dari data peta
-          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>,
-          tersedia di bawah Open Database License (ODbL).<br />
-          Dibuat dengan Three.js, Vite, dan TypeScript. Model 3D, tekstur, dan suara dibuat secara prosedural.<br />
-          Papan nama dan toko adalah rekaan. Fiksi &amp; satir; bukan panduan dunia nyata.
+          Jalan, gedung, dan sekitarnya diambil dari peta
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL).<br />
+          Dibuat pakai Three.js, Vite, dan TypeScript. Semua model, tekstur, dan suara digenerate langsung dari kode.<br />
+          Nama toko, merek, dan papan di sini cuma rekaan. Ini mainan, bukan panduan parkir beneran.
         </p>
         <div class="menu-buttons">
           <button id="btn-credits-close" class="btn primary">Tutup</button>
@@ -193,7 +199,7 @@
     <!-- ===================== LOCATION ===================== -->
     <div id="modal-location" class="modal hidden">
       <div class="modal-panel">
-        <h3>Pilih Lokasi</h3>
+        <h3>Mau main di mana?</h3>
         <div id="loc-list" class="loc-list"></div>
         <div class="menu-buttons"><button id="btn-location-close" class="btn ghost">Tutup</button></div>
       </div>
@@ -210,10 +216,10 @@
     <!-- ===================== ERROR ===================== -->
     <div id="screen-error" class="screen overlay hidden">
       <div class="panel">
-        <h2>Terjadi Masalah</h2>
+        <h2>Ada masalah</h2>
         <p id="error-text" class="subtitle"></p>
         <div class="menu-buttons">
-          <button id="btn-retry" class="btn primary">Coba Lagi</button>
+          <button id="btn-retry" class="btn primary">Coba lagi</button>
         </div>
       </div>
     </div>
@@ -221,22 +227,15 @@
     <!-- ===================== UNSUPPORTED SIZE ===================== -->
     <div id="screen-toosmall" class="screen overlay hidden">
       <div class="panel">
-        <h2>Layar Terlalu Kecil</h2>
-        <p class="subtitle">Perbesar jendela browser untuk bermain dengan nyaman (minimal 640×480).</p>
+        <h2>Layar terlalu kecil</h2>
+        <p class="subtitle">Perbesar jendela browser dulu, minimal 640×480.</p>
       </div>
     </div>
 
-    <!-- Browsers block modules on file://, so say how to start instead of loading forever. -->
+    <!-- Browsers block modules on file://; keep the black screen and explain in the console. -->
     <script>
       if (location.protocol === 'file:') {
-        document.addEventListener('DOMContentLoaded', function () {
-          document.body.innerHTML =
-            '<div style="max-width:34rem;margin:15vh auto;padding:0 1.5rem;font:1.05rem/1.6 system-ui,sans-serif">' +
-            '<h1>Juru Parkir 3D</h1>' +
-            '<p>Game ini tidak bisa dibuka langsung sebagai file. Buka terminal di folder proyek, lalu jalankan:</p>' +
-            '<pre style="padding:1rem;border-radius:8px;background:#1b2430;color:#fff">npm install\nnpm run dev</pre>' +
-            '<p>Browser akan terbuka otomatis di alamat game.</p></div>';
-        });
+        console.info('Juru Parkir 3D: jalankan "npm install && npm run dev" di folder ini.');
       }
     </script>
     <script type="module" src="/src/app/main.ts"></script>

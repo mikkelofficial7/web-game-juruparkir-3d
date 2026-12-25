@@ -2,6 +2,7 @@
 
 import type { Mover } from '../sim/Mover';
 import { clamp } from '../game/utils';
+import type { VendorSound } from '../game/VendorTypes';
 
 interface Voice {
   mover: Mover | null;
@@ -20,6 +21,10 @@ export interface Listener {
 
 const VOICES = 5;
 const RANGE = 42;
+const SHOUT_RANGE = 60; // vendors call out to be heard down the street
+
+/** Formants (F1, F2) of the Indonesian vowels, for the synthesised calls. */
+const VOWEL: Record<string, [number, number]> = { a: [800, 1250], i: [320, 2300], u: [360, 820], e: [480, 1900], o: [520, 900] };
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -33,6 +38,7 @@ export class AudioManager {
   private chatter = 4;
   private squeal = new WeakMap<Mover, number>();
   private ear: Listener = { x: 0, z: 0, rightX: 1, rightZ: 0 };
+  private speech: SpeechSynthesisVoice | null = null;
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock(): void {
@@ -46,6 +52,12 @@ export class AudioManager {
       return; // no audio device: the game stays playable
     }
     const c = this.ctx;
+    // An Indonesian voice, if the system has one, speaks the vendors' calls.
+    if ('speechSynthesis' in window) {
+      const pick = () => (this.speech = speechSynthesis.getVoices().find((v) => /^id/i.test(v.lang)) ?? null);
+      pick();
+      speechSynthesis.addEventListener('voiceschanged', pick);
+    }
     this.master = c.createGain();
     this.master.gain.value = this.volume;
     const limiter = c.createDynamicsCompressor();
@@ -100,6 +112,7 @@ export class AudioManager {
 
   setActive(on: boolean): void {
     this.active = on;
+    if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();
     if (this.ctx) this.world.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.12);
   }
 
@@ -200,6 +213,164 @@ export class AudioManager {
     o.stop(t + dur + 0.02);
   }
 
+  /** Filtered noise hit, placed in time and space. */
+  private hiss(freq: number, q: number, dur: number, vol: number, pan: number, delay = 0): void {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime + delay;
+    const n = c.createBufferSource();
+    n.buffer = this.noise;
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.01, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const p = c.createStereoPanner();
+    p.pan.value = pan;
+    n.connect(f).connect(g).connect(p).connect(this.world);
+    n.start(t, Math.random() * 2);
+    n.stop(t + dur + 0.02);
+  }
+
+  // --- Street vendors -----------------------------------------------------
+
+  /** A vendor calls out: their trade's own noise, then the words. */
+  vendorCall(x: number, z: number, text: string, sound: VendorSound, voice: { pitch: number; female: boolean }): void {
+    const c = this.ctx;
+    if (!c || !this.active) return;
+    const dx = x - this.ear.x;
+    const dz = z - this.ear.z;
+    const d = Math.hypot(dx, dz);
+    const k = clamp(1 - d / SHOUT_RANGE, 0, 1);
+    const g = k * k;
+    if (g < 0.02) return;
+    const pan = d > 0.5 ? clamp(((dx * this.ear.rightX + dz * this.ear.rightZ) / d) * 0.75, -1, 1) : 0;
+    const lead = this.signature(sound, g, pan);
+    const synth = window.speechSynthesis;
+    if (this.speech && synth && g > 0.18 && !synth.speaking && !synth.pending && sound !== 'megaphone') {
+      const u = new SpeechSynthesisUtterance(text.replace(/…/g, ', '));
+      u.voice = this.speech;
+      u.lang = this.speech.lang;
+      u.volume = clamp(g * this.volume * 1.5, 0, 1);
+      u.pitch = voice.pitch * (voice.female ? 1.25 : 0.9);
+      u.rate = 0.92;
+      window.setTimeout(() => this.active && synth.speak(u), lead * 1000);
+    } else this.holler(text, g, pan, voice, sound === 'megaphone', lead);
+  }
+
+  /** A voice-like call that follows the syllables and long vowels of the text. */
+  private holler(text: string, g: number, pan: number, voice: { pitch: number; female: boolean }, megaphone: boolean, delay: number): void {
+    const c = this.ctx!;
+    const words = text.toLowerCase().replace(/[^a-z\s…!,-]/g, '').split(/(?=[\s…!,])/);
+    let t = c.currentTime + delay + 0.02;
+    const base = (voice.female ? 235 : 145) * voice.pitch;
+    const p = c.createStereoPanner();
+    p.pan.value = pan;
+    const out = c.createGain();
+    out.gain.value = (megaphone ? 0.16 : 0.12) * g;
+    if (megaphone) {
+      const hp = c.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.value = 1400;
+      hp.Q.value = 0.9;
+      out.connect(hp).connect(p).connect(this.world);
+    } else out.connect(p).connect(this.world);
+    for (const raw of words) {
+      const w = raw.replace(/[\s…!,-]/g, '');
+      if (raw.startsWith('…') || raw.startsWith(',')) t += 0.16;
+      const syl = w.match(/[^aiueo]*[aiueo]+[^aiueo]*?(?=[^aiueo]?[aiueo]|$)|[^aiueo]+$/g) ?? [];
+      syl.forEach((sy, i) => {
+        const last = i === syl.length - 1;
+        const vowel = (sy.match(/[aiueo]/g) ?? ['a']).pop()!;
+        const long = /([aiueo])\1/.test(sy) || (last && /[aiueo]{2,}|r{2,}/.test(w.slice(-3)));
+        const dur = long ? 0.5 : 0.15;
+        // Calls rise onto the stressed syllable, then sag on a held vowel.
+        const f0 = base * (last ? 1.22 : 1 + i * 0.05);
+        this.syllable(t, dur, f0, long ? f0 * 0.82 : f0 * 0.96, VOWEL[vowel], out);
+        t += dur + 0.025;
+      });
+      t += 0.05;
+    }
+  }
+
+  private syllable(t: number, dur: number, f0: number, f1: number, formant: [number, number], out: AudioNode): void {
+    const c = this.ctx!;
+    const o = c.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(1, t + 0.03);
+    env.gain.setValueAtTime(1, t + dur * 0.7);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(env);
+    for (const [f, q, k] of [[formant[0], 6, 1], [formant[1], 9, 0.55]] as const) {
+      const b = c.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      const gain = c.createGain();
+      gain.gain.value = k * 3;
+      env.connect(b).connect(gain).connect(out);
+    }
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  }
+
+  /** The trade's own noise; returns how long to wait before the voice. */
+  private signature(sound: VendorSound, g: number, pan: number): number {
+    const tone = (f0: number, f1: number, dur: number, vol: number, type: OscillatorType, at: number) => this.tone(f0, f1, dur, vol * g, type, at, pan, this.world);
+    switch (sound) {
+      case 'bowl': // spoon on a bowl
+        for (let i = 0; i < 4; i++) {
+          tone(2380, 2370, 0.4, 0.05, 'sine', i * 0.19);
+          tone(5650, 5600, 0.22, 0.018, 'sine', i * 0.19);
+        }
+        return 0.85;
+      case 'kentongan':
+        for (let i = 0; i < 5; i++) tone(i % 2 ? 640 : 760, i % 2 ? 610 : 720, 0.09, 0.09, 'triangle', i * 0.15);
+        return 0.85;
+      case 'wok':
+        for (let i = 0; i < 6; i++) {
+          this.hiss(3200, 5, 0.05, 0.12 * g, pan, Math.floor(i / 2) * 0.32 + (i % 2) * 0.11);
+          tone(1650, 1600, 0.07, 0.03, 'square', Math.floor(i / 2) * 0.32 + (i % 2) * 0.11);
+        }
+        return 1.0;
+      case 'jingle': // a short tune of our own
+        [659, 784, 880, 1047, 880, 784, 659, 784].forEach((f, i) => tone(f, f, 0.15, 0.045, 'square', i * 0.17));
+        return 1.45;
+      case 'bell':
+        for (let i = 0; i < 12; i++) tone(i % 2 ? 3150 : 2620, i % 2 ? 3140 : 2610, 0.08, 0.04, 'sine', i * 0.045 + (i >= 6 ? 0.2 : 0));
+        return 0.8;
+      case 'clank':
+        for (let i = 0; i < 3; i++) {
+          tone(1480, 1470, 0.32, 0.05, 'triangle', i * 0.25);
+          tone(2390, 2380, 0.2, 0.025, 'sine', i * 0.25);
+        }
+        return 0.8;
+      case 'horn':
+        tone(430, 390, 0.2, 0.08, 'square', 0);
+        tone(430, 390, 0.26, 0.08, 'square', 0.28);
+        return 0.65;
+      case 'toy':
+        tone(880, 1320, 0.14, 0.06, 'sine', 0);
+        tone(1320, 880, 0.14, 0.06, 'sine', 0.16);
+        return 0.45;
+      case 'sizzle':
+        this.hiss(6500, 0.7, 1.3, 0.04 * g, pan);
+        return 0.2;
+      case 'tap':
+        for (let i = 0; i < 4; i++) this.hiss(1900, 8, 0.03, 0.12 * g, pan, i * 0.13);
+        return 0.55;
+      default:
+        return 0;
+    }
+  }
+
   private burst(s: { gain: number; pan: number }, freq: number, dur: number, vol: number, q: number): void {
     const c = this.ctx;
     if (!c) return;
@@ -219,6 +390,14 @@ export class AudioManager {
 
   // --- One-shots --------------------------------------------------------
 
+  jump(): void {
+    this.hiss(900, 1.2, 0.12, 0.05, 0);
+  }
+  /** Feet hitting the ground, harder from a run. */
+  land(impact: number): void {
+    this.tone(95, 55, 0.12, 0.12 * (0.4 + impact), 'sine');
+    this.hiss(500, 1.5, 0.09, 0.07 * (0.4 + impact), 0);
+  }
   click(): void {
     this.tone(720, 520, 0.05, 0.09, 'triangle');
   }

@@ -202,6 +202,7 @@ export const DECALS = {
   aque: plain('AQUE', '#0b4fa0', IT, 0.8), bakso: plain('BAKSO PAK MIN', '#c4161c'), pinguin: plain('PINGUIN', '#ffffff'),
   pertamana: brandPaint('pertamana'),
   bluLogo: plain('BLUEBURD GRUP', '#ffffff', undefined, 0.42),
+  tutup: plain('TUTUP', '#ffffff', undefined, 0.78),
 } satisfies Record<string, (c: Ctx, w: number, h: number) => void>;
 export type DecalKey = keyof typeof DECALS;
 

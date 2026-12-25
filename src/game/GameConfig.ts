@@ -80,7 +80,7 @@ export const CONFIG = {
   session: {
     durationSeconds: 300,
     revenueTarget: 60000,
-    objective: 'Arahkan kendaraan ke slot, pastikan parkir rapi, dan kumpulkan target pendapatan.',
+    objective: 'Tunjuk tempatnya, pastikan rapi, terus tagih uang parkir.',
   },
 
   clock: { startMinutes: 8 * 60, endMinutes: 17 * 60, dayLabel: 'Senin' },
@@ -95,6 +95,8 @@ export const CONFIG = {
     accel: 9,
     decel: 12,
     turnRate: 11,
+    jumpSpeed: 3.6, // m/s upward: about half a metre of clearance
+    gravity: 13, // a little above real, so the hop feels crisp
     interactRange: 3.4, // measured from the vehicle's body, not its centre
     guideRange: 10,
     startReputation: 50,
@@ -129,7 +131,7 @@ export const CONFIG = {
 
   spawn: { first: 2, minInterval: 5.5, maxInterval: 10.5, maxQueue: 3, dwellMin: 14, dwellMax: 34, paymentPatience: 45 },
 
-  traffic: { vehicles: 9, pedestrians: 16, pedestrianRange: 95, spawnGap: 1.4 },
+  traffic: { vehicles: 9, pedestrians: 16, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4 },
 
   economy: { targetBonusRatio: 0.2, maxTip: 2000 },
 

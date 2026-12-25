@@ -1,4 +1,4 @@
-// Keyboard + mouse input: movement, interact, bay choice, recentre, pause, and
+// Keyboard + mouse input: movement, jump, interact, bay choice, recentre, pause, and
 // mouse look by pointer lock (click) or by dragging. Releases state on blur.
 
 export class InputManager {
@@ -10,6 +10,7 @@ export class InputManager {
   looking = false;
 
   onInteract: (() => void) | null = null;
+  onJump: (() => void) | null = null;
   onCycle: (() => void) | null = null;
   onPause: (() => void) | null = null;
   onRecenter: (() => void) | null = null;
@@ -69,7 +70,7 @@ export class InputManager {
   }
 
   get interactHeld(): boolean {
-    return this.keys.has('KeyE') || this.keys.has('Space');
+    return this.keys.has('KeyE');
   }
 
   consumeLook(): { dx: number; dy: number } {
@@ -103,9 +104,8 @@ export class InputManager {
 
     if (this.moveCodes.has(e.code) || e.code === 'Space') e.preventDefault();
 
-    if (e.code === 'KeyE' || e.code === 'Space') {
-      if (!this.keys.has(e.code)) this.onInteract?.();
-    }
+    if (e.code === 'KeyE' && !this.keys.has(e.code)) this.onInteract?.();
+    if (e.code === 'Space' && !e.repeat) this.onJump?.();
     if (e.code === 'KeyQ' && !e.repeat) this.onCycle?.();
     if (e.code === 'KeyR' && !e.repeat) this.onRecenter?.();
 

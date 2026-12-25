@@ -226,7 +226,7 @@ function minimarket(lot: LotLayout, out: Batches, g: THREE.Group, mats: Material
   g.add(glass);
   // Posters on the glass.
   const poster = labelTexture(1024, 256, (c) => {
-    [['PROMO', 'JSM', '#d32f2f'], ['TEBUS', 'MURAH', '#f57c00'], ['BELI 2', 'GRATIS 1', '#0055a5'], ['KOPI', 'Rp 8.000', '#4e342e']].forEach(([a, b, bg], i) => {
+    [['PROMO', 'HARI INI', '#d32f2f'], ['TEBUS', 'MURAH', '#f57c00'], ['BELI 2', 'GRATIS 1', '#0055a5'], ['KOPI', 'Rp 8.000', '#4e342e']].forEach(([a, b, bg], i) => {
       c.fillStyle = bg;
       c.fillRect(i * 256, 0, 256, 256);
       c.fillStyle = '#ffe082';

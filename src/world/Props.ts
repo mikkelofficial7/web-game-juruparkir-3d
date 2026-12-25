@@ -8,7 +8,7 @@ import type { MaterialKey, Materials } from './Materials';
 
 export type PropKey =
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
-  | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal';
+  | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal' | 'tutup';
 
 type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
 const DARK = rgb(0x26282b);
@@ -182,6 +182,17 @@ function buildParts(): Record<PropKey, Part[]> {
     for (const x of [-0.86, 0.86]) t.tube([x - 0.04, 0.33, 0], [x + 0.04, 0.33, 0], 0.33, 0.33, 16, DARK, true);
     t.tube([0.5, 1.1, 0], [0.5, 1.38, 0], 0.17, 0.2, 12, rgb(0xb9bec0), true);
   });
+  def('tutup', (g) => {
+    // "Closed" board hung on a food cart's glass case, on a string from the roof bar.
+    const t = g('trim');
+    t.box(0, 1.36, 0.33, 0.86, 0.3, 0.025, rgb(0xb8191f));
+    t.box(0, 1.36, 0.318, 0.9, 0.34, 0.012, rgb(0xf2efe6)); // white rim
+    for (const x of [-0.34, 0.34]) t.tube([x, 1.5, 0.33], [x * 0.4, 2.0, 0.2], 0.004, 0.004, 3, DARK);
+    decal(g('decals'), 'tutup', [0, 1.36, 0.345], FRONT, 0.76, 0.19);
+    // A cloth thrown over the case.
+    t.box(-0.35, 1.67, 0, 0.98, 0.03, 0.66, rgb(0x3f6b8f));
+    t.box(-0.35, 1.45, -0.31, 0.98, 0.44, 0.02, rgb(0x3f6b8f));
+  });
   def('stool', (g) => {
     const t = g('trim');
     t.tube([0, 0.4, 0], [0, 0.44, 0], 0.17, 0.16, 12, rgb(0xc23a34), true);
@@ -274,6 +285,7 @@ function buildParts(): Record<PropKey, Part[]> {
 export class PropField {
   private static parts: Record<PropKey, Part[]> | null = null;
   private items = new Map<PropKey, Array<{ m: THREE.Matrix4; tint: number }>>();
+  private spots = new Map<PropKey, Array<{ x: number; z: number; yaw: number }>>();
   private q = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
 
@@ -283,6 +295,14 @@ export class PropField {
     const l = this.items.get(key);
     if (l) l.push({ m, tint: opts.tint ?? 1 });
     else this.items.set(key, [{ m, tint: opts.tint ?? 1 }]);
+    const spots = this.spots.get(key) ?? [];
+    spots.push({ x, z, yaw: opts.yaw ?? 0 });
+    this.spots.set(key, spots);
+  }
+
+  /** Where every prop of one kind was put. */
+  placements(key: PropKey): ReadonlyArray<{ x: number; z: number; yaw: number }> {
+    return this.spots.get(key) ?? [];
   }
 
   build(mats: Materials): THREE.Group {

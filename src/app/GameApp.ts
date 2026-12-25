@@ -71,7 +71,7 @@ export class GameApp {
     try {
       this.scene = new SceneManager(canvas);
     } catch {
-      this.ui.showError('Browser Anda tidak mendukung WebGL yang dibutuhkan game ini.');
+      this.ui.showError('Browser ini belum bisa menjalankan WebGL. Coba Chrome atau Firefox versi terbaru.');
       return;
     }
     this.mats = createMaterials();
@@ -93,6 +93,8 @@ export class GameApp {
   private wire(): void {
     this.input.onInteract = () => this.interact();
     this.input.onCycle = () => this.session?.interaction.cycle();
+    this.input.onJump = () => this.state === 'playing' && this.player.jump() && this.audio.jump();
+    this.player.onLand = (k) => this.audio.land(k);
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
       if (this.state === 'playing') this.pause();
@@ -107,7 +109,7 @@ export class GameApp {
       this.state = 'error';
       this.input.setEnabled(false);
       this.audio.setActive(false);
-      this.ui.showError('Konteks grafis hilang. Muat ulang halaman untuk melanjutkan.');
+      this.ui.showError('Grafisnya putus. Muat ulang halaman ya.');
     });
   }
 
@@ -130,21 +132,21 @@ export class GameApp {
     this.state = 'loading';
     this.hud.setVisible(false);
     this.ui.showScreen('loading');
-    this.ui.setLoading('Memuat lokasi…');
+    this.ui.setLoading('Memuat jalan…');
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
       const data = await loadWorldData(l, CONFIG.lot.sizes, (m) => id === this.loadId && this.ui.setLoading(m));
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
-      await s.prepare((f) => id === this.loadId && this.ui.setLoading(`Membangun lingkungan… ${Math.round(f * 100)}%`));
+      await s.prepare((f) => id === this.loadId && this.ui.setLoading(`Nyusun jalanan… ${Math.round(f * 100)}%`));
       return s;
     };
     try {
       next = await build(loc);
     } catch (err) {
       console.warn('[lokasi]', loc.label, err);
-      notice = err instanceof NoSiteError ? err.message : 'Data OpenStreetMap sedang tidak bisa dimuat.';
+      notice = err instanceof NoSiteError ? err.message : 'Peta OpenStreetMap lagi gagal dimuat.';
       // Fall back to what is already on screen, or to a bundled place.
       if (!this.session) {
         for (const l of LOCATIONS.filter((x) => x.id !== loc.id)) {
@@ -158,7 +160,7 @@ export class GameApp {
         }
         if (!next) {
           this.state = 'error';
-          this.ui.showError('Data lokasi tidak bisa dimuat. Periksa koneksi internet, lalu coba lagi.');
+          this.ui.showError('Gagal muat lokasi. Cek koneksi internet, terus coba lagi.');
           return;
         }
       }
@@ -171,6 +173,10 @@ export class GameApp {
       this.session?.dispose();
       this.session = next;
       next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
+      next.people.onShout = (p) => {
+        const v = p.vendor!;
+        if (this.state === 'playing') this.audio.vendorCall(p.x, p.z, v.shout, v.type.sound, { pitch: 0.88 + ((v.serial * 0.618) % 1) * 0.3, female: !!v.type.female });
+      };
       SaveManager.saveLocation(used);
       this.placePlayer();
     }
@@ -260,7 +266,7 @@ export class GameApp {
       reputation: this.reputation,
     });
     this.ui.showSummary({
-      title: this.raided ? 'Kena Penertiban!' : reached ? 'Target Tercapai!' : 'Sesi Selesai',
+      title: this.raided ? 'Kena Razia!' : reached ? 'Target tercapai!' : 'Jamnya habis',
       rating,
       revenue: this.economy.revenue,
       transactions: this.economy.completedTransactions,
@@ -289,7 +295,7 @@ export class GameApp {
       this.adjustReputation(CONFIG.reputation.refused);
       this.player.gesture('stop', 1.2, at);
       this.audio.whistle(false);
-      this.hud.notify(`${v.def.label} diminta mencari parkir lain.`, 'warn');
+      this.hud.notify(`${v.def.label} disuruh cari parkir lain.`, 'warn');
     } else if (t.kind === 'fix') {
       v.fixParking();
       this.player.gesture('direct', 1.4, at);
@@ -305,7 +311,7 @@ export class GameApp {
       this.adjustReputation(CONFIG.reputation.goodPayment);
       this.player.gesture('interact', 0.9, at);
       this.audio.coins();
-      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
+      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (dapet tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
     }
   }
 
@@ -317,7 +323,7 @@ export class GameApp {
         this.adjustReputation(perfect ? R.perfectPark : R.goodPark);
         this.session!.parkingResult(v.bay!, true);
         this.audio.parked(perfect);
-        this.hud.notify(perfect ? `${v.bay!.id}: parkir sempurna!` : `${v.bay!.id}: parkir rapi.`, 'good');
+        this.hud.notify(perfect ? `${v.bay!.id}: rapi banget!` : `${v.bay!.id}: lumayan rapi.`, 'good');
         break;
       }
       case 'misparked': {
@@ -325,22 +331,22 @@ export class GameApp {
         this.adjustRisk(CONFIG.risk.perMisparked);
         this.session!.parkingResult(v.bay!, false);
         this.audio.bad();
-        const why = v.check?.faults.includes('out-of-bounds') ? 'melewati garis' : v.check?.faults.includes('collision') ? 'menempel kendaraan lain' : 'miring';
-        this.hud.notify(`${v.bay!.id}: parkir ${why}.`, 'warn');
+        const why = v.check?.faults.includes('out-of-bounds') ? 'kelewatan garis' : v.check?.faults.includes('collision') ? 'nempel kendaraan lain' : 'miring';
+        this.hud.notify(`${v.bay!.id}: ${why}.`, 'warn');
         break;
       }
       case 'angryLeave':
         this.incidents++;
         this.audio.horn(v.axle.x, v.axle.z, v.def.type === 'motorcycle');
         this.adjustReputation(R.angryLeave);
-        this.hud.notify(`${v.def.label} pergi, terlalu lama menunggu.`, 'bad');
+        this.hud.notify(`${v.def.label} kabur, capek nunggu.`, 'bad');
         this.adjustRisk(CONFIG.risk.perAngryLeave);
         break;
       case 'unpaid':
         this.incidents++;
         this.adjustReputation(R.unpaid);
         this.audio.bad();
-        this.hud.notify(`${v.def.label} pergi tanpa membayar.`, 'bad');
+        this.hud.notify(`${v.def.label} pergi nggak bayar.`, 'bad');
         this.adjustRisk(CONFIG.risk.perUnpaid);
         break;
       default:
@@ -412,7 +418,7 @@ export class GameApp {
     const look = this.input.consumeLook();
     this.cam.look(look.dx, look.dy);
     this.cam.zoom(this.input.consumeZoom());
-    this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers);
+    this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies());
 
     this.target = s.interaction.find(p.x, p.z);
     this.guide(dt);
@@ -441,6 +447,7 @@ export class GameApp {
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);
+    this.hud.bubbles(s.people.vendors, this.scene.camera, p);
     this.syncHud();
     if (this.raided || this.time.isOver) this.endSession();
   }

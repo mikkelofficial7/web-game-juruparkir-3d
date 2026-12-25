@@ -21,6 +21,8 @@ export const WORLD = {
   /** Blocks within this range are ready before the player sees the world. */
   initialRadius: 75,
   frameBudgetMs: 5,
+  /** Share of food stalls with a seller; the others show a TUTUP board. */
+  openStalls: 0.6,
 };
 
 interface Chunk {
@@ -37,6 +39,9 @@ export class World {
   readonly group = new THREE.Group();
   readonly collision = new CollisionWorld();
   readonly walkways: P2[][];
+  /** Food stalls that are open; each gets a seller standing behind it. */
+  readonly stalls: Array<{ x: number; z: number; yaw: number }> = [];
+  readonly closedStalls: Array<{ x: number; z: number; yaw: number }> = [];
   private chunks: Chunk[] = [];
   private pending: Chunk[] = [];
   private readonly index: StreetIndex;
@@ -56,6 +61,14 @@ export class World {
     const props = new PropField();
     this.group.add(buildLot(lot, this.index, mats, get, props, this.collision));
     this.streetFurniture(roads, props, get('trim'), get('decals'));
+    // Food stalls: some are open with their seller, the rest closed for now.
+    for (const s of props.placements('cart')) {
+      if (Math.random() < WORLD.openStalls) this.stalls.push(s);
+      else {
+        props.add('tutup', s.x, s.z, { yaw: s.yaw });
+        this.closedStalls.push(s);
+      }
+    }
     flush(this.group, false);
     this.group.add(props.build(mats));
     for (const key of ['asphalt', 'path', 'paint', 'paving', 'trim'] as const) this.addMesh(this.group, key, roads[key]);

@@ -86,7 +86,7 @@ export class CameraController {
 
     this.focus.x = damp(this.focus.x, p.x, c.followLambda, dt);
     this.focus.z = damp(this.focus.z, p.z, c.followLambda, dt);
-    this.focus.y = damp(this.focus.y, c.targetHeight, c.followLambda, dt);
+    this.focus.y = damp(this.focus.y, c.targetHeight + p.y * 0.5, c.followLambda * 0.6, dt);
 
     // The shoulder offset shrinks as the camera is pushed in close.
     const shoulder = c.shoulder * clamp(this.boom / 3, 0.2, 1);

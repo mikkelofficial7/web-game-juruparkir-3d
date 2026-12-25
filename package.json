@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "3D parking attendant simulator on real Indonesian streets from OpenStreetMap",
+  "description": "Play a parking attendant on real Jakarta streets, built from OpenStreetMap data",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

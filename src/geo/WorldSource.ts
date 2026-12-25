@@ -25,9 +25,9 @@ export class NoSiteError extends Error {}
 
 export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes: SiteSize[]): WorldData {
   const raw = parseOsm(extract, new Projection(location.lat, location.lon));
-  if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Data bangunan di lokasi ini terlalu sedikit.');
+  if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
   const site = findSite(raw, sizes, location.street);
-  if (!site) throw new NoSiteError('Tidak ada lahan yang cocok untuk area parkir di lokasi ini.');
+  if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
   const map = moveToSite(raw, site);
 
   // The frontage edge, oriented along +X.
@@ -47,7 +47,7 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
       }
     }
   }
-  if (!front) throw new NoSiteError('Jalan depan area parkir tidak ditemukan.');
+  if (!front) throw new NoSiteError('Jalan depan parkirnya nggak ketemu.');
 
   const chain = graph.through(front, 150, 130);
   const lot = buildLot(site.width, site.depth, site.roadZ, lanePolyline(chain, kerbOffset));
@@ -76,6 +76,6 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
 
 export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onStatus?: (s: string) => void): Promise<WorldData> {
   const extract = await loadExtract(location, onStatus);
-  onStatus?.('Menyusun peta 3D…');
+  onStatus?.('Bikin peta 3D…');
   return buildWorldData(location, extract, sizes);
 }

@@ -1,87 +1,69 @@
-# Simulasi Juru Parkir 3D
+# Juru Parkir 3D
 
-A third-person parking-attendant simulator on real Indonesian streets. Roads,
-buildings, land use and pavements come from **OpenStreetMap** and are turned
-into 3D geometry at load time. There is no minimap, map view, tutorial or hint
-panel, by design.
+A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. No minimap, no tutorial, no hint panel — you just figure it out.
 
-Stack: Vite, TypeScript, Three.js, DOM/CSS HUD, Web Audio. Every model, texture
-and sound is generated in code, so there are no asset downloads.
+Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Models, textures and sounds are all generated in code, so there's nothing to download.
 
 ## Run
 
 ```bash
 npm install
-npm run dev       # opens http://localhost:5180
-npm test          # headless checks: map pipeline, bays, full sessions
-npm run build     # type-check, then bundle to dist/
+npm run dev       # http://localhost:5180
+npm test          # checks the map pipeline, bays and full sessions
+npm run build     # type-check + bundle to dist/
 npm run preview   # serves dist/ at http://localhost:5181
 ```
 
-Opening `index.html` by double-clicking it does not work: browsers block modules
-and map data on `file://`, so the page shows how to start the server instead.
-
-`?autostart` in the URL skips the menu.
+Double-clicking `index.html` won't work — browsers block modules and map files on `file://`, so you'll just get a black screen (the steps are in the console). Add `?autostart` to skip the menu.
 
 ## Controls
 
-| Input | Action |
+| Key | What it does |
 | --- | --- |
-| `W A S D` / arrows | Move, relative to the camera |
+| `W A S D` / arrows | Move (relative to the camera) |
 | `Shift` | Run |
-| Mouse | Look (click to capture the pointer, or drag) |
+| Mouse | Look around (click to capture, or drag) |
 | Wheel | Zoom |
-| `E` / `Space` | Act: assign a bay, collect payment, have a car re-park |
-| Hold `E` | Guide a driver into the bay |
-| `Q` | Offer a different bay |
-| `R` | Camera behind the player |
+| `Space` | Jump |
+| `E` | Assign a bay, collect payment, tell a car to re-park |
+| Hold `E` | Talk a driver into the bay |
+| `Q` | Try another bay |
+| `R` | Snap camera behind you |
 | `Esc` | Pause |
 
-## Gameplay
+## How it plays
 
-1. Vehicles drive in from the street and stop at the entry line.
-2. Assign a bay (highlighted on the ground). Drivers park with real steering.
-3. Guide them, or some will end up crooked or over the line and need fixing.
-4. Customers walk to the shop, come back, and pay you. Good service earns tips.
-5. Long waits and unpaid exits cost reputation and raise the raid risk. At 100%
-   risk the session ends.
+Cars roll in from the street and wait at the entrance. Point them at a bay, then guide them in if they need it — some park crooked or over the line and you have to fix it. Customers go into the shop, come back and pay; quick, tidy work gets tips. Long waits and skipped payments hurt your reputation and push up the raid risk. Hit 100% and the session ends.
 
-## Look-alike brands
 
-Signs, vehicles, products and uniforms use the colours and layout of familiar
-Indonesian brands with every name altered (Indomerat, Toyoda Avanca, gojik).
-They are all defined in `src/world/Brands.ts`. Where OSM maps a real branch, its
-altered sign stands at that spot; elsewhere signs are assigned at random.
-Everything is drawn in code, with no original logo files. The designs are still
-close to registered trademarks, so get legal advice before a commercial release.
+### Street life
 
-## Locations and OSM data
+Thirty kinds of street vendor (tukang bakso, sayur, siomay, sate, roti keliling,
+tahu bulat, rongsok and the rest) push their own carts along the pavements and
+call out what they sell every 2 to 6 seconds, with a speech bubble and their
+trade's sound (a spoon on a bowl, a bamboo block, a jingle…). Six are out at a
+time; one that wanders off comes back as another trade. Where the browser has an
+Indonesian text-to-speech voice, the calls are spoken; otherwise a synthesised
+voice follows the words. The trades are listed in `src/game/VendorTypes.ts` and
+their carts are built in `src/world/VendorCart.ts`. Joggers run the pavements
+too, and pedestrians hurry or run across the street when a car comes.
+## Fake brands
 
-The game offers three addresses in South Jakarta: Cipete (Jl. Cipete Raya),
-Tebet (Jl. Tebet Raya) and Fatmawati (Jl. RS. Fatmawati). Their map snapshots
-ship in `public/osm/`, so no map API is needed. OSM has no house numbers for
-these addresses, so the lot sits on the right street near the given number, not
-on the exact plot. If a snapshot is missing the game tries Overpass, then falls
-back to another location.
+Signs, cars, products and uniforms borrow the colours and layout of familiar Indonesian brands with the names tweaked (Indomerat, Toyoda Avanca, gojik). They're all in `src/world/Brands.ts`. When OSM has a real branch at a spot, the tweaked sign goes there; otherwise signs are picked at random. Nothing uses original logo files. They're still close to registered trademarks, so get legal advice before releasing this commercially.
 
-To change them, edit `src/geo/GeoConfig.ts` and run `npm run osm`.
+## Places and map data
 
-Map data © OpenStreetMap contributors, ODbL. Heights missing from OSM are
-estimated from the building type. The parking lot is fictional: it is placed on
-suitable land beside a real street, and may replace a few buildings there.
+Three addresses in South Jakarta: Cipete (Jl. Cipete Raya), Tebet (Jl. Tebet Raya) and Fatmawati (Jl. RS. Fatmawati). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
 
-## Deploy to Netlify
+Edit `src/geo/GeoConfig.ts` and run `npm run osm` to change them.
 
-`netlify.toml` has the build command, publish folder, Node version, headers and
-redirect. No backend and no settings to fill in. Either:
+Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on suitable land next to a real street and may replace a few buildings there.
 
-- **From Git:** import the repository in Netlify and press Deploy. Every push
-  redeploys. (`netlify deploy --build --prod` does the same from a terminal.)
-- **Drag and drop:** run `npm run build`, then drop the `dist/` folder on
-  <https://app.netlify.com/drop>. Drop `dist/`, not the project folder: the
-  source needs building before a browser can run it.
+## Deploying to Netlify
 
-## Structure
+`netlify.toml` already has the build command, publish folder, Node version, headers and redirect. Import the repo in Netlify and hit Deploy, or run `netlify deploy --build --prod`. You can also `npm run build` and drag `dist/` onto <https://app.netlify.com/drop> — drop `dist/`, not the project folder, since the source needs building first.
+
+## Code layout
 
 ```
 src/
@@ -94,5 +76,4 @@ src/
   ui/      HUD and menus
 ```
 
-`geo/` and `sim/` do not depend on Three.js, so `npm test` runs them in Node.
-Tunables are in `game/GameConfig.ts`; coordinates are only in `geo/GeoConfig.ts`.
+`geo/` and `sim/` don't import Three.js, so `npm test` runs them in Node. Gameplay knobs are in `game/GameConfig.ts`; coordinates only live in `geo/GeoConfig.ts`.

@@ -1,14 +1,30 @@
-// People: passers-by following real pavements, and customers walking between
-// their vehicle and the shop.
+// People: passers-by and joggers following real pavements, street vendors
+// pushing their carts and calling out, and customers walking between their
+// vehicle and the shop.
 
 import { closestOnSegment, dist, polylineLength, type P2 } from '../geo/geometry2d';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import { alongPath, customerPath } from '../sim/CustomerPath';
 import type { LotLayout } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
-import { circleVsObb } from '../sim/obb';
+import { circleVsObb, type OBB } from '../sim/obb';
 import { CONFIG } from './GameConfig';
 import type { Vehicle } from './Vehicle';
+import { VENDOR_TYPES, type VendorType } from './VendorTypes';
+
+/** Where the cart sits ahead of the vendor holding its handles. */
+export const CART = { centre: 1.32, hw: 0.44, hl: 0.82 };
+
+export interface VendorState {
+  type: VendorType;
+  cart: { x: number; z: number; h: number };
+  rolled: number; // metres the wheels have turned
+  shoutIn: number;
+  shout: string;
+  shoutLeft: number;
+  away: number; // seconds spent far from the attendant
+  serial: number; // changes when the vendor is replaced by another trade
+}
 
 export class Person {
   x = 0;
@@ -17,6 +33,8 @@ export class Person {
   speed = 0;
   readonly r = 0.27;
   visible = true;
+  jogger = false;
+  vendor: VendorState | null = null;
   private spin = 0; // rad/s
   constructor(readonly rider = false) {}
 
@@ -40,6 +58,7 @@ interface Walker extends Person {
   leg: number;
   dir: 1 | -1;
   pace: number;
+  pace0: number;
   lateral: number;
   stuck: number;
   crossing: P2 | null;
@@ -59,7 +78,11 @@ export interface Customer {
 export class PedestrianManager {
   walkers: Walker[] = [];
   customers = new Map<Vehicle, Customer>();
+  /** Called whenever a vendor calls out; the line is in `vendor.shout`. */
+  onShout: ((p: Person) => void) | null = null;
   private ways: P2[][];
+  private cartWays: P2[][];
+  private serial = 0;
 
   constructor(
     walkways: P2[][],
@@ -72,14 +95,30 @@ export class PedestrianManager {
     this.ways = walkways
       .map((w) => this.clearRun(w))
       .filter((w) => w.length > 1 && polylineLength(w) > 9 && w.some((p) => Math.hypot(p.x, p.z) < R));
+    // A cart needs room on both sides.
+    this.cartWays = walkways.map((w) => this.clearRun(this.dense(w), 0.5)).filter((w) => w.length > 1 && polylineLength(w) > 18 && w.some((p) => Math.hypot(p.x, p.z) < R));
+  }
+
+  get vendors(): Walker[] {
+    return this.walkers.filter((w) => w.vendor);
+  }
+
+  /** Points at most a metre apart, so a narrow spot is not stepped over. */
+  private dense(w: P2[]): P2[] {
+    const out: P2[] = [w[0]];
+    for (let i = 1; i < w.length; i++) {
+      const n = Math.ceil(dist(w[i - 1], w[i]) / 1);
+      for (let k = 1; k <= n; k++) out.push({ x: w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / n, z: w[i - 1].z + ((w[i].z - w[i - 1].z) * k) / n });
+    }
+    return out;
   }
 
   /** Longest stretch of a walkway that stays clear of solids. */
-  private clearRun(w: P2[]): P2[] {
+  private clearRun(w: P2[], r = 0.24): P2[] {
     let best: P2[] = [];
     let cur: P2[] = [];
     for (const p of w) {
-      if (this.collision.blocked(p.x, p.z, 0.24)) {
+      if (this.collision.blocked(p.x, p.z, r)) {
         if (cur.length > best.length) best = cur;
         cur = [];
       } else cur.push(p);
@@ -96,16 +135,65 @@ export class PedestrianManager {
     for (let i = 0; i < CONFIG.traffic.pedestrians; i++) {
       let r = this.rnd() * total;
       const way = (weighted.find((x) => (r -= x.k) <= 0) ?? weighted[0]).w;
-      const leg = 1 + Math.floor(this.rnd() * (way.length - 1));
-      const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace: 1 + this.rnd() * 0.55, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0 });
-      const a = way[leg - 1];
-      const b = way[leg];
-      const t = this.rnd();
-      w.x = a.x + (b.x - a.x) * t;
-      w.z = a.z + (b.z - a.z) * t;
-      w.h = Math.atan2(b.x - a.x, b.z - a.z);
+      const w = this.place(way, 1 + Math.floor(this.rnd() * (way.length - 1)));
+      w.jogger = this.rnd() < CONFIG.traffic.joggerShare;
+      if (w.jogger) w.pace = w.pace0 = 2.7 + this.rnd() * 0.8;
       this.walkers.push(w);
     }
+    const types = [...VENDOR_TYPES].sort(() => this.rnd() - 0.5);
+    const near = this.cartWays.map((w) => ({ w, k: polylineLength(w) / (25 + Math.min(...w.map((p) => Math.hypot(p.x, p.z)))) ** 2 }));
+    const sum = near.reduce((s, x) => s + x.k, 0);
+    for (let i = 0; i < CONFIG.traffic.vendors && near.length; i++) {
+      let r = this.rnd() * sum;
+      const way = (near.find((x) => (r -= x.k) <= 0) ?? near[0]).w;
+      const w = this.place(way, 1 + Math.floor(this.rnd() * (way.length - 1)));
+      this.makeVendor(w, types[i % types.length]);
+      this.walkers.push(w);
+    }
+  }
+
+  private place(way: P2[], leg: number): Walker {
+    const pace = 1 + this.rnd() * 0.55;
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0 });
+    const a = way[leg - 1];
+    const b = way[leg];
+    const t = this.rnd();
+    w.x = a.x + (b.x - a.x) * t;
+    w.z = a.z + (b.z - a.z) * t;
+    w.h = Math.atan2(b.x - a.x, b.z - a.z) + (w.dir < 0 ? Math.PI : 0);
+    if (w.dir < 0) w.leg -= 1;
+    return w;
+  }
+
+  private makeVendor(w: Walker, type: VendorType): void {
+    w.pace = w.pace0 = 0.78 + this.rnd() * 0.25;
+    w.lateral = 0;
+    w.jogger = false;
+    w.vendor = { type, cart: { x: 0, z: 0, h: w.h }, rolled: 0, shoutIn: 0.5 + this.rnd() * 4, shout: '', shoutLeft: 0, away: 0, serial: ++this.serial };
+    this.placeCart(w);
+  }
+
+  private placeCart(w: Walker): void {
+    const c = w.vendor!.cart;
+    c.x = w.x + Math.sin(w.h) * CART.centre;
+    c.z = w.z + Math.cos(w.h) * CART.centre;
+    c.h = w.h;
+  }
+
+  /** A vendor long out of sight comes back elsewhere as another trade. */
+  private replaceVendor(w: Walker, player: P2): void {
+    const used = new Set(this.vendors.map((v) => v.vendor!.type.id));
+    const free = VENDOR_TYPES.filter((t) => !used.has(t.id));
+    const type = free.length ? free[Math.floor(this.rnd() * free.length)] : w.vendor!.type;
+    const spots: Array<{ way: P2[]; leg: number }> = [];
+    for (const way of this.cartWays) for (let i = 1; i < way.length; i++) {
+      const d = Math.hypot(way[i].x - player.x, way[i].z - player.z);
+      if (d > 45 && d < 85) spots.push({ way, leg: i });
+    }
+    if (!spots.length) return;
+    const s = spots[Math.floor(this.rnd() * spots.length)];
+    Object.assign(w, this.place(s.way, s.leg), { vendor: null });
+    this.makeVendor(w, type);
   }
 
   resetCustomers(): void {
@@ -113,7 +201,42 @@ export class PedestrianManager {
   }
 
   update(dt: number, player: P2): void {
-    for (const w of this.walkers) this.walk(w, dt, player);
+    for (const w of this.walkers) {
+      this.walk(w, dt, player);
+      if (w.vendor) this.vend(w, dt, player);
+    }
+  }
+
+  private vend(w: Walker, dt: number, player: P2): void {
+    const v = w.vendor!;
+    const before = { x: v.cart.x, z: v.cart.z };
+    this.placeCart(w);
+    v.rolled += Math.hypot(v.cart.x - before.x, v.cart.z - before.z) * Math.sign(Math.cos(Math.atan2(v.cart.x - before.x, v.cart.z - before.z) - w.h) || 1);
+    v.shoutLeft -= dt;
+    v.shoutIn -= dt;
+    if (v.shoutIn <= 0) {
+      // Every two to six seconds, as they do on their rounds.
+      v.shoutIn = 2 + this.rnd() * 4;
+      const lines = v.type.shouts;
+      v.shout = lines[Math.floor(this.rnd() * lines.length)];
+      v.shoutLeft = 1.9;
+      this.onShout?.(w);
+    }
+    const far = Math.hypot(w.x - player.x, w.z - player.z) > 90;
+    v.away = far ? v.away + dt : 0;
+    if (v.away > 20) this.replaceVendor(w, player);
+  }
+
+  /** Circles that stand for a vendor's cart, front and back. */
+  private cartCircles(w: Walker): Array<{ x: number; z: number; r: number }> {
+    const c = w.vendor!.cart;
+    const [sx, sz] = [Math.sin(c.h), Math.cos(c.h)];
+    return [-0.42, 0.42].map((o) => ({ x: c.x + sx * o, z: c.z + sz * o, r: 0.48 }));
+  }
+
+  /** Carts as boxes, for the attendant to bump into. */
+  cartBodies(): OBB[] {
+    return this.vendors.map((w) => ({ ...w.vendor!.cart, hw: CART.hw, hl: CART.hl }));
   }
 
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
@@ -135,22 +258,36 @@ export class PedestrianManager {
     gx += -gz * w.lateral * reach;
     gz += gx * w.lateral * reach;
 
-    // Give way to others; everyone keeps left, as traffic does.
-    for (const o of [...this.walkers, player]) {
+    // Give way to others; everyone keeps left, as traffic does. A vendor
+    // with a heavy cart mostly holds the line and lets people step around.
+    const others: Array<P2 & { r?: number }> = [player];
+    for (const o of this.walkers) {
       if (o === w) continue;
+      others.push(o);
+      if (o.vendor) others.push(...this.cartCircles(o));
+    }
+    const yieldK = w.vendor ? 0.3 : 1;
+    for (const o of others) {
       const dx = w.x - o.x;
       const dz = w.z - o.z;
       const d = Math.hypot(dx, dz);
-      if (d > 1.4 || d < 1e-3) continue;
-      const k = ((1.4 - d) / 1.4) * 1.5;
+      const reachO = 1.4 + (o.r ? o.r - 0.27 : 0);
+      if (d > reachO || d < 1e-3) continue;
+      const k = ((reachO - d) / reachO) * 1.5 * yieldK;
       gx += (dx / d) * k + (dz / d) * k * 0.4;
       gz += (dz / d) * k - (dx / d) * k * 0.4;
     }
     const danger = this.vehicleNear(w, w.crossing ? 2.2 : 1.1, gx, gz);
+    // Across a street people walk briskly, and break into a run when a car comes.
+    let pace = w.pace0;
+    if (w.crossing && !w.vendor) pace = this.vehicleNear(w, 4.5, gx, gz) ? Math.max(pace, 3.1) : Math.max(pace, w.pace0 * 1.3);
+    // Someone standing right in front of the cart: wait for them.
+    const blockedCart = w.vendor && Math.hypot(player.x - (w.x + Math.sin(w.h) * 1.6), player.z - (w.z + Math.cos(w.h) * 1.6)) < 1.25;
     // Walk where the body faces, slowing into turns, so nobody drifts sideways.
-    const left = Math.abs(w.turnTo(Math.atan2(gx, gz), dt, 16));
-    const want = danger || resting ? 0 : w.pace * Math.max(0.32, Math.cos(Math.min(left, 1.5)));
-    w.speed += Math.max(-2.8 * dt, Math.min(1.7 * dt, want - w.speed));
+    const left = Math.abs(w.turnTo(Math.atan2(gx, gz), dt, w.vendor ? 7 : w.jogger ? 22 : 16));
+    const want = danger || resting || blockedCart ? 0 : pace * Math.max(w.vendor ? 0.45 : 0.32, Math.cos(Math.min(left, 1.5)));
+    const fast = w.jogger || pace > 2;
+    w.speed += Math.max(-(fast ? 4 : 2.8) * dt, Math.min((fast ? 3.2 : w.vendor ? 1 : 1.7) * dt, want - w.speed));
     const p = { x: w.x + Math.sin(w.h) * w.speed * dt, z: w.z + Math.cos(w.h) * w.speed * dt };
     for (const m of this.world.movers) {
       if (Math.abs(m.axle.x - p.x) > 5 || Math.abs(m.axle.z - p.z) > 5) continue;
@@ -161,6 +298,22 @@ export class PedestrianManager {
       }
     }
     this.collision.resolve(p, w.r - 0.05);
+    if (w.vendor) {
+      // The cart is solid too: whatever it runs into holds the vendor back.
+      const c = { x: p.x + Math.sin(w.h) * CART.centre, z: p.z + Math.cos(w.h) * CART.centre };
+      const c0 = { ...c };
+      for (const m of this.world.movers) {
+        if (Math.abs(m.axle.x - c.x) > 6 || Math.abs(m.axle.z - c.z) > 6) continue;
+        const push = circleVsObb(c.x, c.z, 0.5, m.body());
+        if (push) {
+          c.x += push.x;
+          c.z += push.z;
+        }
+      }
+      this.collision.resolve(c, 0.46);
+      p.x += c.x - c0.x;
+      p.z += c.z - c0.z;
+    }
     const moved = Math.hypot(p.x - w.x, p.z - w.z);
     w.stuck = moved < 0.2 * dt && !danger && !resting ? w.stuck + dt : 0;
     w.speed = Math.min(w.speed, dt > 0 ? moved / dt + 0.15 : 0);
@@ -178,11 +331,13 @@ export class PedestrianManager {
     const n = w.leg + w.dir;
     if (n >= 0 && n < w.way.length) {
       w.leg = n;
+      // Vendors stop now and then to wait for buyers (mangkal).
+      if (w.vendor && this.rnd() < 0.06) w.pause = 5 + this.rnd() * 8;
       return;
     }
     // At the end of a block: cross to a nearby pavement when the way is open.
     const options: Array<{ way: P2[]; leg: number; dir: 1 | -1 }> = [];
-    for (const way of this.ways) {
+    for (const way of w.vendor ? this.cartWays : this.ways) {
       if (way === w.way) continue;
       for (const [i, dir] of [[0, 1], [way.length - 1, -1]] as const) {
         const d = dist(w, way[i]);
@@ -200,7 +355,7 @@ export class PedestrianManager {
     }
     w.dir = -w.dir as 1 | -1;
     w.leg += w.dir;
-    w.pause = this.rnd() * 2;
+    w.pause = w.vendor ? 3 + this.rnd() * 6 : w.jogger ? 0 : this.rnd() * 2;
   }
 
   private open(a: P2, b: P2): boolean {
@@ -269,7 +424,10 @@ export class PedestrianManager {
   /** People that drivers must stop for. */
   obstacles(player: P2): Array<{ x: number; z: number; r: number }> {
     const out = [{ x: player.x, z: player.z, r: CONFIG.player.radius }];
-    for (const w of this.walkers) out.push(w);
+    for (const w of this.walkers) {
+      out.push(w);
+      if (w.vendor) out.push(...this.cartCircles(w));
+    }
     // Customers standing at their own door are tucked between the bays.
     for (const c of this.customers.values()) if ((c.phase === 'toShop' || c.phase === 'return') && c.t > 0.1 && c.t < 0.97) out.push(c.person);
     return out;

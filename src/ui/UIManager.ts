@@ -142,7 +142,7 @@ export class UIManager {
 
   setBest(revenue: number): void {
     const b = this.$('menu-best');
-    b.textContent = `Rekor pendapatan: ${formatRupiah(revenue)}`;
+    b.textContent = `Rekor: ${formatRupiah(revenue)}`;
     b.classList.toggle('hidden', revenue <= 0);
   }
 
@@ -189,11 +189,11 @@ export class UIManager {
       '★'.repeat(s.rating) + '☆'.repeat(3 - s.rating);
 
     const rows: Array<[string, string, boolean]> = [
-      ['Total Pendapatan', formatRupiah(s.revenue), false],
-      ['Transaksi Selesai', String(s.transactions), false],
-      ['Mobil / Motor Dilayani', `${s.cars} / ${s.motorcycles}`, false],
-      ['Insiden / Penalti', String(s.incidents), s.incidents > 0],
-      ['Reputasi Akhir', Math.round(s.reputation) + '%', false],
+      ['Uang masuk', formatRupiah(s.revenue), false],
+      ['Yang bayar', String(s.transactions), false],
+      ['Mobil / motor', `${s.cars} / ${s.motorcycles}`, false],
+      ['Kesalahan', String(s.incidents), s.incidents > 0],
+      ['Nama baik', Math.round(s.reputation) + '%', false],
       ['Target', formatRupiah(s.target), false],
     ];
     const container = this.$('summary-rows');
@@ -207,7 +207,7 @@ export class UIManager {
 
     const bonusEl = this.$('summary-bonus');
     if (s.bonus > 0) {
-      bonusEl.textContent = 'Bonus Target: +' + formatRupiah(s.bonus);
+      bonusEl.textContent = 'Bonus: +' + formatRupiah(s.bonus);
       bonusEl.classList.remove('hidden');
     } else {
       bonusEl.classList.add('hidden');
