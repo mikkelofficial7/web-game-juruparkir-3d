@@ -88,10 +88,11 @@ Rules:
 3. **Lama jaga** (shift length), pick one: 5, 10, 15 or 30 minutes, or
    "Tanpa batas waktu" (no timer: the shift runs until you leave it). Saved
    with the character (`SHIFT_MINUTES`, `src/game/Character.ts`). The time
-   left shows beside the clock (top left) as a stopwatch: a ring that empties
+   left shows under the collected money as a stopwatch: a ring that empties
    and big m:ss digits, green, amber in the last minute, red and pulsing in
    the last 30 s; "∞ tanpa batas waktu" without a timer. The clock itself is
-   the device's real time, with the weekday and the part of the day: Pagi
+   the device's real time, with the weekday and the part of the day beside
+   it ("01:42  Sabtu · Malam"): Pagi
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
 4. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
    baton). Tag text on the back turns light on dark outfits.

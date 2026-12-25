@@ -23,10 +23,11 @@
   color: var(--text);
 }
 
-.clock-card { display: flex; align-items: center; gap: 16px; max-width: 560px; }
+.clock-card { display: flex; align-items: center; gap: 16px; max-width: 460px; }
+.clock-row { display: flex; align-items: baseline; gap: 10px; }
 .clock-time { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .clock-time.danger { color: #ff7d6e; animation: pulse 1s infinite; }
-.clock-sub { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+.clock-sub { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .day-part { font-weight: 700; padding: 1px 7px; border-radius: 6px; }
 .day-part::before { margin-right: 4px; }
 .day-part.pagi { color: #ffd97a; background: rgba(255, 200, 90, 0.16); }
@@ -48,9 +49,9 @@
 /* Shift timer: a stopwatch ring that empties, with big digits beside it. */
 .shift-timer {
   --t: var(--good);
-  display: flex; align-items: center; gap: 10px; flex: none;
-  padding-left: 16px;
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 .timer-ring { width: 40px; height: 45px; flex: none; overflow: visible; }
 .timer-ring-bg { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 4; }
@@ -62,7 +63,7 @@
 }
 .timer-crown, .timer-dot { fill: var(--t); transition: fill 0.4s; }
 .timer-stem { stroke: var(--t); stroke-width: 3; stroke-linecap: round; fill: none; transition: stroke 0.4s; }
-.timer-digits { font-size: 28px; font-weight: 800; line-height: 1; color: var(--t); font-variant-numeric: tabular-nums; transition: color 0.4s; }
+.timer-digits { font-size: 24px; font-weight: 800; line-height: 1; color: var(--t); font-variant-numeric: tabular-nums; transition: color 0.4s; }
 .timer-label { font-size: 11.5px; color: var(--muted); margin-top: 3px; font-weight: 600; }
 .shift-timer.warn { --t: var(--warn); }
 .shift-timer.danger { --t: var(--bad); }
