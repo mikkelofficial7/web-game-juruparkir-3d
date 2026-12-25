@@ -5,7 +5,10 @@ import type { GeoLocation, RoadClass } from './types';
 export const GEO = {
   /** Radius of the OSM extract around a location, in metres. */
   radius: 500,
+  // Public Overpass mirrors (all send CORS headers). The busy main servers
+  // often refuse with 429, so a less loaded mirror goes first.
   endpoints: [
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',

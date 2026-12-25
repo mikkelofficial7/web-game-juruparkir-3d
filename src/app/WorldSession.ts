@@ -34,7 +34,7 @@ const STREAM = {
   /** Drop a tile once the player is this far from its edge (m). */
   dropAt: 900,
   /** Wait before asking again for a tile that failed (ms). */
-  retryMs: 20000,
+  retryMs: 8000,
 };
 
 /** People and carts are drawn this far away (m); nothing is removed nearer while in view. */
@@ -192,7 +192,7 @@ export class WorldSession {
       }
     }
     if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
-    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : 'Area ini belum bisa dimuat, coba lagi sebentar…') : '';
+    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
   }
 
   private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {
@@ -214,7 +214,7 @@ export class WorldSession {
       console.warn('[osm] tile', id, 'failed', err);
       this.failed.set(id, performance.now() + STREAM.retryMs);
       this.strikes++;
-      this.pauseUntil = performance.now() + Math.min(60000, 4000 * 2 ** (this.strikes - 1));
+      this.pauseUntil = performance.now() + Math.min(30000, 3000 * 2 ** (this.strikes - 1));
     } finally {
       if (this.fetching === id) this.fetching = null;
     }

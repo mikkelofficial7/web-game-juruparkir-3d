@@ -333,6 +333,11 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   request at a time, cached in the Cache API (`parkir-osm-v1`); prune old
   tiles on a fresh page.
 - Ask Overpass only for tags the game draws, with `out geom qt`.
+- Overpass mirrors (`GEO.endpoints`): maps.mail.ru first, then overpass-api.de,
+  overpass.kumi.systems, overpass.private.coffee. A mirror that refuses (429)
+  or times out rests for 2 minutes; the last good one is asked first. A failed
+  tile is asked again after 8 s, rounds that all fail back off up to 30 s, and
+  the player sees "Server peta lagi sibuk, sedang dicoba lagi…".
 - Over a slow link (`LIGHT.net`: Data Saver, 2G/3G, or under 5 Mbit/s), fetch
   tiles earlier (`STREAM.loadAt` 420 m instead of 330 m) and give each 45 s
   instead of 25 s before trying another endpoint.

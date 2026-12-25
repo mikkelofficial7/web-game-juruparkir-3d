@@ -106,22 +106,30 @@ export async function pruneMapCache(keep: ReadonlySet<string>): Promise<number> 
 
 /** The mirror that answered last; asked first next time. */
 let lastGood = 0;
+/** Mirrors that just refused or timed out are left alone for a while (ms timestamps). */
+const restUntil = new Map<number, number>();
+const REST_MS = 120000;
 
 async function fetchOverpass(query: string, key: string, onStatus?: (msg: string) => void, timeoutMs = GEO.requestTimeoutMs): Promise<OsmExtract> {
   const cached = await readCache(key);
   if (cached) return cached;
 
   let last: unknown = null;
-  for (let k = 0; k < GEO.endpoints.length; k++) {
-    const i = (lastGood + k) % GEO.endpoints.length;
+  // The last good mirror first, then the rested ones; mirrors still resting go last.
+  const now = Date.now();
+  const order = GEO.endpoints.map((_, k) => (lastGood + k) % GEO.endpoints.length);
+  order.sort((a, b) => Number((restUntil.get(a) ?? 0) > now) - Number((restUntil.get(b) ?? 0) > now));
+  for (const [k, i] of order.entries()) {
     onStatus?.(k === 0 ? 'Ambil data peta…' : `Peta masih sibuk, coba server ${k + 1}…`);
     try {
       const data = asExtract(await fetchJson(GEO.endpoints[i], { method: 'POST', body: new URLSearchParams({ data: query }) }, timeoutMs));
       lastGood = i;
+      restUntil.delete(i);
       void writeCache(key, data);
       return data;
     } catch (err) {
       last = err;
+      restUntil.set(i, Date.now() + REST_MS);
     }
   }
   throw last instanceof Error ? last : new Error('Server peta lagi nggak bisa diakses');
