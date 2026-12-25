@@ -214,7 +214,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     const top = g - 0.95;
     if (kind < 0.3) {
       // Closed rolling door.
-      pen.panel(metal, u0 + 0.25, u1 - 0.25, 0.08, top, 0.03, col, [0, 0, uw / 2, 0, uw / 2, top / 1.1, 0, top / 1.1]);
+      pen.panel(out('shutter', true), u0 + 0.25, u1 - 0.25, 0.08, top, 0.03, col);
       pen.box(fine, u0 + 0.2, u1 - 0.2, top - 0.02, top + 0.22, 0, 0.3, shade(col, 0.8));
     } else if (kind < 0.72) {
       // Open shop: recessed goods, half-raised shutter, counter.
@@ -311,7 +311,7 @@ function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base
   const door = L * (0.3 + rnd() * 0.4);
   const wood = [0x6b4226, 0x4e3524, 0x8a5a33, 0x3f4a50].map(rgb)[Math.floor(rnd() * 4)];
   pen.panel(t, door - 0.52, door + 0.52, 0.05, 2.18, 0.03, frame);
-  pen.panel(t, door - 0.44, door + 0.44, 0.05, 2.1, 0.045, wood);
+  pen.panel(out('door', true), door - 0.44, door + 0.44, 0.05, 2.1, 0.045, wood);
   pen.panel(out('glass', true), door - 0.44, door + 0.44, 2.22, 2.5, 0.045, GLASS[0]);
   for (const side of [-1, 1]) {
     const room = side < 0 ? door - 0.8 : L - door - 0.8;
@@ -356,7 +356,8 @@ function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base
         pen.box(t, a, c, 1.38, 1.42, o - 0.02, o + 0.02, DARK);
       }
       for (const u of [g0, g1]) pen.box(t, u - 0.14, u + 0.14, 0, 1.7, o - 0.14, o + 0.14, shade(base, 0.95));
-      pen.box(t, g0 + 0.15, g1 - 0.15, 0.12, 1.4, o - 0.02, o + 0.02, mix(accent, DARK, 0.45));
+      // Wrought-iron gate, see-through between the bars.
+      pen.panel(out('gate', true), g0 + 0.15, g1 - 0.15, 0.08, 1.45, o, mix(accent, DARK, 0.35));
       // The fence and its shut gate are solid, too tall to hop over.
       const strip = [pen.at(0, 0, o - 0.14), pen.at(L, 0, o - 0.14), pen.at(L, 0, o + 0.14), pen.at(0, 0, o + 0.14)].map((v) => ({ x: v[0], z: v[2] }));
       world.addPolygon(strip, 1.5);

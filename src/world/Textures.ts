@@ -547,7 +547,171 @@ export function createTextures() {
   });
   galv.repeat.set(1, 1 / 7);
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv };
+  // Front door of a house: a solid timber door with six raised panels, wood
+  // grain under the varnish, a lever handle and keyhole, scuffs at the foot.
+  // Painted light: the door's wood colour comes from the vertex colour.
+  const door = make(256, 512, 41, (c, w, h, r) => {
+    c.fillStyle = '#ece4d8';
+    c.fillRect(0, 0, w, h);
+    // Grain: long wavy strokes running up the door.
+    for (let i = 0; i < 70; i++) {
+      const x = r() * w;
+      c.strokeStyle = `rgba(90,60,35,${0.05 + r() * 0.1})`;
+      c.lineWidth = 0.6 + r() * 1.6;
+      c.beginPath();
+      c.moveTo(x, 0);
+      for (let y = 0; y <= h; y += 32) c.lineTo(x + Math.sin(y * 0.02 + i) * (2 + r() * 3), y);
+      c.stroke();
+    }
+    // Six raised panels: lit top-left edges, shadowed bottom-right.
+    const cols = [[22, 118], [138, 234]];
+    const rows = [[28, 140], [168, 330], [358, 480]];
+    for (const [x0, x1] of cols) for (const [y0, y1] of rows) {
+      c.fillStyle = 'rgba(0,0,0,0.05)';
+      c.fillRect(x0, y0, x1 - x0, y1 - y0);
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.fillRect(x0, y0, x1 - x0, 4);
+      c.fillRect(x0, y0, 4, y1 - y0);
+      c.fillStyle = 'rgba(40,25,10,0.35)';
+      c.fillRect(x0, y1 - 4, x1 - x0, 4);
+      c.fillRect(x1 - 4, y0, 4, y1 - y0);
+      c.strokeStyle = 'rgba(40,25,10,0.25)';
+      c.lineWidth = 2;
+      c.strokeRect(x0 + 12, y0 + 12, x1 - x0 - 24, y1 - y0 - 24);
+    }
+    // Lever handle and keyhole plate.
+    c.fillStyle = '#d8c58a';
+    c.fillRect(204, 238, 14, 52);
+    c.fillRect(180, 244, 36, 9);
+    c.fillStyle = '#2a2016';
+    c.beginPath();
+    c.arc(211, 274, 3.5, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(209.5, 274, 3, 8);
+    // Scuffs and dirt at the foot where it is kicked open.
+    const g = c.createLinearGradient(0, h - 60, 0, h);
+    g.addColorStop(0, 'rgba(60,45,30,0)');
+    g.addColorStop(1, 'rgba(60,45,30,0.35)');
+    c.fillStyle = g;
+    c.fillRect(0, h - 60, w, 60);
+    grain(c, w, h, r, 8, 10, 6);
+  }, { repeat: false });
+
+  // Wrought-iron house gate (pagar besi): frame, rails, upright bars with
+  // spear tips, a band of scrolls, a plate across the bottom for privacy,
+  // rust where paint has worn. Transparent between the bars.
+  const gate = make(512, 256, 43, (c, w, h, r) => {
+    c.clearRect(0, 0, w, h);
+    const iron = (x: number, y: number, ww: number, hh: number) => {
+      c.fillStyle = '#b4b6b8';
+      c.fillRect(x, y, ww, hh);
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      if (ww < hh) c.fillRect(x, y, Math.max(1, ww * 0.35), hh);
+      else c.fillRect(x, y, ww, Math.max(1, hh * 0.35));
+    };
+    const plateTop = h * 0.62;
+    // Bottom plate.
+    c.fillStyle = '#a9abad';
+    c.fillRect(6, plateTop, w - 12, h - plateTop - 6);
+    for (let x = 6; x < w - 6; x += 32) {
+      c.fillStyle = 'rgba(0,0,0,0.12)';
+      c.fillRect(x, plateTop, 2, h - plateTop - 6);
+    }
+    // Upright bars with spear tips above the top rail.
+    for (let x = 14; x < w - 10; x += 16) {
+      iron(x, 18, 5, plateTop - 18);
+      c.fillStyle = '#b4b6b8';
+      c.beginPath();
+      c.moveTo(x - 3, 20);
+      c.lineTo(x + 2.5, 4);
+      c.lineTo(x + 8, 20);
+      c.fill();
+    }
+    // Scroll band between two rails.
+    c.strokeStyle = '#b4b6b8';
+    c.lineWidth = 3.5;
+    for (let x = 22; x < w - 20; x += 32) {
+      c.beginPath();
+      c.arc(x + 8, 62, 9, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // Frame and rails.
+    iron(0, 0, 8, h);
+    iron(w - 8, 0, 8, h);
+    iron(0, h - 8, w, 8);
+    iron(0, 20, w, 7);
+    iron(0, 48, w, 5);
+    iron(0, 76, w, 5);
+    iron(0, plateTop - 4, w, 8);
+    // Rust: worn spots and streaks running down from the rails.
+    const img = c.getImageData(0, 0, w, h);
+    for (let i = 0; i < 520; i++) {
+      const x = Math.floor(r() * w);
+      const y0 = Math.floor(r() * h);
+      const len = r() < 0.3 ? 4 + r() * 22 : 1 + r() * 3;
+      for (let y = y0; y < Math.min(h, y0 + len); y++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const k = (y * w + Math.min(w - 1, x + dx)) * 4;
+          if (img.data[k + 3] < 10) continue;
+          const t = 0.35 + r() * 0.4;
+          img.data[k] = img.data[k] * (1 - t) + 150 * t;
+          img.data[k + 1] = img.data[k + 1] * (1 - t) + 78 * t;
+          img.data[k + 2] = img.data[k + 2] * (1 - t) + 40 * t;
+        }
+      }
+    }
+    c.putImageData(img, 0, 0);
+  }, { repeat: false });
+
+  // Closed rolling shutter (rolling door) of a shop-house: thin slats, a
+  // pull handle and two padlocks at the foot, rust and dirt splashed up from
+  // the street, faded flyers.
+  const shutter = make(256, 512, 47, (c, w, h, r) => {
+    for (let y = 0; y < h; y += 10) {
+      const g = c.createLinearGradient(0, y, 0, y + 10);
+      g.addColorStop(0, '#8a8a8a');
+      g.addColorStop(0.3, '#f0f0f0');
+      g.addColorStop(0.75, '#c8c8c8');
+      g.addColorStop(1, '#6e6e6e');
+      c.fillStyle = g;
+      c.fillRect(0, y, w, 10);
+    }
+    // Bottom rail with handle and padlocks.
+    c.fillStyle = '#7a7c7e';
+    c.fillRect(0, h - 22, w, 22);
+    c.fillStyle = '#4a4c4e';
+    c.fillRect(w / 2 - 26, h - 44, 52, 8);
+    for (const x of [26, w - 40]) {
+      c.fillStyle = '#c9a23a';
+      c.fillRect(x, h - 30, 14, 16);
+      c.strokeStyle = '#8f8f8f';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(x + 7, h - 30, 5, Math.PI, 0);
+      c.stroke();
+    }
+    // Faded flyers stuck on and torn.
+    for (let i = 0; i < 3; i++) {
+      const fx = 20 + r() * (w - 90), fy = 120 + r() * 220;
+      c.fillStyle = ['rgba(240,235,200,0.55)', 'rgba(200,225,240,0.5)', 'rgba(245,210,200,0.5)'][i];
+      c.fillRect(fx, fy, 48 + r() * 20, 34 + r() * 20);
+      c.fillStyle = 'rgba(60,60,60,0.35)';
+      for (let k = 0; k < 4; k++) c.fillRect(fx + 5, fy + 6 + k * 7, 30 + r() * 15, 2);
+    }
+    // Dirt splashed up from the street, rust streaks from the slat joints.
+    const g = c.createLinearGradient(0, h - 140, 0, h);
+    g.addColorStop(0, 'rgba(70,55,40,0)');
+    g.addColorStop(1, 'rgba(70,55,40,0.45)');
+    c.fillStyle = g;
+    c.fillRect(0, h - 140, w, 140);
+    for (let i = 0; i < 40; i++) {
+      c.fillStyle = `rgba(140,72,36,${0.12 + r() * 0.2})`;
+      c.fillRect(r() * w, r() * h, 1.5, 6 + r() * 30);
+    }
+    grain(c, w, h, r, 8, 12, 6);
+  }, { repeat: false });
+
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv, door, gate, shutter };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 
