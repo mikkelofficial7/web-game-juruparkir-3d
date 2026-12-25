@@ -363,7 +363,8 @@ export function addSeats(col: CollisionWorld, key: string, x: number, z: number,
   // Local (lx, lz) to world: three.js turns +z towards (sin yaw, cos yaw).
   const at = (lx: number, lz: number) => [x + lx * c + lz * s, z - lx * s + lz * c] as const;
   if (key === 'bench') {
-    for (const lx of [-0.42, 0.42]) {
+    // A 1.6 m bench seats three: someone can always sit down beside another.
+    for (const lx of [-0.52, 0, 0.52]) {
       const [sx, sz] = at(lx * scale, 0.04 * scale);
       col.addSeat(sx, sz, 0.46 * scale + lift, yaw);
     }

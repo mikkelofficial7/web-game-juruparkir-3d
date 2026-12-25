@@ -460,6 +460,8 @@ export class GameApp {
   // --- Interaction and events -------------------------------------------
 
   private static readonly TREES = ['treeRound', 'treeTall', 'palm', 'banana'];
+  /** Every kind of pole: power and phone poles, street lamps, traffic lights, sign posts. */
+  private static readonly POLES = ['pole', 'lamp', 'signal', 'signNoPark', 'signParking'];
 
   /** The nearest thing to do with P: a free seat, a bin to kick, a tree or wall to lean on. */
   private findChore(): typeof this.chore {
@@ -473,6 +475,8 @@ export class GameApp {
     if (bin) return { kind: 'kick', spot: bin, label: 'Tendang tong sampah' };
     const tree = col.postNear(x, z, 0.9, GameApp.TREES);
     if (tree) return { kind: 'lean', spot: tree, label: 'Bersandar di pohon' };
+    const pole = col.postNear(x, z, 0.9, GameApp.POLES);
+    if (pole) return { kind: 'lean', spot: pole, label: 'Bersandar di tiang' };
     const wall = col.wallNear(x, z, 0.9);
     if (wall) return { kind: 'lean', spot: wall, label: 'Bersandar di tembok' };
     return null;

@@ -62,8 +62,8 @@ export interface Region {
   walkways: P2[][];
   stalls: Stall[];
   closedStalls: Stall[];
-  /** Food carts set out by a street, and the dine-in tables beside some. */
-  streetCarts: P2[];
+  /** Food carts set out by a street (open or showing TUTUP), and the dine-in tables beside some open ones. */
+  streetCarts: Array<P2 & { open: boolean }>;
   tables: P2[];
   routes: TrafficRoute[];
   ready: boolean;
@@ -259,9 +259,10 @@ export class World {
       });
       // Food stalls: some are open with their seller, the rest closed for now.
       for (const c of props.placements('cart')) {
-        const near = (p: P2) => Math.hypot(p.x - c.x, p.z - c.z) < 0.05;
-        const s: Stall = { ...c, street: r.streetCarts.some(near), table: r.tables.find((t) => Math.hypot(t.x - c.x, t.z - c.z) < 3.6) };
-        if (Math.random() < WORLD.openStalls) r.stalls.push(s);
+        const kerb = r.streetCarts.find((p) => Math.hypot(p.x - c.x, p.z - c.z) < 0.05);
+        const s: Stall = { ...c, street: !!kerb, table: kerb?.open ? r.tables.find((t) => Math.hypot(t.x - c.x, t.z - c.z) < 3.6) : undefined };
+        // Street stalls were opened or closed when laid out (tables go only by open ones); the lot's own stall is always open.
+        if (kerb ? kerb.open : true) r.stalls.push(s);
         else {
           props.add('tutup', s.x, s.z, { yaw: s.yaw });
           r.closedStalls.push(s);
@@ -452,9 +453,11 @@ export class World {
               const cx = k.x + k.nx * 2.4;
               const cz = k.z + k.nz * 2.4;
               put('cart', cx, cz, 0.9, { yaw });
-              reg.streetCarts.push({ x: cx, z: cz });
-              // Many warung tenda set a table and plastic stools out beside the cart.
-              if (rnd() < 0.6) {
+              const open = rnd() < WORLD.openStalls;
+              reg.streetCarts.push({ x: cx, z: cz, open });
+              // Many open warung tenda set a table and plastic stools out beside the cart;
+              // a closed one (TUTUP) has them packed away.
+              if (open && rnd() < 0.6) {
                 const side = rnd() < 0.5 ? 1 : -1;
                 const tx = cx - k.nz * 2.3 * side + k.nx * 0.2;
                 const tz = cz + k.nx * 2.3 * side + k.nz * 0.2;

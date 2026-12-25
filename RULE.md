@@ -108,7 +108,7 @@ Rules:
 | **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, other parking areas), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
 | E (hold) | Guide a driver into the bay |
 | Q | Choose another bay |
-| **P** | Non-parking action: **buy food**, sit down / stand up, lean on a tree or wall / stop, kick a rubbish bin |
+| **P** | Non-parking action: **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin |
 | Esc | Pause (the "Jeda" screen) |
 
 Rules:
@@ -282,7 +282,8 @@ otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
 ### Food stalls
 - 60% of street stalls are open with a seller; the rest show a **TUTUP**
   board.
-- 60% of street stalls have a dine-in table with 2–4 plastic stools.
+- 60% of **open** street stalls have a dine-in table with 2–4 plastic stools;
+  a closed (TUTUP) stall never shows one.
 
 ### Cars at food stalls
 - A passing car or motorbike with the stall on its kerb side stops there with
