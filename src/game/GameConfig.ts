@@ -100,6 +100,17 @@ export const VEHICLE_DEFS: Record<string, VehicleDef> = {
 };
 
 export const CONFIG = {
+  /**
+   * Money targets per shift length (minutes), in order: the next one is set
+   * only once the one before is reached. The sixth is the fifth + Rp 30.000.
+   * No timer: no targets.
+   */
+  targets: {
+    5: [25000, 30000, 35000, 40000, 50000, 80000],
+    10: [30000, 35000, 40000, 50000, 60000, 90000],
+    15: [35000, 40000, 45000, 55000, 65000, 95000],
+    30: [45000, 55000, 65000, 75000, 85000, 115000],
+  } as Record<number, number[]>,
   session: {
     durationSeconds: 300,
     revenueTarget: 60000,

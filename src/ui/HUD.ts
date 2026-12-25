@@ -42,6 +42,7 @@ export class HUD {
 
   private goalFill = this.$('goal-fill');
   private goalText = this.$('hud-goal');
+  private goalStep = this.$('hud-goal-step');
   private incoming = this.$('hud-incoming');
 
   private repVal = this.$('rep-val');
@@ -152,7 +153,10 @@ export class HUD {
     // No timer, no target: the bar goes and the label says so.
     this.set(this.goalText, 'goal', s.target > 0 ? formatRupiah(s.target) : 'tidak ada');
     this.goalFill.parentElement!.hidden = !(s.target > 0);
-    const goal = s.target > 0 ? Math.min(100, Math.round((s.revenue / s.target) * 100)) : 0;
+    // Which target of the ladder is being worked on ("2/5"); all done shows a tick.
+    const done = s.targetCount > 0 && s.targetStage >= s.targetCount;
+    this.set(this.goalStep, 'step', s.targetCount ? (done ? `✓ ${s.targetCount}/${s.targetCount}` : `${s.targetStage + 1}/${s.targetCount}`) : '');
+    const goal = s.target > 0 ? (done ? 100 : Math.min(100, Math.round((s.revenue / s.target) * 100))) : 0;
     if (this.last.goalPct !== goal) {
       this.goalFill.style.width = goal + '%';
       this.last.goalPct = goal;

@@ -263,7 +263,7 @@ board, jars of crackers) and stacked drink crates. Both are solid. Within
 | Setting | Value |
 |---|---|
 | Shift length | chosen: 5 / 10 / 15 / 30 min or no timer (clock 08:00–17:00, "Senin"; without a timer the day passes as over 30 min) |
-| Revenue target | Rp 60.000 per 5 minutes of shift (10 min Rp 120.000, 30 min Rp 360.000); **no timer: no target** (HUD "Target tidak ada", no bonus; the money never decides the result) |
+| Revenue targets | A ladder of 6 per shift length (below); **no timer: no target** (HUD "Target tidak ada", no bonus; the money never decides the result) |
 | Bonus for reaching it | 20% of the target |
 | Starting reputation | 50 (range 0–100) |
 
@@ -273,8 +273,21 @@ sent away −1, left unpaid −4, angry exit −6.
 Risk (0–100): angry exit +26, unpaid +10, misparked +4, falls 0.25 per second
 on duty. **At 100 the lot is raided** and the shift ends.
 
-Rating at the end: target reached → 3 stars with no incidents, else 2;
-otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
+Targets come one at a time: the next is set only when the one before is
+reached (HUD "Target 2/6 Rp 30.000", a fanfare and a note at each). The sixth
+is always the fifth + Rp 30.000 (`CONFIG.targets`):
+
+| Shift | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| 5 min | 25.000 | 30.000 | 35.000 | 40.000 | 50.000 | 80.000 |
+| 10 min | 30.000 | 35.000 | 40.000 | 50.000 | 60.000 | 90.000 |
+| 15 min | 35.000 | 40.000 | 45.000 | 55.000 | 65.000 | 95.000 |
+| 30 min | 45.000 | 55.000 | 65.000 | 75.000 | 85.000 | 115.000 |
+
+Bonus at the end: 20% of the highest target reached. Rating: 3 stars with 5
+or more targets, 2 with 2–4, else 1; a raid always gives 1. Titles: "Semua
+target tercapai!", "N dari 6 target tercapai", or "Jamnya habis" with none.
+The menu backdrop and the play sky both follow the device clock.
 Without a timer ("Jaga selesai"): 3 stars with no incidents, 2 with up to 2,
 else 1; a raid gives 1.
 

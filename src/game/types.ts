@@ -49,6 +49,9 @@ export interface TypeCapacity {
 export interface SessionState {
   revenue: number;
   target: number;
+  /** Targets reached so far, and how many there are (0 = none, no timer). */
+  targetStage: number;
+  targetCount: number;
   completedTransactions: number;
   cars: TypeCapacity;
   motorcycles: TypeCapacity;

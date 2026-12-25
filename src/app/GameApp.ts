@@ -330,6 +330,7 @@ export class GameApp {
     this.target = null;
     this.time.setMinutes(SaveManager.loadCharacter().minutes);
     this.time.reset();
+    this.targetStage = 0;
     this.economy.reset();
     this.session.reset();
     this.remarks = [];
@@ -349,10 +350,29 @@ export class GameApp {
     this.syncHud();
   }
 
-  /** Money to collect: the 5-minute target, scaled to the chosen shift length. No timer, no target (0). */
+  /** Targets reached this shift; the next one only counts once this many are done. */
+  private targetStage = 0;
+
+  /** The target ladder for the chosen shift length (empty without a timer). */
+  private get targets(): number[] {
+    return this.time.timed ? CONFIG.targets[this.time.duration / 60] ?? [] : [];
+  }
+
+  /** The target being worked towards now (the last one once all are reached). No timer, no target (0). */
   private get shiftTarget(): number {
-    if (!this.time.timed) return 0;
-    return Math.round((CONFIG.session.revenueTarget * this.time.duration) / 60 / 5);
+    const t = this.targets;
+    return t.length ? t[Math.min(this.targetStage, t.length - 1)] : 0;
+  }
+
+  /** Move to the next target once the current one is reached, one at a time. */
+  private checkTargets(): void {
+    const t = this.targets;
+    if (this.targetStage >= t.length || this.economy.revenue < t[this.targetStage]) return;
+    this.targetStage++;
+    this.audio.fanfare(true);
+    this.hud.notify(this.targetStage < t.length
+      ? `Target ${this.targetStage} tercapai! Target berikutnya ${formatRupiah(t[this.targetStage])}.`
+      : `Semua ${t.length} target tercapai!`, 'good');
   }
 
   /** Back into the shift that was on before the page was reloaded. */
@@ -361,6 +381,8 @@ export class GameApp {
     this.time.restore(live.timeRemaining, live.elapsed);
     this.elapsed = live.elapsed;
     this.economy.revenue = live.revenue;
+    // Targets already passed before the refresh stay passed.
+    while (this.targetStage < this.targets.length && live.revenue >= this.targets[this.targetStage]) this.targetStage++;
     this.economy.transactions = live.transactions ?? [];
     this.reputation = clamp(live.reputation, 0, 100);
     this.risk = live.risk;
@@ -434,14 +456,18 @@ export class GameApp {
     this.hud.setVisible(false);
     this.hud.hidePrompt();
 
+    this.checkTargets();
+    const targets = this.targets;
     const target = this.shiftTarget;
+    const stage = this.targetStage;
     // Without a timer there is no target: the money collected never decides the result.
-    const open = target <= 0;
-    const reached = !open && this.economy.revenue >= target && !this.raided;
-    const bonus = reached ? Math.round(target * CONFIG.economy.targetBonusRatio) : 0;
+    const open = targets.length === 0;
+    const reached = !open && stage > 0 && !this.raided;
+    // The bonus goes with the highest target reached.
+    const bonus = reached ? Math.round(targets[stage - 1] * CONFIG.economy.targetBonusRatio) : 0;
     let rating = open
       ? (this.incidents === 0 ? 3 : this.incidents <= 2 ? 2 : 1)
-      : reached ? (this.incidents === 0 ? 3 : 2) : this.economy.revenue >= target * 0.6 ? 2 : 1;
+      : stage >= 5 ? 3 : stage >= 2 ? 2 : 1;
     if (this.raided) rating = 1;
     this.economy.revenue += bonus;
     this.audio.fanfare(open ? !this.raided : reached);
@@ -455,7 +481,7 @@ export class GameApp {
       reputation: this.reputation,
     });
     this.ui.showSummary({
-      title: this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : reached ? 'Target tercapai!' : 'Jamnya habis',
+      title: this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : stage >= targets.length ? 'Semua target tercapai!' : reached ? `${stage} dari ${targets.length} target tercapai` : 'Jamnya habis',
       rating,
       revenue: this.economy.revenue,
       transactions: this.economy.completedTransactions,
@@ -464,6 +490,8 @@ export class GameApp {
       incidents: this.incidents,
       reputation: this.reputation,
       target,
+      targetStage: stage,
+      targetCount: targets.length,
       bonus,
     });
   }
@@ -676,6 +704,9 @@ export class GameApp {
       this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;
       s.update(dt, { x: 0, z: -200 }, { x: 0, z: 0 }, false, null);
       this.cam.showcase(this.menuTime);
+      // The menu backdrop follows the device clock too: dusk at sore, dark at malam.
+      this.scene.setDayPart(dayPart(new Date().getHours()).key);
+      this.scene.setTime(this.time.clockMinutes);
       this.scene.follow(0, 0);
       this.player.human.group.visible = false;
     }
@@ -689,6 +720,7 @@ export class GameApp {
     this.elapsed += dt;
     // The shift clock only runs while someone minds the lot.
     if (this.onDuty) this.time.update(dt);
+    this.checkTargets();
     this.liveTimer -= dt;
     if (this.liveTimer <= 0) {
       this.liveTimer = 2;
@@ -805,6 +837,8 @@ export class GameApp {
     this.hud.update({
       revenue: this.economy.revenue,
       target: this.shiftTarget,
+      targetStage: this.targetStage,
+      targetCount: this.targets.length,
       completedTransactions: this.economy.completedTransactions,
       cars: s.parking.capacity('car'),
       motorcycles: s.parking.capacity('motorcycle'),
