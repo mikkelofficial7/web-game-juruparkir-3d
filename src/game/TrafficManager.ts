@@ -96,7 +96,10 @@ export class TrafficVehicle extends Mover {
 
 export class TrafficManager {
   vehicles: TrafficVehicle[] = [];
+  /** Where the player is; new cars only start on routes near it. */
+  focus: { x: number; z: number } | null = null;
   private timer = 0;
+  private reach = new Map<TrafficRoute, { x: number; z: number }[]>();
 
   constructor(
     private routes: TrafficRoute[],
@@ -110,10 +113,36 @@ export class TrafficManager {
     for (let i = 0; i < CONFIG.traffic.vehicles * 3 && this.vehicles.length < CONFIG.traffic.vehicles; i++) this.spawn(this.rnd());
   }
 
+  /** Routes of a map tile that just loaded. */
+  addRoutes(routes: TrafficRoute[]): void {
+    this.routes.push(...routes);
+  }
+
+  /** A map tile went away: its routes and the cars on them. */
+  removeRoutes(routes: TrafficRoute[]): void {
+    const gone = new Set(routes);
+    this.routes = this.routes.filter((r) => !gone.has(r));
+    this.vehicles = this.vehicles.filter((v) => !gone.has(v.route));
+    for (const r of routes) this.reach.delete(r);
+  }
+
+  /** A few points along a route, to tell how close it comes to the player. */
+  private samples(r: TrafficRoute): { x: number; z: number }[] {
+    let s = this.reach.get(r);
+    if (!s) {
+      s = [];
+      for (let d = 0; d < r.track.length; d += 20) s.push(r.track.at(d));
+      this.reach.set(r, s);
+    }
+    return s;
+  }
+
   private spawn(at: number): void {
-    if (!this.routes.length) return;
-    let r = this.rnd() * this.routes.reduce((s, x) => s + x.weight, 0);
-    const route = this.routes.find((x) => (r -= x.weight) <= 0) ?? this.routes[0];
+    const f = this.focus;
+    const pool = f ? this.routes.filter((r) => this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes;
+    if (!pool.length) return;
+    let r = this.rnd() * pool.reduce((s, x) => s + x.weight, 0);
+    const route = pool.find((x) => (r -= x.weight) <= 0) ?? pool[0];
     const key = pickVehicleKey(() => true, this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
     v.s = at * route.track.length * 0.85;
@@ -130,6 +159,9 @@ export class TrafficManager {
       if (this.vehicles.length < CONFIG.traffic.vehicles) this.spawn(0);
     }
     for (const v of this.vehicles) v.update(dt, this.world);
-    if (this.vehicles.some((v) => v.done || v.blockedFor > 40)) this.vehicles = this.vehicles.filter((v) => !v.done && v.blockedFor <= 40);
+    // Cars far from the player are let go, so new ones come where it is.
+    const f = this.focus;
+    const lost = (v: TrafficVehicle) => !!f && Math.hypot(v.axle.x - f.x, v.axle.z - f.z) > 340;
+    if (this.vehicles.some((v) => v.done || v.blockedFor > 40 || lost(v))) this.vehicles = this.vehicles.filter((v) => !v.done && v.blockedFor <= 40 && !lost(v));
   }
 }

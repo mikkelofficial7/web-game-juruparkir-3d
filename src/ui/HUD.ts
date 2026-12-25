@@ -20,6 +20,7 @@ export class HUD {
   private hud = this.$('hud');
   private clock = this.$('hud-clock');
   private day = this.$('hud-day');
+  private name = this.$('hud-name');
   private objective = this.$('hud-objective');
   private revenue = this.$('hud-revenue');
   private tx = this.$('hud-tx');
@@ -37,6 +38,7 @@ export class HUD {
   private promptLabel = this.$('prompt-label');
   private promptCycle = this.$('prompt-cycle');
   private calloutEl = this.$('callout');
+  private mapNoteEl = this.$('map-note');
   private v = new THREE.Vector3();
   private notifs = this.$('notifications');
 
@@ -90,6 +92,10 @@ export class HUD {
 
   setObjective(text: string): void {
     this.objective.textContent = text;
+  }
+
+  setName(name: string): void {
+    this.set(this.name, 'name', name);
   }
 
   private set(el: HTMLElement, key: string, text: string): void {
@@ -160,6 +166,12 @@ export class HUD {
   }
 
   /** What the attendant is shouting, shown above their head. */
+  /** A line at the top while more of the map is loading. */
+  mapNote(text: string): void {
+    if (this.mapNoteEl.textContent !== text) this.mapNoteEl.textContent = text;
+    this.mapNoteEl.classList.toggle('hidden', !text);
+  }
+
   callout(text: string): void {
     this.calloutEl.textContent = text;
     this.calloutEl.classList.remove('hidden');

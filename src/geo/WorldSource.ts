@@ -12,6 +12,7 @@ import { kerbOffset, lanePolyline, RoadGraph, type DirectedEdge } from './RoadGr
 import { findSite, moveToSite, type SiteSize } from './SiteFinder';
 import { dist, polylineLength, seededRandom } from './geometry2d';
 import type { GeoLocation, MapData, OsmExtract, Road } from './types';
+import { WorldFrame } from './Tiles';
 
 export interface WorldData {
   location: GeoLocation;
@@ -19,12 +20,37 @@ export interface WorldData {
   lot: LotLayout;
   routes: TrafficRoute[];
   road: Road; // the street in front of the lot
+  /** Between the lot frame and the map projection, for loading more map. */
+  frame: WorldFrame;
+}
+
+/** A drivable lane along a chain of streets, or null when too short. */
+export function trafficRoute(c: DirectedEdge[], weight: number): TrafficRoute | null {
+  const line = lanePolyline(c);
+  if (polylineLength(line) < 70) return null;
+  const cls = c[0].edge.road.cls;
+  return { track: PathTrack.fromPolyline(line, 0.5), weight, speed: cls === 'primary' ? 10 : cls === 'secondary' ? 8.5 : cls === 'tertiary' ? 7.5 : 5.5 };
+}
+
+/** Some through routes on the wider streets of a stretch of map. */
+export function streetRoutes(map: MapData, count: number, rnd: () => number, skip = new Set<unknown>(), near?: (p: { x: number; z: number }) => boolean): TrafficRoute[] {
+  const graph = new RoadGraph(map.roads);
+  const out: TrafficRoute[] = [];
+  const pool = graph.edges.filter((e) => !skip.has(e) && e.road.drivable && e.len > 25 && e.road.width >= 5.4 && (!near || e.pts.some(near)));
+  for (let i = 0; i < count && pool.length; i++) {
+    const edge = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
+    const c = graph.through({ edge, forward: edge.road.oneway !== -1 }, 90, 120);
+    const r = trafficRoute(c, edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7);
+    if (r) out.push(r);
+  }
+  return out;
 }
 
 export class NoSiteError extends Error {}
 
 export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes: SiteSize[]): WorldData {
-  const raw = parseOsm(extract, new Projection(location.lat, location.lon));
+  const proj = new Projection(location.lat, location.lon);
+  const raw = parseOsm(extract, proj);
   if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
   const site = findSite(raw, sizes, location.street);
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
@@ -54,10 +80,8 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
 
   const routes: TrafficRoute[] = [];
   const addRoute = (c: DirectedEdge[], weight: number) => {
-    const line = lanePolyline(c);
-    if (polylineLength(line) < 70) return;
-    const cls = c[0].edge.road.cls;
-    routes.push({ track: PathTrack.fromPolyline(line, 0.5), weight, speed: cls === 'primary' ? 10 : cls === 'secondary' ? 8.5 : cls === 'tertiary' ? 7.5 : 5.5 });
+    const r = trafficRoute(c, weight);
+    if (r) routes.push(r);
   };
   addRoute(chain, 4);
   if (!front.edge.road.oneway) addRoute(graph.through({ edge: front.edge, forward: !front.forward }, 150, 130), 5);
@@ -71,7 +95,7 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
     const w = edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7;
     addRoute(c, w);
   }
-  return { location, map, lot, routes, road: front.edge.road };
+  return { location, map, lot, routes, road: front.edge.road, frame: new WorldFrame(proj, site.frame) };
 }
 
 export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onStatus?: (s: string) => void): Promise<WorldData> {

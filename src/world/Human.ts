@@ -18,7 +18,8 @@ export interface HumanLook {
   skirt?: boolean;
   shorts?: boolean;
   towel?: number; // small towel over the shoulder, as street vendors wear
-  vest?: boolean;
+  vest?: number;
+  reflective?: boolean;
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
   scale: number;
@@ -76,7 +77,7 @@ export function vendorLook(rnd: () => number, female = false): HumanLook {
 }
 
 export const ATTENDANT: HumanLook = {
-  skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: true, scale: 1.02,
+  skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: 0xf26a16, scale: 1.02,
 };
 
 const HIP = 0.9;
@@ -163,8 +164,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   const top = rgb(l.top);
   const pants = rgb(l.bottom);
   const shoes = rgb(l.shoes);
-  const orange = rgb(0xf26a16);
-  const silver = rgb(0xdfe4e6);
+  const vest = rgb(l.vest ?? 0xf26a16);
+  const silver = rgb(l.reflective ? 0xf7ffbe : 0xdfe4e6);
 
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
@@ -174,10 +175,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.vest) {
     const v = on('torso');
     body(v, [
-      [0.985, 0.176, 0.131, 0, orange], [1.075, 0.171, 0.128, 0.004, orange], [1.076, 0.173, 0.13, 0.004, silver], [1.125, 0.176, 0.131, 0.005, silver], [1.126, 0.174, 0.129, 0.005, orange],
-      [1.22, 0.189, 0.136, 0.008, orange], [1.33, 0.196, 0.131, 0.004, orange], [1.388, 0.193, 0.118, 0, orange], [1.428, 0.158, 0.101, -0.004, orange], [1.456, 0.1, 0.08, -0.006, orange],
-    ], orange);
-    for (const x of [-0.1, 0.1]) v.box(x, 1.26, 0.137, 0.035, 0.27, 0.012, silver);
+      [0.985, 0.176, 0.131, 0, vest], [1.075, 0.171, 0.128, 0.004, vest], [1.076, 0.173, 0.13, 0.004, silver], [1.125, 0.176, 0.131, 0.005, silver], [1.126, 0.174, 0.129, 0.005, vest],
+      [1.22, 0.189, 0.136, 0.008, vest], [1.33, 0.196, 0.131, 0.004, vest], [1.388, 0.193, 0.118, 0, vest], [1.428, 0.158, 0.101, -0.004, vest], [1.456, 0.1, 0.08, -0.006, vest],
+    ], vest);
+    const sw = l.reflective ? 0.055 : 0.035;
+    for (const x of [-0.1, 0.1]) v.box(x, 1.26, 0.137, sw, 0.27, 0.012, silver);
     v.box(0, 1.2, 0.137, 0.012, 0.4, 0.012, rgb(0x2b2b2b));
     // Whistle on a cord.
     v.box(0.03, 1.2, 0.152, 0.03, 0.045, 0.02, rgb(0xd9b13a));
@@ -379,6 +381,10 @@ export class Human {
 
   get chest(): THREE.Object3D {
     return this.bones.chest;
+  }
+
+  get rightHand(): THREE.Object3D {
+    return this.bones.foreR;
   }
 
   dispose(): void {

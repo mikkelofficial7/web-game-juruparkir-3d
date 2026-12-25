@@ -27,6 +27,7 @@
 .clock-time { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .clock-time.danger { color: #ff7d6e; animation: pulse 1s infinite; }
 .clock-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.clock-name { font-size: 12px; font-weight: 700; color: var(--accent); margin-top: 2px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-text { font-size: 13px; line-height: 1.4; color: #d7dde8; }
 
 .money-card { min-width: 230px; }
@@ -95,6 +96,18 @@
   white-space: nowrap;
 }
 #bubbles { position: absolute; inset: 0; overflow: hidden; }
+#map-note {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(17, 20, 24, 0.72);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
 .bubble {
   position: absolute;
   left: 0;

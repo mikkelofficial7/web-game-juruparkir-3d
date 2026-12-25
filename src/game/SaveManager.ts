@@ -3,11 +3,32 @@
 
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
-import type { Settings } from './types';
+import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
+import type { ParkingTransaction, Settings } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
 const SUMMARY_KEY = 'pas.summary.v1';
 const LOCATION_KEY = 'pas.location.v2';
+const CHARACTER_KEY = 'pas.character.v1';
+const LIVE_KEY = 'pas.live.v1';
+
+/**
+ * A shift in progress, kept for this browser tab only (sessionStorage), so a
+ * page refresh goes straight back into play instead of the main menu.
+ */
+export interface LiveShift {
+  location: string;
+  x: number;
+  z: number;
+  heading: number;
+  timeRemaining: number;
+  elapsed: number;
+  revenue: number;
+  transactions: ParkingTransaction[];
+  reputation: number;
+  risk: number;
+  incidents: number;
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   volume: 80,
@@ -74,6 +95,49 @@ export const SaveManager = {
   saveLocation(l: GeoLocation): void {
     try {
       localStorage.setItem(LOCATION_KEY, l.id);
+    } catch {
+      /* ignore */
+    }
+  },
+
+  loadLive(): LiveShift | null {
+    try {
+      const raw = sessionStorage.getItem(LIVE_KEY);
+      const s = raw ? (JSON.parse(raw) as LiveShift) : null;
+      return s && LOCATIONS.some((l) => l.id === s.location) && [s.x, s.z, s.timeRemaining].every(Number.isFinite) ? s : null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveLive(s: LiveShift): void {
+    try {
+      sessionStorage.setItem(LIVE_KEY, JSON.stringify(s));
+    } catch {
+      /* ignore */
+    }
+  },
+
+  clearLive(): void {
+    try {
+      sessionStorage.removeItem(LIVE_KEY);
+    } catch {
+      /* ignore */
+    }
+  },
+
+  loadCharacter(): CharacterData {
+    try {
+      const raw = localStorage.getItem(CHARACTER_KEY);
+      return cleanCharacter(raw ? JSON.parse(raw) : DEFAULT_CHARACTER);
+    } catch {
+      return { ...DEFAULT_CHARACTER };
+    }
+  },
+
+  saveCharacter(c: CharacterData): void {
+    try {
+      localStorage.setItem(CHARACTER_KEY, JSON.stringify(cleanCharacter(c)));
     } catch {
       /* ignore */
     }

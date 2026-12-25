@@ -63,6 +63,8 @@ interface Walker extends Person {
   stuck: number;
   crossing: P2 | null;
   pause: number;
+  /** Seconds spent far from the attendant. */
+  away: number;
 }
 
 export interface Customer {
@@ -82,6 +84,8 @@ export class PedestrianManager {
   onShout: ((p: Person) => void) | null = null;
   private ways: P2[][];
   private cartWays: P2[][];
+  /** Which raw walkway each usable stretch came from. */
+  private source = new Map<P2[], P2[]>();
   private serial = 0;
 
   constructor(
@@ -91,12 +95,35 @@ export class PedestrianManager {
     private world: DynamicWorld,
     private rnd: () => number = Math.random,
   ) {
-    const R = CONFIG.traffic.pedestrianRange;
-    this.ways = walkways
-      .map((w) => this.clearRun(w))
-      .filter((w) => w.length > 1 && polylineLength(w) > 9 && w.some((p) => Math.hypot(p.x, p.z) < R));
-    // A cart needs room on both sides.
-    this.cartWays = walkways.map((w) => this.clearRun(this.dense(w), 0.5)).filter((w) => w.length > 1 && polylineLength(w) > 18 && w.some((p) => Math.hypot(p.x, p.z) < R));
+    this.ways = [];
+    this.cartWays = [];
+    this.addWays(walkways);
+  }
+
+  /** Pavements of map that just loaded; checked against what is solid there. */
+  addWays(walkways: P2[][]): void {
+    for (const raw of walkways) {
+      const w = this.clearRun(raw);
+      if (w.length > 1 && polylineLength(w) > 9) this.ways.push(w);
+      // A cart needs room on both sides.
+      const c = this.clearRun(this.dense(raw), 0.5);
+      if (c.length > 1 && polylineLength(c) > 18) this.cartWays.push(c);
+      this.source.set(w, raw);
+      this.source.set(c, raw);
+    }
+  }
+
+  /** Map that went away: its pavements stop being used. */
+  dropWays(walkways: P2[][]): void {
+    const gone = new Set(walkways);
+    const keep = (w: P2[]) => !gone.has(this.source.get(w)!);
+    this.ways = this.ways.filter(keep);
+    this.cartWays = this.cartWays.filter(keep);
+    for (const w of this.walkers) {
+      if (keep(w.way)) continue;
+      if (w.vendor) w.vendor.away = 1e9;
+      else w.away = 1e9;
+    }
   }
 
   get vendors(): Walker[] {
@@ -154,7 +181,7 @@ export class PedestrianManager {
 
   private place(way: P2[], leg: number): Walker {
     const pace = 1 + this.rnd() * 0.55;
-    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0 });
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0, away: 0 });
     const a = way[leg - 1];
     const b = way[leg];
     const t = this.rnd();
@@ -185,13 +212,8 @@ export class PedestrianManager {
     const used = new Set(this.vendors.map((v) => v.vendor!.type.id));
     const free = VENDOR_TYPES.filter((t) => !used.has(t.id));
     const type = free.length ? free[Math.floor(this.rnd() * free.length)] : w.vendor!.type;
-    const spots: Array<{ way: P2[]; leg: number }> = [];
-    for (const way of this.cartWays) for (let i = 1; i < way.length; i++) {
-      const d = Math.hypot(way[i].x - player.x, way[i].z - player.z);
-      if (d > 45 && d < 85) spots.push({ way, leg: i });
-    }
-    if (!spots.length) return;
-    const s = spots[Math.floor(this.rnd() * spots.length)];
+    const s = this.spotNear(this.cartWays, player, 45, 85);
+    if (!s) return;
     Object.assign(w, this.place(s.way, s.leg), { vendor: null });
     this.makeVendor(w, type);
   }
@@ -204,7 +226,32 @@ export class PedestrianManager {
     for (const w of this.walkers) {
       this.walk(w, dt, player);
       if (w.vendor) this.vend(w, dt, player);
+      else this.roam(w, dt, player);
     }
+  }
+
+  /** Walkers long out of sight come back near the player, wherever it went. */
+  private roam(w: Walker, dt: number, player: P2): void {
+    const far = Math.hypot(w.x - player.x, w.z - player.z) > CONFIG.traffic.pedestrianRange + 20;
+    w.away = far ? w.away + dt : 0;
+    if (w.away < 6) return;
+    const s = this.spotNear(this.ways, player, 40, 85);
+    if (!s) return;
+    const jogger = w.jogger;
+    Object.assign(w, this.place(s.way, s.leg), { away: 0 });
+    w.jogger = jogger;
+    if (jogger) w.pace = w.pace0 = 2.7 + this.rnd() * 0.8;
+  }
+
+  /** A random leg of some way between `lo` and `hi` metres from a point. */
+  private spotNear(ways: P2[][], p: P2, lo: number, hi: number): { way: P2[]; leg: number } | null {
+    for (let k = 0; k < 400 && ways.length; k++) {
+      const way = ways[Math.floor(this.rnd() * ways.length)];
+      const leg = 1 + Math.floor(this.rnd() * (way.length - 1));
+      const d = Math.hypot(way[leg].x - p.x, way[leg].z - p.z);
+      if (d > lo && d < hi) return { way, leg };
+    }
+    return null;
   }
 
   private vend(w: Walker, dt: number, player: P2): void {

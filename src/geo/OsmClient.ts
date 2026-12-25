@@ -5,9 +5,17 @@ import { GEO } from './GeoConfig';
 import type { GeoLocation, OsmExtract } from './types';
 
 export function overpassQuery(lat: number, lon: number, radius: number): string {
-  const a = `(around:${radius},${lat.toFixed(6)},${lon.toFixed(6)})`;
+  return queryFor(`(around:${radius},${lat.toFixed(6)},${lon.toFixed(6)})`);
+}
+
+/** The same features inside a south, west, north, east box (cheaper for the server). */
+export function overpassBoxQuery(s: number, w: number, n: number, e: number): string {
+  return queryFor(`(${[s, w, n, e].map((v) => v.toFixed(6)).join(',')})`);
+}
+
+function queryFor(a: string): string {
   return (
-    `[out:json][timeout:25];(` +
+    `[out:json][timeout:60];(` +
     `way${a}[building];relation${a}[building];way${a}[highway];` +
     `way${a}[amenity=parking];way${a}[leisure~"^(park|garden|pitch|playground)$"];` +
     `way${a}[landuse~"^(grass|recreation_ground|forest|cemetery|village_green)$"];` +
@@ -38,18 +46,18 @@ function asExtract(data: unknown): OsmExtract {
 const cacheKey = (loc: GeoLocation) =>
   `https://cache.invalid/osm/${loc.lat.toFixed(4)},${loc.lon.toFixed(4)},${GEO.radius}`;
 
-async function readCache(loc: GeoLocation): Promise<OsmExtract | null> {
+async function readCache(key: string): Promise<OsmExtract | null> {
   try {
-    const hit = await (await caches.open(GEO.cacheName)).match(cacheKey(loc));
+    const hit = await (await caches.open(GEO.cacheName)).match(key);
     return hit ? asExtract(await hit.json()) : null;
   } catch {
     return null; // Cache API unavailable (e.g. plain http) — just go to the network
   }
 }
 
-async function writeCache(loc: GeoLocation, data: OsmExtract): Promise<void> {
+async function writeCache(key: string, data: OsmExtract): Promise<void> {
   try {
-    await (await caches.open(GEO.cacheName)).put(cacheKey(loc), new Response(JSON.stringify(data)));
+    await (await caches.open(GEO.cacheName)).put(key, new Response(JSON.stringify(data)));
   } catch {
     /* quota / unsupported — ignore */
   }
@@ -63,21 +71,29 @@ export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => 
       console.warn('[osm] snapshot gagal dimuat, mencoba Overpass.', err);
     }
   }
-  const cached = await readCache(loc);
+  return fetchOverpass(overpassQuery(loc.lat, loc.lon, GEO.radius), cacheKey(loc), onStatus);
+}
+
+/** One tile of map past the starting area, by its box; cached in the browser. */
+export async function loadTileExtract(id: string, box: { s: number; w: number; n: number; e: number }): Promise<OsmExtract> {
+  return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), `https://cache.invalid/osm-tile/${id}/${box.s.toFixed(5)},${box.w.toFixed(5)}`, undefined, 25000);
+}
+
+/** The mirror that answered last; asked first next time. */
+let lastGood = 0;
+
+async function fetchOverpass(query: string, key: string, onStatus?: (msg: string) => void, timeoutMs = GEO.requestTimeoutMs): Promise<OsmExtract> {
+  const cached = await readCache(key);
   if (cached) return cached;
 
   let last: unknown = null;
-  for (let i = 0; i < GEO.endpoints.length; i++) {
-    onStatus?.(i === 0 ? 'Ambil data peta…' : `Peta masih sibuk, coba server ${i + 1}…`);
+  for (let k = 0; k < GEO.endpoints.length; k++) {
+    const i = (lastGood + k) % GEO.endpoints.length;
+    onStatus?.(k === 0 ? 'Ambil data peta…' : `Peta masih sibuk, coba server ${k + 1}…`);
     try {
-      const data = asExtract(
-        await fetchJson(
-          GEO.endpoints[i],
-          { method: 'POST', body: new URLSearchParams({ data: overpassQuery(loc.lat, loc.lon, GEO.radius) }) },
-          GEO.requestTimeoutMs,
-        ),
-      );
-      void writeCache(loc, data);
+      const data = asExtract(await fetchJson(GEO.endpoints[i], { method: 'POST', body: new URLSearchParams({ data: query }) }, timeoutMs));
+      lastGood = i;
+      void writeCache(key, data);
       return data;
     } catch (err) {
       last = err;

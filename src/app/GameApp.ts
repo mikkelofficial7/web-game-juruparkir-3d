@@ -7,12 +7,13 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
+import { outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import { CONFIG } from '../game/GameConfig';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
-import { SaveManager } from '../game/SaveManager';
+import { SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import type { AppState, Settings } from '../game/types';
@@ -51,6 +52,7 @@ export class GameApp {
   private announced = new WeakSet<Vehicle>();
   private menuTime = 0;
   private loadId = 0;
+  private liveTimer = 0;
   private clock = new THREE.Clock();
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -62,6 +64,7 @@ export class GameApp {
       onRetry: () => void this.load(SaveManager.loadLocation()),
       onSettingsChange: (s) => this.applySettings(s),
       onLocation: (l) => void this.load(l),
+      onCharacter: (c) => this.applyCharacter(c),
       onClick: () => {
         this.audio.unlock();
         this.audio.click();
@@ -76,7 +79,9 @@ export class GameApp {
     }
     this.mats = createMaterials();
     this.factory = new VehicleFactory(this.mats);
-    this.player = new PlayerController(this.scene.scene, this.mats.skinned);
+    const character = SaveManager.loadCharacter();
+    this.player = new PlayerController(this.scene.scene, this.mats.skinned, character.outfit);
+    this.hud.setName(character.name);
     this.cam = new CameraController(this.scene.camera);
     this.input = new InputManager(canvas);
     this.wire();
@@ -85,7 +90,11 @@ export class GameApp {
     // QA hook (harmless in production): inspect live state from the console.
     (window as unknown as { __app?: unknown }).__app = this;
     requestAnimationFrame(this.loop);
-    void this.load(SaveManager.loadLocation()).then(() => {
+    // A refresh in the middle of a shift picks it up again, skipping the menu.
+    const live = SaveManager.loadLive();
+    const loc = live ? LOCATIONS.find((l) => l.id === live.location)! : SaveManager.loadLocation();
+    window.addEventListener('pagehide', () => this.saveLive());
+    void this.load(loc, live).then(() => {
       if (/autostart/.test(location.search + location.hash) && this.session) this.startSession();
     });
   }
@@ -119,6 +128,12 @@ export class GameApp {
     this.scene.setQuality(s.quality);
   }
 
+  private applyCharacter(c: CharacterData): void {
+    const outfit = outfitById(c.outfit);
+    this.player.setLook(outfit.look, outfit.tag, outfit.attribute);
+    this.hud.setName(c.name);
+  }
+
   private checkViewport(): void {
     const small = window.innerWidth < 640 || window.innerHeight < 480;
     this.ui.showTooSmall(small);
@@ -127,12 +142,12 @@ export class GameApp {
 
   // --- Locations --------------------------------------------------------
 
-  private async load(loc: GeoLocation): Promise<void> {
+  private async load(loc: GeoLocation, live: LiveShift | null = null): Promise<void> {
     const id = ++this.loadId;
     this.state = 'loading';
     this.hud.setVisible(false);
     this.ui.showScreen('loading');
-    this.ui.setLoading('Memuat jalan…');
+    this.ui.setLoading(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…');
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
@@ -181,7 +196,8 @@ export class GameApp {
       this.placePlayer();
     }
     this.ui.setLocation(this.session!.data.location, notice);
-    this.toMenu();
+    if (live && used.id === live.location) this.resumeShift(live);
+    else this.toMenu();
     this.checkViewport();
   }
 
@@ -216,6 +232,42 @@ export class GameApp {
     this.syncHud();
   }
 
+  /** Back into the shift that was on before the page was reloaded. */
+  private resumeShift(live: LiveShift): void {
+    this.startSession();
+    this.time.timeRemaining = live.timeRemaining;
+    this.time.update(0);
+    this.elapsed = live.elapsed;
+    this.economy.revenue = live.revenue;
+    this.economy.transactions = live.transactions ?? [];
+    this.reputation = clamp(live.reputation, 0, 100);
+    this.risk = live.risk;
+    this.incidents = live.incidents;
+    this.player.place(live.x, live.z, live.heading);
+    this.cam.snapTo(this.player.position, live.heading + Math.PI);
+    this.syncHud();
+    // Sound may only start after the player touches something.
+    const wake = () => {
+      this.audio.unlock();
+      this.audio.setActive(this.state === 'playing');
+    };
+    window.addEventListener('pointerdown', wake, { once: true });
+    window.addEventListener('keydown', wake, { once: true });
+  }
+
+  /** Remember the shift in this tab, in case the page is reloaded. */
+  private saveLive(): void {
+    const s = this.session;
+    if (!s || (this.state !== 'playing' && this.state !== 'paused')) return;
+    const p = this.player.position;
+    SaveManager.saveLive({
+      location: s.data.location.id, x: p.x, z: p.z, heading: this.player.heading,
+      timeRemaining: this.time.timeRemaining, elapsed: this.elapsed,
+      revenue: this.economy.revenue, transactions: this.economy.transactions,
+      reputation: this.reputation, risk: this.risk, incidents: this.incidents,
+    });
+  }
+
   private pause(): void {
     if (this.state !== 'playing') return;
     this.state = 'paused';
@@ -233,6 +285,7 @@ export class GameApp {
   }
 
   private toMenu(): void {
+    SaveManager.clearLive();
     this.state = 'main-menu';
     this.input.setEnabled(false);
     this.audio.setActive(false);
@@ -243,6 +296,7 @@ export class GameApp {
   }
 
   private endSession(): void {
+    SaveManager.clearLive();
     this.state = 'session-complete';
     this.input.setEnabled(false);
     this.audio.setActive(false);
@@ -413,6 +467,11 @@ export class GameApp {
     const p = this.player.position;
     this.elapsed += dt;
     this.time.update(dt);
+    this.liveTimer -= dt;
+    if (this.liveTimer <= 0) {
+      this.liveTimer = 2;
+      this.saveLive();
+    }
     this.scene.setTime(this.time.clockMinutes);
 
     const look = this.input.consumeLook();
@@ -448,6 +507,7 @@ export class GameApp {
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);
     this.hud.bubbles(s.people.vendors, this.scene.camera, p);
+    this.hud.mapNote(s.streamNote);
     this.syncHud();
     if (this.raided || this.time.isOver) this.endSession();
   }

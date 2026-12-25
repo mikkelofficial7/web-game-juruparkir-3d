@@ -4,13 +4,13 @@ import type { GeoLocation, RoadClass } from './types';
 
 export const GEO = {
   /** Radius of the OSM extract around a location, in metres. */
-  radius: 320,
+  radius: 500,
   endpoints: [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
   ],
-  requestTimeoutMs: 25000,
+  requestTimeoutMs: 45000,
   cacheName: 'parkir-osm-v1',
   minBuildings: 25,
 };

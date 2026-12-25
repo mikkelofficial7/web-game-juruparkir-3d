@@ -22,6 +22,7 @@
           <div>
             <div id="hud-clock" class="clock-time">08:00</div>
             <div id="hud-day" class="clock-sub">Senin</div>
+            <div id="hud-name" class="clock-name"></div>
           </div>
           <p id="hud-objective" class="objective-text"></p>
         </div>
@@ -68,6 +69,7 @@
       </div>
       <div id="callout" class="hidden"></div>
       <div id="bubbles" aria-hidden="true"></div>
+      <div id="map-note" class="hidden" role="status"></div>
 
       <div id="notifications" aria-live="polite"></div>
     </div>
@@ -112,6 +114,23 @@
         <div class="menu-buttons">
           <button id="btn-again" class="btn primary">Main Lagi</button>
           <button id="btn-menu" class="btn ghost">Ke Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== CHARACTER ===================== -->
+    <div id="modal-character" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="character-title">
+      <div class="modal-panel character-panel">
+        <h3 id="character-title">Siap mulai jaga?</h3>
+        <label class="char-field" for="char-name">Nama juru parkir</label>
+        <div class="char-name-row">
+          <input id="char-name" type="text" maxlength="100" placeholder="Tulis nama kamu..." autocomplete="nickname" />
+          <span id="char-count" class="char-count">0/100</span>
+        </div>
+        <div id="char-outfits" class="char-outfits"></div>
+        <div class="menu-buttons">
+          <button id="btn-character-cancel" class="btn ghost">Batal</button>
+          <button id="btn-character-start" class="btn primary">Mulai Jaga</button>
         </div>
       </div>
     </div>

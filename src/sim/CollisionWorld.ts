@@ -6,16 +6,37 @@ import { closestOnSegment, Grid, pointInPolygon, type P2 } from '../geo/geometry
 interface Solid {
   ring: P2[];
   height: number;
+  layer: number;
+  box: [number, number, number, number];
 }
 interface Post {
   x: number;
   z: number;
   r: number;
+  height: number;
+  layer: number;
 }
+
+/** Anything at most this tall can be stood on (with a jump). */
+export const STEP_TOP = 0.7;
 
 export class CollisionWorld {
   private solids = new Grid<Solid>(12);
   private posts = new Grid<Post>(12);
+  private allSolids: Solid[] = [];
+  private allPosts: Post[] = [];
+  /** Everything added is tagged with this, so a map tile can be taken out again. */
+  layer = 0;
+
+  /** Remove everything added under one layer. */
+  drop(layer: number): void {
+    this.allSolids = this.allSolids.filter((s) => s.layer !== layer);
+    this.allPosts = this.allPosts.filter((p) => p.layer !== layer);
+    this.solids = new Grid<Solid>(12);
+    this.posts = new Grid<Post>(12);
+    for (const s of this.allSolids) this.solids.insert(s, ...s.box);
+    for (const p of this.allPosts) this.posts.insert(p, p.x - p.r - 1, p.z - p.r - 1, p.x + p.r + 1, p.z + p.r + 1);
+  }
 
   addPolygon(ring: P2[], height: number): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -25,22 +46,48 @@ export class CollisionWorld {
       z0 = Math.min(z0, p.z);
       z1 = Math.max(z1, p.z);
     }
-    this.solids.insert({ ring, height }, x0 - 1, z0 - 1, x1 + 1, z1 + 1);
+    const s: Solid = { ring, height, layer: this.layer, box: [x0 - 1, z0 - 1, x1 + 1, z1 + 1] };
+    this.allSolids.push(s);
+    this.solids.insert(s, ...s.box);
   }
 
   addRect(x0: number, z0: number, x1: number, z1: number, height: number): void {
     this.addPolygon([{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], height);
   }
 
-  addPost(x: number, z: number, r: number): void {
-    this.posts.insert({ x, z, r }, x - r - 1, z - r - 1, x + r + 1, z + r + 1);
+  /** A round obstacle; `height` makes it low enough to jump onto. */
+  addPost(x: number, z: number, r: number, height = 9): void {
+    const p: Post = { x, z, r, height, layer: this.layer };
+    this.allPosts.push(p);
+    this.posts.insert(p, x - r - 1, z - r - 1, x + r + 1, z + r + 1);
   }
 
-  /** Push a circle out of everything it touches. */
-  resolve(p: P2, r: number): void {
+  /**
+   * The top of whatever low thing is under a circle whose feet are at `feet`
+   * (0 when only open ground is there). Only tops the feet are already above count.
+   */
+  floorAt(x: number, z: number, r: number, feet: number): number {
+    let top = 0;
+    const p = { x, z };
+    const reach = r * 0.45;
+    for (const c of this.posts.query(x - r, z - r, x + r, z + r)) {
+      if (c.height > STEP_TOP || c.height > feet + 0.06 || c.height <= top) continue;
+      if (Math.hypot(x - c.x, z - c.z) < c.r + reach) top = c.height;
+    }
+    for (const s of this.solids.query(x - r, z - r, x + r, z + r)) {
+      if (s.height > STEP_TOP || s.height > feet + 0.06 || s.height <= top) continue;
+      if (pointInPolygon(p, s.ring)) top = s.height;
+    }
+    return top;
+  }
+
+  /** Push a circle out of everything it touches, except what its feet are above. */
+  resolve(p: P2, r: number, feet = 0): void {
+    const under = (h: number) => feet > 0 && h <= feet + 0.06;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
       for (const s of this.solids.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
+        if (under(s.height)) continue;
         const inside = pointInPolygon(p, s.ring);
         let best = { d: Infinity, x: 0, z: 0 };
         for (let i = 0; i < s.ring.length; i++) {
@@ -57,6 +104,7 @@ export class CollisionWorld {
         hit = true;
       }
       for (const c of this.posts.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
+        if (under(c.height)) continue;
         const dx = p.x - c.x;
         const dz = p.z - c.z;
         const d = Math.hypot(dx, dz) || 1e-4;

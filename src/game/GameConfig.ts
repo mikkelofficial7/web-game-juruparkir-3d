@@ -95,12 +95,11 @@ export const CONFIG = {
     accel: 9,
     decel: 12,
     turnRate: 11,
-    jumpSpeed: 3.6, // m/s upward: about half a metre of clearance
+    jumpSpeed: 4.0, // m/s upward: about 0.6 m, enough to get onto a stool or bench
     gravity: 13, // a little above real, so the hop feels crisp
     interactRange: 3.4, // measured from the vehicle's body, not its centre
     guideRange: 10,
     startReputation: 50,
-    roamRadius: 115, // how far from the lot the attendant may walk
   },
 
   camera: {

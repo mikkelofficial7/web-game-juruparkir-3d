@@ -2,8 +2,9 @@
 
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
-import type { Quality, Settings } from '../game/types';
+import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
+import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
 
 export interface SummaryData {
@@ -27,6 +28,7 @@ export interface UICallbacks {
   onRetry: () => void;
   onSettingsChange: (s: Settings) => void;
   onLocation: (l: GeoLocation) => void;
+  onCharacter: (c: CharacterData) => void;
   onClick: () => void;
 }
 
@@ -35,6 +37,7 @@ type ScreenName = 'menu' | 'pause' | 'summary' | 'loading' | 'error' | null;
 export class UIManager {
   private $ = (id: string) => document.getElementById(id)!;
   private settings: Settings;
+  private character: CharacterData;
 
   private screens = {
     menu: this.$('screen-menu'),
@@ -46,9 +49,11 @@ export class UIManager {
 
   constructor(private cb: UICallbacks) {
     this.settings = SaveManager.loadSettings();
+    this.character = SaveManager.loadCharacter();
     this.wireButtons();
     this.wireSettings();
     this.wireLocations();
+    this.wireCharacter();
     this.applyReducedMotion();
   }
 
@@ -58,7 +63,12 @@ export class UIManager {
 
   private wireButtons(): void {
     const on = (id: string, f: () => void) => this.$(id).addEventListener('click', f);
-    on('btn-start', () => this.cb.onStart());
+    on('btn-start', () => {
+      const name = this.$('char-name') as HTMLInputElement;
+      this.$('char-count').textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
+      this.openModal('modal-character');
+      name.focus();
+    });
     on('btn-resume', () => this.cb.onResume());
     on('btn-restart', () => this.cb.onRestart());
     on('btn-quit', () => this.cb.onMenu());
@@ -113,6 +123,79 @@ export class UIManager {
     this.listPlaces(LOCATIONS, this.$('loc-list'));
     this.$('btn-location').addEventListener('click', () => this.openModal('modal-location'));
     this.$('btn-location-close').addEventListener('click', () => this.closeModal('modal-location'));
+  }
+
+  private wireCharacter(): void {
+    const name = this.$('char-name') as HTMLInputElement;
+    const count = this.$('char-count');
+    const list = this.$('char-outfits');
+    name.maxLength = MAX_NAME_LENGTH;
+    name.value = '';
+    count.textContent = `0/${MAX_NAME_LENGTH}`;
+    name.addEventListener('input', () => {
+      count.textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
+    });
+
+    const select = (id: string) => {
+      this.character = { ...this.character, outfit: id };
+      for (const b of list.querySelectorAll<HTMLButtonElement>('.outfit-btn')) {
+        const on = b.dataset.outfit === id;
+        b.classList.toggle('selected', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    };
+
+    list.replaceChildren(...OUTFIT_GROUPS.map((title, group) => {
+      const section = document.createElement('div');
+      section.className = 'outfit-group';
+      const heading = document.createElement('div');
+      heading.className = 'outfit-group-title';
+      heading.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'outfit-grid';
+      for (const o of OUTFITS.filter((x) => x.group === group)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'outfit-btn';
+        b.dataset.outfit = o.id;
+        const sw = document.createElement('span');
+        sw.className = 'outfit-swatch';
+        sw.style.setProperty('--swatch', '#' + o.swatch.toString(16).padStart(6, '0'));
+        sw.style.setProperty('--shirt', '#' + o.look.top.toString(16).padStart(6, '0'));
+        const info = document.createElement('span');
+        info.className = 'outfit-info';
+        const label = document.createElement('span');
+        label.className = 'outfit-label';
+        label.textContent = o.label;
+        const attr = document.createElement('small');
+        attr.className = 'outfit-attr';
+        attr.textContent = ATTRIBUTE_LABELS[o.attribute];
+        info.append(label, attr);
+        b.append(sw, info);
+        b.addEventListener('click', () => select(o.id));
+        grid.append(b);
+      }
+      section.append(heading, grid);
+      return section;
+    }));
+    select(this.character.outfit);
+
+    const start = () => {
+      const c: CharacterData = {
+        name: name.value.trim().slice(0, MAX_NAME_LENGTH),
+        outfit: this.character.outfit,
+      };
+      SaveManager.saveCharacter(c);
+      this.character = c;
+      this.cb.onCharacter(c);
+      this.closeModal('modal-character');
+      this.cb.onStart();
+    };
+    this.$('btn-character-cancel').addEventListener('click', () => this.closeModal('modal-character'));
+    this.$('btn-character-start').addEventListener('click', start);
+    name.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') start();
+    });
   }
 
   private listPlaces(places: GeoLocation[], into: HTMLElement): void {

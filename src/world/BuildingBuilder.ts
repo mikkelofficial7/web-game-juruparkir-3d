@@ -100,7 +100,7 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     if (!w.exposed || w.len < 1.6) continue;
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
     else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands);
-    else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index);
+    else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index, world);
     else sideWall(pen, b, floor, out, frame, rnd);
   }
 
@@ -305,7 +305,7 @@ function balcony(pen: WallPen, u0: number, u1: number, y: number, out: Batches, 
   if (rnd() < 0.5) for (let k = 0; k < 4; k++) pen.box(t, u0 + 0.3 + k * 0.42, u0 + 0.62 + k * 0.42, y + 0.45, y + 0.93, 1.03, 1.05, [0xd9dde0, 0x8f3f4a, 0x3e6f9a, 0xdcc65a].map(rgb)[Math.floor(rnd() * 4)]); // laundry
 }
 
-function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, index: StreetIndex): void {
+function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, index: StreetIndex, world: CollisionWorld): void {
   const L = pen.w.len;
   const t = out('trim', true);
   const door = L * (0.3 + rnd() * 0.4);
@@ -357,6 +357,9 @@ function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base
       }
       for (const u of [g0, g1]) pen.box(t, u - 0.14, u + 0.14, 0, 1.7, o - 0.14, o + 0.14, shade(base, 0.95));
       pen.box(t, g0 + 0.15, g1 - 0.15, 0.12, 1.4, o - 0.02, o + 0.02, mix(accent, DARK, 0.45));
+      // The fence and its shut gate are solid, too tall to hop over.
+      const strip = [pen.at(0, 0, o - 0.14), pen.at(L, 0, o - 0.14), pen.at(L, 0, o + 0.14), pen.at(0, 0, o + 0.14)].map((v) => ({ x: v[0], z: v[2] }));
+      world.addPolygon(strip, 1.5);
       if (rnd() < 0.8) {
         const p = pen.at(g0 > L / 2 ? L * 0.2 : L * 0.82, 0, Math.max(0.6, o - 0.7));
         out('trim', true).ball(p[0], 0.55, p[2], 0.55, 0.6, 0.55, rgb(0x4f7038), 9, 6);

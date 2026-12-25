@@ -2,6 +2,8 @@
 // people, and their views. Rebuilt when the player picks another place.
 
 import * as THREE from 'three';
+import { loadTileExtract } from '../geo/OsmClient';
+import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
@@ -16,8 +18,17 @@ import type { Materials } from '../world/Materials';
 import type { VehicleFactory } from '../world/VehicleFactory';
 import { VehicleView } from '../world/VehicleView';
 import { VendorCartView } from '../world/VendorCart';
-import { World } from '../world/World';
+import { World, type Region, type Stall } from '../world/World';
 import type { ParkingBay } from '../game/ParkingManager';
+
+const STREAM = {
+  /** Fetch a tile once the player is this close to its edge (m). */
+  loadAt: 330,
+  /** Drop a tile once the player is this far from its edge (m). */
+  dropAt: 900,
+  /** Wait before asking again for a tile that failed (ms). */
+  retryMs: 20000,
+};
 
 const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'entering', 'parking', 'misparked', 'departing', 'leaving']);
 
@@ -33,9 +44,9 @@ export class WorldSession {
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
   private pool: Human[] = [];
+  /** Sellers standing behind open food stalls, made when the player comes near. */
+  private sellers: Array<{ region: string; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
-  /** Sellers standing behind open food stalls. */
-  private sellers: Array<{ human: Human; x: number; z: number; busy: number; next: number }> = [];
   private special = new Map<Person, { key: string; human: Human; cart: VendorCartView | null }>();
 
   constructor(
@@ -57,19 +68,124 @@ export class WorldSession {
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
     this.scene.add(this.world.group, this.markers.group);
-    for (const s of this.world.stalls) {
+    this.addSellers('start', this.world.stalls);
+    this.loaded = loadedFrom(this.data.map);
+    this.reset();
+  }
+
+  private addSellers(region: string, stalls: Stall[]): void {
+    for (const s of stalls) {
       // Behind the open end of the counter (the glass case fills the other),
       // facing the customers and the street.
-      const human = new Human(Math.random() < 0.5 ? vendorLook(Math.random, Math.random() < 0.3) : randomLook(Math.random), this.mats.skinned);
       const [lx, lz] = [0.5, -0.8];
       const x = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
-      human.group.position.set(x, 0, z);
-      human.group.rotation.y = s.yaw + (Math.random() - 0.5) * 0.5;
-      this.scene.add(human.group);
-      this.sellers.push({ human, x, z, busy: 0, next: 2 + Math.random() * 8 });
+      this.sellers.push({ region, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8 });
     }
-    this.reset();
+  }
+
+  private dropSeller(s: { human: Human | null }): void {
+    s.human?.group.removeFromParent();
+    s.human?.dispose();
+    s.human = null;
+  }
+
+  // --- Streaming map tiles past the starting area ---------------------------
+
+  private loaded!: Loaded;
+  private fetching: string | null = null;
+  private failed = new Map<string, number>();
+  /** After a refusal the servers get a rest, longer each time in a row. */
+  private pauseUntil = 0;
+  private strikes = 0;
+  private streamTimer = 0;
+  private disposed = false;
+  private tileIdsOf = new Map<string, { buildings: number[]; areas: number[]; pois: number[] }>();
+  /** Shown to the player while new map is on its way. */
+  streamNote = '';
+
+  /** Fetch tiles the player is getting near, drop those far behind. */
+  private stream(dt: number, player: { x: number; z: number }): void {
+    for (const r of this.world.takeReady()) this.regionReady(r);
+    this.streamTimer -= dt;
+    if (this.streamTimer > 0) return;
+    this.streamTimer = 0.5;
+    const wf = this.data.frame;
+    const p = wf.fromLot(player);
+    const h = TILE.size / 2;
+    const gap = (t: TileKey) => Math.hypot(Math.max(0, Math.abs(p.x - t.i * TILE.size) - h), Math.max(0, Math.abs(p.z - t.j * TILE.size) - h));
+
+    for (const id of this.world.tileIds) {
+      const [i, j] = id.split(',').map(Number);
+      if (gap({ i, j }) > STREAM.dropAt) this.dropTile(id);
+    }
+
+    // Nearest missing tile within reach; the start circle covers its middle.
+    const c = wf.tileAt(player);
+    let want: TileKey | null = null;
+    let wd = Infinity;
+    let edge = false;
+    for (let i = c.i - 3; i <= c.i + 3; i++) {
+      for (let j = c.j - 3; j <= c.j + 3; j++) {
+        const t = { i, j };
+        const far = Math.hypot(Math.abs(i * TILE.size) + h, Math.abs(j * TILE.size) + h);
+        if (far <= startLimit() || this.world.hasTile(t)) continue;
+        const d = gap(t);
+        // About to walk into it (inside the start circle, it is already covered).
+        if (d < 80 && Math.hypot(p.x, p.z) > startLimit() - 80) edge = true;
+        if (this.fetching === tileId(t) || (this.failed.get(tileId(t)) ?? 0) > performance.now()) continue;
+        if (d < STREAM.loadAt && d < wd) [want, wd] = [t, d];
+      }
+    }
+    if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
+    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : 'Area ini belum bisa dimuat, coba lagi sebentar…') : '';
+  }
+
+  private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {
+    const id = tileId(t);
+    this.fetching = id;
+    try {
+      const extract = await loadTileExtract(id, this.data.frame.box(t));
+      if (this.disposed || this.world.hasTile(t)) return;
+      const before = { b: new Set(this.loaded.buildings), a: new Set(this.loaded.areas), p: new Set(this.loaded.pois) };
+      const map = buildTileMap(extract, t, this.data.frame, this.loaded);
+      this.tileIdsOf.set(id, {
+        buildings: map.buildings.map((b) => b.id).filter((x) => !before.b.has(x)),
+        areas: map.areas.map((a) => a.id).filter((x) => !before.a.has(x)),
+        pois: map.pois.map((q) => q.id).filter((x) => !before.p.has(x)),
+      });
+      this.world.addTile(t, map, player);
+      this.strikes = 0;
+    } catch (err) {
+      console.warn('[osm] tile', id, 'failed', err);
+      this.failed.set(id, performance.now() + STREAM.retryMs);
+      this.strikes++;
+      this.pauseUntil = performance.now() + Math.min(60000, 4000 * 2 ** (this.strikes - 1));
+    } finally {
+      if (this.fetching === id) this.fetching = null;
+    }
+  }
+
+  private regionReady(r: Region): void {
+    this.people.addWays(r.walkways);
+    this.traffic.addRoutes(r.routes);
+    this.addSellers(r.id, r.stalls);
+  }
+
+  private dropTile(id: string): void {
+    const r = this.world.removeTile(id);
+    if (!r) return;
+    this.people.dropWays(r.walkways);
+    this.traffic.removeRoutes(r.routes);
+    for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
+    this.sellers = this.sellers.filter((s) => s.region !== id);
+    const ids = this.tileIdsOf.get(id);
+    if (ids) {
+      for (const x of ids.buildings) this.loaded.buildings.delete(x);
+      for (const x of ids.areas) this.loaded.areas.delete(x);
+      for (const x of ids.pois) this.loaded.pois.delete(x);
+      this.tileIdsOf.delete(id);
+    }
   }
 
   /** Where the attendant starts: beside the entry, facing arrivals. */
@@ -101,9 +217,11 @@ export class WorldSession {
     this.syncMovers();
     this.traffic.update(dt);
     this.syncMovers();
+    this.traffic.focus = player;
     this.people.update(dt, player);
     this.people.updateCustomers(this.vehicles.vehicles, dt);
     this.world.update(dt, viewer);
+    this.stream(dt, player);
     this.markers.update(dt, offer, this.vehicles.vehicles);
     this.syncViews(dt, viewer);
   }
@@ -130,7 +248,18 @@ export class WorldSession {
 
     for (const s of this.sellers) {
       const d = Math.hypot(s.x - viewer.x, s.z - viewer.z);
-      s.human.group.visible = d < 110;
+      if (d > 130) {
+        if (s.human) this.dropSeller(s);
+        continue;
+      }
+      if (d > 110) continue;
+      if (!s.human) {
+        s.human = new Human(Math.random() < 0.5 ? vendorLook(Math.random, Math.random() < 0.3) : randomLook(Math.random), this.mats.skinned);
+        s.human.group.position.set(s.x, 0, s.z);
+        s.human.group.rotation.y = s.yaw;
+        this.scene.add(s.human.group);
+        s.human.update(0.016, 0);
+      }
       if (d > 70) continue; // too far to see them move
       // Now and then busy at the counter: serving, wrapping, counting change.
       s.next -= dt;
@@ -215,10 +344,8 @@ export class WorldSession {
   }
 
   dispose(): void {
-    for (const s of this.sellers) {
-      s.human.group.removeFromParent();
-      s.human.dispose();
-    }
+    this.disposed = true;
+    for (const s of this.sellers) this.dropSeller(s);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();
     for (const h of [...this.humans.values(), ...this.pool]) {

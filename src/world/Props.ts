@@ -282,6 +282,18 @@ function buildParts(): Record<PropKey, Part[]> {
 }
 
 /** Collects placements, then turns each prop type into instanced meshes. */
+/**
+ * Props low and sturdy enough to stand on after a jump: height of the top in
+ * metres at scale 1. Anything not listed is a plain obstacle.
+ */
+export const STAND_TOP: Partial<Record<PropKey, number>> = {
+  stool: 0.44,
+  bench: 0.46,
+  pot: 0.42,
+  galon: 0.47,
+  shrub: 0.5,
+};
+
 export class PropField {
   private static parts: Record<PropKey, Part[]> | null = null;
   private items = new Map<PropKey, Array<{ m: THREE.Matrix4; tint: number }>>();
