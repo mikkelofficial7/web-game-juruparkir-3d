@@ -397,7 +397,8 @@ export class Vehicle extends Mover {
       this.timer = this.v < 0.1 ? this.timer + dt : 0;
     }
     this.follow(dt, ctx, Math.max(stopS, this.s), this.s > lot.mergeS - 4 ? CONFIG.driving.streetSpeed : CONFIG.driving.lotSpeed);
-    if (this.s >= Math.min(lot.main.length - 1, lot.mergeS + 150)) {
+    // Gone down the street; it only drops out once nobody can see it go.
+    if (this.s >= Math.min(lot.main.length - 1, lot.mergeS + 150) && ctx.world.canVanish(this.axle.x, this.axle.z)) {
       this.status = 'exited';
       return 'exited';
     }

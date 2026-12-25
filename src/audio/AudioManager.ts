@@ -112,6 +112,16 @@ export class AudioManager {
     if (this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
   }
 
+  /**
+   * Jeda: freeze every sound where it is (the whole audio engine stops) and
+   * cut any speech; unfreezing carries on from the same moment.
+   */
+  freeze(on: boolean): void {
+    if (on && 'speechSynthesis' in window) speechSynthesis.cancel();
+    if (!this.ctx) return;
+    void (on ? this.ctx.suspend() : this.ctx.resume());
+  }
+
   setActive(on: boolean): void {
     this.active = on;
     if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();

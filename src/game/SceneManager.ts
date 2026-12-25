@@ -172,8 +172,15 @@ export class SceneManager {
     this.resize();
   }
 
-  render(): void {
-    this.sky.material.uniforms.time.value = performance.now() / 1000;
+  /** Clouds drift on their own clock, which stops while the game is paused. */
+  private skyTime = 0;
+  private lastRender = performance.now();
+
+  render(paused = false): void {
+    const now = performance.now();
+    if (!paused) this.skyTime += Math.min(0.1, (now - this.lastRender) / 1000);
+    this.lastRender = now;
+    this.sky.material.uniforms.time.value = this.skyTime;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }

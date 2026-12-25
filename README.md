@@ -29,7 +29,7 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
 | `R` | Snap camera behind you |
-| `Esc` / `P` | Pause (in fullscreen only `P`; `Esc` there never pauses) |
+| `Esc` | Pause |
 
 ## How it plays
 

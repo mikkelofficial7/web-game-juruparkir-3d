@@ -16,6 +16,11 @@ export interface Pedestrianish {
 export class DynamicWorld {
   movers: Mover[] = [];
   people: Pedestrianish[] = [];
+  /**
+   * Whether something at this spot may be removed without the player seeing
+   * it go: out of view or far away. Always true without a viewer (tests).
+   */
+  canVanish: (x: number, z: number) => boolean = () => true;
 }
 
 let serial = 0;

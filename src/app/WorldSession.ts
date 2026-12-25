@@ -21,6 +21,9 @@ import { VendorCartView } from '../world/VendorCart';
 import { World, type Region, type Stall } from '../world/World';
 import type { ParkingBay } from '../game/ParkingManager';
 
+/** How far from the edge of the lot the attendant first appears (m). */
+const START_GAP = 10;
+
 const STREAM = {
   /** Fetch a tile once the player is this close to its edge (m). */
   loadAt: 330,
@@ -29,6 +32,9 @@ const STREAM = {
   /** Wait before asking again for a tile that failed (ms). */
   retryMs: 20000,
 };
+
+/** People and carts are drawn this far away (m); nothing is removed nearer while in view. */
+export const SEE = 150;
 
 const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'entering', 'parking', 'misparked', 'departing', 'leaving']);
 
@@ -199,11 +205,34 @@ export class WorldSession {
     }
   }
 
-  /** Where the attendant starts: beside the entry, facing arrivals. */
+  /**
+   * Where the attendant starts: on open ground 10 m out from the edge of the
+   * lot, as close to its entrance as the street allows, facing the lot.
+   */
   get start(): { x: number; z: number; heading: number; azimuth: number } {
     const { lot } = this.data;
-    const s = lot.main.at(lot.serviceS);
-    return { x: s.x + 2.6, z: s.z - 5.6, heading: -0.36, azimuth: Math.PI - 0.36 };
+    const entry = lot.main.at(lot.serviceS);
+    const half = lot.width / 2;
+    const out = START_GAP;
+    let best: { x: number; z: number; d: number; heading: number } | null = null;
+    // Walk round the lot at 10 m from its edge: sides, back and the street front.
+    const ring: Array<[number, number]> = [];
+    for (let t = -lot.depth; t <= 0; t += 1) ring.push([half + out, t], [-half - out, t]);
+    for (let t = -half; t <= half; t += 1) ring.push([t, -lot.depth - out], [t, out]);
+    const col = this.world.collision;
+    for (const [x, z] of ring) {
+      if (!this.world.start.index.isOpen(x, z, 0.7) || col.blocked(x, z, 0.6)) continue;
+      // Face the nearest point of the lot, with room behind for the camera (no pole in the shot).
+      const tx = Math.max(-half, Math.min(half, x));
+      const tz = Math.max(-lot.depth, Math.min(0, z));
+      const heading = Math.atan2(tx - x, tz - z);
+      const [bx, bz] = [-Math.sin(heading), -Math.cos(heading)];
+      if ([0.8, 1.8, 2.8, 3.8].some((k) => col.blocked(x + bx * k, z + bz * k, 0.45))) continue;
+      const d = Math.hypot(x - entry.x, z - entry.z);
+      if (!best || d < best.d) best = { x, z, d, heading };
+    }
+    if (!best) return { x: entry.x + 2.6, z: entry.z - 5.6, heading: -0.36, azimuth: Math.PI - 0.36 };
+    return { x: best.x, z: best.z, heading: best.heading, azimuth: best.heading + Math.PI };
   }
 
   reset(): void {
@@ -259,11 +288,11 @@ export class WorldSession {
 
     for (const s of this.sellers) {
       const d = Math.hypot(s.x - viewer.x, s.z - viewer.z);
-      if (d > 130) {
+      if (d > SEE + 20) {
         if (s.human) this.dropSeller(s);
         continue;
       }
-      if (d > 110) continue;
+      if (d > SEE) continue;
       if (!s.human) {
         s.human = new Human(Math.random() < 0.5 ? vendorLook(Math.random, Math.random() < 0.3) : randomLook(Math.random), this.mats.skinned);
         s.human.group.position.set(s.x, 0, s.z);
@@ -298,7 +327,7 @@ export class WorldSession {
         this.scene.add(h.group);
       }
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
-      h.group.visible = p.visible && d < 110;
+      h.group.visible = p.visible && d < SEE;
       if (!h.group.visible) continue;
       h.group.position.set(p.x, 0, p.z);
       h.group.rotation.y = p.h;
@@ -331,7 +360,7 @@ export class WorldSession {
       if (s.cart) this.scene.add(s.cart.group);
       this.special.set(p, s);
     }
-    const near = Math.hypot(p.x - viewer.x, p.z - viewer.z) < 110;
+    const near = Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEE;
     s.human.group.visible = near;
     if (s.cart) s.cart.group.visible = near;
     if (!near) return;

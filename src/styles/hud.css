@@ -151,7 +151,7 @@
 /* --- F. Notifications (bottom-right) --- */
 #notifications {
   position: absolute;
-  bottom: var(--hud-pad);
+  bottom: calc(var(--hud-pad) + 34px); /* above the pause hint */
   right: var(--hud-pad);
   display: flex;
   flex-direction: column;
@@ -210,3 +210,14 @@
 #hud.off-duty #hud-clock,
 #hud.off-duty #hud-day,
 #hud.off-duty .duty-only { display: none; }
+
+/* Bottom-right reminder of the pause key. */
+#pause-hint {
+  position: absolute;
+  right: var(--hud-pad);
+  bottom: var(--hud-pad);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); /* readable over bright ground */
+}

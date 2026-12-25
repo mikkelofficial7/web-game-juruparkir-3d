@@ -34,7 +34,7 @@ export class TrafficVehicle extends Mover {
     return true;
   }
   get done(): boolean {
-    return this.s >= this.route.track.length - 1;
+    return this.s >= this.route.track.length - 2;
   }
 
   private pose(s: number, lat = this.lat): Pose {
@@ -54,6 +54,8 @@ export class TrafficVehicle extends Mover {
       if (k > 0.01) target = Math.min(target, Math.sqrt(d.lateralAccel / k) + a * 0.12);
     }
     if (seen.dist < horizon) target = Math.min(target, Mover.stopSpeed(seen.dist - d.gap, seen.speed));
+    // Pull up at the end of the road, to wait there until out of sight.
+    target = Math.min(target, Mover.stopSpeed(t.length - 1.5 - this.s, 0));
 
     // Go around something that is standing at the kerb.
     if (seen.blocker && Math.abs(seen.blocker.v) < 0.3 && seen.dist < 9 && this.latTarget === 0 && this.blockedFor > 0.6) {
@@ -162,6 +164,8 @@ export class TrafficManager {
     // Cars far from the player are let go, so new ones come where it is.
     const f = this.focus;
     const lost = (v: TrafficVehicle) => !!f && Math.hypot(v.axle.x - f.x, v.axle.z - f.z) > 340;
-    if (this.vehicles.some((v) => v.done || v.blockedFor > 40 || lost(v))) this.vehicles = this.vehicles.filter((v) => !v.done && v.blockedFor <= 40 && !lost(v));
+    // A car at the end of its road (or stuck) waits there until out of view.
+    const gone = (v: TrafficVehicle) => (v.done || v.blockedFor > 40 || lost(v)) && this.world.canVanish(v.axle.x, v.axle.z);
+    if (this.vehicles.some(gone)) this.vehicles = this.vehicles.filter((v) => !gone(v));
   }
 }

@@ -232,7 +232,7 @@ export class PedestrianManager {
 
   /** Walkers long out of sight come back near the player, wherever it went. */
   private roam(w: Walker, dt: number, player: P2): void {
-    const far = Math.hypot(w.x - player.x, w.z - player.z) > CONFIG.traffic.pedestrianRange + 20;
+    const far = Math.hypot(w.x - player.x, w.z - player.z) > CONFIG.traffic.pedestrianRange + 20 && this.world.canVanish(w.x, w.z);
     w.away = far ? w.away + dt : 0;
     if (w.away < 6) return;
     const s = this.spotNear(this.ways, player, 40, 85);
@@ -269,7 +269,7 @@ export class PedestrianManager {
       v.shoutLeft = 1.9;
       this.onShout?.(w);
     }
-    const far = Math.hypot(w.x - player.x, w.z - player.z) > 90;
+    const far = Math.hypot(w.x - player.x, w.z - player.z) > 90 && this.world.canVanish(w.x, w.z);
     v.away = far ? v.away + dt : 0;
     if (v.away > 20) this.replaceVendor(w, player);
   }

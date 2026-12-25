@@ -23,7 +23,7 @@ import { HUD } from '../ui/HUD';
 import { UIManager } from '../ui/UIManager';
 import { createMaterials, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
-import { WorldSession } from './WorldSession';
+import { SEE, WorldSession } from './WorldSession';
 
 /** Drivers at a lot left unattended, on parking for free. */
 const FREE_PARKED = [
@@ -155,7 +155,6 @@ export class GameApp {
     this.input.onCycle = () => this.session?.interaction.cycle();
     this.input.onJump = () => this.state === 'playing' && this.player.jump() && this.audio.jump();
     this.player.onLand = (k) => this.audio.land(k);
-    this.input.onEscape = () => void this.ui.closeOpenModal();
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
       if (this.state === 'playing') this.pause();
@@ -240,6 +239,7 @@ export class GameApp {
       this.session?.dispose();
       this.session = next;
       next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
+      next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
       next.people.onShout = (p) => {
         const v = p.vendor!;
         if (this.state === 'playing') this.audio.vendorCall(p.x, p.z, v.shout, v.type.sound, { pitch: 0.88 + ((v.serial * 0.618) % 1) * 0.3, female: !!v.type.female });
@@ -251,6 +251,20 @@ export class GameApp {
     if (live && used.id === live.location) this.resumeShift(live);
     else this.toMenu();
     this.checkViewport();
+  }
+
+  private viewPoint = new THREE.Vector3();
+
+  /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
+  private outOfView(x: number, z: number): boolean {
+    const cam = this.scene.camera;
+    if (Math.hypot(x - cam.position.x, z - cam.position.z) > SEE + 10) return true;
+    // A margin, so something half on screen or about to swing in counts as seen.
+    for (const y of [0.3, 1.6]) {
+      const v = this.viewPoint.set(x, y, z).project(cam);
+      if (v.z < 1 && Math.abs(v.x) < 1.25 && Math.abs(v.y) < 1.25) return false;
+    }
+    return true;
   }
 
   private placePlayer(): void {
@@ -271,11 +285,10 @@ export class GameApp {
     this.time.reset();
     this.economy.reset();
     this.session.reset();
-    this.onDuty = true;
-    this.session.vehicles.attended = true;
     this.remarks = [];
-    this.hud.setDuty(true);
     this.placePlayer();
+    // Starting out from the lot: the shift begins on reaching it.
+    this.updateDuty(true);
     this.input.clear();
     this.hud.clearNotifications();
     this.hud.setObjective(CONFIG.session.objective);
@@ -301,6 +314,7 @@ export class GameApp {
     this.incidents = live.incidents;
     this.player.place(live.x, live.z, live.heading);
     this.cam.snapTo(this.player.position, live.heading + Math.PI);
+    this.updateDuty(true);
     // A fresh page: tidy what earlier play left in browser storage, so it stays light.
     const old = SaveManager.pruneOld();
     void this.session!.pruneCache(this.player.position).then((n) => {
@@ -334,6 +348,7 @@ export class GameApp {
     this.state = 'paused';
     this.input.setEnabled(false);
     this.audio.setActive(false);
+    this.audio.freeze(true); // every sound stops where it is, speech is cut
     this.ui.showScreen('pause');
   }
 
@@ -342,11 +357,13 @@ export class GameApp {
     this.state = 'playing';
     this.ui.showScreen(null);
     this.input.setEnabled(true);
+    this.audio.freeze(false);
     this.audio.setActive(true);
   }
 
   private toMenu(): void {
     SaveManager.clearLive();
+    this.audio.freeze(false); // the menu has its own sounds
     this.state = 'main-menu';
     this.input.setEnabled(false);
     this.audio.setActive(false);
@@ -532,7 +549,7 @@ export class GameApp {
       this.scene.follow(0, 0);
       this.player.human.group.visible = false;
     }
-    this.scene.render();
+    this.scene.render(this.state === 'paused');
   };
 
   private play(dt: number): void {
@@ -616,16 +633,16 @@ export class GameApp {
   }
 
   /** On duty within reach of the lot; walking off leaves it as free parking. */
-  private updateDuty(): void {
+  private updateDuty(silent = false): void {
     const lot = this.session!.data.lot;
     const p = this.player.position;
     const m = 7; // metres past the lot's edges before it counts as left
     const near = Math.abs(p.x) < lot.width / 2 + m && p.z > -lot.depth - m && p.z < lot.roadZ + m;
-    if (near === this.onDuty) return;
+    if (near === this.onDuty && !silent) return;
     this.onDuty = near;
     this.session!.vehicles.attended = near;
     this.hud.setDuty(near);
-    this.hud.notify(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
+    if (!silent) this.hud.notify(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
   }
 
   private syncHud(): void {
