@@ -91,6 +91,8 @@ Rules:
    never covers the menu: the buttons can be used at once, and while a location
    loads the start button shows the progress and the others keep working.
    Every popup closes with its button, Esc, or a click outside its panel.
+   Buttons rest in the game orange 25% darker (`--accent-dark`, white text) and
+   light up to the full orange (`--accent`) under the pointer.
    Always in proportion: never stretched; on screens taller than 3:2 it
    is shown whole. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
