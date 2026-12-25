@@ -93,6 +93,8 @@ Rules:
    Every popup closes with its button, Esc, or a click outside its panel.
    Buttons rest in the game orange 25% darker (`--accent-dark`, white text) and
    light up to the full orange (`--accent`) under the pointer.
+   On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
+   row of three tiles under it, 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched; on screens taller than 3:2 it
    is shown whole. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
