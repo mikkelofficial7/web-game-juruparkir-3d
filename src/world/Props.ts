@@ -1,0 +1,308 @@
+// Reusable street furniture and vegetation, drawn with instancing.
+
+import * as THREE from 'three';
+import { seededRandom } from '../geo/geometry2d';
+import { decal, FRONT } from './Brands';
+import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
+import type { MaterialKey, Materials } from './Materials';
+
+export type PropKey =
+  | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
+  | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal';
+
+type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
+const DARK = rgb(0x26282b);
+const STEEL = rgb(0x8d9296);
+const BARK = rgb(0x6f5a45);
+
+function leafCards(b: MeshBatch, blobs: Array<[number, number, number, number]>, per: number, size: number, seed: number): void {
+  const rnd = seededRandom(seed);
+  const cy = blobs.reduce((s, q) => s + q[1], 0) / blobs.length;
+  for (const [x, y, z, r] of blobs) {
+    for (let i = 0; i < per; i++) {
+      const a = rnd() * Math.PI * 2;
+      const e = Math.acos(1 - 1.75 * rnd());
+      const d = r * (0.72 + rnd() * 0.32);
+      const n: [number, number, number] = [Math.sin(e) * Math.cos(a), Math.cos(e), Math.sin(e) * Math.sin(a)];
+      const p = [x + n[0] * d, y + n[1] * d * 0.78, z + n[2] * d];
+      const s = size * (0.75 + rnd() * 0.5);
+      const roll = rnd() * 7;
+      const t = new THREE.Vector3(Math.cos(roll), (rnd() - 0.5) * 0.9, Math.sin(roll)).normalize();
+      const nn = new THREE.Vector3(...n).lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
+      const u = new THREE.Vector3().crossVectors(t, nn).normalize();
+      const v = new THREE.Vector3().crossVectors(nn, u).normalize().applyAxisAngle(u, (rnd() - 0.5) * 1.1);
+      // Darker toward the underside and core of the crown.
+      const k = 0.66 + 0.5 * Math.max(0, Math.min(1, (p[1] - cy) / (r * 1.4) + 0.5));
+      const c: RGB = [k, k, k * 0.95];
+      const base = b.vertexCount;
+      for (const [du, dv, tu, tv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+        b.vertex([p[0] + (u.x * du + v.x * dv) * s, p[1] + (u.y * du + v.y * dv) * s, p[2] + (u.z * du + v.z * dv) * s], [nn.x, nn.y, nn.z], tu, tv, c);
+      }
+      b.tri(base, base + 1, base + 2);
+      b.tri(base, base + 2, base + 3);
+    }
+  }
+}
+
+function fronds(b: MeshBatch, y: number, n: number, len: number, wid: number, rise: number, droop: number, seed: number, col: RGB): void {
+  const rnd = seededRandom(seed);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd() * 0.4;
+    const l = len * (0.82 + rnd() * 0.3);
+    const up = rise * (0.5 + rnd() * 0.9);
+    const seg = 5;
+    const base = b.vertexCount;
+    for (let k = 0; k <= seg; k++) {
+      const t = k / seg;
+      const d = l * t;
+      const h = y + up * Math.sin(t * 2.0) - droop * t * t * (0.7 + rnd() * 0.1);
+      const w = wid * (0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, t + 0.18)));
+      for (const s of [-1, 1]) b.vertex([Math.cos(a) * d - Math.sin(a) * w * s, h - 0.12 * w, Math.sin(a) * d + Math.cos(a) * w * s], [Math.cos(a) * 0.25, 0.95, Math.sin(a) * 0.25], s < 0 ? 0 : 1, t, shade(col, 0.8 + t * 0.35));
+      if (k) {
+        const q = base + k * 2;
+        b.tri(q - 2, q - 1, q + 1);
+        b.tri(q - 2, q + 1, q);
+      }
+    }
+  }
+}
+
+function buildParts(): Record<PropKey, Part[]> {
+  const P = {} as Record<PropKey, Part[]>;
+  const def = (key: PropKey, f: (get: (m: MaterialKey) => MeshBatch) => void) => {
+    const m = new Map<MaterialKey, MeshBatch>();
+    f((k) => {
+      let b = m.get(k);
+      if (!b) m.set(k, (b = new MeshBatch()));
+      return b;
+    });
+    P[key] = [...m].map(([mat, b]) => ({ mat, geo: b.build() }));
+  };
+
+  def('treeRound', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0.08, 2.2, 0.03], 0.19, 0.13, 8, BARK);
+    for (const [x, y, z] of [[1.0, 3.5, 0.3], [-0.9, 3.4, 0.5], [0.1, 3.9, -0.9], [0.1, 4.2, 0.2]]) t.tube([0.08, 2.1, 0.03], [x, y, z], 0.09, 0.035, 5, BARK);
+    leafCards(g('leaves'), [[0, 4.3, 0, 1.35], [1.05, 3.7, 0.35, 1.0], [-0.95, 3.6, 0.5, 1.0], [0.1, 3.8, -1.0, 1.0]], 34, 0.62, 3);
+  });
+  def('treeTall', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0.1, 4.6, 0], 0.17, 0.07, 8, shade(BARK, 1.15));
+    // Ketapang kencana: flat, tiered crowns.
+    const tiers: Array<[number, number, number, number]> = [];
+    for (const [y, r] of [[2.7, 1.5], [3.7, 1.25], [4.6, 0.95], [5.4, 0.6]]) {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + y;
+        tiers.push([Math.cos(a) * r * 0.62, y, Math.sin(a) * r * 0.62, r * 0.5]);
+        t.tube([0.05, y - 0.3, 0], [Math.cos(a) * r * 0.8, y, Math.sin(a) * r * 0.8], 0.035, 0.015, 4, BARK);
+      }
+    }
+    leafCards(g('leaves'), tiers, 8, 0.42, 5);
+  });
+  def('palm', (g) => {
+    const t = g('trim');
+    let p: [number, number, number] = [0, 0, 0];
+    for (let i = 1; i <= 7; i++) {
+      const q: [number, number, number] = [Math.sin(i * 0.23) * 0.5, i * 0.93, 0];
+      t.tube(p, q, 0.17 - i * 0.009, 0.165 - i * 0.01, 8, i % 2 ? rgb(0x8d7c66) : rgb(0x7c6c58));
+      p = q;
+    }
+    const f = new MeshBatch();
+    fronds(f, 0, 15, 2.7, 0.42, 1.25, 2.3, 7, [1, 1, 0.95]);
+    const geo = f.build();
+    geo.translate(p[0], p[1], p[2]);
+    P.palm = [{ mat: 'frond', geo }];
+    for (let i = 0; i < 5; i++) t.ball(p[0] + Math.cos(i * 1.3) * 0.22, p[1] - 0.18, p[2] + Math.sin(i * 1.3) * 0.22, 0.13, 0.15, 0.13, rgb(0x7f8c3c), 7, 5);
+  });
+  def('banana', (g) => {
+    for (const [x, z, h] of [[0, 0, 1.7], [0.45, 0.3, 1.3]]) {
+      g('trim').tube([x, 0, z], [x, h, z], 0.13, 0.08, 7, rgb(0x7f8f4e));
+      const f = g('frond');
+      const n = f.vertexCount;
+      fronds(f, h, 7, 1.5, 0.3, 1.3, 1.2, 11 + h * 10, [1.05, 1.15, 0.9]);
+      void n;
+    }
+  });
+  def('shrub', (g) => leafCards(g('leaves'), [[0, 0.35, 0, 0.42], [0.35, 0.3, 0.1, 0.32]], 22, 0.27, 9));
+  def('pot', (g) => {
+    g('trim').tube([0, 0, 0], [0, 0.42, 0], 0.19, 0.27, 12, rgb(0xa65f3c), true);
+    leafCards(g('leaves'), [[0, 0.72, 0, 0.3]], 20, 0.22, 10);
+  });
+  def('pole', (g) => {
+    const t = g('trim');
+    const c = rgb(0xa9a49a);
+    t.tube([0, 0, 0], [0, 8.6, 0], 0.17, 0.1, 9, c);
+    t.box(0, 7.9, 0, 1.7, 0.1, 0.1, shade(DARK, 1.4));
+    t.box(0, 7.25, 0, 1.2, 0.08, 0.08, shade(DARK, 1.4));
+    for (const x of [-0.75, -0.3, 0.3, 0.75]) t.tube([x, 7.95, 0], [x, 8.15, 0], 0.045, 0.03, 6, rgb(0x7c3f2b), true);
+    t.tube([0.32, 6.0, 0], [0.32, 6.75, 0], 0.21, 0.21, 10, rgb(0x70777a), true);
+    t.box(0.02, 3.1, 0.17, 0.3, 0.45, 0.12, rgb(0x7f8487));
+  });
+  def('lamp', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 6.6, 0], 0.09, 0.055, 8, STEEL);
+    t.tube([0, 6.55, 0], [0, 6.95, 1.5], 0.045, 0.035, 6, STEEL);
+    t.box(0, 6.95, 1.75, 0.24, 0.09, 0.62, shade(STEEL, 0.8));
+    g('lamp').box(0, 6.89, 1.78, 0.18, 0.04, 0.48, [1, 0.97, 0.88], 0, { bottom: true });
+    t.box(0, 0.25, 0, 0.28, 0.5, 0.28, shade(STEEL, 0.75));
+  });
+  def('bin', (g) => {
+    const t = g('trim');
+    [[-0.5, 0x3a7d44], [0, 0xd9a92a], [0.5, 0xb8322a]].forEach(([x, c]) => {
+      t.tube([x, 0.12, 0], [x, 0.78, 0], 0.17, 0.21, 12, rgb(c));
+      t.ball(x, 0.78, 0, 0.22, 0.12, 0.22, shade(rgb(c), 0.8), 12, 4, 0, Math.PI / 2);
+    });
+    t.box(0, 0.1, 0, 1.5, 0.05, 0.08, DARK);
+    for (const x of [-0.72, 0.72]) t.box(x, 0.45, 0, 0.05, 0.9, 0.05, DARK);
+  });
+  def('bench', (g) => {
+    const t = g('trim');
+    for (let i = 0; i < 4; i++) t.box(0, 0.44, -0.18 + i * 0.12, 1.6, 0.04, 0.09, rgb(0x8f623c));
+    for (let i = 0; i < 3; i++) t.box(0, 0.62 + i * 0.13, -0.26, 1.6, 0.09, 0.04, rgb(0x8f623c));
+    for (const x of [-0.65, 0.65]) {
+      t.box(x, 0.21, 0, 0.06, 0.42, 0.42, DARK);
+      t.box(x, 0.62, -0.23, 0.06, 0.5, 0.05, DARK);
+    }
+  });
+  def('cart', (g) => {
+    // Gerobak: glazed food cart with a tarpaulin roof.
+    const t = g('trim');
+    const blue = rgb(0x2f6fa8);
+    t.box(0, 0.75, 0, 1.7, 0.6, 0.75, blue);
+    t.box(0, 0.76, 0.38, 1.5, 0.4, 0.02, rgb(0xf0e6c8));
+    decal(g('decals'), 'bakso', [0, 0.76, 0.394], FRONT, 1.4, 0.32);
+    t.box(0, 1.07, 0, 1.85, 0.05, 0.9, rgb(0xc6cbcd));
+    g('glass').box(-0.35, 1.38, 0, 0.9, 0.55, 0.6, rgb(0x5a7078));
+    for (let i = 0; i < 4; i++) t.ball(-0.62 + i * 0.18, 1.18, 0.1, 0.075, 0.075, 0.075, rgb(0xc98a4a), 7, 5);
+    for (const [x, z] of [[-0.88, -0.4], [0.88, -0.4], [-0.88, 0.4], [0.88, 0.4]]) t.tube([x, 1.05, z], [x, 2.15, z], 0.018, 0.018, 4, STEEL);
+    t.quad([-1.15, 2.05, 0.85], [1.15, 2.05, 0.85], [1.15, 2.35, 0], [-1.15, 2.35, 0], rgb(0xd9772b));
+    t.quad([1.15, 2.05, -0.85], [-1.15, 2.05, -0.85], [-1.15, 2.35, 0], [1.15, 2.35, 0], shade(rgb(0xd9772b), 0.9));
+    t.quad([1.15, 2.03, 0.85], [-1.15, 2.03, 0.85], [-1.15, 2.33, 0], [1.15, 2.33, 0], rgb(0x6b3a1c));
+    t.quad([-1.15, 2.03, -0.85], [1.15, 2.03, -0.85], [1.15, 2.33, 0], [-1.15, 2.33, 0], rgb(0x6b3a1c));
+    for (const x of [-0.86, 0.86]) t.tube([x - 0.04, 0.33, 0], [x + 0.04, 0.33, 0], 0.33, 0.33, 16, DARK, true);
+    t.tube([0.5, 1.1, 0], [0.5, 1.38, 0], 0.17, 0.2, 12, rgb(0xb9bec0), true);
+  });
+  def('stool', (g) => {
+    const t = g('trim');
+    t.tube([0, 0.4, 0], [0, 0.44, 0], 0.17, 0.16, 12, rgb(0xc23a34), true);
+    for (let i = 0; i < 4; i++) t.tube([Math.cos(i * 1.571 + 0.78) * 0.17, 0, Math.sin(i * 1.571 + 0.78) * 0.17], [Math.cos(i * 1.571 + 0.78) * 0.13, 0.41, Math.sin(i * 1.571 + 0.78) * 0.13], 0.025, 0.03, 4, rgb(0xb0332e));
+  });
+  def('table', (g) => {
+    const t = g('trim');
+    t.box(0, 0.72, 0, 1.1, 0.04, 0.7, rgb(0xd8c7a4), 0, { bottom: true });
+    for (const [x, z] of [[-0.48, -0.28], [0.48, -0.28], [-0.48, 0.28], [0.48, 0.28]]) t.box(x, 0.35, z, 0.05, 0.7, 0.05, rgb(0x6b4a30));
+    t.tube([0.2, 0.74, 0.1], [0.2, 0.92, 0.1], 0.035, 0.025, 7, rgb(0xb8322a), true);
+    t.box(-0.15, 0.78, 0, 0.16, 0.08, 0.1, [0.9, 0.9, 0.9]);
+  });
+  def('cone', (g) => {
+    const t = g('trim');
+    t.box(0, 0.02, 0, 0.36, 0.04, 0.36, DARK);
+    t.tube([0, 0.03, 0], [0, 0.3, 0], 0.13, 0.085, 12, rgb(0xe4571e));
+    t.tube([0, 0.3, 0], [0, 0.45, 0], 0.085, 0.056, 12, rgb(0xf0efe8));
+    t.tube([0, 0.45, 0], [0, 0.66, 0], 0.056, 0.022, 12, rgb(0xe4571e), true);
+  });
+  def('bollard', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 0.3, 0], 0.075, 0.075, 10, rgb(0xd9a92a));
+    t.tube([0, 0.3, 0], [0, 0.5, 0], 0.076, 0.076, 10, DARK);
+    t.tube([0, 0.5, 0], [0, 0.78, 0], 0.075, 0.075, 10, rgb(0xd9a92a), true);
+  });
+  const roundSign = (g: (m: MaterialKey) => MeshBatch) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 2.5, 0], 0.03, 0.03, 6, STEEL);
+    return t;
+  };
+  def('signNoPark', (g) => {
+    const t = roundSign(g);
+    t.tube([0, 2.3, 0.03], [0, 2.3, 0.05], 0.3, 0.3, 24, rgb(0xc4261d), true);
+    t.tube([0, 2.3, 0.05], [0, 2.3, 0.055], 0.235, 0.235, 24, rgb(0xf4f4f0), true);
+    // Letter P with a red slash.
+    t.box(-0.06, 2.3, 0.06, 0.05, 0.26, 0.01, DARK);
+    t.box(0.02, 2.405, 0.06, 0.13, 0.045, 0.01, DARK);
+    t.box(0.02, 2.3, 0.06, 0.13, 0.045, 0.01, DARK);
+    t.box(0.075, 2.35, 0.06, 0.045, 0.13, 0.01, DARK);
+    t.quad([-0.19, 2.14, 0.068], [-0.15, 2.1, 0.068], [0.19, 2.46, 0.068], [0.15, 2.5, 0.068], rgb(0xc4261d));
+  });
+  def('signParking', (g) => {
+    const t = roundSign(g);
+    t.box(0, 2.25, 0.04, 0.62, 0.62, 0.03, rgb(0x1758a8));
+    t.box(-0.1, 2.25, 0.06, 0.08, 0.44, 0.012, [1, 1, 1]);
+    t.box(0.03, 2.43, 0.06, 0.22, 0.08, 0.012, [1, 1, 1]);
+    t.box(0.03, 2.24, 0.06, 0.22, 0.08, 0.012, [1, 1, 1]);
+    t.box(0.13, 2.335, 0.06, 0.08, 0.2, 0.012, [1, 1, 1]);
+  });
+  def('flag', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0.12, 3.4, 0], 0.025, 0.012, 5, rgb(0xbfa777));
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const y0 = 3.3 - i * 0.34, y1 = y0 - 0.34;
+      const w = (y: number) => 0.1 + 0.42 * Math.sin(Math.PI * Math.min(1, (3.4 - y) / 2.6));
+      const c = i % 3 === 1 ? rgb(0xf2efe6) : [1, 1, 1].map((_, k) => rgb(0xc62b2b)[k]) as RGB;
+      for (const s of [0, 1]) {
+        const q: Array<[number, number, number]> = [[0.05, y1, 0.02], [0.05 + w(y1), y1, 0.05], [0.05 + w(y0), y0, 0.02], [0.05, y0, 0.02]];
+        s ? t.quad(q[1], q[0], q[3], q[2], shade(c, 0.85)) : t.quad(q[0], q[1], q[2], q[3], c);
+      }
+    }
+  });
+  def('freezer', (g) => {
+    const t = g('trim');
+    t.box(0, 0.45, 0, 1.3, 0.9, 0.7, rgb(0xeef0f0));
+    t.box(0, 0.5, 0.355, 1.2, 0.5, 0.01, rgb(0xd6001c));
+    decal(g('decals'), 'wells', [0, 0.5, 0.364], FRONT, 1.15, 0.4);
+    g('glass').box(0, 0.93, 0, 1.2, 0.05, 0.6, rgb(0x5f7f8c));
+  });
+  def('galon', (g) => {
+    const t = g('trim');
+    for (let i = 0; i < 6; i++) {
+      const x = (i % 3) * 0.32, z = Math.floor(i / 3) * 0.32;
+      t.tube([x, 0, z], [x, 0.38, z], 0.14, 0.14, 10, rgb(0x5d9fd0));
+      t.ball(x, 0.38, z, 0.14, 0.09, 0.14, rgb(0x6fb0de), 10, 4, 0, Math.PI / 2);
+      if (z) decal(g('decals'), 'aque', [x, 0.2, z + 0.145], FRONT, 0.24, 0.1);
+    }
+  });
+  def('signal', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 4.3, 0], 0.08, 0.07, 8, rgb(0x55595c));
+    t.box(0, 3.9, 0.16, 0.34, 0.95, 0.22, DARK);
+    for (const [y, c] of [[4.2, 0x5a1512], [3.9, 0x5c4a10], [3.6, 0x35d06a]]) g('lamp').tube([0, y, 0.27], [0, y, 0.29], 0.11, 0.11, 12, rgb(c), true);
+  });
+  return P;
+}
+
+/** Collects placements, then turns each prop type into instanced meshes. */
+export class PropField {
+  private static parts: Record<PropKey, Part[]> | null = null;
+  private items = new Map<PropKey, Array<{ m: THREE.Matrix4; tint: number }>>();
+  private q = new THREE.Quaternion();
+  private up = new THREE.Vector3(0, 1, 0);
+
+  add(key: PropKey, x: number, z: number, opts: { y?: number; yaw?: number; scale?: number; tint?: number } = {}): void {
+    const s = opts.scale ?? 1;
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, opts.y ?? 0, z), this.q.setFromAxisAngle(this.up, opts.yaw ?? 0), new THREE.Vector3(s, s, s));
+    const l = this.items.get(key);
+    if (l) l.push({ m, tint: opts.tint ?? 1 });
+    else this.items.set(key, [{ m, tint: opts.tint ?? 1 }]);
+  }
+
+  build(mats: Materials): THREE.Group {
+    const parts = (PropField.parts ??= buildParts());
+    const g = new THREE.Group();
+    const c = new THREE.Color();
+    for (const [key, list] of this.items) {
+      for (const part of parts[key]) {
+        const mesh = new THREE.InstancedMesh(part.geo, mats[part.mat], list.length);
+        list.forEach((it, i) => {
+          mesh.setMatrixAt(i, it.m);
+          mesh.setColorAt(i, c.setRGB(it.tint, it.tint, it.tint));
+        });
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.computeBoundingSphere();
+        g.add(mesh);
+      }
+    }
+    return g;
+  }
+}

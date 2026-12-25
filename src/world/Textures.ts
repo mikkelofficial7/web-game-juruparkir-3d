@@ -1,0 +1,344 @@
+// Every texture is painted on a canvas at startup: no image downloads, one
+// consistent palette, and nothing with third-party licensing.
+
+import * as THREE from 'three';
+import { seededRandom } from '../geo/geometry2d';
+import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS } from './Brands';
+
+type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
+
+function make(w: number, h: number, seed: number, paint: Paint, opts: { repeat?: boolean; srgb?: boolean } = {}): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  paint(ctx, w, h, seededRandom(seed));
+  const t = new THREE.CanvasTexture(c);
+  if (opts.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (opts.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Tileable value noise added to each pixel. */
+function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number, fine: number, broad: number, cells = 8): void {
+  const img = ctx.getImageData(0, 0, w, h);
+  const layers = [cells, cells * 3].map((n) => ({ n, v: Array.from({ length: n * n }, () => rnd() - 0.5) }));
+  const noise = (x: number, y: number) => {
+    let s = 0;
+    layers.forEach(({ n, v }, k) => {
+      const fx = (x / w) * n, fy = (y / h) * n;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      const tx = fx - ix, ty = fy - iy;
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const at = (i: number, j: number) => v[((j + n) % n) * n + ((i + n) % n)];
+      s += ((at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy) / (k + 1);
+    });
+    return s;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = noise(x, y) * broad + (rnd() - 0.5) * fine;
+      const i = (y * w + x) * 4;
+      img.data[i] += d;
+      img.data[i + 1] += d;
+      img.data[i + 2] += d;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const fill = (ctx: CanvasRenderingContext2D, c: string, w: number, h: number) => {
+  ctx.fillStyle = c;
+  ctx.fillRect(0, 0, w, h);
+};
+
+export const SIGNS = [
+  ['WARUNG BU TINI', 'Nasi Rames • Es Teh', '#c62828', '#ffffff'], ['BENGKEL JAYA MOTOR', 'Servis • Ganti Oli', '#0d47a1', '#ffeb3b'],
+  ['TOKO SEMBAKO BERKAH', 'Beras • Gula • Minyak', '#1b7a3d', '#ffffff'], ['LAUNDRY KILAT', 'Kiloan 1 Hari Jadi', '#00838f', '#ffffff'],
+  ['FOTOKOPI & ATK SINAR', 'Print • Jilid • Laminating', '#f5f5f5', '#c62828'], ['APOTEK SEHAT SELALU', 'Buka 07.00 – 22.00', '#ffffff', '#1b7a3d'],
+  ['BAKSO PAK MIN', 'Urat • Telur • Halus', '#ffd54f', '#b71c1c'], ['SALON AYU', 'Potong • Creambath', '#ad1457', '#ffffff'],
+  ['PULSA & KUOTA', 'Token Listrik • Top Up', '#e65100', '#ffffff'], ['AYAM GEPREK JUARA', 'Level 1 – 10', '#212121', '#ff9800'],
+  ['KLINIK GIGI SENYUM', 'drg. praktik sore', '#e3f2fd', '#0d47a1'], ['RM. PADANG SARI RASO', 'Rendang • Gulai • Dendeng', '#7b1fa2', '#ffee58'],
+  ['TOKO BANGUNAN MAJU', 'Semen • Cat • Pipa', '#37474f', '#ffca28'],
+  ['BARBERSHOP RAPI', 'Pangkas Rambut Pria', '#1a237e', '#ffffff'], ['TOKO KUE MANIS', 'Pesanan Snack Box', '#f8bbd0', '#880e4f'],
+  ['MIE AYAM SUROSO', 'Pangsit • Bakso', '#2e7d32', '#ffeb3b'], ['OPTIK TERANG', 'Periksa Mata Gratis', '#ffffff', '#1565c0'],
+  ['PENJAHIT RAPIH', 'Permak Jeans • Seragam', '#455a64', '#ffffff'],
+  ['TOKO ELEKTRONIK ABADI', 'Service TV • Kulkas', '#b71c1c', '#ffffff'], ['SATE MADURA CAK DUL', 'Ayam • Kambing', '#fdd835', '#1b5e20'],
+  ['AGEN GALON & GAS', 'Antar Gratis', '#0277bd', '#ffffff'],
+];
+
+/** Sign atlas: look-alike brands first, then the independent shops. */
+export const SIGN_COLS = 4;
+export const SIGN_ROWS = 12;
+export const SIGN_COUNT = BRANDS.length + SIGNS.length;
+
+const PACKS = [
+  ['Indomia', '#e8262a', '#ffe000'], ['Teh Botul', '#b3121d', '#ffffff'], ['Chitoto', '#f6a800', '#7a1010'], ['Aque', '#dff0fb', '#0b4fa0'],
+  ['Pocori Swet', '#0067b9', '#ffffff'], ['Bengbang', '#5a2a16', '#ffd23c'], ['Mi Sedep', '#f39a00', '#c4161c'], ['Ultra Milik', '#1560bd', '#ffffff'],
+  ['Kapal Epi', '#a8201a', '#ffd23c'], ['Rinsu', '#1f3fa8', '#ffd23c'], ['Tango-o', '#7b2d8b', '#ffffff'], ['Silverquin', '#1b2a5c', '#d9dee6'],
+];
+
+export function createTextures() {
+  const asphalt = make(512, 512, 11, (c, w, h, r) => {
+    fill(c, '#85837f', w, h);
+    for (let i = 0; i < 9; i++) {
+      c.fillStyle = `rgba(${r() < 0.6 ? '45,45,48' : '150,148,142'},${0.05 + r() * 0.07})`;
+      c.fillRect(r() * w * 0.8, r() * h * 0.8, 40 + r() * 100, 30 + r() * 90);
+    }
+    grain(c, w, h, r, 44, 26, 5);
+    c.lineWidth = 1.2;
+    for (let i = 0; i < 9; i++) {
+      c.strokeStyle = 'rgba(38,38,40,0.45)';
+      c.beginPath();
+      let x = r() * w, y = r() * h;
+      c.moveTo(x, y);
+      let a = r() * 7;
+      for (let k = 0; k < 14; k++) c.lineTo((x += Math.cos((a += (r() - 0.5) * 1.3)) * 11), (y += Math.sin(a) * 11));
+      c.stroke();
+    }
+  });
+  const paving = make(256, 256, 12, (c, w, h, r) => {
+    fill(c, '#8d8982', w, h);
+    for (let y = 0; y < 16; y++) {
+      for (let x = -1; x < 8; x++) {
+        const v = 168 + (r() - 0.5) * 34;
+        c.fillStyle = `rgb(${v},${v - 4},${v - 12})`;
+        c.fillRect(x * 32 + (y % 2) * 16 + 1, y * 16 + 1, 30, 14);
+      }
+    }
+    grain(c, w, h, r, 26, 18, 4);
+  });
+  const ground = make(512, 512, 13, (c, w, h, r) => {
+    fill(c, '#8f8a64', w, h);
+    grain(c, w, h, r, 26, 40, 6);
+    for (let i = 0; i < 5200; i++) {
+      const g = 90 + r() * 50;
+      c.fillStyle = `rgba(${g * 0.72},${g},${g * 0.45},${0.25 + r() * 0.35})`;
+      c.fillRect(r() * w, r() * h, 1 + r() * 3, 2 + r() * 5);
+    }
+  });
+  const grass = make(512, 512, 14, (c, w, h, r) => {
+    fill(c, '#66803f', w, h);
+    for (let i = 0; i < 14000; i++) {
+      const g = 100 + r() * 70;
+      c.strokeStyle = `rgba(${g * (0.62 + r() * 0.2)},${g},${g * 0.38},0.55)`;
+      const x = r() * w, y = r() * h;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + (r() - 0.5) * 5, y - 3 - r() * 5);
+      c.stroke();
+    }
+    grain(c, w, h, r, 14, 34, 5);
+  });
+  const plaster = make(512, 512, 15, (c, w, h, r) => {
+    fill(c, '#e9e9e9', w, h);
+    for (let i = 0; i < 46; i++) {
+      const x = r() * w, l = 50 + r() * 230, y = r() * h;
+      const g = c.createLinearGradient(0, y, 0, y + l);
+      g.addColorStop(0, `rgba(96,92,84,${0.05 + r() * 0.09})`);
+      g.addColorStop(1, 'rgba(96,92,84,0)');
+      c.fillStyle = g;
+      c.fillRect(x, y, 3 + r() * 16, l);
+    }
+    grain(c, w, h, r, 9, 20, 5);
+  });
+  const tiles = make(256, 256, 16, (c, w, h, r) => {
+    fill(c, '#8a8a8a', w, h);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const v = 178 + (r() - 0.5) * 60;
+        const g = c.createLinearGradient(x * 32, 0, x * 32 + 32, 0);
+        g.addColorStop(0, `rgb(${v * 0.55},${v * 0.55},${v * 0.55})`);
+        g.addColorStop(0.4, `rgb(${v * 1.12},${v * 1.12},${v * 1.12})`);
+        g.addColorStop(1, `rgb(${v * 0.75},${v * 0.75},${v * 0.75})`);
+        c.fillStyle = g;
+        c.fillRect(x * 32, y * 32, 32, 32);
+        c.fillStyle = 'rgba(20,16,14,0.5)';
+        c.fillRect(x * 32, y * 32 + 27, 32, 5);
+      }
+    }
+    grain(c, w, h, r, 20, 26, 4);
+  });
+  const metal = make(128, 128, 17, (c, w, h, r) => {
+    for (let y = 0; y < h; y += 16) {
+      const g = c.createLinearGradient(0, y, 0, y + 16);
+      g.addColorStop(0, '#8e8e8e');
+      g.addColorStop(0.35, '#f2f2f2');
+      g.addColorStop(0.8, '#c4c4c4');
+      g.addColorStop(1, '#6b6b6b');
+      c.fillStyle = g;
+      c.fillRect(0, y, w, 16);
+    }
+    grain(c, w, h, r, 10, 14, 4);
+  });
+  const leaves = make(256, 256, 18, (c, w, h, r) => {
+    c.clearRect(0, 0, w, h);
+    for (let i = 0; i < 190; i++) {
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * 104;
+      const v = 0.62 + r() * 0.5;
+      c.save();
+      c.translate(w / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d);
+      c.rotate(a + (r() - 0.5) * 1.6);
+      c.fillStyle = `rgb(${88 * v},${124 * v},${46 * v})`;
+      c.beginPath();
+      c.ellipse(0, 0, 15 + r() * 7, 5 + r() * 3, 0, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = `rgba(190,205,130,${0.25 * v})`;
+      c.beginPath();
+      c.moveTo(-14, 0);
+      c.lineTo(14, 0);
+      c.stroke();
+      c.restore();
+    }
+  }, { repeat: false });
+  const frond = make(128, 512, 19, (c, w, h, r) => {
+    c.clearRect(0, 0, w, h);
+    c.lineCap = 'round';
+    for (let y = 16; y < h - 6; y += 6) {
+      const t = y / h;
+      const l = 58 * Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.12)) + 4;
+      const v = 0.75 + r() * 0.4;
+      c.strokeStyle = `rgb(${96 * v},${132 * v},${54 * v})`;
+      c.lineWidth = 4.4;
+      for (const s of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(w / 2, y);
+        c.quadraticCurveTo(w / 2 + s * l * 0.6, y - 10, w / 2 + s * l, y - 30 + r() * 8);
+        c.stroke();
+      }
+    }
+    c.strokeStyle = '#8d8a4e';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.moveTo(w / 2, h);
+    c.lineTo(w / 2, 6);
+    c.stroke();
+  }, { repeat: false });
+
+  const signs = make(4096, 2048, 20, (c, w, h) => {
+    const cw = w / SIGN_COLS, ch = h / SIGN_ROWS;
+    BRANDS.forEach((b, i) => {
+      c.save();
+      c.translate(Math.floor(i / SIGN_ROWS) * cw, (i % SIGN_ROWS) * ch);
+      c.beginPath();
+      c.rect(0, 0, cw, ch);
+      c.clip();
+      b.paint(c, cw, ch);
+      c.restore();
+    });
+    SIGNS.forEach(([name, sub, bg, fg], k) => {
+      const i = k + BRANDS.length;
+      const x = Math.floor(i / SIGN_ROWS) * cw, y = (i % SIGN_ROWS) * ch;
+      c.fillStyle = bg;
+      c.fillRect(x, y, cw, ch);
+      c.fillStyle = fg;
+      c.globalAlpha = 0.9;
+      c.fillRect(x, y + ch - 10, cw, 10);
+      c.globalAlpha = 1;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      let size = 86;
+      do c.font = `800 ${size}px "Arial Narrow", Arial, sans-serif`;
+      while (c.measureText(name).width > cw - 70 && (size -= 4) > 30);
+      c.fillText(name, x + cw / 2, y + ch * 0.41);
+      c.font = '600 36px Arial, sans-serif';
+      c.fillText(sub, x + cw / 2, y + ch * 0.79);
+    });
+  }, { repeat: false });
+
+  const decals = make(2048, 1024, 24, (c, w, h) => {
+    const cw = w / DECAL_COLS, ch = h / DECAL_ROWS;
+    Object.values(DECALS).forEach((paint, i) => {
+      c.save();
+      c.translate((i % DECAL_COLS) * cw, Math.floor(i / DECAL_COLS) * ch);
+      c.beginPath();
+      c.rect(0, 0, cw, ch);
+      c.clip();
+      paint(c, cw, ch);
+      c.restore();
+    });
+  }, { repeat: false });
+
+  // Shelves stocked with colourful goods, seen through shop windows.
+  const shelves = make(1024, 512, 21, (c, w, h, r) => {
+    fill(c, '#efe9dc', w, h);
+    const colors = ['#d32f2f', '#1976d2', '#fbc02d', '#388e3c', '#f57c00', '#7b1fa2', '#eceff1', '#0097a7', '#5d4037', '#e91e63'];
+    for (let row = 0; row < 6; row++) {
+      const y = row * (h / 6);
+      c.fillStyle = 'rgba(40,32,24,0.30)';
+      c.fillRect(0, y, w, 20);
+      let x = 4;
+      while (x < w) {
+        const col = colors[Math.floor(r() * colors.length)];
+        const bw = 12 + r() * 20;
+        const bh = 34 + r() * 26;
+        const n = 2 + Math.floor(r() * 5);
+        for (let k = 0; k < n && x < w; k++) {
+          c.fillStyle = col;
+          c.fillRect(x, y + h / 6 - 9 - bh, bw, bh);
+          c.fillStyle = 'rgba(255,255,255,0.75)';
+          c.fillRect(x + 3, y + h / 6 - 9 - bh * 0.7, bw - 6, bh * 0.24);
+          c.fillStyle = 'rgba(0,0,0,0.16)';
+          c.fillRect(x + bw - 3, y + h / 6 - 9 - bh, 3, bh);
+          x += bw + 1.5;
+        }
+        x += 5;
+      }
+      // Familiar cartons among the anonymous packs.
+      for (let q = 0; q < 3; q++) {
+        const [s, back, fore] = PACKS[(row * 3 + q) % PACKS.length];
+        const px = 40 + q * 340 + r() * 160;
+        c.fillStyle = back;
+        c.fillRect(px, y + h / 6 - 65, 108, 56);
+        c.fillStyle = fore;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.font = 'italic 900 27px Arial, sans-serif';
+        c.fillText(s, px + 54, y + h / 6 - 38, 98);
+      }
+      c.fillStyle = '#c9c5bb';
+      c.fillRect(0, y + h / 6 - 9, w, 9);
+      c.fillStyle = '#f7d23e';
+      for (let q = 10; q < w; q += 74) c.fillRect(q, y + h / 6 - 8, 30, 7);
+    }
+  });
+
+  const plates = make(512, 256, 22, (c, w, h, r) => {
+    const L = 'ABDEFGHJKLNPRSTUVWXYZ';
+    const l = () => L[Math.floor(r() * L.length)];
+    for (let i = 0; i < 16; i++) {
+      const x = (i % 4) * 128, y = Math.floor(i / 4) * 64;
+      c.fillStyle = '#f4f4f1';
+      c.fillRect(x, y, 128, 64);
+      c.strokeStyle = '#111';
+      c.lineWidth = 3;
+      c.strokeRect(x + 4, y + 4, 120, 56);
+      c.fillStyle = '#111';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.font = 'bold 27px Arial';
+      c.fillText(`${'BDFB'[i % 4]} ${1000 + Math.floor(r() * 8999)} ${l()}${l()}`, x + 64, y + 28);
+      c.font = '13px Arial';
+      c.fillText('09 · 29', x + 64, y + 50);
+    }
+  }, { repeat: false });
+
+  const blob = make(128, 128, 23, (c) => {
+    const g = c.createRadialGradient(64, 64, 8, 64, 64, 62);
+    g.addColorStop(0, 'rgba(0,0,0,0.9)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  }, { repeat: false });
+
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob };
+}
+export type TextureSet = ReturnType<typeof createTextures>;
+
+/** One-off painted label (store fascia, stencils, banners). */
+export function labelTexture(w: number, h: number, paint: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+  return make(w, h, 1, (c) => paint(c, w, h), { repeat: false });
+}

@@ -1,0 +1,466 @@
+// Application lifecycle: loading a location, menus, the session, scoring and
+// the main loop. Simulation, geography and rendering live in their own modules.
+
+import * as THREE from 'three';
+import { AudioManager } from '../audio/AudioManager';
+import { LOCATIONS } from '../geo/GeoConfig';
+import type { GeoLocation } from '../geo/types';
+import { loadWorldData, NoSiteError } from '../geo/WorldSource';
+import { CameraController } from '../game/CameraController';
+import { EconomyManager } from '../game/EconomyManager';
+import { CONFIG } from '../game/GameConfig';
+import { InputManager } from '../game/InputManager';
+import type { InteractionTarget } from '../game/InteractionManager';
+import { PlayerController } from '../game/PlayerController';
+import { SaveManager } from '../game/SaveManager';
+import { SceneManager } from '../game/SceneManager';
+import { TimeManager } from '../game/TimeManager';
+import type { AppState, Settings } from '../game/types';
+import { clamp, formatRupiah } from '../game/utils';
+import type { Vehicle, VehicleEvent } from '../game/Vehicle';
+import { HUD } from '../ui/HUD';
+import { UIManager } from '../ui/UIManager';
+import { createMaterials, type Materials } from '../world/Materials';
+import { VehicleFactory } from '../world/VehicleFactory';
+import { WorldSession } from './WorldSession';
+
+export class GameApp {
+  private state: AppState = 'loading';
+  private scene!: SceneManager;
+  private mats!: Materials;
+  private factory!: VehicleFactory;
+  private session: WorldSession | null = null;
+  private player!: PlayerController;
+  private cam!: CameraController;
+  private input!: InputManager;
+  private audio = new AudioManager();
+  private time = new TimeManager();
+  private economy = new EconomyManager();
+  private hud = new HUD();
+  private ui: UIManager;
+
+  private reputation = CONFIG.player.startReputation;
+  private risk = 0;
+  private incidents = 0;
+  private raided = false;
+  private elapsed = 0;
+  private target: InteractionTarget | null = null;
+  private guiding: Vehicle | null = null;
+  private callTimer = 0;
+  private hornCooldown = 0;
+  private announced = new WeakSet<Vehicle>();
+  private menuTime = 0;
+  private loadId = 0;
+  private clock = new THREE.Clock();
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.ui = new UIManager({
+      onStart: () => this.startSession(),
+      onResume: () => this.resume(),
+      onRestart: () => this.startSession(),
+      onMenu: () => this.toMenu(),
+      onRetry: () => void this.load(SaveManager.loadLocation()),
+      onSettingsChange: (s) => this.applySettings(s),
+      onLocation: (l) => void this.load(l),
+      onClick: () => {
+        this.audio.unlock();
+        this.audio.click();
+      },
+    });
+
+    try {
+      this.scene = new SceneManager(canvas);
+    } catch {
+      this.ui.showError('Browser Anda tidak mendukung WebGL yang dibutuhkan game ini.');
+      return;
+    }
+    this.mats = createMaterials();
+    this.factory = new VehicleFactory(this.mats);
+    this.player = new PlayerController(this.scene.scene, this.mats.skinned);
+    this.cam = new CameraController(this.scene.camera);
+    this.input = new InputManager(canvas);
+    this.wire();
+    this.applySettings(this.ui.getSettings());
+
+    // QA hook (harmless in production): inspect live state from the console.
+    (window as unknown as { __app?: unknown }).__app = this;
+    requestAnimationFrame(this.loop);
+    void this.load(SaveManager.loadLocation()).then(() => {
+      if (/autostart/.test(location.search + location.hash) && this.session) this.startSession();
+    });
+  }
+
+  private wire(): void {
+    this.input.onInteract = () => this.interact();
+    this.input.onCycle = () => this.session?.interaction.cycle();
+    this.input.onPause = () => {
+      if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
+      if (this.state === 'playing') this.pause();
+      else if (this.state === 'paused') this.resume();
+    };
+    this.input.onRecenter = () => this.cam.recenter(this.player.heading);
+    this.input.onBlur = () => this.pause();
+    document.addEventListener('visibilitychange', () => document.hidden && this.pause());
+    window.addEventListener('resize', () => this.checkViewport());
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.state = 'error';
+      this.input.setEnabled(false);
+      this.audio.setActive(false);
+      this.ui.showError('Konteks grafis hilang. Muat ulang halaman untuk melanjutkan.');
+    });
+  }
+
+  private applySettings(s: Settings): void {
+    this.cam.applySettings(s);
+    this.audio.setVolume(s.volume);
+    this.scene.setQuality(s.quality);
+  }
+
+  private checkViewport(): void {
+    const small = window.innerWidth < 640 || window.innerHeight < 480;
+    this.ui.showTooSmall(small);
+    if (small) this.pause();
+  }
+
+  // --- Locations --------------------------------------------------------
+
+  private async load(loc: GeoLocation): Promise<void> {
+    const id = ++this.loadId;
+    this.state = 'loading';
+    this.hud.setVisible(false);
+    this.ui.showScreen('loading');
+    this.ui.setLoading('Memuat lokasi…');
+    let next: WorldSession | null = null;
+    let used = loc;
+    let notice = '';
+    const build = async (l: GeoLocation) => {
+      const data = await loadWorldData(l, CONFIG.lot.sizes, (m) => id === this.loadId && this.ui.setLoading(m));
+      const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
+      await s.prepare((f) => id === this.loadId && this.ui.setLoading(`Membangun lingkungan… ${Math.round(f * 100)}%`));
+      return s;
+    };
+    try {
+      next = await build(loc);
+    } catch (err) {
+      console.warn('[lokasi]', loc.label, err);
+      notice = err instanceof NoSiteError ? err.message : 'Data OpenStreetMap sedang tidak bisa dimuat.';
+      // Fall back to what is already on screen, or to a bundled place.
+      if (!this.session) {
+        for (const l of LOCATIONS.filter((x) => x.id !== loc.id)) {
+          try {
+            next = await build(l);
+            used = l;
+            break;
+          } catch (e) {
+            console.warn('[lokasi]', l.label, e);
+          }
+        }
+        if (!next) {
+          this.state = 'error';
+          this.ui.showError('Data lokasi tidak bisa dimuat. Periksa koneksi internet, lalu coba lagi.');
+          return;
+        }
+      }
+    }
+    if (id !== this.loadId) {
+      next?.dispose();
+      return;
+    }
+    if (next) {
+      this.session?.dispose();
+      this.session = next;
+      next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
+      SaveManager.saveLocation(used);
+      this.placePlayer();
+    }
+    this.ui.setLocation(this.session!.data.location, notice);
+    this.toMenu();
+    this.checkViewport();
+  }
+
+  private placePlayer(): void {
+    const s = this.session!.start;
+    this.player.place(s.x, s.z, s.heading);
+    this.cam.snapTo(this.player.position, s.azimuth);
+  }
+
+  // --- Session flow -----------------------------------------------------
+
+  private startSession(): void {
+    if (!this.session) return;
+    this.reputation = clamp(SaveManager.loadSummary()?.reputation ?? CONFIG.player.startReputation, 20, 100);
+    this.risk = this.incidents = this.elapsed = 0;
+    this.raided = false;
+    this.guiding = null;
+    this.target = null;
+    this.time.reset();
+    this.economy.reset();
+    this.session.reset();
+    this.placePlayer();
+    this.input.clear();
+    this.hud.clearNotifications();
+    this.hud.setObjective(CONFIG.session.objective);
+    this.hud.setVisible(true);
+    this.ui.showScreen(null);
+    this.input.setEnabled(true);
+    this.audio.unlock();
+    this.audio.setActive(true);
+    this.state = 'playing';
+    this.syncHud();
+  }
+
+  private pause(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.input.setEnabled(false);
+    this.audio.setActive(false);
+    this.ui.showScreen('pause');
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.ui.showScreen(null);
+    this.input.setEnabled(true);
+    this.audio.setActive(true);
+  }
+
+  private toMenu(): void {
+    this.state = 'main-menu';
+    this.input.setEnabled(false);
+    this.audio.setActive(false);
+    this.hud.setVisible(false);
+    this.hud.hidePrompt();
+    this.ui.setBest(SaveManager.loadSummary()?.bestRevenue ?? 0);
+    this.ui.showScreen('menu');
+  }
+
+  private endSession(): void {
+    this.state = 'session-complete';
+    this.input.setEnabled(false);
+    this.audio.setActive(false);
+    this.hud.setVisible(false);
+    this.hud.hidePrompt();
+
+    const target = CONFIG.session.revenueTarget;
+    const reached = this.economy.revenue >= target && !this.raided;
+    const bonus = reached ? Math.round(target * CONFIG.economy.targetBonusRatio) : 0;
+    let rating = reached ? (this.incidents === 0 ? 3 : 2) : this.economy.revenue >= target * 0.6 ? 2 : 1;
+    if (this.raided) rating = 1;
+    this.economy.revenue += bonus;
+    this.audio.fanfare(reached);
+
+    const prev = SaveManager.loadSummary();
+    SaveManager.saveSummary({
+      bestRevenue: Math.max(prev?.bestRevenue ?? 0, this.economy.revenue),
+      lastRevenue: this.economy.revenue,
+      lastRating: rating,
+      totalSessions: (prev?.totalSessions ?? 0) + 1,
+      reputation: this.reputation,
+    });
+    this.ui.showSummary({
+      title: this.raided ? 'Kena Penertiban!' : reached ? 'Target Tercapai!' : 'Sesi Selesai',
+      rating,
+      revenue: this.economy.revenue,
+      transactions: this.economy.completedTransactions,
+      cars: this.economy.served('car'),
+      motorcycles: this.economy.served('motorcycle'),
+      incidents: this.incidents,
+      reputation: this.reputation,
+      target,
+      bonus,
+    });
+  }
+
+  // --- Interaction and events -------------------------------------------
+
+  private interact(): void {
+    const t = this.target;
+    const s = this.session;
+    if (this.state !== 'playing' || !t || !s) return;
+    const v = t.vehicle;
+    const at = v.position;
+    if (t.kind === 'direct' && t.bay && s.vehicles.direct(v, t.bay, this.elapsed)) {
+      this.player.gesture('direct', 1.5, at);
+      this.audio.whistle();
+    } else if (t.kind === 'refuse') {
+      v.sendAway();
+      this.adjustReputation(CONFIG.reputation.refused);
+      this.player.gesture('stop', 1.2, at);
+      this.audio.whistle(false);
+      this.hud.notify(`${v.def.label} diminta mencari parkir lain.`, 'warn');
+    } else if (t.kind === 'fix') {
+      v.fixParking();
+      this.player.gesture('direct', 1.4, at);
+      this.audio.whistle(false);
+    } else if (t.kind === 'pay') {
+      const quality = v.check?.quality ?? 0.5;
+      const prompt = clamp(1 - v.waited / v.def.patience, 0, 1);
+      const txn = this.economy.collect({
+        vehicleId: v.id, vehicleKey: v.key, vehicleType: v.def.type, bayId: v.bay?.id ?? '-',
+        startedAt: v.startedAt, paidAt: this.elapsed, service: quality * 0.6 + prompt * 0.4,
+      });
+      v.pay(this.elapsed);
+      this.adjustReputation(CONFIG.reputation.goodPayment);
+      this.player.gesture('interact', 0.9, at);
+      this.audio.coins();
+      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
+    }
+  }
+
+  private onVehicleEvent(type: VehicleEvent, v: Vehicle): void {
+    const R = CONFIG.reputation;
+    switch (type) {
+      case 'parked': {
+        const perfect = (v.check?.quality ?? 0) > 0.85;
+        this.adjustReputation(perfect ? R.perfectPark : R.goodPark);
+        this.session!.parkingResult(v.bay!, true);
+        this.audio.parked(perfect);
+        this.hud.notify(perfect ? `${v.bay!.id}: parkir sempurna!` : `${v.bay!.id}: parkir rapi.`, 'good');
+        break;
+      }
+      case 'misparked': {
+        this.adjustReputation(R.misparked);
+        this.adjustRisk(CONFIG.risk.perMisparked);
+        this.session!.parkingResult(v.bay!, false);
+        this.audio.bad();
+        const why = v.check?.faults.includes('out-of-bounds') ? 'melewati garis' : v.check?.faults.includes('collision') ? 'menempel kendaraan lain' : 'miring';
+        this.hud.notify(`${v.bay!.id}: parkir ${why}.`, 'warn');
+        break;
+      }
+      case 'angryLeave':
+        this.incidents++;
+        this.audio.horn(v.axle.x, v.axle.z, v.def.type === 'motorcycle');
+        this.adjustReputation(R.angryLeave);
+        this.hud.notify(`${v.def.label} pergi, terlalu lama menunggu.`, 'bad');
+        this.adjustRisk(CONFIG.risk.perAngryLeave);
+        break;
+      case 'unpaid':
+        this.incidents++;
+        this.adjustReputation(R.unpaid);
+        this.audio.bad();
+        this.hud.notify(`${v.def.label} pergi tanpa membayar.`, 'bad');
+        this.adjustRisk(CONFIG.risk.perUnpaid);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private adjustReputation(delta: number): void {
+    this.reputation = clamp(this.reputation + delta, CONFIG.reputation.min, CONFIG.reputation.max);
+  }
+
+  private adjustRisk(delta: number): void {
+    this.risk = clamp(this.risk + delta, 0, CONFIG.risk.max);
+    if (this.risk >= CONFIG.risk.raidThreshold) this.raided = true; // ends the session this frame
+  }
+
+  /** Holding E near a manoeuvring vehicle talks the driver into the bay. */
+  private guide(dt: number): void {
+    const t = this.target;
+    const v = t?.kind === 'guide' && this.input.interactHeld ? t.vehicle : null;
+    if (this.guiding && this.guiding !== v) {
+      this.guiding.guided = false;
+      this.hud.hideCallout();
+    }
+    if (v && v !== this.guiding) this.callTimer = 0;
+    this.guiding = v;
+    if (!v) return;
+    v.guided = true;
+    const left = v.manoeuvreLeft;
+    this.player.gesture(left < 0.6 ? 'stop' : 'direct', 0.25, v.position);
+    this.callTimer -= dt;
+    if (this.callTimer <= 0) {
+      this.callTimer = 1.05;
+      const e = v.lateralError;
+      this.hud.callout(left < 0.6 ? 'Hop!' : Math.abs(e) > 0.1 ? (e > 0 ? 'Kiri… kiri…' : 'Kanan… kanan…') : 'Terus… terus…');
+      this.audio.whistle(left >= 0.6);
+    }
+  }
+
+  // --- Loop -------------------------------------------------------------
+
+  private loop = (): void => {
+    requestAnimationFrame(this.loop);
+    const raw = this.clock.getDelta();
+    const dt = Math.min(raw, 0.05); // clamp hitches so nothing tunnels
+    const s = this.session;
+    if (!s || this.state === 'error') return;
+
+    if (this.state === 'playing') {
+      this.play(dt);
+      this.scene.adapt(raw);
+    } else if (this.state !== 'paused') {
+      this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;
+      s.update(dt, { x: 0, z: -200 }, { x: 0, z: 0 }, false, null);
+      this.cam.showcase(this.menuTime);
+      this.scene.follow(0, 0);
+      this.player.human.group.visible = false;
+    }
+    this.scene.render();
+  };
+
+  private play(dt: number): void {
+    const s = this.session!;
+    const p = this.player.position;
+    this.elapsed += dt;
+    this.time.update(dt);
+    this.scene.setTime(this.time.clockMinutes);
+
+    const look = this.input.consumeLook();
+    this.cam.look(look.dx, look.dy);
+    this.cam.zoom(this.input.consumeZoom());
+    this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers);
+
+    this.target = s.interaction.find(p.x, p.z);
+    this.guide(dt);
+    s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
+    this.cam.update(dt, p, this.player.heading, this.player.speed, s.world.collision, s.dynamic.movers);
+    this.player.human.group.visible = this.cam.tooClose ? false : true;
+    this.scene.follow(p.x, p.z);
+
+    this.risk = Math.max(0, this.risk - CONFIG.risk.decayPerSecond * dt);
+    for (const v of s.vehicles.vehicles) {
+      if (v.status !== 'waiting' || this.announced.has(v)) continue;
+      this.announced.add(v);
+      this.audio.arrival();
+    }
+    // Drivers held up by the attendant standing in the way sound the horn.
+    this.hornCooldown -= dt;
+    if (this.hornCooldown <= 0) {
+      const m = s.dynamic.movers.find((x) => !x.parkedLike && x.blockedFor > 2 && Math.hypot(x.position.x - p.x, x.position.z - p.z) < 4.2);
+      if (m && !(m as Partial<Vehicle>).needsAction?.()) {
+        this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+        this.hornCooldown = 5;
+      }
+    }
+    this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers, s.people.walkers);
+
+    if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
+    else this.hud.hidePrompt();
+    this.hud.placeCallout(p, this.scene.camera);
+    this.syncHud();
+    if (this.raided || this.time.isOver) this.endSession();
+  }
+
+  private syncHud(): void {
+    const s = this.session!;
+    this.hud.update({
+      revenue: this.economy.revenue,
+      target: CONFIG.session.revenueTarget,
+      completedTransactions: this.economy.completedTransactions,
+      cars: s.parking.capacity('car'),
+      motorcycles: s.parking.capacity('motorcycle'),
+      incoming: s.vehicles.incoming,
+      incidents: this.incidents,
+      reputation: this.reputation,
+      risk: this.risk,
+      timeRemaining: this.time.timeRemaining,
+      clockMinutes: this.time.clockMinutes,
+      dayLabel: this.time.dayLabel,
+      raided: this.raided,
+    });
+  }
+}

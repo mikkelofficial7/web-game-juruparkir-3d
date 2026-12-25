@@ -1,0 +1,192 @@
+// Renderer, sky, sun, fog, shadows, post-processing and quality scaling.
+
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SkyDome } from '../world/SkyDome';
+import { CONFIG } from './GameConfig';
+import type { Quality } from './types';
+import { clamp, lerp } from './utils';
+
+const QUALITY: Record<Quality, { dpr: number; shadow: number; shadowRange: number; ao: boolean; far: number }> = {
+  low: { dpr: 1, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
+  medium: { dpr: 1.5, shadow: 2048, shadowRange: 38, ao: false, far: 330 },
+  high: { dpr: 2, shadow: 4096, shadowRange: 48, ao: true, far: 420 },
+};
+
+export class SceneManager {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private sky = new SkyDome();
+  private pmrem: THREE.PMREMGenerator;
+  private env: THREE.WebGLRenderTarget | null = null;
+  private envMinutes = -999;
+  private composer: EffectComposer | null = null;
+  private quality: Quality = 'medium';
+  private scale = 1; // adaptive resolution
+  private slow = 0;
+  private fast = 0;
+  private sunDir = new THREE.Vector3(0.5, 0.7, 0.4);
+  private fog = new THREE.Fog(0xc9d8e0, 60, 330);
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+
+    this.scene.fog = this.fog;
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 600);
+    this.hemi = new THREE.HemisphereLight(0xfff6e8, 0xb09a78, 0.75);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 3);
+    this.sun.castShadow = true;
+    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.normalBias = 0.035;
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+
+    this.scene.add(this.sky);
+
+    window.addEventListener('resize', this.resize);
+    this.setTime(CONFIG.clock.startMinutes);
+    this.setQuality('medium');
+  }
+
+  setQuality(q: Quality): void {
+    this.quality = q;
+    this.scale = 1;
+    this.slow = this.fast = 0;
+    const o = QUALITY[q];
+    const s = this.sun.shadow;
+    s.mapSize.set(o.shadow, o.shadow);
+    s.map?.dispose();
+    s.map = null as unknown as THREE.WebGLRenderTarget;
+    const cam = s.camera;
+    cam.left = cam.bottom = -o.shadowRange;
+    cam.right = cam.top = o.shadowRange;
+    cam.near = 1;
+    cam.far = 190;
+    cam.updateProjectionMatrix();
+    this.fog.far = o.far;
+    this.fog.near = o.far * 0.16;
+    this.camera.far = o.far + 60;
+    this.composer?.dispose();
+    this.composer = null;
+    if (o.ao) {
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      const c = new EffectComposer(this.renderer, target);
+      c.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, 1, 1);
+      ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 12 });
+      ao.blendIntensity = 0.85;
+      // Alpha-tested foliage and the sky dome would be drawn solid in the
+      // normal prepass, so they are left out of the occlusion buffer.
+      const pass = ao as unknown as { overrideVisibility(): void; _visibilityCache: Map<THREE.Object3D, boolean> };
+      const base = pass.overrideVisibility.bind(ao);
+      pass.overrideVisibility = () => {
+        base();
+        this.scene.traverse((n) => {
+          const m = (n as THREE.Mesh).material as THREE.Material | undefined;
+          if (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || n === this.sky)) n.visible = false;
+        });
+      };
+      c.addPass(ao);
+      c.addPass(new OutputPass());
+      this.composer = c;
+    }
+    this.resize();
+  }
+
+  /** Move the sun with the in-game clock (tropical, passing near overhead). */
+  setTime(minutes: number): void {
+    if (Math.abs(minutes - this.envMinutes) < 4) return;
+    this.envMinutes = minutes;
+    const t = clamp((minutes - 330) / 750, 0.02, 0.98); // 05:30 .. 18:00
+    const elev = Math.sin(t * Math.PI) * 1.18;
+    const az = lerp(1.35, -1.35, t);
+    this.sunDir.set(Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(elev) * Math.cos(az) * 0.75 + 0.3).normalize();
+    const u = this.sky.material.uniforms;
+    u.sun.value.copy(this.sunDir);
+    const warm = clamp(1.05 - this.sunDir.y * 1.45, 0, 1);
+    u.zenith.value.setRGB(lerp(0.12, 0.17, warm), lerp(0.3, 0.32, warm), lerp(0.68, 0.6, warm));
+    u.horizon.value.setRGB(lerp(0.56, 0.86, warm), lerp(0.7, 0.72, warm), lerp(0.82, 0.62, warm));
+    this.sun.color.setRGB(1, lerp(0.94, 0.79, warm), lerp(0.84, 0.55, warm));
+    this.sun.intensity = lerp(3.5, 3.0, warm);
+    this.hemi.intensity = 0.75;
+    this.fog.color.copy(u.horizon.value as THREE.Color).multiplyScalar(0.96);
+
+    // Refresh image-based light from the sky.
+    const s = new THREE.Scene();
+    const parent = this.sky.parent;
+    s.add(this.sky);
+    u.clouds.value = 0;
+    u.gain.value = 0.8;
+    // Haze and sunlit streets whiten the light that reaches shaded walls.
+    const zen = (u.zenith.value as THREE.Color).clone();
+    (u.zenith.value as THREE.Color).lerp(new THREE.Color(0.52, 0.53, 0.55), 0.62);
+    (u.ground.value as THREE.Color).setRGB(0.36, 0.32, 0.26);
+    const next = this.pmrem.fromScene(s, 0.03);
+    u.clouds.value = u.gain.value = 1;
+    u.zenith.value.copy(zen);
+    (u.ground.value as THREE.Color).setRGB(0.4, 0.44, 0.44);
+    parent?.add(this.sky);
+    this.env?.dispose();
+    this.env = next;
+    this.scene.environment = next.texture;
+  }
+
+  /** Keep the shadow frustum centred ahead of the viewer, snapped to texels. */
+  follow(x: number, z: number): void {
+    const o = QUALITY[this.quality];
+    const texel = (o.shadowRange * 2) / o.shadow;
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const c = new THREE.Vector3(x, 0, z).addScaledVector(fwd, o.shadowRange * 0.45);
+    // Snap in light space so edges do not shimmer while walking.
+    const right = new THREE.Vector3().crossVectors(this.sunDir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, this.sunDir);
+    const a = Math.round(c.dot(right) / texel) * texel - c.dot(right);
+    const b = Math.round(c.dot(up) / texel) * texel - c.dot(up);
+    c.addScaledVector(right, a).addScaledVector(up, b);
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(this.sunDir, 95);
+  }
+
+  /** Lower the resolution when frames run long, raise it again when there is room. */
+  adapt(dt: number): void {
+    if (document.hidden) return;
+    this.slow = dt > 1 / 38 ? this.slow + dt : Math.max(0, this.slow - dt * 0.5);
+    this.fast = dt < 1 / 55 ? this.fast + dt : 0;
+    if (this.slow > 2.5 && this.scale > 0.55) this.rescale(this.scale * 0.85);
+    else if (this.fast > 12 && this.scale < 1) this.rescale(Math.min(1, this.scale * 1.1));
+  }
+  private rescale(s: number): void {
+    this.scale = s;
+    this.slow = this.fast = 0;
+    this.resize();
+  }
+
+  render(): void {
+    this.sky.material.uniforms.time.value = performance.now() / 1000;
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  private resize = (): void => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio, QUALITY[this.quality].dpr) * this.scale;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h);
+    this.composer?.setPixelRatio(dpr);
+    this.composer?.setSize(w, h);
+  };
+}

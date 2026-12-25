@@ -1,0 +1,351 @@
+// Raw OSM elements -> typed, metric MapData. Missing tags are filled in with
+// values derived from footprint size, road class and a per-way seed.
+
+import { GEO, ROAD_WIDTH } from './GeoConfig';
+import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
+import type { Projection } from './Projection';
+import type { Area, AreaKind, Building, BuildingUse, MapData, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
+
+const ROAD_CLASS: Record<string, RoadClass> = {
+  trunk: 'primary', trunk_link: 'secondary', primary: 'primary', primary_link: 'secondary',
+  secondary: 'secondary', secondary_link: 'tertiary', tertiary: 'tertiary', tertiary_link: 'residential',
+  unclassified: 'residential', residential: 'residential', living_street: 'living', service: 'service',
+  footway: 'path', path: 'path', pedestrian: 'path', cycleway: 'path',
+};
+
+const num = (s: string | undefined): number | null => {
+  const n = parseFloat((s ?? '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.radius): MapData {
+  const map: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius };
+  const limit = radius + 40;
+  const line = (el: { geometry?: OsmElement['geometry'] }): P2[] =>
+    (el.geometry ?? []).filter((g): g is { lat: number; lon: number } => !!g).map((g) => proj.toLocal(g.lat, g.lon));
+
+  for (const el of extract.elements) {
+    const t = el.tags ?? {};
+    if (el.type === 'node') {
+      const poi = parsePoi(el, t, proj);
+      if (poi) map.pois.push(poi);
+    } else if (t.building && t.building !== 'no' && t.building !== 'roof') {
+      if (el.type === 'relation') {
+        for (const m of el.members ?? []) {
+          if (m.role === 'outer') addBuilding(map.buildings, el.id, line(m), t, limit);
+        }
+      } else addBuilding(map.buildings, el.id, line(el), t, limit);
+    } else if (t.highway) {
+      const pts = line(el);
+      if (pts.length === el.nodes?.length) addRoad(map.roads, el, t, pts, limit);
+    } else if (t.waterway && t.waterway !== 'dam' && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {
+      for (const run of clipLine(line(el), limit)) {
+        const w: Waterway = { id: el.id, pts: run.pts, width: num(t.width) ?? (t.waterway === 'river' ? 12 : t.waterway === 'canal' ? 6 : 1.6) };
+        map.waterways.push(w);
+      }
+    } else {
+      const kind = areaKind(t);
+      const ring = simplifyRing(line(el));
+      if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
+        const area: Area = { id: el.id, kind, ring };
+        map.areas.push(area);
+      }
+    }
+  }
+
+  applyPoiUses(map);
+  fitRoadWidths(map);
+  pushBuildingsOffRoads(map);
+  housePois(map);
+  return map;
+}
+
+function areaKind(t: Record<string, string>): AreaKind | null {
+  if (t.amenity === 'parking') return 'parking';
+  if (t.natural === 'water') return 'water';
+  if (t.leisure === 'pitch') return 'pitch';
+  if (t.leisure) return 'park';
+  if (t.landuse || t.natural) return 'grass';
+  return null;
+}
+
+function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): Poi | null {
+  if (el.lat == null || el.lon == null) return null;
+  let kind: PoiKind = 'other';
+  if (t.highway === 'crossing') kind = 'crossing';
+  else if (t.highway === 'traffic_signals') kind = 'signals';
+  else if (t.natural === 'tree') kind = 'tree';
+  else if (t.shop === 'convenience' || t.shop === 'supermarket') kind = 'convenience';
+  else if (t.shop) kind = 'shop';
+  else if (t.amenity === 'parking_entrance') kind = 'parking_entrance';
+  else if (/^(restaurant|cafe|fast_food|food_court|bar)$/.test(t.amenity ?? '')) kind = 'food';
+  else if (!t.amenity) return null;
+  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon) };
+}
+
+function buildingUse(t: Record<string, string>): BuildingUse {
+  const b = t.building;
+  if (t.religion === 'muslim' || b === 'mosque' || t.amenity === 'place_of_worship') return 'mosque';
+  if (/^(apartments|dormitory|hotel)$/.test(b) || t.tourism === 'hotel') return 'apartments';
+  if (/^(office|government)$/.test(b) || t.office) return 'office';
+  if (/^(school|hospital|university|civic|public|college|kindergarten)$/.test(b) || /^(school|hospital|clinic)$/.test(t.amenity ?? '')) return 'civic';
+  if (/^(commercial|retail|supermarket|mall)$/.test(b)) return 'commercial';
+  if (t.shop || /^(restaurant|cafe|fast_food|bank|pharmacy)$/.test(t.amenity ?? '')) return 'shophouse';
+  if (/^(industrial|warehouse)$/.test(b)) return 'industrial';
+  return 'house';
+}
+
+function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, string>, limit: number): void {
+  let ring = simplifyRing(raw);
+  if (ring.length < 3) return;
+  const c = centroid(ring);
+  if (Math.hypot(c.x, c.z) > limit) return;
+  const area = signedArea(ring);
+  if (Math.abs(area) < 8) return;
+  if (area < 0) ring = ring.slice().reverse();
+
+  const rnd = seededRandom(id);
+  const use = buildingUse(t);
+  const taggedLevels = num(t['building:levels']);
+  const taggedHeight = num(t.height);
+  const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : defaultLevels(use, Math.abs(area), rnd()))));
+  const floor = use === 'house' ? 3.1 : 3.5;
+  const height = Math.min(120, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels) });
+}
+
+function defaultLevels(use: BuildingUse, area: number, r: number): number {
+  switch (use) {
+    case 'house': return area < 45 ? 1 : area > 420 ? 2 + Math.floor(r * 2) : r < 0.42 ? 1 : r < 0.94 ? 2 : 3;
+    case 'shophouse': return r < 0.25 ? 2 : r < 0.85 ? 3 : 4;
+    case 'commercial': return area > 1500 ? 4 : 2 + Math.floor(r * 2.4);
+    case 'office': return area > 900 ? 7 : 4;
+    case 'apartments': return area > 700 ? 9 : 4;
+    case 'civic': return 2 + Math.floor(r * 2);
+    default: return 1;
+  }
+}
+
+function addRoad(out: Road[], el: OsmElement, t: Record<string, string>, pts: P2[], limit: number): void {
+  const cls = ROAD_CLASS[t.highway];
+  if (!cls || t.tunnel === 'yes' || t.area === 'yes' || t.indoor === 'yes' || Number(t.layer ?? 0) >= 2) return;
+  if (t.footway === 'sidewalk' || t.footway === 'crossing') return; // sidewalks are generated along the carriageway
+  if (cls === 'path' && (t.bridge === 'yes' || Number(t.layer ?? 0) !== 0)) return; // pedestrian overpasses
+  const lanes = num(t.lanes);
+  const major = cls === 'primary' || cls === 'secondary';
+  const byLanes = lanes ? lanes * (major ? 3.3 : 3) : null;
+  const wide = num(t.width);
+  // A width that cannot hold the tagged lanes is a mapping slip (often one lane's width).
+  const tagged = wide && !(major && lanes && wide / lanes < 2.6) ? wide : byLanes ?? wide;
+  const oneway = t.oneway === '-1' ? -1 : t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0;
+  const base = ROAD_WIDTH[cls] * (oneway && major ? 0.7 : 1);
+  const width = Math.max(cls === 'path' ? 1.2 : 3, Math.min(24, tagged ?? base));
+  for (const run of clipLine(pts, limit, el.nodes)) {
+    out.push({
+      id: el.id, cls, name: t.name ?? '', pts: run.pts, nodeIds: run.ids, width, widthTagged: tagged != null, oneway,
+      sidewalk: /^(both|left|right|yes)$/.test(t.sidewalk ?? '') || cls === 'primary' || cls === 'secondary' || cls === 'tertiary',
+      drivable: cls !== 'path' && t.access !== 'no',
+    });
+  }
+}
+
+/** Split a line into the runs that lie inside the loaded radius. */
+function clipLine(pts: P2[], limit: number, ids: number[] = []): Array<{ pts: P2[]; ids: number[] }> {
+  const runs: Array<{ pts: P2[]; ids: number[] }> = [];
+  let cur: { pts: P2[]; ids: number[] } | null = null;
+  let synthetic = -1;
+  const inside = (p: P2) => Math.hypot(p.x, p.z) <= limit;
+  const cross = (a: P2, b: P2): P2 => {
+    let lo = 0;
+    let hi = 1;
+    const ia = inside(a);
+    for (let k = 0; k < 24; k++) {
+      const m = (lo + hi) / 2;
+      const p = { x: a.x + (b.x - a.x) * m, z: a.z + (b.z - a.z) * m };
+      if (inside(p) === ia) lo = m;
+      else hi = m;
+    }
+    return { x: a.x + (b.x - a.x) * lo, z: a.z + (b.z - a.z) * lo };
+  };
+  pts.forEach((p, i) => {
+    const inP = inside(p);
+    if (i > 0 && inP !== inside(pts[i - 1])) {
+      const c = cross(pts[i - 1], p);
+      if (inP) cur = { pts: [c], ids: [(ids[i] ?? 0) * -10 + synthetic--] };
+      else if (cur) {
+        cur.pts.push(c);
+        cur.ids.push((ids[i] ?? 0) * -10 + synthetic--);
+        runs.push(cur);
+        cur = null;
+      }
+    }
+    if (inP) {
+      cur ??= { pts: [], ids: [] };
+      const last = cur.pts[cur.pts.length - 1];
+      if (!last || dist(last, p) > 0.05) {
+        cur.pts.push(p);
+        cur.ids.push(ids[i] ?? 0);
+      }
+    }
+  });
+  if (cur) runs.push(cur);
+  return runs.filter((r) => r.pts.length >= 2 && polylineLength(r.pts) > 1);
+}
+
+/** A shop POI inside a plain building:yes tells us that building is commercial. */
+function applyPoiUses(map: MapData): void {
+  for (const poi of map.pois) {
+    if (poi.kind !== 'shop' && poi.kind !== 'convenience' && poi.kind !== 'food') continue;
+    const b = map.buildings.find((x) => pointInPolygon(poi.at, x.ring));
+    if (!b || b.use !== 'house') continue;
+    b.use = 'shophouse';
+    if (!b.heightTagged && b.levels < 2) {
+      b.levels = 2;
+      b.height = 7.7;
+    }
+  }
+  // Buildings fronting larger streets are mostly mixed-use in Indonesian cities.
+  const big = map.roads.filter((r) => r.cls === 'primary' || r.cls === 'secondary' || r.cls === 'tertiary');
+  for (const b of map.buildings) {
+    if (b.use !== 'house') continue;
+    const near = big.some((r) => r.pts.some((p, i) => i > 0 && b.ring.some((q) => closestOnSegment(q.x, q.z, r.pts[i - 1].x, r.pts[i - 1].z, p.x, p.z).d < r.width / 2 + 9)));
+    if (near && seededRandom(b.id + 7)() < 0.72) {
+      b.use = 'shophouse';
+      const box = minAreaBox(b.ring);
+      if (!b.heightTagged) {
+        b.levels = Math.max(b.levels, box.hw < 6 ? 2 : 3);
+        b.height = b.levels * 3.5 + 0.7;
+      }
+    }
+  }
+}
+
+/**
+ * Gives every named shop point a building: the one around it, the nearest one,
+ * or, where none is mapped, a small shop of estimated size facing the street.
+ */
+function housePois(map: MapData): void {
+  const grid = buildingGrid(map.buildings);
+  for (const poi of map.pois) {
+    if (!poi.name || poi.kind === 'crossing' || poi.kind === 'signals' || poi.kind === 'tree') continue;
+    const { x, z } = poi.at;
+    let home: Building | null = null;
+    let best = 9;
+    for (const b of grid.query(x - 10, z - 10, x + 10, z + 10)) {
+      const d = pointInPolygon(poi.at, b.ring) ? 0 : Math.min(...b.ring.map((p, i) => {
+        const q = b.ring[(i + 1) % b.ring.length];
+        return closestOnSegment(x, z, p.x, p.z, q.x, q.z).d;
+      }));
+      if (d < best) [best, home] = [d, b];
+    }
+    if (home) {
+      (home.tenants ??= []).push(poi.name);
+      continue;
+    }
+    if (Math.hypot(x, z) > map.radius) continue;
+    let near = { d: 60, ux: 1, uz: 0 };
+    const roadGap = (px: number, pz: number) => {
+      let g = 99;
+      for (const r of map.roads) {
+        if (r.cls === 'path') continue;
+        for (let i = 1; i < r.pts.length; i++) {
+          const a = r.pts[i - 1], b = r.pts[i];
+          const d = closestOnSegment(px, pz, a.x, a.z, b.x, b.z).d - r.width / 2;
+          g = Math.min(g, d);
+          if (px === x && pz === z && d < near.d) {
+            const l = dist(a, b) || 1;
+            near = { d, ux: (b.x - a.x) / l, uz: (b.z - a.z) / l };
+          }
+        }
+      }
+      return g;
+    };
+    roadGap(x, z);
+    const { ux, uz } = near;
+    const ring = [[-4.6, -4], [4.6, -4], [4.6, 4], [-4.6, 4]].map(([u, v]) => ({ x: x + ux * u - uz * v, z: z + uz * u + ux * v }));
+    const probes = [...ring, ...ring.map((p, i) => ({ x: (p.x + ring[(i + 1) % 4].x) / 2, z: (p.z + ring[(i + 1) % 4].z) / 2 })), poi.at];
+    if (probes.some((p) => roadGap(p.x, p.z) < 1.8 || distanceToBuildings(grid, p.x, p.z, 3) < 1)) continue;
+    if (signedArea(ring) < 0) ring.reverse();
+    const b: Building = { id: poi.id, ring, use: 'shophouse', name: '', levels: 1, height: 4.4, heightTagged: false, tenants: [poi.name] };
+    map.buildings.push(b);
+    grid.insert(b, Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.z)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.z)));
+  }
+}
+
+/** Untagged streets take the width the surrounding buildings actually leave free. */
+function fitRoadWidths(map: MapData): void {
+  const grid = buildingGrid(map.buildings);
+  for (const r of map.roads) {
+    if (r.widthTagged) continue;
+    const gaps: number[] = [];
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1];
+      const b = r.pts[i];
+      const n = Math.max(1, Math.round(dist(a, b) / 4));
+      for (let k = 0; k < n; k++) {
+        const x = a.x + ((b.x - a.x) * k) / n;
+        const z = a.z + ((b.z - a.z) * k) / n;
+        gaps.push(distanceToBuildings(grid, x, z, 12));
+      }
+    }
+    gaps.sort((a, b) => a - b);
+    const tight = gaps[Math.floor(gaps.length * 0.15)] ?? 12;
+    const min = r.cls === 'path' ? 1.2 : r.cls === 'primary' || r.cls === 'secondary' ? 7 : r.cls === 'tertiary' ? 6 : 3;
+    r.width = Math.max(min, Math.min(r.width, (tight - 0.5) * 2));
+  }
+}
+
+function buildingGrid(buildings: Building[]): Grid<Building> {
+  const grid = new Grid<Building>(16);
+  for (const b of buildings) {
+    const xs = b.ring.map((p) => p.x);
+    const zs = b.ring.map((p) => p.z);
+    grid.insert(b, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
+  }
+  return grid;
+}
+
+function distanceToBuildings(grid: Grid<Building>, x: number, z: number, max: number): number {
+  let best = max;
+  for (const b of grid.query(x - max, z - max, x + max, z + max)) {
+    if (pointInPolygon({ x, z }, b.ring)) continue; // mapped through a passage; ignore
+    for (let i = 0; i < b.ring.length; i++) {
+      const p = b.ring[i];
+      const q = b.ring[(i + 1) % b.ring.length];
+      best = Math.min(best, closestOnSegment(x, z, p.x, p.z, q.x, q.z).d);
+    }
+  }
+  return best;
+}
+
+/** Nudge footprint corners that poke into a carriageway back to its edge. */
+function pushBuildingsOffRoads(map: MapData): void {
+  interface Seg { a: P2; b: P2; hw: number }
+  const grid = new Grid<Seg>(16);
+  for (const r of map.roads) {
+    if (r.cls === 'path') continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const s: Seg = { a: r.pts[i - 1], b: r.pts[i], hw: r.width / 2 + 0.35 };
+      grid.insert(s, Math.min(s.a.x, s.b.x) - s.hw, Math.min(s.a.z, s.b.z) - s.hw, Math.max(s.a.x, s.b.x) + s.hw, Math.max(s.a.z, s.b.z) + s.hw);
+    }
+  }
+  map.buildings = map.buildings.filter((b) => {
+    const c = centroid(b.ring);
+    b.ring = b.ring.map((p) => {
+      let q = p;
+      for (const s of grid.query(p.x, p.z, p.x, p.z)) {
+        const h = closestOnSegment(q.x, q.z, s.a.x, s.a.z, s.b.x, s.b.z);
+        if (h.d >= s.hw) continue;
+        // Push toward the footprint's own side of the street.
+        const nx = -(s.b.z - s.a.z);
+        const nz = s.b.x - s.a.x;
+        const l = Math.hypot(nx, nz) || 1;
+        const side = (c.x - h.x) * nx + (c.z - h.z) * nz >= 0 ? 1 : -1;
+        q = { x: h.x + (side * nx * s.hw) / l, z: h.z + (side * nz * s.hw) / l };
+      }
+      return q;
+    });
+    b.ring = simplifyRing(b.ring);
+    return b.ring.length >= 3 && signedArea(b.ring) > 8;
+  });
+}

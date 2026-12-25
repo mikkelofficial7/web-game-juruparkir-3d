@@ -1,0 +1,77 @@
+// Shared gameplay data models.
+
+export type VehicleType = 'car' | 'motorcycle';
+
+export type ParkingBayStatus = 'available' | 'reserved' | 'occupied' | 'disabled';
+
+export type VehicleStatus =
+  | 'arriving' // driving up the street
+  | 'queued' // behind another vehicle at the entrance
+  | 'waiting' // at the service point, needs directing
+  | 'assigned' // has a bay, driving down the aisle
+  | 'entering' // waiting for / starting the manoeuvre
+  | 'parking' // manoeuvring into the bay
+  | 'misparked' // stopped, failed validation
+  | 'parked'
+  | 'customer-returning'
+  | 'awaiting-payment'
+  | 'departing' // paid, waiting for a clear aisle or backing out
+  | 'leaving' // driving to the street
+  | 'exited';
+
+/** Physical dimensions used by steering, collision, validation and rendering. */
+export interface VehicleBodySpec {
+  length: number;
+  width: number;
+  height: number;
+  wheelbase: number;
+  rearOverhang: number; // rear axle to rear bumper
+  minRadius: number; // rear-axle turning radius
+}
+
+export interface ParkingTransaction {
+  id: string;
+  vehicleId: string;
+  vehicleType: VehicleType;
+  bayId: string;
+  amount: number;
+  tip: number;
+  startedAt: number;
+  paidAt: number;
+  status: 'paid' | 'cancelled' | 'refunded';
+}
+
+export interface TypeCapacity {
+  used: number;
+  total: number;
+}
+
+export interface SessionState {
+  revenue: number;
+  target: number;
+  completedTransactions: number;
+  cars: TypeCapacity;
+  motorcycles: TypeCapacity;
+  incoming: number;
+  incidents: number;
+  reputation: number; // 0..100
+  risk: number; // 0..100
+  timeRemaining: number;
+  clockMinutes: number;
+  dayLabel: string;
+  raided: boolean;
+}
+
+export type AppState = 'loading' | 'main-menu' | 'playing' | 'paused' | 'session-complete' | 'error';
+
+export type NotifyKind = 'info' | 'good' | 'warn' | 'bad';
+
+export type Quality = 'low' | 'medium' | 'high';
+
+export interface Settings {
+  volume: number; // 0..100
+  sensitivity: number; // 20..200 (%)
+  invertY: boolean;
+  reducedMotion: boolean;
+  quality: Quality;
+}

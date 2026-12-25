@@ -1,0 +1,209 @@
+// Accumulates quads, boxes and lofts into one indexed geometry, so a whole city
+// block costs a handful of draw calls instead of thousands.
+
+import * as THREE from 'three';
+
+type V3 = [number, number, number];
+export type RGB = [number, number, number];
+
+const tmp = new THREE.Color();
+const cache = new Map<number, RGB>();
+/** sRGB hex -> linear RGB triple (memoised). */
+export function rgb(hex: number): RGB {
+  let c = cache.get(hex);
+  if (!c) {
+    tmp.setHex(hex);
+    c = [tmp.r, tmp.g, tmp.b];
+    cache.set(hex, c);
+  }
+  return c;
+}
+export const shade = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+const UV01 = [0, 0, 1, 0, 1, 1, 0, 1];
+
+export class MeshBatch {
+  private pos: number[] = [];
+  private nor: number[] = [];
+  private uv: number[] = [];
+  private col: number[] = [];
+  private idx: number[] = [];
+
+  get empty(): boolean {
+    return this.idx.length === 0;
+  }
+  get vertexCount(): number {
+    return this.pos.length / 3;
+  }
+
+  vertex(p: V3, n: V3, u: number, v: number, c: RGB): number {
+    this.pos.push(p[0], p[1], p[2]);
+    this.nor.push(n[0], n[1], n[2]);
+    this.uv.push(u, v);
+    this.col.push(c[0], c[1], c[2]);
+    return this.pos.length / 3 - 1;
+  }
+  tri(a: number, b: number, c: number): void {
+    this.idx.push(a, b, c);
+  }
+
+  /** Counter-clockwise quad; colours may differ between the bottom (a,b) and top (c,d). */
+  quad(a: V3, b: V3, c: V3, d: V3, col: RGB, uv: number[] = UV01, top: RGB = col): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const n: V3 = [nx, ny, nz];
+    const i = this.vertex(a, n, uv[0], uv[1], col);
+    this.vertex(b, n, uv[2], uv[3], col);
+    this.vertex(c, n, uv[4], uv[5], top);
+    this.vertex(d, n, uv[6], uv[7], top);
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+
+  triangle(a: V3, b: V3, c: V3, col: RGB, uv: number[] = [0, 0, 1, 0, 0.5, 1]): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const n: V3 = [nx / l, ny / l, nz / l];
+    const i = this.vertex(a, n, uv[0], uv[1], col);
+    this.vertex(b, n, uv[2], uv[3], col);
+    this.vertex(c, n, uv[4], uv[5], col);
+    this.idx.push(i, i + 1, i + 2);
+  }
+
+  /** Box centred at (x, y, z) rotated by yaw. UVs are in metres. */
+  box(x: number, y: number, z: number, sx: number, sy: number, sz: number, col: RGB, yaw = 0, opts: { bottom?: boolean; uvScale?: number } = {}): void {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    const k = opts.uvScale ?? 1;
+    const p = (a: number, b: number, d: number): V3 => [x + a * c + d * s, y + b, z - a * s + d * c];
+    const face = (a: V3, b: V3, d: V3, e: V3, w: number, h: number) => this.quad(a, b, d, e, col, [0, 0, w * k, 0, w * k, h * k, 0, h * k]);
+    face(p(-hx, -hy, hz), p(hx, -hy, hz), p(hx, hy, hz), p(-hx, hy, hz), sx, sy);
+    face(p(hx, -hy, -hz), p(-hx, -hy, -hz), p(-hx, hy, -hz), p(hx, hy, -hz), sx, sy);
+    face(p(hx, -hy, hz), p(hx, -hy, -hz), p(hx, hy, -hz), p(hx, hy, hz), sz, sy);
+    face(p(-hx, -hy, -hz), p(-hx, -hy, hz), p(-hx, hy, hz), p(-hx, hy, -hz), sz, sy);
+    face(p(-hx, hy, hz), p(hx, hy, hz), p(hx, hy, -hz), p(-hx, hy, -hz), sx, sz);
+    if (opts.bottom) face(p(-hx, -hy, -hz), p(hx, -hy, -hz), p(hx, -hy, hz), p(-hx, -hy, hz), sx, sz);
+  }
+
+  /** Smooth tube/cone between two points. */
+  tube(a: V3, b: V3, ra: number, rb: number, seg: number, col: RGB, caps = false): void {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = d.length() || 1;
+    d.divideScalar(len);
+    const u = Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    u.cross(d).normalize();
+    const w = new THREE.Vector3().crossVectors(d, u);
+    const base = this.vertexCount;
+    for (let i = 0; i <= seg; i++) {
+      const t = (i / seg) * Math.PI * 2;
+      const nx = u.x * Math.cos(t) + w.x * Math.sin(t);
+      const ny = u.y * Math.cos(t) + w.y * Math.sin(t);
+      const nz = u.z * Math.cos(t) + w.z * Math.sin(t);
+      this.vertex([a[0] + nx * ra, a[1] + ny * ra, a[2] + nz * ra], [nx, ny, nz], i / seg, 0, col);
+      this.vertex([b[0] + nx * rb, b[1] + ny * rb, b[2] + nz * rb], [nx, ny, nz], i / seg, len, col);
+    }
+    for (let i = 0; i < seg; i++) {
+      const k = base + i * 2;
+      this.idx.push(k, k + 2, k + 3, k, k + 3, k + 1);
+    }
+    if (caps) {
+      for (const [p, r, n, flip] of [[a, ra, -1, true], [b, rb, 1, false]] as const) {
+        if (r < 0.001) continue;
+        const nn: V3 = [d.x * n, d.y * n, d.z * n];
+        const c = this.vertex(p as V3, nn, 0.5, 0.5, col);
+        for (let i = 0; i <= seg; i++) {
+          const t = (i / seg) * Math.PI * 2;
+          this.vertex([p[0] + (u.x * Math.cos(t) + w.x * Math.sin(t)) * r, p[1] + (u.y * Math.cos(t) + w.y * Math.sin(t)) * r, p[2] + (u.z * Math.cos(t) + w.z * Math.sin(t)) * r], nn, 0, 0, col);
+          if (i) flip ? this.idx.push(c, c + i + 1, c + i) : this.idx.push(c, c + i, c + i + 1);
+        }
+      }
+    }
+  }
+
+  /** Ellipsoid (used for heads, domes, shrubs, joints). */
+  ball(x: number, y: number, z: number, rx: number, ry: number, rz: number, col: RGB, seg = 12, rings = 8, from = 0, to = Math.PI): void {
+    const base = this.vertexCount;
+    for (let j = 0; j <= rings; j++) {
+      const p = from + ((to - from) * j) / rings;
+      for (let i = 0; i <= seg; i++) {
+        const t = (i / seg) * Math.PI * 2;
+        const nx = Math.sin(p) * Math.cos(t), ny = Math.cos(p), nz = Math.sin(p) * Math.sin(t);
+        const l = Math.hypot(nx / rx, ny / ry, nz / rz) || 1;
+        this.vertex([x + nx * rx, y + ny * ry, z + nz * rz], [nx / rx / l, ny / ry / l, nz / rz / l], i / seg, j / rings, col);
+      }
+    }
+    const w = seg + 1;
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = base + j * w + i;
+        this.idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+    }
+  }
+
+  /**
+   * Skin a list of equal-length point rings with smooth normals. Consecutive
+   * rings are joined; ring order and point order must give outward faces.
+   */
+  loft(rings: V3[][], col: RGB | ((ring: number, pt: number) => RGB), closed = true, flip = false): void {
+    const n = rings[0].length;
+    const g: V3[] = rings.flat().map(() => [0, 0, 0]);
+    const at = (r: number, i: number): V3 => rings[r][i % n];
+    const seg = closed ? n : n - 1;
+    const faces: number[][] = [];
+    for (let r = 0; r + 1 < rings.length; r++) {
+      for (let i = 0; i < seg; i++) {
+        const a = at(r, i), b = at(r, i + 1), c = at(r + 1, i + 1), d = at(r + 1, i);
+        const e1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const e2 = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
+        const s = flip ? -1 : 1;
+        const nn: V3 = [s * (e1[1] * e2[2] - e1[2] * e2[1]), s * (e1[2] * e2[0] - e1[0] * e2[2]), s * (e1[0] * e2[1] - e1[1] * e2[0])];
+        const ids = [r * n + i, r * n + ((i + 1) % n), (r + 1) * n + ((i + 1) % n), (r + 1) * n + i];
+        for (const k of ids) for (let q = 0; q < 3; q++) g[k][q] += nn[q];
+        faces.push(ids);
+      }
+    }
+    const base = this.vertexCount;
+    rings.forEach((ring, r) =>
+      ring.forEach((p, i) => {
+        const v = g[r * n + i];
+        const l = Math.hypot(v[0], v[1], v[2]) || 1;
+        this.vertex(p, [v[0] / l, v[1] / l, v[2] / l], i / n, r / rings.length, typeof col === 'function' ? col(r, i) : col);
+      }),
+    );
+    for (const [a, b, c, d] of faces) {
+      if (flip) this.idx.push(base + a, base + c, base + b, base + a, base + d, base + c);
+      else this.idx.push(base + a, base + b, base + c, base + a, base + c, base + d);
+    }
+  }
+
+  /** Horizontal polygon at height y, facing up, UVs in world metres. */
+  polygon(ring: Array<{ x: number; z: number }>, y: number, col: RGB, uvScale = 1): void {
+    const contour = ring.map((p) => new THREE.Vector2(p.x, -p.z));
+    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    const base = this.vertexCount;
+    for (const p of ring) this.vertex([p.x, y, p.z], [0, 1, 0], p.x * uvScale, -p.z * uvScale, col);
+    for (const [a, b, c] of faces) {
+      const [pa, pb, pc] = [contour[a], contour[b], contour[c]];
+      const cross = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+      if (cross >= 0) this.idx.push(base + a, base + b, base + c);
+      else this.idx.push(base + a, base + c, base + b);
+    }
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}

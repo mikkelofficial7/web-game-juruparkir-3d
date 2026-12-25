@@ -1,0 +1,41 @@
+:root {
+  --accent: #ff7f11;
+  --accent-2: #1f6feb;
+  --good: #2ecc71;
+  --warn: #f39c12;
+  --bad: #e74c3c;
+  --gold: #ffd166;
+  --text: #f3f6fb;
+  --muted: #a9b4c4;
+  --card-bg-top: rgba(22, 27, 37, 0.82);
+  --card-bg-bot: rgba(12, 16, 24, 0.82);
+  --panel-bg: rgba(18, 23, 32, 0.95);
+  font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #87bfd0;
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  touch-action: none;
+}
+
+.hidden { display: none !important; }
+
+/* reduced-motion: disable non-essential UI animation (§15) */
+.reduced-motion #prompt,
+.reduced-motion .notif,
+.reduced-motion .hud-value.danger,
+.reduced-motion .spinner { animation: none !important; }

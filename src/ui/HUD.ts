@@ -1,0 +1,160 @@
+// HUD controller: writes session state into the DOM panels, only when values
+// change. Deliberately no minimap and no tutorial or hint panels.
+
+import * as THREE from 'three';
+import type { NotifyKind, SessionState } from '../game/types';
+import { formatRupiah, formatClock } from '../game/utils';
+
+const NOTIF_ICONS: Record<NotifyKind, string> = {
+  good: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v6"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.01"/></svg>',
+  bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+};
+
+const MAX_NOTIFS = 3;
+
+export class HUD {
+  private $ = (id: string) => document.getElementById(id)!;
+
+  private hud = this.$('hud');
+  private clock = this.$('hud-clock');
+  private day = this.$('hud-day');
+  private objective = this.$('hud-objective');
+  private revenue = this.$('hud-revenue');
+  private tx = this.$('hud-tx');
+
+  private goalFill = this.$('goal-fill');
+  private goalText = this.$('hud-goal');
+  private incoming = this.$('hud-incoming');
+
+  private repVal = this.$('rep-val');
+  private repFill = this.$('rep-fill');
+  private riskVal = this.$('risk-val');
+  private riskFill = this.$('risk-fill');
+
+  private promptEl = this.$('prompt');
+  private promptLabel = this.$('prompt-label');
+  private promptCycle = this.$('prompt-cycle');
+  private calloutEl = this.$('callout');
+  private v = new THREE.Vector3();
+  private notifs = this.$('notifications');
+
+  private last: Record<string, string | number> = {};
+
+  setVisible(v: boolean): void {
+    this.hud.classList.toggle('hidden', !v);
+    this.hud.setAttribute('aria-hidden', String(!v));
+  }
+
+  setObjective(text: string): void {
+    this.objective.textContent = text;
+  }
+
+  private set(el: HTMLElement, key: string, text: string): void {
+    if (this.last[key] !== text) {
+      el.textContent = text;
+      this.last[key] = text;
+    }
+  }
+
+  update(s: SessionState): void {
+    this.set(this.clock, 'clock', formatClock(s.clockMinutes));
+    this.set(this.day, 'day', s.dayLabel);
+    this.set(this.revenue, 'rev', formatRupiah(s.revenue));
+    this.set(this.tx, 'tx', String(s.completedTransactions));
+
+    this.set(this.goalText, 'goal', formatRupiah(s.target));
+    const goal = Math.min(100, Math.round((s.revenue / s.target) * 100));
+    if (this.last.goalPct !== goal) {
+      this.goalFill.style.width = goal + '%';
+      this.last.goalPct = goal;
+    }
+    this.set(this.incoming, 'inc', String(s.incoming));
+    for (const [key, c] of [['car', s.cars], ['moto', s.motorcycles]] as const) {
+      this.set(this.$(`${key}-free`), key + 'f', String(c.total - c.used));
+      this.set(this.$(`${key}-used`), key + 'u', `${c.used}/${c.total}`);
+      const full = c.used >= c.total;
+      if (this.last[key + 'full'] !== String(full)) {
+        this.$(`${key}-row`).classList.toggle('full', full);
+        this.last[key + 'full'] = String(full);
+      }
+    }
+    const late = s.timeRemaining < 30;
+    if (this.last.late !== String(late)) {
+      this.clock.classList.toggle('danger', late);
+      this.last.late = String(late);
+    }
+
+    const rep = Math.round(s.reputation);
+    if (this.last.rep !== rep) {
+      this.repFill.style.width = rep + '%';
+      this.set(this.repVal, 'repv', rep + '%');
+      this.last.rep = rep;
+    }
+    const risk = Math.round(s.risk);
+    if (this.last.risk !== risk) {
+      this.riskFill.style.width = risk + '%';
+      this.riskFill.style.background = risk > 70 ? '#e74c3c' : risk > 40 ? '#f39c12' : '#e67e22';
+      this.set(this.riskVal, 'riskv', risk + '%');
+      this.last.risk = risk;
+    }
+  }
+
+  showPrompt(label: string, cycle: boolean, hold: boolean): void {
+    const key = `${label}|${cycle}|${hold}`;
+    if (this.last.prompt === key) return;
+    this.last.prompt = key;
+    this.promptLabel.textContent = label;
+    this.promptCycle.classList.toggle('hidden', !cycle);
+    this.promptEl.classList.toggle('hold', hold);
+    this.promptEl.classList.remove('hidden');
+  }
+
+  hidePrompt(): void {
+    if (this.last.prompt === '') return;
+    this.promptEl.classList.add('hidden');
+    this.last.prompt = '';
+    this.hideCallout();
+  }
+
+  /** What the attendant is shouting, shown above their head. */
+  callout(text: string): void {
+    this.calloutEl.textContent = text;
+    this.calloutEl.classList.remove('hidden');
+  }
+
+  hideCallout(): void {
+    this.calloutEl.classList.add('hidden');
+  }
+
+  placeCallout(p: THREE.Vector3, camera: THREE.Camera): void {
+    if (this.calloutEl.classList.contains('hidden')) return;
+    this.v.set(p.x, 2.05, p.z).project(camera);
+    const x = (this.v.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-this.v.y * 0.5 + 0.5) * window.innerHeight;
+    this.calloutEl.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+
+  notify(message: string, kind: NotifyKind = 'info'): void {
+    const el = document.createElement('div');
+    el.className = 'notif ' + kind;
+    const ic = document.createElement('span');
+    ic.className = 'notif-ic';
+    ic.innerHTML = NOTIF_ICONS[kind];
+    const txt = document.createElement('span');
+    txt.textContent = message;
+    el.append(ic, txt);
+    this.notifs.appendChild(el);
+
+    window.setTimeout(() => el.classList.add('out'), 2400);
+    window.setTimeout(() => el.remove(), 2900);
+    while (this.notifs.children.length > MAX_NOTIFS) {
+      this.notifs.firstChild?.remove();
+    }
+  }
+
+  clearNotifications(): void {
+    this.notifs.innerHTML = '';
+  }
+}
