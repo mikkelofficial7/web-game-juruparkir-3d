@@ -1,6 +1,7 @@
 // Everything that belongs to one loaded location: static world, vehicles,
 // people, and their views. Rebuilt when the player picks another place.
 
+import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { loadTileExtract, pruneMapCache, tileCacheKey } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
@@ -130,12 +131,30 @@ export class WorldSession {
         },
       };
     }
+    // Warung counters along the shop-houses: snacks and drinks.
+    const sh = this.world.collision.shopNear(x, z, 1.8);
+    if (sh) {
+      const key = `${sh.x.toFixed(1)},${sh.z.toFixed(1)}`;
+      const good = shopGood(sh.seed, this.sold.get(key) ?? 0);
+      return {
+        ...good, thank: () => {
+          this.sold.set(key, (this.sold.get(key) ?? 0) + 1);
+          this.shopTalk.push({ x: sh.x, z: sh.z, vendor: { shout: 'Terima kasih sudah beli', shoutLeft: 2.6, type: { label: 'Warung' } } });
+          return { x: sh.x, z: sh.z, voiced: false };
+        },
+      };
+    }
     return null;
   }
 
+  /** Sales at each warung counter, so the next offer changes. */
+  private sold = new Map<string, number>();
+  /** Warung keepers saying thanks, for speech bubbles. */
+  private shopTalk: Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+
   /** Stall sellers saying thanks just now, for speech bubbles. */
   get sellerBubbles(): Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> {
-    return this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble }));
+    return [...this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble })), ...this.shopTalk];
   }
 
   private dropSeller(s: { human: Human | null }): void {
@@ -312,6 +331,8 @@ export class WorldSession {
 
   /** `customers` is off behind the menu, where only street life continues. */
   update(dt: number, player: { x: number; z: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
+    for (const t of this.shopTalk) t.vendor.shoutLeft -= dt;
+    this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
     this.syncMovers();
     this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people];
     if (customers) this.vehicles.update(dt);
@@ -358,7 +379,7 @@ export class WorldSession {
       if (d > SEE) continue;
       if (!s.human) {
         s.human = new Human(Math.random() < 0.5 ? vendorLook(Math.random, Math.random() < 0.3) : randomLook(Math.random), this.mats.skinned);
-        s.human.group.position.set(s.x, 0, s.z);
+        s.human.group.position.set(s.x, this.world.collision.paveAt(s.x, s.z), s.z);
         s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
         s.human.update(0.016, 0);
@@ -406,7 +427,7 @@ export class WorldSession {
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
       h.group.visible = p.visible && d < SEE;
       if (!h.group.visible) continue;
-      h.group.position.set(p.x, 0, p.z);
+      h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);
       h.group.rotation.y = p.h;
       h.sitAt = p.sitAt;
       h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
@@ -445,7 +466,7 @@ export class WorldSession {
     if (s.cart) s.cart.group.visible = near;
     if (!near) return;
     const h = s.human;
-    h.group.position.set(p.x, 0, p.z);
+    h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.

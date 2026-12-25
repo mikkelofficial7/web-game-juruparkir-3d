@@ -100,7 +100,7 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03));
     if (!w.exposed || w.len < 1.6) continue;
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
-    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands);
+    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world);
     else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index, world);
     else sideWall(pen, b, floor, out, frame, rnd);
   }
@@ -196,7 +196,7 @@ function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number,
   pen.panel(out('signs'), u0, u1, y0, y1, o, [1, 1, 1], [c + e, r + e, c + 1 / SIGN_COLS - e, r + e, c + 1 / SIGN_COLS - e, r + 1 / SIGN_ROWS - e, c + e, r + 1 / SIGN_ROWS - e]);
 }
 
-function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[]): void {
+function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld): void {
   const L = pen.w.len;
   const units = Math.max(1, Math.round(L / 4.6));
   const uw = L / units;
@@ -221,8 +221,37 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       // Open shop: recessed goods, half-raised shutter, counter.
       pen.panel(out('shelves', true), u0 + 0.25, u1 - 0.25, 0.1, top, 0.02, [0.72, 0.7, 0.66], shelfUV(rnd() * 0.5, uw / 5.5));
       pen.panel(metal, u0 + 0.22, u1 - 0.22, top - 0.45, top, 0.06, col, [0, 0, uw / 2, 0, uw / 2, 0.4, 0, 0.4]);
-      if (rnd() < 0.7) pen.box(fine, u0 + 0.6, u1 - uw * 0.45, 0, 0.95, 0.1, 0.65, shade(accent, 1.1));
-      if (rnd() < 0.5) for (let k = 0; k < 3; k++) pen.box(fine, u1 - uw * 0.38 + k * 0.36, u1 - uw * 0.38 + k * 0.36 + 0.3, 0, 0.35 + rnd() * 0.5, 0.1, 0.5, ACCENT[Math.floor(rnd() * ACCENT.length)]);
+      // A solid footprint on the street side, so nobody walks through it.
+      const block = (c0: number, c1: number, o0: number, o1: number, hgt: number) =>
+        world.addPolygon([pen.at(c0, 0, o0), pen.at(c1, 0, o0), pen.at(c1, 0, o1), pen.at(c0, 0, o1)].map(([x, , z]) => ({ x, z })), hgt);
+      const wr = out('warung', true);
+      if (rnd() < 0.7) {
+        // Counter: glass snack case over a painted front with a poster and prices.
+        const c0 = u0 + 0.6, c1 = u1 - uw * 0.45;
+        pen.box(fine, c0, c1, 0, 0.95, 0.1, 0.65, shade(accent, 1.1));
+        pen.panel(wr, c0 + 0.01, c1 - 0.01, 0.02, 0.93, 0.655, [1, 1, 1], [0, 0.5, 1, 0.5, 1, 1, 0, 1]);
+        pen.box(fine, c0 - 0.02, c1 + 0.02, 0.95, 0.98, 0.08, 0.68, rgb(0xd8d4c8)); // worn counter top
+        // Jars of crackers and sweets on top.
+        for (let k = 0; k < 3; k++) {
+          const cu = c0 + 0.25 + k * 0.28;
+          if (cu > c1 - 0.15) break;
+          const p = pen.at(cu, 0.98, 0.42);
+          fine.box(p[0], 1.06, p[2], 0.17, 0.16, 0.17, [rgb(0xe3b45a), rgb(0xd98a3a), rgb(0xe8d39a)][k], pen.yaw); // crackers inside
+          out('glass', true).box(p[0], 1.08, p[2], 0.2, 0.2, 0.2, rgb(0xbcd0d4), pen.yaw);
+          fine.box(p[0], 1.19, p[2], 0.21, 0.03, 0.21, ACCENT[(k + i) % ACCENT.length], pen.yaw);
+        }
+        block(c0, c1, 0.1, 0.65, 0.98);
+        world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at((c0 + c1) / 2, 0, 1.2)), Math.floor(rnd() * 1000));
+      }
+      if (rnd() < 0.5) {
+        // Stacked drink crates.
+        for (let k = 0; k < 3; k++) {
+          const k0 = u1 - uw * 0.38 + k * 0.36, k1 = k0 + 0.3, hgt = 0.35 + rnd() * 0.5;
+          pen.box(fine, k0, k1, 0, hgt, 0.1, 0.5, rgb(0xc7262a));
+          pen.panel(wr, k0 + 0.005, k1 - 0.005, 0.01, hgt - 0.01, 0.505, [1, 1, 1], [0, 0, 1, 0, 1, Math.min(0.5, hgt * 0.7), 0, Math.min(0.5, hgt * 0.7)]);
+        }
+        block(u1 - uw * 0.38, u1 - uw * 0.38 + 1.02, 0.1, 0.5, 0.85);
+      }
     } else {
       // Glass shopfront with a door.
       const n = 3;

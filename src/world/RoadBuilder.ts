@@ -84,10 +84,12 @@ export interface RoadMeshes {
   walkways: P2[][];
   /** Kerbside spots for lamps, poles and trees: position + direction away from the street. */
   kerbs: Array<{ x: number; z: number; nx: number; nz: number; s: number; road: Road; run: number }>;
+  /** Raised pavement slabs, one quad per stretch, to stand people on. */
+  pavements: Array<{ ring: P2[]; top: number }>;
 }
 
 export function buildRoads(map: MapData, index: StreetIndex, lot: LotLayout): RoadMeshes {
-  const m: RoadMeshes = { asphalt: new MeshBatch(), path: new MeshBatch(), paint: new MeshBatch(), paving: new MeshBatch(), trim: new MeshBatch(), walkways: [], kerbs: [] };
+  const m: RoadMeshes = { asphalt: new MeshBatch(), path: new MeshBatch(), paint: new MeshBatch(), paving: new MeshBatch(), trim: new MeshBatch(), walkways: [], kerbs: [], pavements: [] };
   const degree = new Map<number, number>();
   for (const r of map.roads) for (const id of r.nodeIds) degree.set(id, (degree.get(id) ?? 0) + 1);
 
@@ -235,6 +237,7 @@ function kerbSide(m: RoadMeshes, r: Road, side: 1 | -1, index: StreetIndex, lot:
         quad(m.trim, 0, 0, 0, top, 1, 1, shade(kc, 0.8));
         quad(m.trim, 0, top, band, top, 1, 1, kc);
         const a = P(p, band, top), d = P(p, p.w, top), e = P(q, q.w, top), f = P(q, band, top);
+        m.pavements.push({ ring: [P(p, 0, top), P(p, p.w, top), P(q, q.w, top), P(q, 0, top)].map(([x, , z]) => ({ x, z })), top });
         const uv = (v: number[]) => [v[0] / 2, -v[2] / 2];
         side > 0 ? batch.quad(a, f, e, d, col, [...uv(a), ...uv(f), ...uv(e), ...uv(d)]) : batch.quad(f, a, d, e, col, [...uv(f), ...uv(a), ...uv(d), ...uv(e)]);
         const g = P(p, p.w, 0), h = P(q, q.w, 0);

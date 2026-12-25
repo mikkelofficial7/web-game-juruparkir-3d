@@ -711,7 +711,165 @@ export function createTextures() {
     grain(c, w, h, r, 8, 12, 6);
   }, { repeat: false });
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv, door, gate, shutter };
+  // Side of the parking post (pos parkir): blue-painted steel sheet over a
+  // frame, a stencilled PARKIR sign and a tariff card, stickers, dents, chipped
+  // paint and rust creeping up from the ground. The box maps 1.5 m wide to the
+  // full width and 1.1 m high to the lower 73 % of the height.
+  const booth = make(512, 512, 53, (c, w, h, r) => {
+    c.fillStyle = '#1f5aa6';
+    c.fillRect(0, 0, w, h);
+    const top = h * 0.27; // above this is never seen
+    // Sheet seams and the frame round the edge.
+    c.fillStyle = '#17467f';
+    for (const x of [0, w / 2 - 3, w - 8]) c.fillRect(x, top, 8, h - top);
+    c.fillRect(0, top, w, 10);
+    c.fillRect(0, h - 18, w, 18);
+    c.fillStyle = 'rgba(255,255,255,0.12)';
+    for (const x of [8, w / 2 + 5]) c.fillRect(x, top + 10, 3, h - top - 28);
+    // Rivets along the frame.
+    c.fillStyle = '#9fb5cf';
+    for (let x = 18; x < w; x += 40) for (const y of [top + 5, h - 9]) c.fillRect(x, y, 3, 3);
+    // Stencilled PARKIR in white, a little worn.
+    c.fillStyle = '#f3f1ea';
+    c.font = '900 64px Arial, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('PARKIR', w * 0.5, top + 70);
+    c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.6})`;
+      c.fillRect(w * 0.2 + r() * w * 0.6, top + 40 + r() * 60, 1 + r() * 3, 1 + r() * 3);
+    }
+    c.globalCompositeOperation = 'source-over';
+    // Tariff card.
+    c.fillStyle = '#f5f0dc';
+    c.fillRect(w * 0.58, top + 130, 150, 100);
+    c.fillStyle = '#c62b2b';
+    c.fillRect(w * 0.58, top + 130, 150, 22);
+    c.fillStyle = '#2a2a2a';
+    c.font = '700 15px Arial, sans-serif';
+    c.textAlign = 'left';
+    c.fillText('TARIF PARKIR', w * 0.58 + 10, top + 142);
+    c.font = '600 14px Arial, sans-serif';
+    c.fillText('Motor   Rp 2.000', w * 0.58 + 10, top + 172);
+    c.fillText('Mobil   Rp 5.000', w * 0.58 + 10, top + 195);
+    c.fillText('Truk    Rp 10.000', w * 0.58 + 10, top + 218);
+    // Stickers and an old flyer.
+    for (let i = 0; i < 5; i++) {
+      c.fillStyle = ['#e8c23a', '#f2f2f2', '#d8443a', '#3aa857', '#f08a2a'][i];
+      const sx = 30 + r() * (w * 0.45), sy = top + 140 + r() * 150;
+      c.fillRect(sx, sy, 22 + r() * 30, 14 + r() * 18);
+    }
+    // Chipped paint showing grey primer, dents as soft dark patches.
+    for (let i = 0; i < 70; i++) {
+      c.fillStyle = `rgba(150,150,145,${0.5 + r() * 0.4})`;
+      c.fillRect(r() * w, top + r() * (h - top), 2 + r() * 7, 2 + r() * 5);
+    }
+    for (let i = 0; i < 6; i++) {
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 30);
+      g.addColorStop(0, 'rgba(0,0,0,0.18)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.save();
+      c.translate(r() * w, top + 60 + r() * (h - top - 120));
+      c.fillStyle = g;
+      c.fillRect(-30, -30, 60, 60);
+      c.restore();
+    }
+    // Rust and street grime rising from the foot, rust runs down from rivets.
+    const g = c.createLinearGradient(0, h - 120, 0, h);
+    g.addColorStop(0, 'rgba(110,60,30,0)');
+    g.addColorStop(1, 'rgba(110,60,30,0.7)');
+    c.fillStyle = g;
+    c.fillRect(0, h - 120, w, 120);
+    for (let i = 0; i < 50; i++) {
+      c.fillStyle = `rgba(140,70,32,${0.15 + r() * 0.3})`;
+      c.fillRect(r() * w, top + r() * (h - top), 2, 8 + r() * 30);
+    }
+    grain(c, w, h, r, 10, 14, 6);
+  }, { repeat: false });
+
+  // Warung counter and drink crates, one atlas. Top half: the counter front, a
+  // glass display of snack packs over painted planks with a mi-instan poster
+  // and a price board. Bottom half: the side of a plastic bottle crate.
+  const warung = make(512, 512, 59, (c, w, h, r) => {
+    const H = h / 2;
+    // Glass case: packs stacked behind glass, a shine across.
+    c.fillStyle = '#2b3236';
+    c.fillRect(0, 0, w, H * 0.42);
+    for (let row = 0; row < 3; row++) {
+      for (let x = 6; x < w - 20;) {
+        const [name, bg, fg] = PACKS[Math.floor(r() * PACKS.length)];
+        if (name === 'Rinsu') continue;
+        const pw = 22 + r() * 18, ph = 26;
+        const y = 8 + row * 34;
+        c.fillStyle = bg;
+        c.fillRect(x, y, pw, ph);
+        c.fillStyle = fg;
+        c.fillRect(x + 3, y + 10, pw - 6, 5);
+        x += pw + 3;
+      }
+    }
+    c.fillStyle = 'rgba(255,255,255,0.18)';
+    c.beginPath();
+    c.moveTo(40, 0); c.lineTo(110, 0); c.lineTo(60, H * 0.42); c.lineTo(-10, H * 0.42);
+    c.fill();
+    c.fillStyle = '#c9ccce';
+    c.fillRect(0, H * 0.42, w, 6);
+    // Painted plank front.
+    for (let y = H * 0.42 + 6; y < H; y += 22) {
+      c.fillStyle = r() < 0.5 ? '#3d6f9a' : '#376690';
+      c.fillRect(0, y, w, 21);
+      c.fillStyle = 'rgba(0,0,0,0.25)';
+      c.fillRect(0, y + 21, w, 1);
+    }
+    // Poster: steaming bowl of instant noodles.
+    const px = 24, py = H * 0.48;
+    c.fillStyle = '#e8262a';
+    c.fillRect(px, py, 150, 96);
+    c.fillStyle = '#ffe000';
+    c.font = '900 26px Arial, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('Indomia', px + 75, py + 20);
+    c.fillStyle = '#f4f0e4';
+    c.beginPath(); c.ellipse(px + 75, py + 66, 46, 18, 0, 0, Math.PI); c.fill();
+    c.fillStyle = '#f1c35a';
+    c.beginPath(); c.ellipse(px + 75, py + 66, 42, 8, 0, 0, Math.PI * 2); c.fill();
+    // Price board in chalk.
+    const bx = w - 190, by = H * 0.47;
+    c.fillStyle = '#1f2a22';
+    c.fillRect(bx, by, 166, 104);
+    c.strokeStyle = '#8a5a32';
+    c.lineWidth = 5;
+    c.strokeRect(bx, by, 166, 104);
+    c.fillStyle = '#efeee4';
+    c.font = '600 14px Arial, sans-serif';
+    c.textAlign = 'left';
+    ['Indomia      3.500', 'Teh Botul    5.000', 'Aque         4.000', 'Kopi         5.000'].forEach((t, i) => c.fillText(t, bx + 12, by + 20 + i * 22));
+    // Wear on the planks.
+    for (let i = 0; i < 40; i++) {
+      c.fillStyle = `rgba(220,215,200,${0.3 + r() * 0.4})`;
+      c.fillRect(r() * w, H * 0.45 + r() * H * 0.55, 2 + r() * 6, 1 + r() * 3);
+    }
+    // Crate side: red plastic, a grid of slots, moulded handle, scuffs.
+    c.fillStyle = '#c7262a';
+    c.fillRect(0, H, w, H);
+    c.fillStyle = '#8e1518';
+    for (let x = 16; x < w - 16; x += 40) for (let y = H + 40; y < h - 20; y += 38) c.fillRect(x, y, 28, 26);
+    c.fillStyle = '#7a1214';
+    c.fillRect(w / 2 - 60, H + 10, 120, 22);
+    c.fillStyle = '#f2f2f2';
+    c.font = '900 20px Arial, sans-serif';
+    c.textAlign = 'center';
+    c.fillText('Teh Botul', w / 2, H + 22);
+    for (let i = 0; i < 60; i++) {
+      c.fillStyle = `rgba(255,255,255,${0.08 + r() * 0.15})`;
+      c.fillRect(r() * w, H + r() * H, 1 + r() * 8, 1);
+    }
+    grain(c, w, h, r, 8, 10, 6);
+  }, { repeat: false });
+
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

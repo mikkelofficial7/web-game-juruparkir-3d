@@ -194,7 +194,7 @@ export class StallStops {
     if (visit.left <= 0 && allIn) {
       // A driver sees the attendant coming over and waits a moment to pay.
       const near = Math.hypot(player.x - door.x, player.z - door.z) < 9;
-      if (!visit.paid && near && visit.waitPay < 8) {
+      if (!visit.paid && near && visit.waitPay < 10) {
         visit.waitPay += dt;
         return;
       }

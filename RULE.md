@@ -85,12 +85,16 @@ Rules:
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
    Constants: `MIN_NAME_LENGTH = 3`, `MAX_NAME_LENGTH = 100`
    (`src/game/Character.ts`).
-3. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
+3. **Lama jaga** (shift length), pick one: 5, 10, 15 or 30 minutes, or
+   "Tanpa batas waktu" (no timer: the shift runs until you leave it). Saved
+   with the character (`SHIFT_MINUTES`, `src/game/Character.ts`). The time
+   left shows beside the day in the HUD ("Senin · sisa 9:41").
+4. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
    baton). Tag text on the back turns light on dark outfits.
-4. The attendant starts **10 m out from the lot's edge** (`START_GAP`), on open
+5. The attendant starts **10 m out from the lot's edge** (`START_GAP`), on open
    ground with a clear view of the lot entrance, no walls right beside, and room
    behind for the camera; as close to the entrance as possible, facing the lot.
-5. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
+6. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
    clears old caches; the map is rebuilt in the background.
 
 ---
@@ -140,7 +144,8 @@ customer-returning → awaiting-payment → departing → leaving → exited.
   `ParkingValidator` (inside the lines, straight, not touching others).
   Misparked: E asks them to re-park.
 - Customers walk to the shop and stay **14–34 s**, then come back and wait to
-  pay for up to **45 s**.
+  pay for only **10 s**: not collected by then, they drive off without paying
+  ("… pergi nggak bayar": reputation −4, risk +10).
 - Patience while waiting to be directed: per vehicle type (below). Running out
   means an angry exit.
 
@@ -227,14 +232,33 @@ promptness; at stalls and other areas a random 0.5–0.8.
 - After a sale the seller stops for 3 s, turns to the attendant, waves and
   says "Terima kasih sudah beli" (voice and speech bubble).
 
+### 7.6 Warung counters (shop-houses)
+
+Open shop-house fronts may have a counter (glass snack case, poster, price
+board, jars of crackers) and stacked drink crates. Both are solid. Within
+1.8 m of a counter P offers one item; the offer changes after each sale
+(`src/game/ShopGoods.ts`). Edible goods only:
+
+| Item | Price |
+|---|---|
+| Indomia goreng, Mi Sedep soto | Rp 3.500 |
+| Teh Botul dingin, Kopi Kapal Epi seduh | Rp 5.000 |
+| Aque 600 ml | Rp 4.000 |
+| Pocori Swet | Rp 8.000 |
+| Ultra Milik coklat | Rp 7.000 |
+| Chitoto | Rp 12.000 |
+| Bengbang | Rp 2.500 |
+| Tango-o wafer | Rp 3.000 |
+| Silverquin | Rp 15.000 |
+
 ---
 
 ## 8. Shift goal, reputation and risk
 
 | Setting | Value |
 |---|---|
-| Shift length | 300 s (clock 08:00–17:00, "Senin") |
-| Revenue target | Rp 60.000 |
+| Shift length | chosen: 5 / 10 / 15 / 30 min or no timer (clock 08:00–17:00, "Senin"; without a timer the day passes as over 30 min) |
+| Revenue target | Rp 60.000 per 5 minutes of shift (10 min Rp 120.000, 30 min or no timer Rp 360.000) |
 | Bonus for reaching it | 20% of the target |
 | Starting reputation | 50 (range 0–100) |
 
@@ -291,15 +315,25 @@ otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
 - 1–2 people get out: they sit at the table and eat for 40–85 s, or buy at the
   cart for 12–26 s, then drive off when the lane behind is clear.
 - While stopped, E collects the parking money (street rate). A driver who sees
-  the attendant within 9 m when leaving waits up to 8 s to pay.
+  the attendant within 9 m when leaving waits up to 10 s to pay.
 
 ### Other parking areas (OSM `amenity=parking`)
 - Every mapped parking area (except the main lot) gets up to 28 bays (2.7×5 m)
   in rows, 30% of them for motorbikes, filled at about 55% at the start.
 - New vehicles arrive only out of view; each stays 40–200 s.
-- The driver walks back from out of view, waits at the door (up to 12 s if the
+- The driver walks back from out of view, waits at the door (up to 10 s if the
   attendant is within 10 m), and E collects the parking money (street rate).
   The vehicle then leaves when out of view.
+
+### Pavements
+Raised pavements (15 cm) and the shop terrace are recorded as walking surfaces
+(`CollisionWorld.paveAt`): the attendant steps up and down the kerb and every
+walker stands on top instead of sinking in.
+
+### Parking post
+The attendant's booth at the lot has painted steel sides (stencilled PARKIR,
+tariff card, stickers, chipped paint, rust at the foot), a galvanised ledge
+and corner posts.
 
 ### How people look
 - Built in code (`src/world/Human.ts`), one skinned mesh per person: face with

@@ -53,6 +53,8 @@ export class CollisionWorld {
   private allWet: Array<{ ring: P2[] | null; a: P2; b: P2; hw: number; layer: number; box: [number, number, number, number] }> = [];
   private seatGrid = new Grid<Seat>(12);
   private allSeats: Seat[] = [];
+  private pave = new Grid<{ ring: P2[]; top: number; layer: number; box: [number, number, number, number] }>(12);
+  private allPave: Array<{ ring: P2[]; top: number; layer: number; box: [number, number, number, number] }> = [];
   /** Everything added is tagged with this, so a map tile can be taken out again. */
   layer = 0;
 
@@ -64,6 +66,10 @@ export class CollisionWorld {
     this.posts = new Grid<Post>(12);
     for (const s of this.allSolids) this.solids.insert(s, ...s.box);
     for (const p of this.allPosts) this.posts.insert(p, p.x - p.r - 1, p.z - p.r - 1, p.x + p.r + 1, p.z + p.r + 1);
+    this.shops = this.shops.filter((s) => s.layer !== layer);
+    this.allPave = this.allPave.filter((w) => w.layer !== layer);
+    this.pave = new Grid(12);
+    for (const w of this.allPave) this.pave.insert(w, ...w.box);
     this.allWet = this.allWet.filter((w) => w.layer !== layer);
     this.wet = new Grid(12);
     for (const w of this.allWet) this.wet.insert(w, ...w.box);
@@ -71,6 +77,40 @@ export class CollisionWorld {
     this.allSeats = this.allSeats.filter((s) => s.layer !== layer);
     this.seatGrid = new Grid<Seat>(12);
     for (const s of this.allSeats) this.seatGrid.insert(s, s.x, s.z, s.x, s.z);
+  }
+
+  private shops: Array<{ x: number; z: number; seed: number; layer: number }> = [];
+
+  /** A shop counter people can buy from, standing at (x, z). */
+  addShop(x: number, z: number, seed: number): void {
+    this.shops.push({ x, z, seed, layer: this.layer });
+  }
+
+  /** The nearest shop counter within `r`. */
+  shopNear(x: number, z: number, r: number): { x: number; z: number; seed: number } | null {
+    let best: { x: number; z: number; seed: number } | null = null;
+    let bd = r;
+    for (const s of this.shops) {
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (d < bd) [best, bd] = [s, d];
+    }
+    return best;
+  }
+
+  /** A raised pavement slab (or terrace) whose top people walk on. */
+  addPavement(ring: P2[], top: number): void {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
+    const w = { ring, top, layer: this.layer, box: [x0, z0, x1, z1] as [number, number, number, number] };
+    this.allPave.push(w);
+    this.pave.insert(w, ...w.box);
+  }
+
+  /** Height of the walking surface at a point: a pavement top, or 0 on the road and open ground. */
+  paveAt(x: number, z: number): number {
+    let top = 0;
+    for (const w of this.pave.query(x, z, x, z)) if (w.top > top && pointInPolygon({ x, z }, w.ring)) top = w.top;
+    return top;
   }
 
   /** A pond or pool: whoever steps in gets wet feet. */

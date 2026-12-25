@@ -151,7 +151,7 @@ export const CONFIG = {
     gap: 1.1, // bumper gap kept when stopping
   },
 
-  spawn: { first: 2, minInterval: 5.5, maxInterval: 10.5, maxQueue: 3, dwellMin: 14, dwellMax: 34, paymentPatience: 45 },
+  spawn: { first: 2, minInterval: 5.5, maxInterval: 10.5, maxQueue: 3, dwellMin: 14, dwellMax: 34, paymentPatience: 10 },
 
   traffic: { vehicles: 9, pedestrians: 16, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4 },
 

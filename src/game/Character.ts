@@ -64,9 +64,14 @@ export const OUTFITS: Outfit[] = RAW_OUTFITS.map((o) => ({
 export interface CharacterData {
   name: string;
   outfit: string;
+  /** Shift length in minutes; 0 = no timer. */
+  minutes: number;
 }
 
-export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye' };
+/** Shift lengths offered on the start screen (0 = no timer). */
+export const SHIFT_MINUTES = [5, 10, 15, 30, 0];
+
+export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye', minutes: 5 };
 
 export function outfitById(id: string): Outfit {
   return OUTFITS.find((o) => o.id === id) ?? OUTFITS[0];
@@ -74,5 +79,6 @@ export function outfitById(id: string): Outfit {
 
 export function cleanCharacter(c: Partial<CharacterData> | null | undefined): CharacterData {
   const name = (typeof c?.name === 'string' ? c.name : '').trim().slice(0, MAX_NAME_LENGTH);
-  return { name, outfit: outfitById(c?.outfit ?? '').id };
+  const minutes = SHIFT_MINUTES.includes(c?.minutes as number) ? (c!.minutes as number) : DEFAULT_CHARACTER.minutes;
+  return { name, outfit: outfitById(c?.outfit ?? '').id, minutes };
 }

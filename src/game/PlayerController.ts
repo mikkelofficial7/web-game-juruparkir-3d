@@ -180,6 +180,9 @@ export class PlayerController {
     this.position.set(s.x + Math.sin(s.heading) * 0.45, 0, s.z + Math.cos(s.heading) * 0.45);
   }
 
+  /** Pavement height under the attendant (0 on the road). */
+  private ground = 0;
+
   get airborne(): boolean {
     return this.y > this.floor + 1e-3 || this.vy > 0;
   }
@@ -274,7 +277,10 @@ export class PlayerController {
       world.resolve(p, c.radius, this.y);
     }
     // Stand on low things: land on top after a jump, drop when walking off.
-    this.floor = world.floorAt(p.x, p.z, c.radius, this.y);
+    // Raised pavements: step up and down the kerb instead of wading through it.
+    this.ground = world.paveAt(p.x, p.z);
+    this.floor = Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
+    if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     if (this.airborne) {
       this.vy -= c.gravity * dt;
       this.y += this.vy * dt;
@@ -307,8 +313,9 @@ export class PlayerController {
     const l = this.leanSpot!;
     l.t = Math.min(1, l.t + dt / 0.4);
     const k = l.t * l.t * (3 - 2 * l.t);
-    this.y = this.vy = this.floor = 0;
-    this.position.set(l.fromX + (l.x - l.fromX) * k, 0, l.fromZ + (l.z - l.fromZ) * k);
+    this.y = this.floor = this.ground;
+    this.vy = 0;
+    this.position.set(l.fromX + (l.x - l.fromX) * k, this.ground, l.fromZ + (l.z - l.fromZ) * k);
     const turn = Math.atan2(Math.sin(l.heading - l.fromH), Math.cos(l.heading - l.fromH));
     this.heading = l.fromH + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;

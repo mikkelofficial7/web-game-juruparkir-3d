@@ -263,7 +263,7 @@ export class AreaParking {
       // A driver who sees the attendant close by waits to pay; otherwise gets in.
       const near = Math.hypot(player.x - c.v.position.x, player.z - c.v.position.z) < 10;
       c.driver!.turnTo(Math.atan2(player.x - c.driver!.x, player.z - c.driver!.z), dt, 10);
-      if (!c.paid && near && c.t < 12) return;
+      if (!c.paid && near && c.t < 10) return; // 10 s, then off without paying
       if (c.t < 1.5) return;
       c.driver = null;
       c.phase = 'aboard';

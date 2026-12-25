@@ -29,6 +29,8 @@ export function createMaterials() {
     concrete: std({ map: t.concrete, bumpMap: t.concrete, bumpScale: 0.8, roughness: 0.92 }),
     galv: std({ map: t.galv, roughness: 0.45, metalness: 0.45 }),
     door: std({ map: t.door, roughness: 0.62 }),
+    booth: std({ map: t.booth, roughness: 0.55, metalness: 0.3 }),
+    warung: std({ map: t.warung, roughness: 0.6 }),
     gate: std({ map: t.gate, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.35 }),
     shutter: std({ map: t.shutter, roughness: 0.5, metalness: 0.4 }),
     glass: std({ roughness: 0.08, metalness: 0.25, envMapIntensity: 1.25 }),

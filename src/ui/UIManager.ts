@@ -2,7 +2,7 @@
 
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
-import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, type CharacterData } from '../game/Character';
+import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
 import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
@@ -145,6 +145,28 @@ export class UIManager {
     });
     startBtn.disabled = !nameOk();
 
+    // Shift length: one choice of 5, 10, 15 or 30 minutes, or no timer.
+    const timer = this.$('char-timer');
+    const pickTimer = (m: number) => {
+      this.character = { ...this.character, minutes: m };
+      for (const b of timer.querySelectorAll<HTMLButtonElement>('.timer-btn')) {
+        const on = Number(b.dataset.minutes) === m;
+        b.classList.toggle('selected', on);
+        b.setAttribute('aria-checked', String(on));
+      }
+    };
+    timer.replaceChildren(...SHIFT_MINUTES.map((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'timer-btn';
+      b.dataset.minutes = String(m);
+      b.setAttribute('role', 'radio');
+      b.textContent = m ? `${m} menit` : 'Tanpa batas waktu';
+      b.addEventListener('click', () => pickTimer(m));
+      return b;
+    }));
+    pickTimer(this.character.minutes);
+
     const select = (id: string) => {
       this.character = { ...this.character, outfit: id };
       for (const b of list.querySelectorAll<HTMLButtonElement>('.outfit-btn')) {
@@ -198,6 +220,7 @@ export class UIManager {
       const c: CharacterData = {
         name: name.value.trim().slice(0, MAX_NAME_LENGTH),
         outfit: this.character.outfit,
+        minutes: this.character.minutes,
       };
       SaveManager.saveCharacter(c);
       this.character = c;

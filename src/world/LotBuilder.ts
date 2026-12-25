@@ -38,6 +38,7 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   const t = lot.terrace;
   const paving = out('paving');
   rect(paving, -half + 0.1, t.z0 - 0.3, half - 0.1, t.z1, 0.15, rgb(0xd9d2c4), 0.5);
+  world.addPavement([{ x: -half + 0.1, z: t.z0 - 0.3 }, { x: half - 0.1, z: t.z0 - 0.3 }, { x: half - 0.1, z: t.z1 }, { x: -half + 0.1, z: t.z1 }], 0.15);
   out('trim').box(0, 0.075, t.z1 + 0.05, lot.width - 0.2, 0.15, 0.12, YELLOW);
 
   // --- Markings ---------------------------------------------------------
@@ -141,11 +142,14 @@ function booth(lot: LotLayout, out: Batches, world: CollisionWorld): void {
   const x = -lot.width / 2 + 1.25;
   const z = -4.6;
   const t = out('trim');
-  t.box(x, 0.55, z, 1.5, 1.1, 1.5, BLUE);
-  t.box(x, 1.12, z, 1.56, 0.06, 1.56, rgb(0xe9e7df));
+  // Painted steel sides (stencil, tariff card, rust), a galvanised counter
+  // ledge, corner posts and roof.
+  out('booth', true).box(x, 0.55, z, 1.5, 1.1, 1.5, [1, 1, 1], 0, { uvScale: 1 / 1.5 });
+  const galv = out('galv', true);
+  galv.box(x, 1.12, z, 1.56, 0.06, 1.56, rgb(0xe9e7df));
   out('glass').box(x, 1.65, z, 1.42, 1.0, 1.42, rgb(0x56707a));
-  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) t.box(x + a * 0.71, 1.65, z + b * 0.71, 0.09, 1.05, 0.09, rgb(0xe9e7df));
-  t.box(x, 2.25, z, 2.0, 0.14, 2.0, GOLD);
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) galv.box(x + a * 0.71, 1.65, z + b * 0.71, 0.09, 1.05, 0.09, rgb(0xe9e7df));
+  out('metal', true).box(x, 2.25, z, 2.0, 0.14, 2.0, GOLD);
   t.box(x, 2.36, z, 1.7, 0.1, 1.7, shade(GOLD, 0.85));
   world.addRect(x - 0.78, z - 0.78, x + 0.78, z + 0.78, 2.4);
 }

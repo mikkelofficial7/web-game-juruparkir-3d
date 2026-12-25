@@ -249,6 +249,9 @@ export class World {
     r.jobs.push(() => {
       roads = buildRoads(map, index, this.data.lot);
       r.walkways = roads.walkways;
+      this.within(layer, () => {
+        for (const p of roads.pavements) this.collision.addPavement(p.ring, p.top);
+      });
       for (const key of ['asphalt', 'path', 'paint', 'paving', 'trim'] as const) this.addMesh(group, key, roads[key]);
     });
     r.jobs.push(() => {
@@ -338,7 +341,10 @@ export class World {
     const { get, flush } = this.batches();
     for (const b of c.buildings) {
       // The footprint is already solid (added with the region); fences and gates go in now.
-      const extras = { addPolygon: (ring: P2[], h: number) => ring !== b.ring && this.within(r.layer, () => this.collision.addPolygon(ring, h)) } as unknown as CollisionWorld;
+      const extras = {
+          addPolygon: (ring: P2[], h: number) => ring !== b.ring && this.within(r.layer, () => this.collision.addPolygon(ring, h)),
+          addShop: (x: number, z: number, seed: number) => this.within(r.layer, () => this.collision.addShop(x, z, seed)),
+        } as unknown as CollisionWorld;
       buildBuilding(b, r.index, get, extras);
     }
     const solid = new THREE.Group();

@@ -327,6 +327,7 @@ export class GameApp {
     this.raided = false;
     this.guiding = null;
     this.target = null;
+    this.time.setMinutes(SaveManager.loadCharacter().minutes);
     this.time.reset();
     this.economy.reset();
     this.session.reset();
@@ -347,11 +348,16 @@ export class GameApp {
     this.syncHud();
   }
 
+  /** Money to collect: the 5-minute target, scaled to the chosen shift length (no timer: as for 30 minutes). */
+  private get shiftTarget(): number {
+    const minutes = this.time.timed ? this.time.duration / 60 : 30;
+    return Math.round((CONFIG.session.revenueTarget * minutes) / 5);
+  }
+
   /** Back into the shift that was on before the page was reloaded. */
   private resumeShift(live: LiveShift): void {
     this.startSession();
-    this.time.timeRemaining = live.timeRemaining;
-    this.time.update(0);
+    this.time.restore(live.timeRemaining, live.elapsed);
     this.elapsed = live.elapsed;
     this.economy.revenue = live.revenue;
     this.economy.transactions = live.transactions ?? [];
@@ -383,7 +389,7 @@ export class GameApp {
     const p = this.player.position;
     SaveManager.saveLive({
       location: s.data.location.id, x: p.x, z: p.z, heading: this.player.heading,
-      timeRemaining: this.time.timeRemaining, elapsed: this.elapsed,
+      timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents,
     });
@@ -427,7 +433,7 @@ export class GameApp {
     this.hud.setVisible(false);
     this.hud.hidePrompt();
 
-    const target = CONFIG.session.revenueTarget;
+    const target = this.shiftTarget;
     const reached = this.economy.revenue >= target && !this.raided;
     const bonus = reached ? Math.round(target * CONFIG.economy.targetBonusRatio) : 0;
     let rating = reached ? (this.incidents === 0 ? 3 : 2) : this.economy.revenue >= target * 0.6 ? 2 : 1;
@@ -792,7 +798,7 @@ export class GameApp {
     const s = this.session!;
     this.hud.update({
       revenue: this.economy.revenue,
-      target: CONFIG.session.revenueTarget,
+      target: this.shiftTarget,
       completedTransactions: this.economy.completedTransactions,
       cars: s.parking.capacity('car'),
       motorcycles: s.parking.capacity('motorcycle'),
@@ -802,7 +808,9 @@ export class GameApp {
       risk: this.risk,
       timeRemaining: this.time.timeRemaining,
       clockMinutes: this.time.clockMinutes,
-      dayLabel: this.time.dayLabel,
+      dayLabel: this.time.timed
+        ? `${this.time.dayLabel} · sisa ${Math.floor(this.time.timeRemaining / 60)}:${String(Math.floor(this.time.timeRemaining % 60)).padStart(2, '0')}`
+        : `${this.time.dayLabel} · tanpa batas waktu`,
       raided: this.raided,
     });
   }

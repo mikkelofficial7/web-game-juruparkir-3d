@@ -141,6 +141,14 @@
 .char-field { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
 .char-name-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 .char-name-error { margin: -12px 0 14px; font-size: 13px; font-weight: 700; color: #ff6b5e; }
+.char-timer { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.timer-btn {
+  padding: 8px 12px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04); color: var(--text);
+  font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.timer-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.timer-btn.selected { border-color: var(--accent); background: rgba(255, 255, 255, 0.12); outline: 1px solid var(--accent); }
 #btn-character-start:disabled { opacity: 0.45; cursor: not-allowed; }
 #char-name {
   flex: 1; min-width: 0; padding: 11px 13px;
