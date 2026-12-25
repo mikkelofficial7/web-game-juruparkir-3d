@@ -23,6 +23,11 @@
   [headers.values]
     Cache-Control = "public, max-age=86400"
 
+[[headers]]
+  for = "/cover.gif"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
 # Real files win over this rule; any unknown address leads back to the game.
 [[redirects]]
   from = "/*"

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
-import { Human, type HumanLook, type HumanPose } from '../world/Human';
+import { Human, type HumanLook, type HumanPose, printOn } from '../world/Human';
 import { labelTexture } from '../world/Textures';
 import { outfitById, type OutfitAttribute } from './Character';
 import { CONFIG } from './GameConfig';
@@ -43,7 +43,8 @@ export class PlayerController {
     const human = new Human(look, this.material);
     // The tag sits on the vest (or the shirt without one): light ink on dark cloth.
     const ink = inkFor(look.vest ?? look.top);
-    const print = (w: number, h: number, tape: boolean): THREE.Mesh => {
+    // Laid on the curve of the cloth, so it never stands off the body.
+    const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean): THREE.Mesh => {
       const tex = labelTexture(256, 96, (c) => {
         if (tape) {
           // Embroidered name tape: gold on black, gold edge.
@@ -58,17 +59,11 @@ export class PlayerController {
         c.textBaseline = 'middle';
         c.fillText(tag, 128, 50, 236);
       });
-      return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
+      return new THREE.Mesh(printOn(look, x, y, w, h, front), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
     };
-    const label = print(0.27, 0.1, !!look.camo);
-    label.position.set(0, 1.27 - 1.04, -0.134);
-    label.rotation.y = Math.PI;
-    human.chest.add(label);
+    human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo));
     if (look.camo) {
-      const name = print(0.1, 0.024, true); // under the emblem on the wearer's left
-      name.position.set(0.0915, 1.29 - 1.04, 0.1345);
-      name.rotation.y = 0.28;
-      human.chest.add(name);
+      human.chest.add(print(0.087, 1.29, 0.096, 0.022, true, true)); // under the emblem on the wearer's left
     }
     human.rightHand.add(this.buildProp(attribute));
     return human;

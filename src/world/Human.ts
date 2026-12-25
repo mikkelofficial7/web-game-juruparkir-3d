@@ -145,7 +145,8 @@ function weigh(r: Region, x: number, y: number, z: number): Weights {
 }
 
 /** Loft of elliptical rings stacked in y: [y, rx, rz, z offset, colour?]. */
-function body(b: MeshBatch, rings: Array<[number, number, number, number, RGB?]>, col: RGB, x = 0, seg = 14): void {
+type Hoop = [number, number, number, number, RGB?];
+function body(b: MeshBatch, rings: Hoop[], col: RGB, x = 0, seg = 14): void {
   b.loft(
     rings.map(([y, rx, rz, z]) => Array.from({ length: seg }, (_, i) => {
       const t = (i / seg) * Math.PI * 2;
@@ -169,32 +170,102 @@ function limb(b: MeshBatch, rings: Ring[], seg = 12): void {
 
 const GOLD = rgb(0xd9a92c);
 
+/** Torso outlines of the shirt and of the vest over it: [y, rx, rz, z]. */
+const SHIRT: Hoop[] = [
+    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.188, 0.12, 0.004], [1.385, 0.186, 0.108, 0], [1.418, 0.166, 0.094, -0.004], [1.447, 0.108, 0.074, -0.006], [1.472, 0.052, 0.055, 0],
+];
+const VEST: Hoop[] = [
+  [0.985, 0.176, 0.131, 0], [1.075, 0.171, 0.128, 0.004], [1.076, 0.173, 0.13, 0.004], [1.125, 0.176, 0.131, 0.005], [1.126, 0.174, 0.129, 0.005],
+  [1.22, 0.189, 0.136, 0.008], [1.33, 0.196, 0.131, 0.004], [1.388, 0.193, 0.118, 0], [1.428, 0.158, 0.101, -0.004], [1.456, 0.1, 0.08, -0.006],
+];
+
+/** The point on the cloth at (x, y), front or back, lifted `out` metres off it. */
+function onBody(hoops: Hoop[], x: number, y: number, out: number, front = true): [number, number, number] {
+  let i = 0;
+  while (i < hoops.length - 2 && hoops[i + 1][0] < y) i++;
+  const a = hoops[i], b = hoops[i + 1];
+  const k = clamp((y - a[0]) / (b[0] - a[0]), 0, 1);
+  const rx = lerp(a[1], b[1], k), rz = lerp(a[2], b[2], k);
+  const u = clamp(x / rx, -0.97, 0.97), c = Math.sqrt(1 - u * u);
+  const nx = u / rx, nz = c / rz, n = Math.hypot(nx, nz);
+  const s = front ? 1 : -1;
+  return [u * rx + (nx / n) * out, y, lerp(a[3], b[3], k) + s * (c * rz + (nz / n) * out)];
+}
+
+/** A piece of cloth lying on the torso, with turned-down edges so no gap shows. */
+function panel(b: MeshBatch, hoops: Hoop[], x0: number, x1: number, y0: number, y1: number, out: number, col: RGB, front = true): void {
+  const nx = Math.max(1, Math.ceil((x1 - x0) / 0.022));
+  const ys = [y0, ...hoops.map((h) => h[0]).filter((y) => y > y0 + 0.002 && y < y1 - 0.002), y1];
+  const row = (y: number, o: number) => {
+    const p = [onBody(hoops, x0, y, -0.002, front)];
+    for (let i = 0; i <= nx; i++) p.push(onBody(hoops, lerp(x0, x1, i / nx), y, o, front));
+    p.push(onBody(hoops, x1, y, -0.002, front));
+    return p;
+  };
+  b.loft([row(y0, -0.002), ...ys.map((y) => row(y, out)), row(y1, -0.002)], col, false, !front);
+}
+
+/** The same for a sleeve or trouser leg: a patch on its outer side, `half` radians to each side. */
+function limbPanel(b: MeshBatch, cx: number, s: number, half: number, rings: Array<[y: number, rx: number, rz: number]>, out: number, col: RGB): void {
+  const row = ([y, rx, rz]: [number, number, number], o: number) => {
+    const at = (t: number, e: number): [number, number, number] => [cx + s * Math.cos(t) * (rx + e), y, s * Math.sin(t) * (rz + e)];
+    const p = [at(half, -0.003)];
+    for (let i = 0; i <= 6; i++) p.push(at(half * (1 - i / 3), o));
+    p.push(at(-half, -0.003));
+    return p;
+  };
+  b.loft([row(rings[0], -0.003), ...rings.map((q) => row(q, out)), row(rings[rings.length - 1], -0.003)], col, false);
+}
+
+/** Printing that lies on the attendant's shirt or vest, relative to the chest bone. */
+export function printOn(look: HumanLook, x: number, y: number, w: number, h: number, front: boolean, out = 0.0075): THREE.BufferGeometry {
+  const hoops = look.vest ? VEST : SHIRT;
+  const nx = 12, ny = 4;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+    // Seen from behind, the text runs the other way round the body.
+    const p = onBody(hoops, x + (front ? 1 : -1) * w * (i / nx - 0.5), y + h * (j / ny - 0.5), out, front);
+    pos.push(p[0], p[1] - REST.chest.at[1], p[2]);
+    uv.push(i / nx, j / ny);
+    if (i < nx && j < ny) {
+      const a = j * (nx + 1) + i, c = a + nx + 1;
+      idx.push(a, a + 1, c + 1, a, c + 1, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /**
  * Front of a youth-organisation field shirt: covered button strip, open collar,
  * two flapped pockets, gold-edged emblem patches, a name tape and a shield.
  * The emblem is our own (a star over crossed batons).
  */
 function fatigues(t: MeshBatch, top: RGB, ink: RGB): void {
-  t.box(0, 1.19, 0.127, 0.036, 0.4, 0.012, ink);
+  panel(t, SHIRT, -0.018, 0.018, 0.99, 1.4, 0.006, ink);
   for (const s of [-1, 1]) {
     // Collar points lying open.
-    t.quad([s * 0.012, 1.425, 0.098], [s * 0.075, 1.385, 0.118], [s * 0.085, 1.435, 0.075], [s * 0.035, 1.465, 0.062], ink);
-    t.quad([s * 0.035, 1.465, 0.062], [s * 0.085, 1.435, 0.075], [s * 0.075, 1.385, 0.118], [s * 0.012, 1.425, 0.098], ink);
-    // Pocket and flap, turned a little with the chest.
-    const yaw = s * 0.28;
-    t.box(s * 0.086, 1.205, 0.121, 0.096, 0.115, 0.014, top, yaw);
-    t.box(s * 0.086, 1.262, 0.123, 0.104, 0.034, 0.018, top, yaw);
+    const c = [[0.012, 1.42], [0.075, 1.385], [0.1, 1.425], [0.04, 1.46]].map(([x, y]) => onBody(SHIRT, s * x, y, 0.006));
+    if (s > 0) t.quad(c[0], c[1], c[2], c[3], ink);
+    else t.quad(c[1], c[0], c[3], c[2], ink);
+    // Pocket and flap.
+    const px = s * 0.086;
+    panel(t, SHIRT, px - 0.046, px + 0.046, 1.148, 1.262, 0.006, top);
+    panel(t, SHIRT, px - 0.05, px + 0.05, 1.245, 1.279, 0.01, top);
     // Emblem patch above it.
-    const at = (u: number, v: number, out: number): [number, number, number] => [s * 0.087 + Math.cos(yaw) * u + Math.sin(yaw) * out, v, 0.119 - Math.sin(yaw) * u + Math.cos(yaw) * out];
+    const at = (u: number, v: number, out: number): [number, number, number] => onBody(SHIRT, s * 0.087 + u, v, out);
     const cy = 1.335;
-    const plate = (w: number, h: number, out: number, c: RGB, y = cy) => t.quad(at(-w, y - h, out), at(w, y - h, out), at(w, y + h, out), at(-w, y + h, out), c);
-    plate(0.046, 0.033, 0.013, GOLD);
-    plate(0.042, 0.029, 0.0145, ink);
-    for (const m of [-1, 1]) t.quad(at(-0.028 * m - 0.003, cy - 0.022, 0.016), at(-0.028 * m + 0.003, cy - 0.022, 0.016), at(0.028 * m + 0.003, cy + 0.022, 0.016), at(0.028 * m - 0.003, cy + 0.022, 0.016), GOLD);
+    panel(t, SHIRT, s * 0.087 - 0.045, s * 0.087 + 0.045, cy - 0.033, cy + 0.033, 0.004, GOLD);
+    panel(t, SHIRT, s * 0.087 - 0.041, s * 0.087 + 0.041, cy - 0.029, cy + 0.029, 0.0055, ink);
+    for (const m of [-1, 1]) t.quad(at(-0.028 * m - 0.003, cy - 0.022, 0.0085), at(-0.028 * m + 0.003, cy - 0.022, 0.0085), at(0.028 * m + 0.003, cy + 0.022, 0.0085), at(0.028 * m - 0.003, cy + 0.022, 0.0085), GOLD);
     for (let i = 0; i < 5; i++) {
-      const p = (k: number, r: number) => at(Math.sin((k * Math.PI) / 5) * r, cy + Math.cos((k * Math.PI) / 5) * r, 0.0175);
-      t.triangle(at(0, cy, 0.0175), p(i * 2 + 1, 0.0075), p(i * 2, 0.018), GOLD);
-      t.triangle(at(0, cy, 0.0175), p(i * 2, 0.018), p(i * 2 - 1, 0.0075), GOLD);
+      const p = (k: number, r: number) => at(Math.sin((k * Math.PI) / 5) * r, cy + Math.cos((k * Math.PI) / 5) * r, 0.0095);
+      t.triangle(at(0, cy, 0.0095), p(i * 2 + 1, 0.0075), p(i * 2, 0.018), GOLD);
+      t.triangle(at(0, cy, 0.0095), p(i * 2, 0.018), p(i * 2 - 1, 0.0075), GOLD);
     }
     if (s < 0) continue;
     // Shield on the wearer's left pocket.
@@ -203,14 +274,15 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB): void {
       t.quad(at(-0.021 * k, y - 0.008 * k, out), at(0.021 * k, y - 0.008 * k, out), at(0.021 * k, y + 0.026 * k, out), at(-0.021 * k, y + 0.026 * k, out), c);
       t.triangle(at(-0.021 * k, y - 0.008 * k, out), at(0, y - 0.034 * k, out), at(0.021 * k, y - 0.008 * k, out), c);
     };
-    shield(1.12, 0.0095, rgb(0xe9e6da));
-    shield(1, 0.011, rgb(0xb3171d));
-    t.quad(at(0, 1.2, 0.0125), at(0.02, 1.2, 0.0125), at(0.02, 1.225, 0.0125), at(0, 1.225, 0.0125), rgb(0xf0efe8));
-    t.quad(at(-0.02, 1.193, 0.0125), at(0, 1.193, 0.0125), at(0, 1.2, 0.0125), at(-0.02, 1.2, 0.0125), GOLD);
+    shield(1.12, 0.0085, rgb(0xe9e6da));
+    shield(1, 0.0095, rgb(0xb3171d));
+    t.quad(at(0, 1.2, 0.0105), at(0.02, 1.2, 0.0105), at(0.02, 1.225, 0.0105), at(0, 1.225, 0.0105), rgb(0xf0efe8));
+    t.quad(at(-0.02, 1.193, 0.0105), at(0, 1.193, 0.0105), at(0, 1.2, 0.0105), at(-0.02, 1.2, 0.0105), GOLD);
   }
 }
 
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
+  const round = l.vest || l.camo ? 28 : 14; // smoother under things laid on it
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
     let b = parts.get(n);
@@ -227,20 +299,20 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
 
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
-  body(on('torso'), [
-    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.188, 0.12, 0.004], [1.385, 0.186, 0.108, 0], [1.418, 0.166, 0.094, -0.004], [1.447, 0.108, 0.074, -0.006], [1.472, 0.052, 0.055, 0],
-  ], top);
+  body(on('torso'), SHIRT, top, 0, round);
   if (l.vest) {
     const v = on('torso');
-    body(v, [
-      [0.985, 0.176, 0.131, 0, vest], [1.075, 0.171, 0.128, 0.004, vest], [1.076, 0.173, 0.13, 0.004, silver], [1.125, 0.176, 0.131, 0.005, silver], [1.126, 0.174, 0.129, 0.005, vest],
-      [1.22, 0.189, 0.136, 0.008, vest], [1.33, 0.196, 0.131, 0.004, vest], [1.388, 0.193, 0.118, 0, vest], [1.428, 0.158, 0.101, -0.004, vest], [1.456, 0.1, 0.08, -0.006, vest],
-    ], vest);
-    const sw = l.reflective ? 0.055 : 0.035;
-    for (const x of [-0.1, 0.1]) v.box(x, 1.26, 0.137, sw, 0.27, 0.012, silver);
-    v.box(0, 1.2, 0.137, 0.012, 0.4, 0.012, rgb(0x2b2b2b));
-    // Whistle on a cord.
-    v.box(0.03, 1.2, 0.152, 0.03, 0.045, 0.02, rgb(0xd9b13a));
+    body(v, [[0.982, 0.158, 0.114, 0, shade(vest, 0.6)], ...VEST.map(([y, rx, rz, z]): Hoop => [y, rx, rz, z, y > 1.0755 && y < 1.1255 ? silver : vest])], vest, 0, round);
+    // Reflective braces over front and back, the zip, and a whistle on its cord:
+    // all laid on the curve of the vest.
+    const sw = l.reflective ? 0.0275 : 0.0175;
+    for (const front of [true, false]) for (const x of front ? [-0.1, 0.1] : [-0.134, 0.134]) panel( // clear of the lettering behind
+      v, VEST, x - sw, x + sw, 1.12, 1.425, 0.004, silver, front);
+    panel(v, VEST, -0.006, 0.006, 0.99, 1.43, 0.004, rgb(0x2b2b2b));
+    const [wx, wy, wz] = onBody(VEST, 0.03, 1.2, 0.008);
+    v.box(wx, wy, wz, 0.026, 0.04, 0.016, rgb(0xd9b13a), 0.15);
+    const cord = [1.44, 1.38, 1.3, 1.22].map((y, i) => onBody(VEST, 0.05 - i * 0.006, y, 0.005));
+    for (let i = 0; i < 3; i++) v.tube(cord[i], cord[i + 1], 0.0022, 0.0022, 4, rgb(0x2b2b2b));
   }
   // Shirt details: collar, a hem over the trousers, a belt, buttons down the front.
   const shirtRnd = seededRandom((l.top * 31 + l.bottom) >>> 0);
@@ -253,7 +325,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     }
   }
   if (!l.vest && l.head !== 'hijab' && shirtRnd() < 0.4) {
-    for (const [y, z] of [[1.12, 0.121], [1.2, 0.131], [1.28, 0.131], [1.36, 0.118]]) on('torso').box(0, y, z, 0.011, 0.011, 0.006, shade(top, 0.62));
+    for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), SHIRT, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink);
   // Neck and head.
@@ -357,10 +429,12 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, skin);
     if (l.camo) {
       // Shoulder patch, and a button cuff.
-      const px = x + s * 0.0465;
-      for (const [sz, c, o] of [[0.062, GOLD, 0], [0.054, ink, 0.002]] as const) arm.box(px + s * o, 1.335, 0, 0.009, sz * 1.1, sz, c);
-      arm.box(px + s * 0.004, 1.33, 0, 0.006, 0.03, 0.012, GOLD);
-      arm.box(px + s * 0.004, 1.332, 0, 0.006, 0.012, 0.034, GOLD);
+      const cx = x - s * 0.001;
+      const sleeveAt = (y0: number, y1: number): Array<[number, number, number]> => [[y0, 0.0515, 0.057], [y1, 0.0505, 0.0568]];
+      limbPanel(arm, cx, s, 0.56, sleeveAt(1.3, 1.37), 0.003, GOLD);
+      limbPanel(arm, cx, s, 0.49, sleeveAt(1.304, 1.366), 0.0045, ink);
+      limbPanel(arm, cx, s, 0.1, sleeveAt(1.318, 1.352), 0.006, GOLD);
+      limbPanel(arm, cx, s, 0.3, sleeveAt(1.33, 1.341), 0.006, GOLD);
       limb(arm, [[0.893, 0.0235, 0.0262, 0.0292], [0.895, 0.0235, 0.0305, 0.034], [0.93, 0.0235, 0.0325, 0.036], [0.932, 0.0235, 0.029, 0.032]].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx * 1.12, rz * 1.12, ink] as Ring));
     }
 
@@ -374,8 +448,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     if (l.camo && !l.skirt) {
       // Cargo pocket with its flap, on the outside of the thigh.
       const lg = on(`leg${L}`);
-      lg.box(hx + s * 0.077, 0.62, 0, 0.022, 0.15, 0.1, top);
-      lg.box(hx + s * 0.082, 0.685, 0, 0.026, 0.036, 0.108, top);
+      limbPanel(lg, hx, s, 0.72, [[0.55, 0.0625, 0.066], [0.6, 0.067, 0.071], [0.68, 0.0745, 0.08]], 0.009, top);
+      limbPanel(lg, hx, s, 0.78, [[0.665, 0.073, 0.0785], [0.7, 0.076, 0.082]], 0.013, top);
     }
 
     const foot = on(`foot${L}`);

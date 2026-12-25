@@ -84,6 +84,12 @@ Rules:
    the location list; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
+   **Cover**: `public/cover.gif` (4 s, 800×450, about 1 MB; never let it grow
+   past that) plays in just two places: the first load of a browser tab, and
+   after a location is chosen, over the loading (it loops if that takes longer).
+   Not on a refresh, a resumed shift, Main Ulang or the way back to the menu.
+   A click, Enter, Space or Esc skips it; reduced motion turns it off
+   (`src/ui/Cover.ts`).
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
@@ -426,6 +432,11 @@ and corner posts.
   camouflage (drawn in the shader): button strip, flapped chest and thigh
   pockets, gold-edged patches, shield, name tape. Emblem and name are our own;
   never copy those of a real organisation.
+
+- **Everything worn lies on the body**: vest strips, zip, whistle cord,
+  pockets, patches, name tapes and the lettering on the back are shaped to the
+  torso, sleeve or leg (`panel`, `limbPanel`, `printOn`) a few millimetres off
+  the cloth, and move with it. Never add clothing as a flat plate.
 
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise

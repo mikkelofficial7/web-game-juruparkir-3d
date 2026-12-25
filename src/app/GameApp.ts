@@ -20,6 +20,7 @@ import { TimeManager } from '../game/TimeManager';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
+import { Cover } from '../ui/Cover';
 import { HUD } from '../ui/HUD';
 import { UIManager } from '../ui/UIManager';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
@@ -91,6 +92,7 @@ export class GameApp {
   private economy = new EconomyManager();
   private hud = new HUD();
   private ui: UIManager;
+  private cover = new Cover();
 
   private reputation = CONFIG.player.startReputation;
   private risk = 0;
@@ -126,7 +128,7 @@ export class GameApp {
       onMenu: () => this.toMenu(),
       onRetry: () => void this.load(this.wanted ?? SaveManager.loadLocation()),
       onSettingsChange: (s) => this.applySettings(s),
-      onLocation: (l) => void this.load(l),
+      onLocation: (l) => void this.load(l, null, true),
       onCharacter: (c) => this.applyCharacter(c),
       onClick: () => {
         this.audio.unlock();
@@ -162,6 +164,7 @@ export class GameApp {
       // Otherwise no map is fetched or built until a location is clicked.
       this.toMenu();
       this.checkViewport();
+      void this.cover.first().then(() => this.cover.hide());
     }
   }
 
@@ -209,20 +212,28 @@ export class GameApp {
 
   // --- Locations --------------------------------------------------------
 
-  private async load(loc: GeoLocation, live: LiveShift | null = null): Promise<void> {
+  private async load(loc: GeoLocation, live: LiveShift | null = null, withCover = false): Promise<void> {
     const id = ++this.loadId;
     this.wanted = loc;
     this.state = 'loading';
     this.hud.setVisible(false);
     this.ui.showScreen('loading');
     this.ui.setLoading(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…');
+    const still = this.ui.getSettings().reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The cover plays while the streets are built, and loops if that takes longer.
+    const cover = withCover && !still ? this.cover.replay() : null;
+    const progress = (text: string) => {
+      if (id !== this.loadId) return;
+      this.ui.setLoading(text);
+      if (cover) this.cover.setNote(text);
+    };
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
-      const data = await loadWorldData(l, CONFIG.lot.sizes, (m) => id === this.loadId && this.ui.setLoading(m));
+      const data = await loadWorldData(l, CONFIG.lot.sizes, progress);
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
-      await s.prepare((f) => id === this.loadId && this.ui.setLoading(`Nyusun jalanan… ${Math.round(f * 100)}%`));
+      await s.prepare((f) => progress(`Nyusun jalanan… ${Math.round(f * 100)}%`));
       return s;
     };
     try {
@@ -242,11 +253,16 @@ export class GameApp {
           }
         }
         if (!next) {
+          this.cover.hide();
           this.state = 'error';
           this.ui.showError('Gagal muat lokasi. Cek koneksi internet, terus coba lagi.');
           return;
         }
       }
+    }
+    if (cover) {
+      if (id === this.loadId) this.cover.setNote('');
+      await cover;
     }
     if (id !== this.loadId) {
       next?.dispose();
@@ -264,6 +280,7 @@ export class GameApp {
       SaveManager.saveLocation(used);
       this.placePlayer();
     }
+    if (cover) this.cover.hide();
     this.ui.setLocation(this.session!.data.location, notice);
     if (live && used.id === live.location) this.resumeShift(live);
     else {

@@ -9,10 +9,28 @@
     <style>
       html, body { background: #000; }
       #boot { position: fixed; inset: 0; background: #000; z-index: 1000; }
+      #cover { position: fixed; inset: 0; z-index: 1001; background: #121822; cursor: pointer; }
+      #cover.hidden { display: none; }
+      #cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      #cover-img:not([src]) { visibility: hidden; }
+      #cover-note { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; color: #fff; font: 600 15px system-ui, sans-serif; text-shadow: 0 1px 4px #000; }
+      @media (max-aspect-ratio: 3/2) { #cover-img { object-fit: contain; } }
     </style>
   </head>
   <body>
     <div id="boot"></div>
+    <div id="cover" class="hidden"><img id="cover-img" alt="Dua Ribu Bang: Jukir Simulator" /><div id="cover-note" role="status"></div></div>
+    <script>
+      // The cover plays on the first load of this tab, before the game code has
+      // arrived. Not on a refresh, and not for those who prefer less motion.
+      try {
+        if (location.protocol !== 'file:' && !sessionStorage.getItem('pas.cover') && !sessionStorage.getItem('pas.live.v1') && !matchMedia('(prefers-reduced-motion: reduce)').matches && !JSON.parse(localStorage.getItem('pas.settings.v1') || '{}').reducedMotion) {
+          document.getElementById('cover-img').src = './cover.gif';
+          document.getElementById('cover').classList.remove('hidden');
+        }
+        sessionStorage.setItem('pas.cover', '1');
+      } catch (e) {}
+    </script>
     <canvas id="game-canvas"></canvas>
 
     <!-- ===================== HUD ===================== -->
