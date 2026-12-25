@@ -77,6 +77,9 @@ const FREE_LEAVING = [
   'Mantap, parkir gratis sampai jalan pulang.'
 ];
 
+/** The black progress screen between Mulai Jaga and the shift. */
+const OPENING_MS = 3000;
+
 export class GameApp {
   private state: AppState = 'loading';
   private scene!: SceneManager;
@@ -122,6 +125,7 @@ export class GameApp {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ui = new UIManager({
+      onBegin: () => void this.begin(),
       onStart: () => this.startSession(),
       onResume: () => this.resume(),
       onRestart: () => this.startSession(),
@@ -340,6 +344,18 @@ export class GameApp {
   }
 
   // --- Session flow -----------------------------------------------------
+
+  /** From the menu: about 3 s of black with a progress bar, then the shift. */
+  private async begin(): Promise<void> {
+    if (!this.session || this.state !== 'main-menu') return;
+    this.state = 'loading'; // nothing moves or counts down yet
+    this.ui.showScreen(null);
+    await this.ui.opening(OPENING_MS);
+    if ((this.state as string) !== 'loading') return; // the graphics gave out meanwhile
+    this.startSession();
+    this.checkViewport();
+    if (document.hidden) this.pause();
+  }
 
   private startSession(): void {
     if (!this.session) return;

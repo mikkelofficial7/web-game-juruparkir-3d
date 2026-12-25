@@ -23,6 +23,8 @@ export interface SummaryData {
 }
 
 export interface UICallbacks {
+  /** Mulai Jaga: open a shift from the menu. */
+  onBegin: () => void;
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -269,7 +271,7 @@ export class UIManager {
       this.character = c;
       this.cb.onCharacter(c);
       this.closeModal('modal-character');
-      this.cb.onStart();
+      this.cb.onBegin();
     };
     this.$('btn-character-cancel').addEventListener('click', () => this.closeModal('modal-character'));
     this.$('btn-character-start').addEventListener('click', start);
@@ -354,6 +356,29 @@ export class UIManager {
   }
   private closeModal(id: string): void {
     this.$(id).classList.add('hidden');
+  }
+
+  /** The black screen before a shift: resolves when the bar is full, then fades off the street. */
+  opening(ms: number): Promise<void> {
+    const el = this.$('screen-opening');
+    const fill = this.$('opening-fill');
+    this.$('opening-place').textContent = this.$('menu-place-name').textContent;
+    el.classList.remove('hidden', 'leaving');
+    const t0 = performance.now();
+    return new Promise((resolve) => {
+      // A timer, not animation frames: it also ends in a tab left in the background.
+      const tick = setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / ms);
+        fill.style.transform = `scaleX(${k})`;
+        this.$('opening-pct').textContent = `${Math.round(k * 100)}%`;
+        el.setAttribute('aria-valuenow', String(Math.round(k * 100)));
+        if (k < 1) return;
+        clearInterval(tick);
+        resolve();
+        requestAnimationFrame(() => el.classList.add('leaving'));
+        setTimeout(() => el.classList.add('hidden'), 400);
+      }, 33);
+    });
   }
 
   /** The game cover, moving, behind the main menu; a still when less motion or data is asked for. */

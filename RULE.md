@@ -128,6 +128,9 @@ Rules:
    belly over the belt, soft waist, arms and neck, moustache. One bend
    (`dadBod` in `Human.ts`) shapes body, vest, pockets and lettering together,
    so nothing comes off the cloth. Passers-by keep the slim build.
+   Mulai Jaga first shows a black screen with a progress bar for 3 s
+   (`OPENING_MS`); the shift, its timer and all sound start after it. Main
+   Ulang, Main Lagi and a refresh go straight in.
 5. Every shift starts with the attendant **leaning on the parking post**
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.
