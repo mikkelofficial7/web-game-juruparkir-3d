@@ -35,6 +35,10 @@ export interface Stall {
   x: number;
   z: number;
   yaw: number;
+  /** At the side of a street (not inside a lot): cars may stop by it. */
+  street?: boolean;
+  /** Middle of its dine-in table, if it has one. */
+  table?: P2;
 }
 
 interface Chunk {
@@ -58,6 +62,9 @@ export interface Region {
   walkways: P2[][];
   stalls: Stall[];
   closedStalls: Stall[];
+  /** Food carts set out by a street, and the dine-in tables beside some. */
+  streetCarts: P2[];
+  tables: P2[];
   routes: TrafficRoute[];
   ready: boolean;
   contains: (p: P2) => boolean;
@@ -233,7 +240,7 @@ export class World {
     const batches = this.batches();
     const props = new PropField();
     const r: Region & { batches: ReturnType<World['batches']>; props: PropField } = {
-      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], closedStalls: [], routes: [], ready: false, contains, sample, area, batches, props,
+      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], closedStalls: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
       for (const b of map.buildings) this.collision.addPolygon(b.ring, b.height);
@@ -251,7 +258,9 @@ export class World {
         this.streetFurniture(r, roads, props, get('trim'), get('decals'));
       });
       // Food stalls: some are open with their seller, the rest closed for now.
-      for (const s of props.placements('cart')) {
+      for (const c of props.placements('cart')) {
+        const near = (p: P2) => Math.hypot(p.x - c.x, p.z - c.z) < 0.05;
+        const s: Stall = { ...c, street: r.streetCarts.some(near), table: r.tables.find((t) => Math.hypot(t.x - c.x, t.z - c.z) < 3.6) };
         if (Math.random() < WORLD.openStalls) r.stalls.push(s);
         else {
           props.add('tutup', s.x, s.z, { yaw: s.yaw });
@@ -439,7 +448,27 @@ export class World {
             else if (c < 0.42 && wide) put('bin', mx, mz, 0.4, { yaw });
             else if (c < 0.52 && r === frontRoad) put('signNoPark', x, z, 0.06, { yaw: yaw + (k.nx > 0 ? 0.6 : -0.6) });
             else if (c < 0.62) put('flag', x, z, 0, { yaw: rnd() * 6 });
-            else if (c < 0.72 && index.isOpen(k.x + k.nx * 2.4, k.z + k.nz * 2.4, 1)) put('cart', k.x + k.nx * 2.4, k.z + k.nz * 2.4, 0.9, { yaw });
+            else if (c < 0.72 && index.isOpen(k.x + k.nx * 2.4, k.z + k.nz * 2.4, 1)) {
+              const cx = k.x + k.nx * 2.4;
+              const cz = k.z + k.nz * 2.4;
+              put('cart', cx, cz, 0.9, { yaw });
+              reg.streetCarts.push({ x: cx, z: cz });
+              // Many warung tenda set a table and plastic stools out beside the cart.
+              if (rnd() < 0.6) {
+                const side = rnd() < 0.5 ? 1 : -1;
+                const tx = cx - k.nz * 2.3 * side + k.nx * 0.2;
+                const tz = cz + k.nx * 2.3 * side + k.nz * 0.2;
+                if (index.isOpen(tx, tz, 1.25) && !index.buildingAt(tx, tz) && free(tx, tz, 1.5)) {
+                  put('table', tx, tz, 0.5, { yaw: yaw + 0.1 });
+                  reg.tables.push({ x: tx, z: tz });
+                  for (const [dx, dz] of [[-0.62, 0.5], [0.55, 0.62], [0.68, -0.3], [-0.3, -0.72]].slice(0, 2 + Math.floor(rnd() * 3))) {
+                    const ox = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+                    const oz = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+                    put('stool', tx + ox, tz + oz, 0.19, { yaw: Math.atan2(-ox, -oz) });
+                  }
+                }
+              }
+            }
             else if (c < 0.8 && wide) put('bench', mx, mz, 0.5, { yaw });
           }
           nextMisc = k.s + 7 + rnd() * 12;

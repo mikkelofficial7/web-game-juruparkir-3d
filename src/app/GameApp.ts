@@ -97,6 +97,11 @@ export class GameApp {
   private raided = false;
   private elapsed = 0;
   private target: InteractionTarget | null = null;
+  /** A car stopped at a street food stall whose parking money can be collected. */
+  private stallTarget: { v: Mover; fee: number; where: string; pay: () => void } | null = null;
+  /** Food on sale within reach, when nothing about parking needs doing. */
+  private food: { name: string; price: number } | null = null;
+  private boughtAt = -10;
   private guiding: Vehicle | null = null;
   private callTimer = 0;
   private hornCooldown = 0;
@@ -494,6 +499,35 @@ export class GameApp {
     const t = this.target;
     const s = this.session;
     if (this.state !== 'playing' || !s) return;
+    if (!t && this.stallTarget) {
+      // Parking money from a car at a food stall or in another parking area, as at the lot.
+      const st = this.stallTarget;
+      const v = st.v;
+      const txn = this.economy.collect({
+        vehicleId: v.id, vehicleKey: v.key, vehicleType: v.def.type, bayId: st.where,
+        startedAt: this.elapsed, paidAt: this.elapsed, service: 0.5 + Math.random() * 0.3, fee: st.fee,
+      });
+      st.pay();
+      this.stallTarget = null;
+      this.player.gesture('interact', 0.9, v.position);
+      this.audio.coins();
+      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (dapet tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
+      return;
+    }
+    if (!t && this.food) {
+      // Bought with the money collected so far.
+      const f = this.food;
+      if (this.economy.revenue < f.price) {
+        this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
+        return;
+      }
+      this.economy.revenue -= f.price;
+      this.boughtAt = this.elapsed;
+      this.player.gesture('interact', 0.9);
+      this.audio.coins();
+      this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
+      return;
+    }
     if (!t) {
       // Nobody to serve: the attendant still waves traffic on with a whistle.
       this.player.gesture('direct', 1.3);
@@ -650,6 +684,7 @@ export class GameApp {
     const bodies: Person[] = [];
     for (const w of s.people.walkers) if (Math.abs(w.x - p.x) < 3 && Math.abs(w.z - p.z) < 3) bodies.push(w);
     for (const c of s.people.customers.values()) if (c.person.visible && Math.abs(c.person.x - p.x) < 3 && Math.abs(c.person.z - p.z) < 3) bodies.push(c.person);
+    for (const d of [...s.stops.people, ...s.areas.people]) if (Math.abs(d.x - p.x) < 3 && Math.abs(d.z - p.z) < 3) bodies.push(d);
     this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
     for (const o of this.player.bumped) s.people.bump(o as Person, p);
     this.holdBumped(dt);
@@ -658,6 +693,15 @@ export class GameApp {
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
     this.target = this.player.seat ? null : s.interaction.find(p.x, p.z);
+    this.stallTarget = null;
+    if (!this.target && !this.player.seat) {
+      const range = CONFIG.player.interactRange;
+      const visit = s.stops.payable(p.x, p.z, range);
+      const car = visit ? null : s.areas.payable(p.x, p.z, range);
+      if (visit) this.stallTarget = { v: visit.v, fee: s.stops.fee(visit), where: 'warung', pay: () => s.stops.pay(visit) };
+      else if (car) this.stallTarget = { v: car.v, fee: s.areas.fee(car), where: 'parkiran', pay: () => s.areas.pay(car) };
+    }
+    this.food = !this.target && !this.stallTarget && !this.player.seat && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
     this.chore = this.findChore();
     this.guide(dt);
     s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
@@ -683,6 +727,8 @@ export class GameApp {
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers, s.people.walkers);
 
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
+    else if (this.stallTarget) this.hud.showPrompt(`Tagih ${formatRupiah(this.stallTarget.fee)}`, false, false);
+    else if (this.food) this.hud.showPrompt(`Beli ${this.food.name} seharga ${formatRupiah(this.food.price)}`, false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(this.player.seat ? 'Berdiri' : 'Berhenti bersandar', false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();

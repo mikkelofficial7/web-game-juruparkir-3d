@@ -27,8 +27,26 @@ export class TrafficVehicle extends Mover {
     this.axle = this.pose(0);
   }
 
+  /** Pulling up by the kerb (at a food stall), and whether it has stopped there. */
+  stop: { s: number; lat: number; parked: boolean } | null = null;
+
   get parkedLike(): boolean {
-    return false;
+    return !!this.stop?.parked;
+  }
+
+  /** Nothing coming up behind in the lane: safe to pull out from the kerb. */
+  canPullOut(world: DynamicWorld): boolean {
+    for (const x of [-16, -12, -8, -4, 0, 4]) {
+      const b = bodyAt(this.pose(this.s + x, 0), this.def, 0.4);
+      if (world.movers.some((m) => m !== this && obbOverlap(b, m.body()))) return false;
+    }
+    return true;
+  }
+
+  /** Back into the lane and on its way. */
+  pullOut(): void {
+    this.stop = null;
+    this.latTarget = 0;
   }
   get canBreakTie(): boolean {
     return true;
@@ -37,13 +55,20 @@ export class TrafficVehicle extends Mover {
     return this.s >= this.route.track.length - 2;
   }
 
-  private pose(s: number, lat = this.lat): Pose {
+  pose(s: number, lat = this.lat): Pose {
     const p = this.route.track.at(s);
     // "Right of travel" = forward x up.
     return { x: p.x - Math.cos(p.h) * lat, z: p.z + Math.sin(p.h) * lat, h: p.h };
   }
 
   update(dt: number, world: DynamicWorld): void {
+    if (this.stop?.parked) {
+      // Engine off by the stall: stands until the driver is back.
+      this.v = 0;
+      this.braking = false;
+      this.blockedFor = 0;
+      return;
+    }
     const t = this.route.track;
     const d = CONFIG.driving;
     const horizon = Math.min(26, (this.v * this.v) / (2 * d.brake) + 6);
@@ -58,13 +83,20 @@ export class TrafficVehicle extends Mover {
     target = Math.min(target, Mover.stopSpeed(t.length - 1.5 - this.s, 0));
 
     // Go around something that is standing at the kerb.
-    if (seen.blocker && Math.abs(seen.blocker.v) < 0.3 && seen.dist < 9 && this.latTarget === 0 && this.blockedFor > 0.6) {
+    if (!this.stop && seen.blocker && Math.abs(seen.blocker.v) < 0.3 && seen.dist < 9 && this.latTarget === 0 && this.blockedFor > 0.6) {
       if (this.passable(world)) {
         this.latTarget = 2.35;
         this.overtakeLeft = 16;
       }
     }
 
+    if (this.stop) {
+      // Ease over to the kerb over the last stretch and stop beside the stall.
+      const to = this.stop.s - this.s;
+      target = Math.min(target, Mover.stopSpeed(to, 0), 6);
+      if (to < 16) this.latTarget = this.stop.lat;
+      if (to < 0.6 && Math.abs(this.v) < 0.25) this.stop.parked = Math.abs(this.lat - this.stop.lat) < 0.5;
+    }
     const moved = this.drive(target, dt);
     this.s += moved;
     const rate = moved * 0.42;

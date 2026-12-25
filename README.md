@@ -25,7 +25,7 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | Mouse | Look around (click to capture, or drag) |
 | Wheel | Zoom |
 | `Space` | Jump |
-| `E` | Assign a bay, collect payment, tell a car to re-park |
+| `E` | Assign a bay, collect payment (also from cars at food stalls and in other parking areas), tell a car to re-park, buy food at a cart (paid from the money collected) |
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
 | `P` | Sit on a bench or stool, lean on a tree or wall, kick a rubbish bin (again to stop) |

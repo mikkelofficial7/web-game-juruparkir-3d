@@ -18,8 +18,8 @@ export class EconomyManager {
   }
 
   /** `service` 0..1: how promptly and precisely the customer was served. */
-  collect(p: { vehicleId: string; vehicleKey: string; vehicleType: VehicleType; bayId: string; startedAt: number; paidAt: number; service: number }): ParkingTransaction {
-    const amount = this.feeFor(p.vehicleKey);
+  collect(p: { vehicleId: string; vehicleKey: string; vehicleType: VehicleType; bayId: string; startedAt: number; paidAt: number; service: number; fee?: number }): ParkingTransaction {
+    const amount = p.fee ?? this.feeFor(p.vehicleKey);
     const scale = p.vehicleType === 'motorcycle' ? 0.5 : 1;
     const tip = Math.round((Math.max(0, p.service - 0.45) * CONFIG.economy.maxTip * scale) / 500) * 500;
     const txn: ParkingTransaction = {

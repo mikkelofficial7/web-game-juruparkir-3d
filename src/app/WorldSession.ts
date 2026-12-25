@@ -8,7 +8,9 @@ import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import { PedestrianManager, type Person } from '../game/PedestrianManager';
-import { TrafficManager } from '../game/TrafficManager';
+import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
+import { StallStops } from '../game/StallStops';
+import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { Vehicle } from '../game/Vehicle';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
@@ -46,6 +48,10 @@ export class WorldSession {
   readonly parking: ParkingManager;
   readonly vehicles: VehicleManager;
   readonly traffic: TrafficManager;
+  /** Cars and motorbikes stopped at street food stalls. */
+  readonly stops: StallStops;
+  /** Parked cars in the map's other parking areas. */
+  readonly areas: AreaParking;
   readonly interaction: InteractionManager;
   people!: PedestrianManager;
   /** Wet prints left by anyone who came through water. */
@@ -69,6 +75,10 @@ export class WorldSession {
     this.parking = new ParkingManager(data.lot);
     this.vehicles = new VehicleManager(data.lot, this.parking, this.dynamic);
     this.traffic = new TrafficManager(data.routes, this.dynamic);
+    this.stops = new StallStops(this.world.collision, this.dynamic);
+    const lot = data.lot;
+    this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2);
+    this.areas.addAreas('start', data.map.areas);
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
   }
@@ -79,6 +89,7 @@ export class WorldSession {
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
     this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash);
     this.addSellers('start', this.world.stalls);
+    this.stops.addStalls('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
     this.reset();
   }
@@ -92,6 +103,24 @@ export class WorldSession {
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
       this.sellers.push({ region, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8 });
     }
+  }
+
+  /**
+   * Food the attendant can buy within reach: from a vendor's cart, or at an
+   * open stall with its seller (the street stalls all sell bakso).
+   */
+  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; seller: Person | null } | null {
+    for (const w of this.people.vendors) {
+      const menu = w.vendor!.type.menu;
+      if (!menu) continue;
+      const c = w.vendor!.cart;
+      if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) return { ...menu, seller: w };
+    }
+    for (const s of this.sellers) {
+      if (!s.human || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
+      return { name: 'Bakso', price: 15000, seller: null };
+    }
+    return null;
   }
 
   private dropSeller(s: { human: Human | null }): void {
@@ -191,6 +220,8 @@ export class WorldSession {
     this.people.addWays(r.walkways);
     this.traffic.addRoutes(r.routes);
     this.addSellers(r.id, r.stalls);
+    this.stops.addStalls(r.id, r.stalls);
+    this.areas.addAreas(r.id, r.map.areas);
   }
 
   private dropTile(id: string): void {
@@ -198,6 +229,8 @@ export class WorldSession {
     if (!r) return;
     this.people.dropWays(r.walkways);
     this.traffic.removeRoutes(r.routes);
+    this.stops.dropRegion(id);
+    this.areas.dropRegion(id);
     for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
     this.sellers = this.sellers.filter((s) => s.region !== id);
     const ids = this.tileIdsOf.get(id);
@@ -245,22 +278,26 @@ export class WorldSession {
     this.people.resetCustomers();
     this.footprints.clear();
     this.dynamic.movers = [];
+    this.stops.reset();
+    this.areas.reset();
     this.traffic.populate();
     this.people.populate();
     this.syncMovers();
   }
 
   private syncMovers(): void {
-    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles];
+    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles];
   }
 
   /** `customers` is off behind the menu, where only street life continues. */
   update(dt: number, player: { x: number; z: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
     this.syncMovers();
-    this.dynamic.people = this.people.obstacles(player);
+    this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people];
     if (customers) this.vehicles.update(dt);
     this.syncMovers();
     this.traffic.update(dt);
+    this.stops.update(dt, this.traffic.vehicles, player);
+    this.areas.update(dt, player);
     this.syncMovers();
     this.traffic.focus = player;
     this.people.update(dt, player);
@@ -283,7 +320,7 @@ export class WorldSession {
         this.views.set(m, (v = new VehicleView(m, this.factory, !(m instanceof Vehicle))));
         this.scene.add(v.group);
       }
-      v.update(dt, !(m instanceof Vehicle) || CUSTOMER_ABOARD.has(m.status));
+      v.update(dt, m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m));
     }
     for (const [m, v] of this.views) {
       if (movers.includes(m)) continue;
@@ -319,6 +356,8 @@ export class WorldSession {
 
     const people = new Set<Person>(this.people.walkers);
     for (const c of this.people.customers.values()) people.add(c.person);
+    for (const p of this.stops.people) people.add(p);
+    for (const p of this.areas.people) people.add(p);
     // Wet feet: anyone near enough to see who walks through a ditch or pond.
     const col = this.world.collision;
     for (const p of people) {
