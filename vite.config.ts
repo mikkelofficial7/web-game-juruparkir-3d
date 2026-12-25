@@ -4,6 +4,10 @@ import { defineConfig } from 'vite';
 // a subfolder. Three.js gets its own chunk so game updates stay small.
 export default defineConfig({
   base: './',
+  // Not Vite's default 5173, which other projects tend to occupy. If this port
+  // is taken too, Vite picks the next one and still opens the right address.
+  server: { port: 5180, open: true },
+  preview: { port: 5181, open: true },
   build: {
     outDir: 'dist',
     assetsDir: 'assets',

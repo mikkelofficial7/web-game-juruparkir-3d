@@ -12,11 +12,14 @@ and sound is generated in code, so there are no asset downloads.
 
 ```bash
 npm install
-npm run dev       # http://localhost:5173
+npm run dev       # opens http://localhost:5180
 npm test          # headless checks: map pipeline, bays, full sessions
 npm run build     # type-check, then bundle to dist/
-npm run preview
+npm run preview   # serves dist/ at http://localhost:5181
 ```
+
+Opening `index.html` by double-clicking it does not work: browsers block modules
+and map data on `file://`, so the page shows how to start the server instead.
 
 `?autostart` in the URL skips the menu.
 
@@ -69,9 +72,14 @@ suitable land beside a real street, and may replace a few buildings there.
 
 ## Deploy to Netlify
 
-`netlify.toml` has the build command, publish folder, headers and redirect.
-Import the repository, or run `netlify deploy --build --prod`. No backend, no
-environment variables.
+`netlify.toml` has the build command, publish folder, Node version, headers and
+redirect. No backend and no settings to fill in. Either:
+
+- **From Git:** import the repository in Netlify and press Deploy. Every push
+  redeploys. (`netlify deploy --build --prod` does the same from a terminal.)
+- **Drag and drop:** run `npm run build`, then drop the `dist/` folder on
+  <https://app.netlify.com/drop>. Drop `dist/`, not the project folder: the
+  source needs building before a browser can run it.
 
 ## Structure
 
