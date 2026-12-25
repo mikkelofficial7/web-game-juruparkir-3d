@@ -20,7 +20,7 @@ float sk_noise(vec3 x) {
 float sk_fbm(vec3 p) { return sk_noise(p) * 0.55 + sk_noise(p * 2.7) * 0.3 + sk_noise(p * 7.3) * 0.15; }
 `;
 
-export type SkinKind = 'paint' | 'glass' | 'trim';
+export type SkinKind = 'paint' | 'glass' | 'trim' | 'wood' | 'alu';
 
 /**
  * Give a vehicle material its wear. `dirt` is 0 (just washed) to 1 (weeks of
@@ -53,6 +53,45 @@ export function skin(mat: THREE.MeshStandardMaterial, kind: SkinKind, dirt = 0.5
   }`)
         .replace('#include <common>', '#include <common>\nfloat vSkinDirt = 0.0;')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, vSkinDirt);\n');
+    } else if (kind === 'wood') {
+      // Painted plank cabinet of a gerobak: horizontal boards, grain under
+      // the paint, chips worn through to the wood, grime from the road.
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nfloat vSkinDirt = 0.0;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 p = vSkin;
+    float f = fract(p.y / 0.13 + 0.37);
+    float seam = 1.0 - smoothstep(0.0, 0.05, min(f, 1.0 - f));
+    float grain = sk_noise(vec3(p.x * 4.0 + p.z * 4.0, p.y * 60.0, p.z * 3.0)) - 0.5;
+    float chips = smoothstep(0.74, 0.8, sk_fbm(p * 9.0 + 2.0));
+    float low = 1.0 - smoothstep(0.35, 0.8, p.y);
+    vSkinDirt = clamp((low * (0.5 + 0.5 * sk_fbm(p * 5.0)) + chips * 0.4) * uDirt, 0.0, 1.0);
+    diffuseColor.rgb *= 1.0 - seam * 0.38 + grain * 0.08;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.47, 0.32, 0.19), chips * 0.85 * uDirt);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.24, 0.2), low * 0.35 * uDirt);
+  }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.92, vSkinDirt);\n');
+    } else if (kind === 'alu') {
+      // Aluminium sheet: checker plate (bordes) bumps, brushed streaks, scuffs.
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nfloat vSkinDirt = 0.0;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 p = vSkin;
+    vec2 q = vec2(p.x + p.z, p.y) * 22.0;
+    vec2 cell = floor(q);
+    vec2 r = fract(q) - 0.5;
+    // Alternate the bump direction cell by cell, as on real tread plate.
+    if (mod(cell.x + cell.y, 2.0) > 0.5) r = r.yx;
+    float bump = (1.0 - smoothstep(0.08, 0.16, abs(r.x + r.y * 0.35))) * (1.0 - smoothstep(0.2, 0.34, abs(r.y)));
+    float brush = sk_noise(vec3(p.x * 3.0 + p.z * 3.0, p.y * 220.0, 1.0)) - 0.5;
+    float scuff = smoothstep(0.7, 0.85, sk_fbm(p * 12.0));
+    vSkinDirt = clamp(scuff * 0.6 * uDirt, 0.0, 1.0);
+    diffuseColor.rgb *= 0.88 + bump * 0.28 + brush * 0.08;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35, 0.33, 0.3), vSkinDirt * 0.5);
+  }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.8, vSkinDirt);\n');
     } else if (kind === 'glass') {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nfloat vSkinDirt = 0.0;')

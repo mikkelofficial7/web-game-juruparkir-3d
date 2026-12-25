@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { CART } from '../game/PedestrianManager';
 import { VENDOR_TYPES, type CartLoad, type VendorType } from '../game/VendorTypes';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
+import { skin } from './VehicleSkin';
 
 type V3 = [number, number, number];
 
@@ -21,6 +22,8 @@ interface Shared {
   glass: THREE.MeshStandardMaterial;
   glow: THREE.MeshStandardMaterial;
   paint: THREE.MeshStandardMaterial;
+  wood: THREE.MeshStandardMaterial;
+  alu: THREE.MeshStandardMaterial;
 }
 let shared: Shared | null = null;
 const parts = new Map<string, CartParts>();
@@ -31,21 +34,51 @@ function signAtlas(): THREE.CanvasTexture {
   c.width = CELL_W * COLS;
   c.height = CELL_H * ROWS;
   const g = c.getContext('2d')!;
+  // Painted by hand, as on real gerobak: shadowed lettering, a line with the
+  // seller's name and a boast, little stars in the corners, a double border.
+  const names = ['Mas Joko', 'Pak Darto', 'Cak Mat', 'Bang Udin', 'Mas Ipul', 'Pak Kumis', 'Kang Asep', 'Mas Bejo'];
+  const boasts = ['Rasa Mantap', 'Asli Enak', 'Spesial', 'Langganan', 'Murah Meriah', 'Halal'];
+  const star = (cx: number, cy: number, r: number, col: string) => {
+    g.fillStyle = col;
+    g.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + (k * Math.PI) / 5;
+      const rr = k % 2 ? r * 0.45 : r;
+      g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    g.fill();
+  };
   VENDOR_TYPES.forEach((t, i) => {
     const x = (i % COLS) * CELL_W;
     const y = Math.floor(i / COLS) * CELL_H;
     g.fillStyle = t.signColor;
     g.fillRect(x, y, CELL_W, CELL_H);
     g.strokeStyle = t.signInk;
-    g.lineWidth = 6;
-    g.strokeRect(x + 9, y + 9, CELL_W - 18, CELL_H - 18);
-    g.fillStyle = t.signInk;
+    g.lineWidth = 5;
+    g.strokeRect(x + 7, y + 7, CELL_W - 14, CELL_H - 14);
+    g.lineWidth = 2;
+    g.strokeRect(x + 15, y + 15, CELL_W - 30, CELL_H - 30);
+    star(x + 34, y + 36, 11, t.signInk);
+    star(x + CELL_W - 34, y + 36, 11, t.signInk);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    let size = 74;
-    g.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
-    while (g.measureText(t.sign).width > CELL_W - 52 && size > 20) g.font = `900 ${(size -= 2)}px "Arial Black", Arial, sans-serif`;
-    g.fillText(t.sign, x + CELL_W / 2, y + CELL_H * 0.54);
+    let size = 62;
+    g.font = `italic 900 ${size}px "Arial Black", Arial, sans-serif`;
+    while (g.measureText(t.sign).width > CELL_W - 110 && size > 20) g.font = `italic 900 ${(size -= 2)}px "Arial Black", Arial, sans-serif`;
+    // Brush-painted look: a dark drop shadow, then the letters.
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillText(t.sign, x + CELL_W / 2 + 3, y + CELL_H * 0.42 + 3);
+    g.fillStyle = t.signInk;
+    g.fillText(t.sign, x + CELL_W / 2, y + CELL_H * 0.42);
+    if (t.sign) {
+      g.font = `bold 20px Arial, sans-serif`;
+      g.fillText(`${boasts[i % boasts.length]} • ${names[(i * 3) % names.length]}`, x + CELL_W / 2, y + CELL_H * 0.8, CELL_W - 60);
+    }
+    // Sun and rain: a little faded and scuffed.
+    for (let k = 0; k < 60; k++) {
+      g.fillStyle = `rgba(255,255,255,${Math.random() * 0.08})`;
+      g.fillRect(x + Math.random() * CELL_W, y + Math.random() * CELL_H, 2 + Math.random() * 8, 1 + Math.random() * 3);
+    }
   });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -60,6 +93,9 @@ function materials(): Shared {
       glass: new THREE.MeshStandardMaterial({ color: 0xe8f4f4, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1, depthWrite: false }),
       glow: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xff5a1a, emissiveIntensity: 0.9, roughness: 0.9 }),
       paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+      // Painted plank cabinets, and aluminium sheet with checker plate.
+      wood: skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'wood', 0.8),
+      alu: skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55 }), 'alu', 0.7),
     };
   }
   return shared;
@@ -76,6 +112,8 @@ function signUV(t: VendorType): number[] {
 
 interface CartParts {
   body: THREE.BufferGeometry;
+  panel: THREE.BufferGeometry | null;
+  alu: THREE.BufferGeometry | null;
   glass: THREE.BufferGeometry | null;
   signs: THREE.BufferGeometry | null;
   glow: THREE.BufferGeometry | null;
@@ -92,6 +130,8 @@ const WOOD = rgb(0x8a5a32);
 /** Builds one trade's cart. */
 function build(t: VendorType): CartParts {
   const b = new MeshBatch();
+  const pn = new MeshBatch(); // painted wooden boards
+  const al = new MeshBatch(); // aluminium sheet
   const g = new MeshBatch();
   const s = new MeshBatch();
   const fire = new MeshBatch();
@@ -112,11 +152,29 @@ function build(t: VendorType): CartParts {
     }
   };
   const cabinet = (y0: number, y1: number, z0 = -L, z1 = L, col = body) => {
-    b.box(0, (y0 + y1) / 2, (z0 + z1) / 2, W * 2, y1 - y0, z1 - z0, col, 0, { bottom: true });
-    b.box(0, y1 + 0.012, (z0 + z1) / 2, W * 2 + 0.03, 0.024, z1 - z0 + 0.03, trim); // counter edge
-    b.box(0, y0 + 0.03, (z0 + z1) / 2, W * 2 + 0.01, 0.05, z1 - z0 + 0.01, trim);
-    // Doors on the vendor's side.
-    for (const x of [-W / 2, W / 2]) b.box(x, (y0 + y1) / 2, z0 - 0.004, W * 0.9, (y1 - y0) * 0.8, 0.01, shade(col, 0.86));
+    const zc = (z0 + z1) / 2, zl = z1 - z0, h = y1 - y0;
+    pn.box(0, (y0 + y1) / 2, zc, W * 2, h, zl, col, 0, { bottom: true });
+    // Aluminium counter top, kick plate round the foot, angle strips on the corners.
+    al.box(0, y1 + 0.012, zc, W * 2 + 0.03, 0.024, zl + 0.03, STEEL);
+    al.box(0, y0 + 0.07, zc, W * 2 + 0.014, 0.14, zl + 0.014, STEEL);
+    for (const x of [-W, W]) for (const z of [z0, z1]) al.box(x, (y0 + y1) / 2, z, 0.035, h, 0.035, STEEL);
+    b.box(0, y1 - 0.03, zc, W * 2 + 0.012, 0.035, zl + 0.012, trim); // painted band under the counter
+    // Doors on the vendor's side, with little hasps.
+    for (const x of [-W / 2, W / 2]) {
+      pn.box(x, (y0 + y1) / 2 + 0.03, z0 - 0.006, W * 0.86, h * 0.6, 0.012, shade(col, 0.86));
+      b.box(x + (x > 0 ? -1 : 1) * W * 0.36, (y0 + y1) / 2 + 0.03, z0 - 0.015, 0.03, 0.05, 0.012, STEEL);
+    }
+  };
+  /** Under the cabinet: the green 3 kg LPG "melon" tank and a bucket for washing up. */
+  const underneath = (y0: number) => {
+    const gz = -0.22;
+    b.tube([0, 0.1, gz], [0, 0.36, gz], 0.13, 0.13, 12, rgb(0x3f9b3a), true);
+    b.ball(0, 0.36, gz, 0.13, 0.07, 0.13, rgb(0x3f9b3a), 12, 4, 0, Math.PI / 2);
+    b.tube([0, 0.42, gz], [0, 0.47, gz], 0.03, 0.03, 8, rgb(0xd9d9d0), true);
+    b.tube([0, 0.47, gz], [0.1, Math.min(y0, 0.5) - 0.02, gz + 0.1], 0.008, 0.008, 4, rgb(0xe07a1f)); // hose up to the burner
+    b.tube([0, 0.03, gz], [0, 0.1, gz], 0.12, 0.12, 12, rgb(0x2f7a2c), true); // foot ring
+    b.tube([0, 0.02, 0.36], [0, 0.26, 0.36], 0.12, 0.15, 12, rgb(0x2a63b8), true);
+    b.tube([-0.14, 0.26, 0.36], [0.14, 0.26, 0.36], 0.004, 0.004, 3, DARK);
   };
   const glassCase = (y0: number, h: number, z0: number, z1: number) => {
     const zc = (z0 + z1) / 2;
@@ -147,6 +205,7 @@ function build(t: VendorType): CartParts {
       cabinet(0.5, top);
       handles(0.9);
       signs(0.72, 1.3);
+      if (t.cart === 'stove' || !['bread', 'fruit', 'ice'].includes(t.load)) underneath(0.5);
       const caseZ0 = t.cart === 'stove' ? 0.0 : -L + 0.08;
       const tall = t.load === 'bread' ? 0.75 : 0.42;
       glassCase(top + 0.024, tall, caseZ0, L - 0.06);
@@ -157,9 +216,10 @@ function build(t: VendorType): CartParts {
     }
     case 'tray': {
       top = 0.78;
-      b.box(0, top - 0.04, 0, W * 2 + 0.08, 0.06, L * 2, body, 0, { bottom: true });
-      for (const x of [-W - 0.02, W + 0.02]) b.box(x, top + 0.06, 0, 0.03, 0.14, L * 2, trim);
-      for (const z of [-L + 0.02, L - 0.02]) b.box(0, top + 0.06, z, W * 2 + 0.08, 0.14, 0.03, trim);
+      pn.box(0, top - 0.04, 0, W * 2 + 0.08, 0.06, L * 2, body, 0, { bottom: true });
+      al.box(0, top - 0.005, 0, W * 2 + 0.04, 0.012, L * 2 - 0.04, STEEL); // tin-lined tray
+      for (const x of [-W - 0.02, W + 0.02]) pn.box(x, top + 0.06, 0, 0.03, 0.14, L * 2, trim);
+      for (const z of [-L + 0.02, L - 0.02]) pn.box(0, top + 0.06, z, W * 2 + 0.08, 0.14, 0.03, trim);
       b.box(0, 0.45, 0, 0.06, 0.06, L * 1.6, STEEL); // chassis
       handles(top - 0.05);
       signs(top - 0.17, 0.9);
@@ -209,8 +269,8 @@ function build(t: VendorType): CartParts {
     }
     case 'toys': {
       top = 0.72;
-      b.box(0, top, 0, W * 2, 0.06, L * 2, body, 0, { bottom: true });
-      b.box(0, top - 0.2, 0, W * 2 - 0.05, 0.34, L * 1.9, shade(body, 0.85), 0, { bottom: true });
+      pn.box(0, top, 0, W * 2, 0.06, L * 2, body, 0, { bottom: true });
+      pn.box(0, top - 0.2, 0, W * 2 - 0.05, 0.34, L * 1.9, shade(body, 0.85), 0, { bottom: true });
       handles(top + 0.12);
       signs(top - 0.2, 0.8);
       for (const x of [-W + 0.05, W - 0.05]) for (const z of [-L + 0.1, L - 0.1]) b.tube([x, top, z], [x, 2.05, z], 0.016, 0.016, 6, rgb(t.trim));
@@ -220,9 +280,9 @@ function build(t: VendorType): CartParts {
     }
     case 'junk': {
       top = 0.62;
-      b.box(0, top, 0.05, W * 2 + 0.12, 0.06, L * 2.1, WOOD, 0, { bottom: true });
-      for (const x of [-W - 0.04, W + 0.04]) for (const y of [0.15, 0.3, 0.45]) b.box(x, top + y, 0.05, 0.03, 0.09, L * 2.1, shade(WOOD, 0.8 + y * 0.3));
-      for (const x of [-W - 0.04, W + 0.04]) for (const z of [-L, 0, L + 0.1]) b.box(x, top + 0.27, z, 0.06, 0.56, 0.05, shade(WOOD, 0.7));
+      pn.box(0, top, 0.05, W * 2 + 0.12, 0.06, L * 2.1, WOOD, 0, { bottom: true });
+      for (const x of [-W - 0.04, W + 0.04]) for (const y of [0.15, 0.3, 0.45]) pn.box(x, top + y, 0.05, 0.03, 0.09, L * 2.1, shade(WOOD, 0.8 + y * 0.3));
+      for (const x of [-W - 0.04, W + 0.04]) for (const z of [-L, 0, L + 0.1]) pn.box(x, top + 0.27, z, 0.06, 0.56, 0.05, shade(WOOD, 0.7));
       for (const x of [-W + 0.02, W - 0.02]) b.tube([x, top + 0.02, -L], [x, top + 0.3, -L - 0.32], 0.025, 0.025, 7, WOOD);
       for (const x of [-W + 0.02, W - 0.02]) b.tube([x, top, -L + 0.1], [x, 0.07, -L + 0.15], 0.022, 0.022, 6, WOOD);
       wheelX = W + 0.12;
@@ -233,8 +293,8 @@ function build(t: VendorType): CartParts {
     }
     case 'cobbler': {
       top = 0.68;
-      b.box(0, 0.5, 0.1, 0.56, 0.36, 0.7, WOOD, 0, { bottom: true });
-      b.box(0, top + 0.02, 0.1, 0.6, 0.04, 0.74, shade(WOOD, 0.7));
+      pn.box(0, 0.5, 0.1, 0.56, 0.36, 0.7, WOOD, 0, { bottom: true });
+      pn.box(0, top + 0.02, 0.1, 0.6, 0.04, 0.74, shade(WOOD, 0.7));
       for (const y of [0.42, 0.56]) b.box(0.282, y, 0.1, 0.01, 0.1, 0.6, shade(WOOD, 0.85)); // drawers
       b.tube([-0.2, 0.62, -0.25], [-0.2, 0.92, -L - 0.12], 0.02, 0.02, 7, WOOD);
       b.tube([0.2, 0.62, -0.25], [0.2, 0.92, -L - 0.12], 0.02, 0.02, 7, WOOD);
@@ -255,21 +315,36 @@ function build(t: VendorType): CartParts {
   b.tube([-wheelX, radius, wheelZ], [wheelX, radius, wheelZ], 0.016, 0.016, 6, STEEL);
   for (const x of [-wheelX + 0.03, wheelX - 0.03]) b.tube([x, radius, wheelZ], [x * 0.9, Math.max(radius + 0.2, 0.5), wheelZ], 0.014, 0.014, 6, STEEL);
 
+  // A bicycle-type wheel, as gerobak have: dusty grey tyre with a paler
+  // sidewall, a bright chrome rim, crossed spokes, and a hub painted in the
+  // cart's colour.
   const wheel = new MeshBatch();
-  const n = 16;
-  for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-    wheel.tube([0, Math.cos(a0) * radius, Math.sin(a0) * radius], [0, Math.cos(a1) * radius, Math.sin(a1) * radius], 0.024, 0.024, 6, DARK);
-    wheel.tube([0, Math.cos(a0) * (radius - 0.03), Math.sin(a0) * (radius - 0.03)], [0, Math.cos(a1) * (radius - 0.03), Math.sin(a1) * (radius - 0.03)], 0.01, 0.01, 4, STEEL);
+  const n = 20;
+  const TYRE = rgb(0x3a3835);
+  const WALL = rgb(0x5a5752);
+  const CHROME = rgb(0xe2e6ea);
+  const ring = (r: number, w: number, x: number, col: RGB, sides: number) => {
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      wheel.tube([x, Math.cos(a0) * r, Math.sin(a0) * r], [x, Math.cos(a1) * r, Math.sin(a1) * r], w, w, sides, col);
+    }
+  };
+  ring(radius - 0.005, 0.028, 0, TYRE, 7); // tread
+  for (const x of [-0.012, 0.012]) ring(radius - 0.03, 0.012, x, WALL, 5); // sidewalls
+  ring(radius - 0.048, 0.013, 0, CHROME, 5); // rim
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (i % 2 ? 0.12 : -0.12);
+    const hx = i % 2 ? 0.03 : -0.03; // laced from both hub flanges
+    wheel.tube([hx, Math.cos(a) * 0.04, Math.sin(a) * 0.04], [0, Math.cos(a + (i % 2 ? 0.3 : -0.3)) * (radius - 0.05), Math.sin(a + (i % 2 ? 0.3 : -0.3)) * (radius - 0.05)], 0.004, 0.004, 3, CHROME);
   }
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    wheel.tube([0, 0, 0], [0, Math.cos(a) * (radius - 0.03), Math.sin(a) * (radius - 0.03)], 0.004, 0.004, 3, STEEL);
-  }
-  wheel.tube([-0.04, 0, 0], [0.04, 0, 0], 0.025, 0.025, 8, STEEL, true);
+  wheel.tube([-0.045, 0, 0], [0.045, 0, 0], 0.03, 0.03, 10, trim, true); // painted hub
+  for (const x of [-0.036, 0.036]) wheel.tube([x - 0.004, 0, 0], [x + 0.004, 0, 0], 0.045, 0.045, 10, CHROME, true); // flanges
+  wheel.tube([-0.06, 0, 0], [0.06, 0, 0], 0.012, 0.012, 6, STEEL, true); // axle nut
 
   return {
     body: b.build(),
+    panel: pn.empty ? null : pn.build(),
+    alu: al.empty ? null : al.build(),
     glass: g.empty ? null : g.build(),
     signs: s.empty ? null : s.build(),
     glow: fire.empty ? null : fire.build(),
@@ -523,6 +598,8 @@ export class VendorCartView {
       this.group.add(mesh);
     };
     add(p.body, m.paint);
+    add(p.panel, m.wood);
+    add(p.alu, m.alu);
     add(p.signs, m.signs, false);
     add(p.glow, m.glow, false);
     add(p.glass, m.glass, false);

@@ -523,6 +523,27 @@ export class PedestrianManager {
       gx += (dx / d) * k + (dz / d) * k * 0.4;
       gz += (dz / d) * k - (dx / d) * k * 0.4;
     }
+    // Poles and trees: seen a few steps ahead, passed on the side already
+    // nearer, so nobody walks into a lamp post and slides round it.
+    {
+      const n = Math.hypot(gx, gz) || 1;
+      const fx = gx / n, fz = gz / n;
+      const look = w.jogger || w.pace0 > 2 ? 3.2 : 2.2;
+      for (const q of this.collision.postsNear(w.x, w.z, look)) {
+        const dx = q.x - w.x, dz = q.z - w.z;
+        const ahead = dx * fx + dz * fz;
+        if (ahead < -0.1 || ahead > look) continue;
+        const side = dx * fz - dz * fx; // which side of the path the post is on
+        const clear = q.r + w.r + (w.vendor ? CART.hw : 0.25);
+        if (Math.abs(side) > clear) continue;
+        // Steer to the far side, harder the closer and the more head-on it is.
+        const k = ((clear - Math.abs(side)) / clear) * (1 - Math.max(0, ahead) / look) * 2.2;
+        // Push along (-fz, fx) or its opposite: always away from the post's side.
+        const s = side >= 0 ? 1 : -1;
+        gx += -fz * s * k;
+        gz += fx * s * k;
+      }
+    }
     const danger = this.vehicleNear(w, w.crossing ? 2.2 : 1.1, gx, gz);
     // Across a street people walk briskly, and break into a run when a car comes.
     let pace = w.pace0;

@@ -116,6 +116,16 @@ export class CollisionWorld {
     return best;
   }
 
+  /** Posts (poles, trees, bollards…) a person would have to walk round, near a point. */
+  postsNear(x: number, z: number, reach: number): Array<{ x: number; z: number; r: number }> {
+    const out: Array<{ x: number; z: number; r: number }> = [];
+    for (const p of this.posts.query(x - reach - 1, z - reach - 1, x + reach + 1, z + reach + 1)) {
+      if (p.height < 0.5) continue;
+      if (Math.hypot(x - p.x, z - p.z) - p.r < reach) out.push(p);
+    }
+    return out;
+  }
+
   /** The nearest post of one of these kinds whose edge is within `reach` of a point. */
   postNear(x: number, z: number, reach: number, kinds: readonly string[]): Spot | null {
     let best: Spot | null = null;

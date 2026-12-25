@@ -172,6 +172,14 @@ function buildParts(): Record<PropKey, Part[]> {
     const t = g('trim');
     const blue = rgb(0x2f6fa8);
     t.box(0, 0.75, 0, 1.7, 0.6, 0.75, blue);
+    // Aluminium kick plate and corner strips, as on a real gerobak.
+    const al = g('galv');
+    al.box(0, 0.52, 0, 1.72, 0.14, 0.77, rgb(0xd5d9dc));
+    for (const x of [-0.85, 0.85]) for (const z of [-0.375, 0.375]) al.box(x, 0.75, z, 0.04, 0.6, 0.04, rgb(0xd5d9dc));
+    // Green 3 kg LPG tank and a bucket under the cart.
+    t.tube([0.45, 0.04, -0.1], [0.45, 0.32, -0.1], 0.13, 0.13, 12, rgb(0x3f9b3a), true);
+    t.tube([0.45, 0.32, -0.1], [0.45, 0.38, -0.1], 0.03, 0.03, 8, rgb(0xd9d9d0), true);
+    t.tube([-0.4, 0.02, 0.05], [-0.4, 0.26, 0.05], 0.12, 0.15, 12, rgb(0x2a63b8), true);
     t.box(0, 0.76, 0.38, 1.5, 0.4, 0.02, rgb(0xf0e6c8));
     decal(g('decals'), 'bakso', [0, 0.76, 0.394], FRONT, 1.4, 0.32);
     t.box(0, 1.07, 0, 1.85, 0.05, 0.9, rgb(0xc6cbcd));
@@ -182,7 +190,14 @@ function buildParts(): Record<PropKey, Part[]> {
     t.quad([1.15, 2.05, -0.85], [-1.15, 2.05, -0.85], [-1.15, 2.35, 0], [1.15, 2.35, 0], shade(rgb(0xd9772b), 0.9));
     t.quad([1.15, 2.03, 0.85], [-1.15, 2.03, 0.85], [-1.15, 2.33, 0], [1.15, 2.33, 0], rgb(0x6b3a1c));
     t.quad([-1.15, 2.03, -0.85], [1.15, 2.03, -0.85], [1.15, 2.33, 0], [-1.15, 2.33, 0], rgb(0x6b3a1c));
-    for (const x of [-0.86, 0.86]) t.tube([x - 0.04, 0.33, 0], [x + 0.04, 0.33, 0], 0.33, 0.33, 16, DARK, true);
+    // Wheels: grey tyre, chrome rim, a red painted disc and hub (not a black slab).
+    for (const x of [-0.86, 0.86]) {
+      const o = Math.sign(x);
+      t.tube([x - 0.04, 0.33, 0], [x + 0.04, 0.33, 0], 0.33, 0.33, 18, rgb(0x3a3835), true);
+      t.tube([x + o * 0.04, 0.33, 0], [x + o * 0.046, 0.33, 0], 0.27, 0.27, 18, rgb(0xdfe3e6), true);
+      t.tube([x + o * 0.046, 0.33, 0], [x + o * 0.05, 0.33, 0], 0.23, 0.23, 18, rgb(0xc23a34), true);
+      t.tube([x + o * 0.05, 0.33, 0], [x + o * 0.075, 0.33, 0], 0.06, 0.06, 10, rgb(0xdfe3e6), true);
+    }
     t.tube([0.5, 1.1, 0], [0.5, 1.38, 0], 0.17, 0.2, 12, rgb(0xb9bec0), true);
   });
   def('tutup', (g) => {
