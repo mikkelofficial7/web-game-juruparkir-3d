@@ -80,7 +80,9 @@
 .link-btn:hover:not(:disabled) { color: #ffd0a3; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn:disabled { opacity: 0.55; cursor: default; }
 /* Main menu: one big start button, and under it three see-through tiles with an icon. */
-#btn-start { font-size: 23px; padding: 20px 24px; border-radius: 14px; }
+#btn-start { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 23px; padding: 20px 24px; border-radius: 14px; }
+#btn-start .ico { width: 26px; height: 26px; flex: none; }
+#btn-start.loading .ico { display: none; }
 .menu-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 .menu-tiles .btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 13px 8px 11px; font-size: 15px; }
 .menu-tiles .btn.ghost { background: color-mix(in srgb, var(--accent-dark) 70%, transparent); } /* 30% see-through */

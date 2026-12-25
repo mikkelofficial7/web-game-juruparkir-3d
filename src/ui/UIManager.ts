@@ -151,7 +151,7 @@ export class UIManager {
     const start = this.$('btn-start') as HTMLButtonElement;
     start.disabled = text !== null;
     start.classList.toggle('loading', text !== null);
-    start.textContent = text ?? 'Mulai Main';
+    this.$('btn-start-label').textContent = text ?? 'Mulai Main';
     (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
   }
 
