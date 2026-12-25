@@ -20,7 +20,6 @@ import { TimeManager } from '../game/TimeManager';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
-import { Cover } from '../ui/Cover';
 import { HUD } from '../ui/HUD';
 import { UIManager } from '../ui/UIManager';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
@@ -92,7 +91,6 @@ export class GameApp {
   private economy = new EconomyManager();
   private hud = new HUD();
   private ui: UIManager;
-  private cover = new Cover();
 
   private reputation = CONFIG.player.startReputation;
   private risk = 0;
@@ -166,7 +164,6 @@ export class GameApp {
       // Otherwise no map is fetched or built until a location is clicked.
       this.toMenu();
       this.checkViewport();
-      void this.cover.first().then(() => this.cover.hide());
     }
   }
 
@@ -214,21 +211,19 @@ export class GameApp {
 
   // --- Locations --------------------------------------------------------
 
-  private async load(loc: GeoLocation, live: LiveShift | null = null, withCover = false): Promise<void> {
+  private async load(loc: GeoLocation, live: LiveShift | null = null, menu = false): Promise<void> {
     const id = ++this.loadId;
     this.wanted = loc;
     this.state = 'loading';
     this.hud.setVisible(false);
-    this.ui.showScreen('loading');
-    this.ui.setLoading(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…');
-    const still = this.ui.getSettings().reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // The cover plays while the streets are built, and loops if that takes longer.
-    const cover = withCover && !still ? this.cover.replay() : null;
+    // From the menu, the menu stays: cover, buttons and all, with the progress on the start button.
+    this.ui.showScreen(menu ? 'menu' : 'loading');
     const progress = (text: string) => {
       if (id !== this.loadId) return;
-      this.ui.setLoading(text);
-      if (cover) this.cover.setNote(text);
+      if (menu) this.ui.setBusy(text);
+      else this.ui.setLoading(text);
     };
+    progress(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…');
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
@@ -255,16 +250,12 @@ export class GameApp {
           }
         }
         if (!next) {
-          this.cover.hide();
+          this.ui.setBusy(null);
           this.state = 'error';
           this.ui.showError('Gagal muat lokasi. Cek koneksi internet, terus coba lagi.');
           return;
         }
       }
-    }
-    if (cover) {
-      if (id === this.loadId) this.cover.setNote('');
-      await cover;
     }
     if (id !== this.loadId) {
       next?.dispose();
@@ -283,7 +274,7 @@ export class GameApp {
       SaveManager.saveLocation(used);
       this.placePlayer();
     }
-    if (cover) this.cover.hide();
+    this.ui.setBusy(null);
     this.ui.setLocation(this.session!.data.location, notice);
     if (live && used.id === live.location) this.resumeShift(live);
     else {
@@ -739,7 +730,7 @@ export class GameApp {
 
     // The cover hides the street behind the menu: draw a moment of it, so all
     // is compiled before the shift starts, then rest.
-    if (this.state === 'main-menu' && this.warm > 1.5) return;
+    if (this.state === 'loading' || (this.state === 'main-menu' && this.warm > 1.5)) return;
     this.warm += dt;
     if (this.state === 'playing') {
       this.play(dt);

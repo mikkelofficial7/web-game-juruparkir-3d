@@ -141,7 +141,17 @@ export class UIManager {
   ready(): void {
     const go = this.startNext;
     this.startNext = false;
-    if (go) this.openCharacter();
+    // Not over a popup the player opened in the meantime.
+    if (go && !document.querySelector('.modal:not(.hidden)')) this.openCharacter();
+  }
+
+  /** A location is loading behind the menu: progress on the start button, the rest stays usable. */
+  setBusy(text: string | null): void {
+    const start = this.$('btn-start') as HTMLButtonElement;
+    start.disabled = text !== null;
+    start.classList.toggle('loading', text !== null);
+    start.textContent = text ?? 'Mulai Main';
+    (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
   }
 
   private wireLocations(): void {

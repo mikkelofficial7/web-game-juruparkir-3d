@@ -120,7 +120,7 @@ export const SaveManager = {
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, 'pas.cover']);
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY]);
     let n = 0;
     try {
       for (const store of [localStorage, sessionStorage]) {

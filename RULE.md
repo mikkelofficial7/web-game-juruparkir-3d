@@ -86,11 +86,11 @@ Rules:
    shift loads the map by itself, to resume that shift.
    **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 2.7 MB;
    never let it grow past 3 MB) with `public/cover.jpg` as the still shown until
-   it has arrived. It is the background of the main menu, before and after a
-   location is chosen, and fills the screen for its 4 s on the first load of a
-   browser tab and over the loading of a location (`src/ui/Cover.ts`; click,
-   Enter, Space or Esc skips). Not over a refresh, a resumed shift or Main
-   Ulang. Always in proportion: never stretched; on screens taller than 3:2 it
+   it has arrived. It is the **permanent background of the main menu**, from
+   the first moment, before, during and after the loading of a location. It
+   never covers the menu: the buttons can be used at once, and while a location
+   loads the start button shows the progress and the others keep working.
+   Always in proportion: never stretched; on screens taller than 3:2 it
    is shown whole. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
 2. **Name rule: the name must have at least 3 characters** (leading and
