@@ -1,4 +1,4 @@
-# RULE.md: Simulasi Juru Parkir 3D
+# RULE.md: Dua Ribu Bang: Jukir Simulator
 
 The rule book for building and changing this game: what it is, how it is
 built, how every system behaves, and the numbers behind it. When code and this

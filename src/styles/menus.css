@@ -45,10 +45,11 @@
   line-height: 1;
 }
 .game-title span {
-  display: inline-block;
-  margin-left: 10px;
-  font-size: 22px;
-  vertical-align: super;
+  display: block;
+  margin-top: 8px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   color: var(--text);
 }
 .subtitle { color: var(--muted); margin: 14px 0 26px; line-height: 1.55; }

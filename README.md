@@ -1,4 +1,4 @@
-# Juru Parkir 3D
+# Dua Ribu Bang: Jukir Simulator
 
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. No minimap, no tutorial, no hint panel — you just figure it out.
 
