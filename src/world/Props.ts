@@ -15,6 +15,8 @@ type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
 const DARK = rgb(0x26282b);
 const STEEL = rgb(0x8d9296);
 const BARK = rgb(0x6f5a45);
+/** Bark under its texture, which darkens it a little: start lighter. */
+const BARK_LIT = shade(BARK, 1.18);
 
 function leafCards(b: MeshBatch, blobs: Array<[number, number, number, number]>, per: number, size: number, seed: number): void {
   const rnd = seededRandom(seed);
@@ -81,21 +83,21 @@ function buildParts(): Record<PropKey, Part[]> {
   };
 
   def('treeRound', (g) => {
-    const t = g('trim');
-    t.tube([0, 0, 0], [0.08, 2.2, 0.03], 0.19, 0.13, 8, BARK);
-    for (const [x, y, z] of [[1.0, 3.5, 0.3], [-0.9, 3.4, 0.5], [0.1, 3.9, -0.9], [0.1, 4.2, 0.2]]) t.tube([0.08, 2.1, 0.03], [x, y, z], 0.09, 0.035, 5, BARK);
+    const b = g('bark');
+    b.tube([0, 0, 0], [0.08, 2.2, 0.03], 0.19, 0.13, 10, BARK_LIT);
+    for (const [x, y, z] of [[1.0, 3.5, 0.3], [-0.9, 3.4, 0.5], [0.1, 3.9, -0.9], [0.1, 4.2, 0.2]]) b.tube([0.08, 2.1, 0.03], [x, y, z], 0.09, 0.035, 6, BARK_LIT);
     leafCards(g('leaves'), [[0, 4.3, 0, 1.35], [1.05, 3.7, 0.35, 1.0], [-0.95, 3.6, 0.5, 1.0], [0.1, 3.8, -1.0, 1.0]], 34, 0.62, 3);
   });
   def('treeTall', (g) => {
-    const t = g('trim');
-    t.tube([0, 0, 0], [0.1, 4.6, 0], 0.17, 0.07, 8, shade(BARK, 1.15));
+    const b = g('bark');
+    b.tube([0, 0, 0], [0.1, 4.6, 0], 0.17, 0.07, 10, shade(BARK_LIT, 1.15));
     // Ketapang kencana: flat, tiered crowns.
     const tiers: Array<[number, number, number, number]> = [];
     for (const [y, r] of [[2.7, 1.5], [3.7, 1.25], [4.6, 0.95], [5.4, 0.6]]) {
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + y;
         tiers.push([Math.cos(a) * r * 0.62, y, Math.sin(a) * r * 0.62, r * 0.5]);
-        t.tube([0.05, y - 0.3, 0], [Math.cos(a) * r * 0.8, y, Math.sin(a) * r * 0.8], 0.035, 0.015, 4, BARK);
+        b.tube([0.05, y - 0.3, 0], [Math.cos(a) * r * 0.8, y, Math.sin(a) * r * 0.8], 0.035, 0.015, 4, BARK_LIT);
       }
     }
     leafCards(g('leaves'), tiers, 8, 0.42, 5);
@@ -105,7 +107,7 @@ function buildParts(): Record<PropKey, Part[]> {
     let p: [number, number, number] = [0, 0, 0];
     for (let i = 1; i <= 7; i++) {
       const q: [number, number, number] = [Math.sin(i * 0.23) * 0.5, i * 0.93, 0];
-      t.tube(p, q, 0.17 - i * 0.009, 0.165 - i * 0.01, 8, i % 2 ? rgb(0x8d7c66) : rgb(0x7c6c58));
+      g('palmBark').tube(p, q, 0.17 - i * 0.009, 0.165 - i * 0.01, 10, i % 2 ? rgb(0x9c8a72) : rgb(0x8d7b64));
       p = q;
     }
     const f = new MeshBatch();
@@ -117,7 +119,7 @@ function buildParts(): Record<PropKey, Part[]> {
   });
   def('banana', (g) => {
     for (const [x, z, h] of [[0, 0, 1.7], [0.45, 0.3, 1.3]]) {
-      g('trim').tube([x, 0, z], [x, h, z], 0.13, 0.08, 7, rgb(0x7f8f4e));
+      g('stem').tube([x, 0, z], [x, h, z], 0.13, 0.08, 9, rgb(0x8a9b58));
       const f = g('frond');
       const n = f.vertexCount;
       fronds(f, h, 7, 1.5, 0.3, 1.3, 1.2, 11 + h * 10, [1.05, 1.15, 0.9]);
@@ -132,7 +134,7 @@ function buildParts(): Record<PropKey, Part[]> {
   def('pole', (g) => {
     const t = g('trim');
     const c = rgb(0xa9a49a);
-    t.tube([0, 0, 0], [0, 8.6, 0], 0.17, 0.1, 9, c);
+    g('concrete').tube([0, 0, 0], [0, 8.6, 0], 0.17, 0.1, 12, shade(c, 1.12));
     t.box(0, 7.9, 0, 1.7, 0.1, 0.1, shade(DARK, 1.4));
     t.box(0, 7.25, 0, 1.2, 0.08, 0.08, shade(DARK, 1.4));
     for (const x of [-0.75, -0.3, 0.3, 0.75]) t.tube([x, 7.95, 0], [x, 8.15, 0], 0.045, 0.03, 6, rgb(0x7c3f2b), true);
@@ -141,8 +143,8 @@ function buildParts(): Record<PropKey, Part[]> {
   });
   def('lamp', (g) => {
     const t = g('trim');
-    t.tube([0, 0, 0], [0, 6.6, 0], 0.09, 0.055, 8, STEEL);
-    t.tube([0, 6.55, 0], [0, 6.95, 1.5], 0.045, 0.035, 6, STEEL);
+    g('galv').tube([0, 0, 0], [0, 6.6, 0], 0.09, 0.055, 10, shade(STEEL, 1.12));
+    g('galv').tube([0, 6.55, 0], [0, 6.95, 1.5], 0.045, 0.035, 6, shade(STEEL, 1.12));
     t.box(0, 6.95, 1.75, 0.24, 0.09, 0.62, shade(STEEL, 0.8));
     g('lamp').box(0, 6.89, 1.78, 0.18, 0.04, 0.48, [1, 0.97, 0.88], 0, { bottom: true });
     t.box(0, 0.25, 0, 0.28, 0.5, 0.28, shade(STEEL, 0.75));

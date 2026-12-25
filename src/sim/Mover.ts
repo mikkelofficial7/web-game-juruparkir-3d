@@ -35,6 +35,8 @@ export abstract class Mover {
   steer = 0; // front wheel angle, for rendering
   braking = false;
   blockedFor = 0;
+  /** Bumped by the attendant: stands still until they move off. */
+  held = false;
   private tie: { with: Mover; left: number } | null = null;
   /** True while this vehicle is something others should not expect to move. */
   abstract readonly parkedLike: boolean;
@@ -110,7 +112,9 @@ export abstract class Mover {
     const d = CONFIG.driving;
     const cur = Math.abs(this.v);
     let next: number;
-    if (target > cur) next = Math.min(target, cur + d.accel * dt);
+    if (this.held) target = 0;
+    if (this.held) next = Math.max(0, cur - d.maxBrake * 1.5 * dt);
+    else if (target > cur) next = Math.min(target, cur + d.accel * dt);
     else {
       const need = cur - target > 1.2 ? d.maxBrake : d.brake;
       next = Math.max(target, cur - need * dt);

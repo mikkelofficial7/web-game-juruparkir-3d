@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { damp } from '../game/utils';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
-import { Human, ojekLook, randomLook } from './Human';
+import { Human, ojekLook, policeLook, randomLook } from './Human';
 import type { VehicleFactory } from './VehicleFactory';
 
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -15,6 +15,9 @@ export class VehicleView {
   private chassis = new THREE.Group();
   private wheels: THREE.Object3D[] = [];
   private tail: THREE.Mesh;
+  /** Police light bar halves, flashing in turn. */
+  private beacon: [THREE.Mesh, THREE.Mesh] | null = null;
+  private flash = Math.random() * 2;
   private rider: Human | null = null;
   private spin = 0;
   private pitch = 0;
@@ -31,12 +34,15 @@ export class VehicleView {
       this.chassis.add(m);
       return m;
     };
-    add(parts.paint, factory.paint(mover.color));
+    // How dirty this one is, fixed for its whole life.
+    const grime = [...mover.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
+    add(parts.paint, factory.paint(mover.color, grime));
     add(parts.trim, factory.trim);
     if (parts.glass) add(parts.glass, factory.glass);
     add(parts.decals, factory.mats.decals, false);
     add(parts.lamp, factory.lamp, false);
     this.tail = add(parts.tail, factory.tailOff, false);
+    if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
     for (const p of parts.plates) {
       const m = add(factory.plate(mover.order), factory.mats.plates, false);
       m.scale.setScalar(p.w);
@@ -52,7 +58,8 @@ export class VehicleView {
       (mover.def.type === 'motorcycle' ? this.chassis : this.group).add(w);
     }
     if (parts.seat) {
-      this.rider = new Human(passing && Math.random() < 0.5 ? ojekLook(Math.random) : randomLook(Math.random, true), factory.mats.skinned, factory.mats.decals);
+      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), head: 'helmet' as const, headColor: 0xf3f4f3 } : passing && Math.random() < 0.5 ? ojekLook(Math.random) : randomLook(Math.random, true);
+      this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
       this.rider.pose = 'ride';
       this.rider.group.position.set(...parts.seat);
       this.rider.update(0, 0);
@@ -74,6 +81,14 @@ export class VehicleView {
     this.group.rotation.y = b.h;
     this.tail.material = m.braking && occupied ? this.factory.tailOn : this.factory.tailOff;
     if (this.rider) this.rider.group.visible = occupied;
+    if (this.beacon && dt > 0) {
+      // Red, red, blue, blue: two quick flashes each.
+      this.flash = (this.flash + dt * 2.2) % 2;
+      const half = this.flash < 1 ? 0 : 1;
+      const on = (this.flash % 1) < 0.18 || ((this.flash % 1) > 0.3 && (this.flash % 1) < 0.48);
+      this.beacon[0].material = on && half === 0 ? this.factory.beaconRed : this.factory.beaconOff;
+      this.beacon[1].material = on && half === 1 ? this.factory.beaconBlue : this.factory.beaconOff;
+    }
     if (dt <= 0) return;
     const r = this.wheels[0].position.y;
     this.spin = (this.spin + (m.v * dt) / r) % (Math.PI * 2);

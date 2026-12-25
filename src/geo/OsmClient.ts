@@ -3,6 +3,7 @@
 
 import { GEO } from './GeoConfig';
 import type { GeoLocation, OsmExtract } from './types';
+import { LIGHT } from '../game/Light';
 
 export function overpassQuery(lat: number, lon: number, radius: number): string {
   return queryFor(`(around:${radius},${lat.toFixed(6)},${lon.toFixed(6)})`);
@@ -21,7 +22,7 @@ function queryFor(a: string): string {
     `way${a}[landuse~"^(grass|recreation_ground|forest|cemetery|village_green)$"];` +
     `way${a}[natural~"^(water|wood|grassland|scrub)$"];way${a}[waterway];` +
     `node${a}[shop];node${a}[amenity];node${a}[highway~"^(crossing|traffic_signals)$"];node${a}[natural=tree];` +
-    `);out geom;`
+    `);out geom qt;`
   );
 }
 
@@ -76,7 +77,8 @@ export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => 
 
 /** One tile of map past the starting area, by its box; cached in the browser. */
 export async function loadTileExtract(id: string, box: { s: number; w: number; n: number; e: number }): Promise<OsmExtract> {
-  return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileCacheKey(id, box), undefined, 25000);
+  // On a slow link a tile takes longer to arrive: give it the time.
+  return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileCacheKey(id, box), undefined, LIGHT.net ? 45000 : 25000);
 }
 
 const TILE_PREFIX = 'https://cache.invalid/osm-tile/';

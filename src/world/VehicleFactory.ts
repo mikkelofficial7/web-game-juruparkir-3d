@@ -6,6 +6,7 @@ import type { VehicleDef } from '../game/GameConfig';
 import { decal, flank, FRONT, REAR, type DecalKey } from './Brands';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
 import type { Materials } from './Materials';
+import { skin } from './VehicleSkin';
 
 type V3 = [number, number, number];
 export interface VehicleParts {
@@ -19,6 +20,8 @@ export interface VehicleParts {
   wheels: V3[]; // x, y, z; front wheels first
   plates: Array<{ y: number; z: number; w: number; front: boolean }>;
   seat?: V3;
+  /** Police light bar: the red and the blue half, flashed in turn. */
+  beacon?: { red: THREE.BufferGeometry; blue: THREE.BufferGeometry };
 }
 
 const W: RGB = [1, 1, 1];
@@ -223,6 +226,30 @@ function car(d: VehicleDef, k: CarShape): VehicleParts {
       decal(decals, 'bluLogo', [s * (hw + 0.014), 0.66, -0.52], flank(s), 0.85);
     }
   }
+  let beacon: VehicleParts['beacon'];
+  if (d.livery === 'police') {
+    // Patrol car: dark blue band along the sides, POLISI on the doors, light bar on the roof.
+    for (const s of [-1, 1]) {
+      trim.box(s * (hw + 0.004), 0.66, 0, 0.012, 0.16, L * 0.9, rgb(0x0d2a6b));
+      decal(decals, 'polisiW', [s * (hw + 0.014), 0.66, 0.1], flank(s), 0.8, 0.13);
+      decal(decals, 'polisi', [s * (hw + 0.014), 0.88, -0.35], flank(s), 0.7);
+    }
+    decal(decals, 'polisi', [0, k.hoodY + 0.02, zf - 0.03], FRONT, 0.6);
+    const by = roofY + 0.05, bz = (tr + tf) / 2;
+    trim.box(0, by, bz, 1.1, 0.06, 0.26, DARK);
+    const red = new MeshBatch(), blue = new MeshBatch();
+    red.box(-0.3, by + 0.08, bz, 0.48, 0.1, 0.22, W);
+    blue.box(0.3, by + 0.08, bz, 0.48, 0.1, 0.22, W);
+    beacon = { red: red.build(), blue: blue.build() };
+  }
+  if (d.livery === 'army') {
+    // Army jeep: matt olive, bull bar, spare wheel, TNI AD on the doors and the bonnet.
+    for (const s of [-1, 1]) decal(decals, 'tni', [s * (hw + 0.014), 0.8, 0.2], flank(s), 0.7);
+    decal(decals, 'tni', [0, k.hoodY + 0.02, zf - 0.03], FRONT, 0.55);
+    trim.box(0, 0.55, zf + 0.06, hw * 1.7, 0.06, 0.06, DARK);
+    for (const s of [-1, 1]) trim.box(s * hw * 0.6, 0.62, zf + 0.06, 0.06, 0.4, 0.06, DARK);
+    trim.tube([0, 0.75, zr - 0.02], [0, 0.75, zr - 0.24], 0.33, 0.33, 14, BLACK, true);
+  }
   if (d.style === 'van') {
     // Angkot: white waistband with lettering, route board, open side door.
     for (const s of [-1, 1]) {
@@ -236,6 +263,7 @@ function car(d: VehicleDef, k: CarShape): VehicleParts {
   }
   const plateY = k.sill + 0.17;
   return {
+    beacon,
     paint: paint.build(), trim: trim.build(), glass: glass.build(), decals: decals.build(), tail: tail.build(), lamp: lamp.build(),
     wheel: carWheel(k.wheelR, 0.19),
     wheels: [[hw - 0.065, k.wheelR, frontAxle], [-hw + 0.065, k.wheelR, frontAxle], [hw - 0.065, k.wheelR, rearAxle], [-hw + 0.065, k.wheelR, rearAxle]],
@@ -305,14 +333,29 @@ function truck(d: VehicleDef): VehicleParts {
   trim.box(0, 0.55, (zr + cab0) / 2, 0.8, 0.18, cab0 - zr, BLACK, 0, { bottom: true });
   const bl = cab0 - 0.1 - zr;
   const zm = zr + bl / 2;
-  trim.box(0, 0.72 + 0.93, zm, hw * 2 - 0.02, 1.86, bl, d.livery === 'jnd' ? rgb(0xe1001a) : rgb(0xf0f1f0), 0, { bottom: true });
+  const army = d.livery === 'army';
   const decals = new MeshBatch();
-  const box: DecalKey = d.livery === 'jnd' ? 'jnd' : 'indomerat';
-  for (const s of [-1, 1]) decal(decals, box, [s * (hw + 0.004), 1.68, zm], flank(s), bl * 0.88, box === 'jnd' ? bl * 0.22 : 1.1);
-  for (const s of [-1, 1]) decal(decals, box, [s * hw * 0.48, 1.85, zr - 0.012], REAR, hw * 0.86);
+  if (army) {
+    // Troop carrier: olive canvas over hoops, open at the back, bench seats inside.
+    const tarp = rgb(0x56603c);
+    trim.box(0, 0.86, zm, hw * 2 - 0.02, 0.28, bl, shade(tarp, 0.85), 0, { bottom: true });
+    trim.box(0, 1.85, zm, hw * 2 - 0.06, 0.06, bl, tarp);
+    for (const s of [-1, 1]) trim.box(s * (hw - 0.04), 1.43, zm, 0.04, 0.86, bl, tarp);
+    trim.box(0, 1.43, cab0 - 0.13, hw * 2 - 0.06, 0.86, 0.04, tarp);
+    for (let i = 0; i <= 4; i++) trim.box(0, 1.89, zr + 0.1 + (i * (bl - 0.2)) / 4, hw * 2, 0.05, 0.05, shade(tarp, 0.7));
+    for (const s of [-1, 1]) trim.box(s * (hw - 0.32), 1.08, zm, 0.36, 0.06, bl - 0.3, rgb(0x3c3a30));
+    for (const s of [-1, 1]) decal(decals, 'tni', [s * (hw + 0.004), 1.08, cab0 + 0.55], flank(s), 0.7);
+  } else {
+    trim.box(0, 0.72 + 0.93, zm, hw * 2 - 0.02, 1.86, bl, d.livery === 'jnd' ? rgb(0xe1001a) : rgb(0xf0f1f0), 0, { bottom: true });
+    const box: DecalKey = d.livery === 'jnd' ? 'jnd' : 'indomerat';
+    for (const s of [-1, 1]) decal(decals, box, [s * (hw + 0.004), 1.68, zm], flank(s), bl * 0.88, box === 'jnd' ? bl * 0.22 : 1.1);
+    for (const s of [-1, 1]) decal(decals, box, [s * hw * 0.48, 1.85, zr - 0.012], REAR, hw * 0.86);
+  }
   decal(decals, 'mitsubisi', [0, 1.13, zf + 0.012], FRONT, 0.62);
-  for (const [y, zz] of [[0.74, 0], [2.57, 0]]) trim.box(0, y, zm + zz, hw * 2 + 0.02, 0.07, bl + 0.02, GREY);
-  trim.box(0, 1.65, zr - 0.006, 0.03, 1.75, 0.02, GREY);
+  if (!army) {
+    for (const [y, zz] of [[0.74, 0], [2.57, 0]]) trim.box(0, y, zm + zz, hw * 2 + 0.02, 0.07, bl + 0.02, GREY);
+    trim.box(0, 1.65, zr - 0.006, 0.03, 1.75, 0.02, GREY);
+  }
   trim.box(0, 0.45, zr + 0.06, hw * 1.7, 0.1, 0.08, rgb(0xc9b13a));
   return {
     paint: paint.build(), trim: trim.build(), glass: glass.build(), decals: decals.build(), tail: tail.build(), lamp: lamp.build(), wheel: carWheel(r, 0.24),
@@ -394,7 +437,19 @@ function motorbike(d: VehicleDef): VehicleParts {
   }
   // Side stand.
   trim.tube([0.1, 0.28, rear + 0.5], [0.24, 0.01, rear + 0.44], 0.011, 0.011, 5, GREY);
+  let beacon: VehicleParts['beacon'];
+  if (d.livery === 'police') {
+    // Patrol bike: a rear rack with a box and a pair of lamps on a short mast.
+    trim.box(0, 0.86, rear - 0.12, 0.36, 0.3, 0.34, rgb(0xf3f4f3));
+    trim.box(0, 0.86, rear - 0.12, 0.37, 0.07, 0.35, rgb(0x0d2a6b));
+    trim.tube([0, 1.0, rear - 0.24], [0, 1.32, rear - 0.24], 0.012, 0.012, 5, DARK);
+    const red = new MeshBatch(), blue = new MeshBatch();
+    red.box(-0.05, 1.35, rear - 0.24, 0.08, 0.06, 0.06, W);
+    blue.box(0.05, 1.35, rear - 0.24, 0.08, 0.06, 0.06, W);
+    beacon = { red: red.build(), blue: blue.build() };
+  }
   return {
+    beacon,
     paint: paint.build(), trim: trim.build(), glass: null, decals: decals.build(), tail: tail.build(), lamp: lamp.build(), wheel: bikeWheel(r),
     wheels: [[0, r, front], [0, r, rear]],
     plates: [{ y: 0.5, z: rear - 0.29, w: 0.26, front: false }],
@@ -407,9 +462,12 @@ export class VehicleFactory {
   private paints = new Map<number, THREE.MeshStandardMaterial>();
   private plates: THREE.BufferGeometry[] = [];
   readonly tailOff = new THREE.MeshStandardMaterial({ color: 0x8c1512, roughness: 0.3, emissive: 0x300402 });
+  readonly beaconOff = new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.2, transparent: true, opacity: 0.85 });
+  readonly beaconRed = new THREE.MeshStandardMaterial({ color: 0xff2a20, emissive: 0xff1a10, emissiveIntensity: 3 });
+  readonly beaconBlue = new THREE.MeshStandardMaterial({ color: 0x2a6bff, emissive: 0x1050ff, emissiveIntensity: 3 });
   readonly tailOn = new THREE.MeshStandardMaterial({ color: 0xff3b2a, roughness: 0.3, emissive: 0xff2414, emissiveIntensity: 1.8 });
-  readonly trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.8 });
-  readonly glass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.35, envMapIntensity: 1.3 });
+  readonly trim = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.8 }), 'trim', 0.6);
+  readonly glass = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.35, envMapIntensity: 1.3 }), 'glass', 0.5);
   readonly lamp = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.2, envMapIntensity: 1.2 });
 
   constructor(readonly mats: Materials) {
@@ -427,9 +485,11 @@ export class VehicleFactory {
     return p;
   }
 
-  paint(color: number): THREE.MeshStandardMaterial {
-    let m = this.paints.get(color);
-    if (!m) this.paints.set(color, (m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.28, metalness: 0.25, envMapIntensity: 1.05 })));
+  /** Body paint; `grime` 0..2 picks how long since the last wash (clean, dusty, filthy). */
+  paint(color: number, grime = 1): THREE.MeshStandardMaterial {
+    const key = color * 4 + grime;
+    let m = this.paints.get(key);
+    if (!m) this.paints.set(key, (m = skin(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.28, metalness: 0.25, envMapIntensity: 1.05 }), 'paint', [0.45, 0.8, 1.15][grime])));
     return m;
   }
 

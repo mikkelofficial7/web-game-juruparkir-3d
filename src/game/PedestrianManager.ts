@@ -37,6 +37,14 @@ export class Person {
   vendor: VendorState | null = null;
   /** Seat height while sitting down, otherwise null. */
   sitAt: number | null = null;
+  /** Seconds left of looking startled (bumped into). */
+  startled = 0;
+  /** Stepping out of the way: direction and seconds left. */
+  dodge: { x: number; z: number; t: number } | null = null;
+  /** Police or soldiers on a foot patrol. */
+  uniform: 'police' | 'army' | null = null;
+  /** Seconds left of a patrol, after which they head off (out of sight). */
+  patrolLeft = 0;
   private spin = 0; // rad/s
   constructor(readonly rider = false) {}
 
@@ -71,6 +79,8 @@ interface Walker extends Person {
   rest: { seat: Seat; phase: 'go' | 'down'; t: number; left: number; from: P2 } | null;
   /** Seconds until this person might sit down somewhere again. */
   restIn: number;
+  /** Who they turn to look at after a bump. */
+  faceTo?: P2;
 }
 
 export interface Customer {
@@ -231,8 +241,66 @@ export class PedestrianManager {
     this.customers.clear();
   }
 
+  /**
+   * The attendant walked into someone: they start, turn to face them and,
+   * unless sitting or behind a cart, step back and aside out of the way.
+   */
+  bump(p: Person, from: P2): void {
+    if (p.startled > 0.3) return;
+    p.startled = 1.1;
+    const w = p as Walker;
+    if (p.vendor || p.sitAt !== null || !('way' in p)) return;
+    const dx = p.x - from.x, dz = p.z - from.z;
+    const d = Math.hypot(dx, dz) || 1;
+    // Away from them and to one side, whichever is the walker's own left or right.
+    const side = this.rnd() < 0.5 ? 1 : -1;
+    w.dodge = { x: (dx / d) * 0.8 + (-dz / d) * side * 0.6, z: (dz / d) * 0.8 + (dx / d) * side * 0.6, t: 0.6 };
+    w.faceTo = { x: from.x, z: from.z };
+    w.speed = 0;
+  }
+
+  /** Seconds until the next foot patrol: irregular, sometimes soon, sometimes long. */
+  private patrolIn = 45 + Math.random() * 120;
+
+  /** Two police officers, or a few soldiers, walking a pavement together. */
+  private footPatrol(player: P2): void {
+    const s = this.spotNear(this.ways, player, 35, 80);
+    if (!s) {
+      this.patrolIn = 6 + this.rnd() * 10;
+      return;
+    }
+    const uniform = this.rnd() < 0.6 ? 'police' : 'army';
+    const n = uniform === 'police' ? 2 : 2 + Math.floor(this.rnd() * 2);
+    const lead = this.place(s.way, s.leg);
+    const pace = uniform === 'army' ? 1.35 : 1.05 + this.rnd() * 0.15;
+    for (let i = 0; i < n; i++) {
+      const w = i ? this.place(s.way, s.leg) : lead;
+      // In step: same way and pace, one behind the other, a little apart side to side.
+      Object.assign(w, { way: lead.way, leg: lead.leg, dir: lead.dir, h: lead.h, pace, pace0: pace, lateral: (i % 2 ? 0.25 : -0.15), restIn: 1e9 });
+      w.x = lead.x - Math.sin(lead.h) * 1.3 * i;
+      w.z = lead.z - Math.cos(lead.h) * 1.3 * i;
+      w.uniform = uniform;
+      w.patrolLeft = 70 + this.rnd() * 110;
+      this.walkers.push(w);
+    }
+  }
+
   update(dt: number, player: P2): void {
+    this.patrolIn -= dt;
+    if (this.patrolIn <= 0) {
+      this.patrolIn = 60 + this.rnd() * 260;
+      this.footPatrol(player);
+    }
+    // A patrol done and out of sight is gone.
+    if (this.walkers.some((w) => w.uniform && w.patrolLeft <= 0 && this.world.canVanish(w.x, w.z))) {
+      this.walkers = this.walkers.filter((w) => !(w.uniform && w.patrolLeft <= 0 && this.world.canVanish(w.x, w.z)));
+    }
     for (const w of this.walkers) {
+      if (w.uniform) {
+        w.patrolLeft -= dt;
+        this.walk(w, dt, player);
+        continue;
+      }
       this.walk(w, dt, player);
       if (w.vendor) this.vend(w, dt, player);
       else this.roam(w, dt, player);
@@ -260,7 +328,7 @@ export class PedestrianManager {
 
   /** Put someone straight down on a seat, for a while, then back to the pavement nearby. */
   private seatAt(w: Walker, seat: Seat): void {
-    const s = this.spotNear(this.ways, seat, 0, 20);
+    const s = this.spotNear(this.ways, seat, 0, 20, false);
     if (s) {
       w.way = s.way;
       w.leg = s.leg;
@@ -276,12 +344,17 @@ export class PedestrianManager {
   }
 
   /** A random leg of some way between `lo` and `hi` metres from a point. */
-  private spotNear(ways: P2[][], p: P2, lo: number, hi: number): { way: P2[]; leg: number } | null {
+  /** Somewhere out of the player's sight, so nobody pops up in view. */
+  private spotNear(ways: P2[][], p: P2, lo: number, hi: number, hidden = true): { way: P2[]; leg: number } | null {
     for (let k = 0; k < 400 && ways.length; k++) {
       const way = ways[Math.floor(this.rnd() * ways.length)];
       const leg = 1 + Math.floor(this.rnd() * (way.length - 1));
-      const d = Math.hypot(way[leg].x - p.x, way[leg].z - p.z);
-      if (d > lo && d < hi) return { way, leg };
+      const [a, b] = [way[leg - 1], way[leg]];
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d <= lo || d >= hi) continue;
+      // Anywhere on that leg may be where they appear: both ends and the middle must be unseen.
+      if (hidden && ![a, b, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }].every((q) => this.world.canVanish(q.x, q.z))) continue;
+      return { way, leg };
     }
     return null;
   }
@@ -390,6 +463,29 @@ export class PedestrianManager {
 
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
     if (depth > 3) return;
+    if (depth === 0) w.startled = Math.max(0, w.startled - dt);
+    if (depth === 0 && w.dodge) {
+      // A quick couple of steps back and aside, eyes on whoever bumped them.
+      const d = w.dodge;
+      d.t -= dt;
+      const f = w.faceTo;
+      if (f) w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 30);
+      const n = Math.hypot(d.x, d.z) || 1;
+      const p = { x: w.x + (d.x / n) * 1.9 * dt, z: w.z + (d.z / n) * 1.9 * dt };
+      this.collision.resolve(p, w.r - 0.05);
+      w.speed = 1.9;
+      w.x = p.x;
+      w.z = p.z;
+      if (d.t <= 0) w.dodge = null;
+      return;
+    }
+    if (depth === 0 && w.startled > 0.35) {
+      // Still taken aback: stand and look at them a moment.
+      const f = w.faceTo;
+      if (f) w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 20);
+      w.speed = Math.max(0, w.speed - 4 * dt);
+      return;
+    }
     if (depth === 0 && this.rest(w, dt)) return;
     const resting = w.pause > 0;
     if (resting) w.pause -= dt;
@@ -539,6 +635,7 @@ export class PedestrianManager {
       if (v.status === 'parked' || v.status === 'customer-returning' || v.status === 'awaiting-payment') {
         if (!c) this.customers.set(v, (c = { person: new Person(v.def.type === 'motorcycle'), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0 }));
         const p = c.person;
+        p.startled = Math.max(0, p.startled - dt);
         const before = { x: p.x, z: p.z };
         const fresh = p.x === 0 && p.z === 0;
         const at = alongPath(c.path, c.shown);

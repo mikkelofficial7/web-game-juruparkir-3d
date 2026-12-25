@@ -25,6 +25,9 @@ import { createMaterials, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession } from './WorldSession';
 import type { Seat, Spot } from '../sim/CollisionWorld';
+import type { Person } from '../game/PedestrianManager';
+import type { Mover } from '../sim/Mover';
+import { circleVsObb } from '../sim/obb';
 
 /** Drivers at a lot left unattended, on parking for free. */
 const FREE_PARKED = [
@@ -255,6 +258,39 @@ export class GameApp {
     this.checkViewport();
   }
 
+  /** Vehicles the attendant walked into: where the attendant stood, and when to honk next. */
+  private held = new Map<Mover, { x: number; z: number; honk: number }>();
+
+  /**
+   * Walking into a moving vehicle stops it: the driver honks and waits, and
+   * only drives on once the attendant has stepped off from where they bumped it.
+   */
+  private holdBumped(dt: number): void {
+    const s = this.session!;
+    const p = this.player.position;
+    for (const m of s.dynamic.movers) {
+      if (m.parkedLike || this.held.has(m)) continue;
+      if (Math.abs(m.axle.x - p.x) > 8 || Math.abs(m.axle.z - p.z) > 8) continue;
+      if (!circleVsObb(p.x, p.z, CONFIG.player.radius + 0.12, m.body())) continue;
+      m.held = true;
+      this.held.set(m, { x: p.x, z: p.z, honk: 2.2 + Math.random() });
+      this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+    }
+    for (const [m, h] of this.held) {
+      const gone = !s.dynamic.movers.includes(m);
+      if (gone || Math.hypot(p.x - h.x, p.z - h.z) > 0.7) {
+        m.held = false;
+        this.held.delete(m);
+        continue;
+      }
+      h.honk -= dt;
+      if (h.honk <= 0) {
+        h.honk = 2.5 + Math.random() * 1.5;
+        this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+      }
+    }
+  }
+
   private viewPoint = new THREE.Vector3();
   /** What P would do here, apart from parking work: sit, kick a bin or lean on something. */
   private chore: { kind: 'sit'; seat: Seat; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
@@ -290,6 +326,7 @@ export class GameApp {
     this.economy.reset();
     this.session.reset();
     this.remarks = [];
+    this.held.clear();
     this.placePlayer();
     // Starting out from the lot: the shift begins on reaching it.
     this.updateDuty(true);
@@ -609,7 +646,15 @@ export class GameApp {
     const look = this.input.consumeLook();
     this.cam.look(look.dx, look.dy);
     this.cam.zoom(this.input.consumeZoom());
-    this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies());
+    // Everyone on foot nearby is solid to the attendant.
+    const bodies: Person[] = [];
+    for (const w of s.people.walkers) if (Math.abs(w.x - p.x) < 3 && Math.abs(w.z - p.z) < 3) bodies.push(w);
+    for (const c of s.people.customers.values()) if (c.person.visible && Math.abs(c.person.x - p.x) < 3 && Math.abs(c.person.z - p.z) < 3) bodies.push(c.person);
+    this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
+    for (const o of this.player.bumped) s.people.bump(o as Person, p);
+    this.holdBumped(dt);
+    // The attendant leaves wet prints too after stepping through water (not mid-jump).
+    if (!this.player.airborne) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.wetAt(p.x, p.z), dt);
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
     this.target = this.player.seat ? null : s.interaction.find(p.x, p.z);

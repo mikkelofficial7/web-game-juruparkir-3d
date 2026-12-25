@@ -49,6 +49,8 @@ export class CollisionWorld {
   private posts = new Grid<Post>(12);
   private allSolids: Solid[] = [];
   private allPosts: Post[] = [];
+  private wet = new Grid<{ ring: P2[] | null; a: P2; b: P2; hw: number; layer: number }>(12);
+  private allWet: Array<{ ring: P2[] | null; a: P2; b: P2; hw: number; layer: number; box: [number, number, number, number] }> = [];
   private seatGrid = new Grid<Seat>(12);
   private allSeats: Seat[] = [];
   /** Everything added is tagged with this, so a map tile can be taken out again. */
@@ -62,10 +64,38 @@ export class CollisionWorld {
     this.posts = new Grid<Post>(12);
     for (const s of this.allSolids) this.solids.insert(s, ...s.box);
     for (const p of this.allPosts) this.posts.insert(p, p.x - p.r - 1, p.z - p.r - 1, p.x + p.r + 1, p.z + p.r + 1);
+    this.allWet = this.allWet.filter((w) => w.layer !== layer);
+    this.wet = new Grid(12);
+    for (const w of this.allWet) this.wet.insert(w, ...w.box);
     for (const s of this.allSeats) if (s.layer === layer) s.by = null;
     this.allSeats = this.allSeats.filter((s) => s.layer !== layer);
     this.seatGrid = new Grid<Seat>(12);
     for (const s of this.allSeats) this.seatGrid.insert(s, s.x, s.z, s.x, s.z);
+  }
+
+  /** A pond or pool: whoever steps in gets wet feet. */
+  addWater(ring: P2[]): void {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
+    const w = { ring, a: ring[0], b: ring[0], hw: 0, layer: this.layer, box: [x0, z0, x1, z1] as [number, number, number, number] };
+    this.allWet.push(w);
+    this.wet.insert(w, ...w.box);
+  }
+
+  /** A stretch of ditch, stream or canal, `hw` either side of a to b. */
+  addWaterLine(a: P2, b: P2, hw: number): void {
+    const box: [number, number, number, number] = [Math.min(a.x, b.x) - hw, Math.min(a.z, b.z) - hw, Math.max(a.x, b.x) + hw, Math.max(a.z, b.z) + hw];
+    const w = { ring: null, a, b, hw, layer: this.layer, box };
+    this.allWet.push(w);
+    this.wet.insert(w, ...box);
+  }
+
+  /** Standing in water (a pond, or a ditch and its wet edge). */
+  wetAt(x: number, z: number): boolean {
+    for (const w of this.wet.query(x - 0.5, z - 0.5, x + 0.5, z + 0.5)) {
+      if (w.ring ? pointInPolygon({ x, z }, w.ring) : closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d < w.hw + 0.25) return true;
+    }
+    return false;
   }
 
   /** A seat facing `heading` (0 faces +z). */

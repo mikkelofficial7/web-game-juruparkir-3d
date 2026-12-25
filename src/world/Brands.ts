@@ -203,6 +203,9 @@ export const DECALS = {
   pertamana: brandPaint('pertamana'),
   bluLogo: plain('BLUEBURD GRUP', '#ffffff', undefined, 0.42),
   tutup: plain('TUTUP', '#ffffff', undefined, 0.78),
+  polisi: plain('POLISI', '#0d2a6b', undefined, 0.78),
+  polisiW: plain('POLISI', '#ffffff', undefined, 0.78),
+  tni: plain('TNI AD', '#e9e4c8', undefined, 0.74),
 } satisfies Record<string, (c: Ctx, w: number, h: number) => void>;
 export type DecalKey = keyof typeof DECALS;
 

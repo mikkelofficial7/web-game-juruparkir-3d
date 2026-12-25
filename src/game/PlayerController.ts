@@ -216,7 +216,11 @@ export class PlayerController {
     this.facing = toward ?? null;
   }
 
-  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = []): void {
+  /** People walked into this frame (to startle). */
+  readonly bumped: Array<{ x: number; z: number; r: number }> = [];
+
+  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = [], people: ReadonlyArray<{ x: number; z: number; r: number }> = []): void {
+    this.bumped.length = 0;
     const c = CONFIG.player;
     if (this.seat) {
       // Any move gets up again; so does the seat's map tile going away.
@@ -255,6 +259,16 @@ export class PlayerController {
           p.x += push.x;
           p.z += push.z;
         }
+      }
+      // Nobody is walked through: shoulders meet and the attendant stops.
+      for (const o of people) {
+        const dx = p.x - o.x, dz = p.z - o.z;
+        const d = Math.hypot(dx, dz);
+        const min = c.radius + o.r;
+        if (d >= min || d < 1e-4) continue;
+        p.x += (dx / d) * (min - d);
+        p.z += (dz / d) * (min - d);
+        if (!this.bumped.includes(o)) this.bumped.push(o);
       }
       // What the feet are already above (a stool, a bench) is no obstacle.
       world.resolve(p, c.radius, this.y);

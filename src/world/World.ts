@@ -342,7 +342,10 @@ export class World {
   private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, ground: MeshBatch): void {
     for (const a of r.map.areas) {
       if (a.ring.length < 3) continue;
-      if (a.kind === 'water') water.polygon(a.ring, 0.006, rgb(0x4d6b62));
+      if (a.kind === 'water') {
+        water.polygon(a.ring, 0.006, rgb(0x4d6b62));
+        this.collision.addWater(a.ring);
+      }
       else if (a.kind === 'parking') ground.polygon(a.ring, 0.004, rgb(0xb9b7b2), 0.2);
       else grass.polygon(a.ring, 0.006, a.kind === 'pitch' ? rgb(0xc9e0b4) : [1, 1, 1], 0.22);
     }
@@ -352,6 +355,7 @@ export class World {
         const [a, b] = [w.pts[i - 1], w.pts[i]];
         const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
+        this.collision.addWaterLine(a, b, hw);
         water.quad([a.x - nx * hw, 0.008, a.z - nz * hw], [b.x - nx * hw, 0.008, b.z - nz * hw], [b.x + nx * hw, 0.008, b.z + nz * hw], [a.x + nx * hw, 0.008, a.z + nz * hw], rgb(0x46605a));
         // Concrete embankments, open where a street crosses.
         const yaw = Math.atan2(nx, nz);

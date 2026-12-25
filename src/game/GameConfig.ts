@@ -13,8 +13,10 @@ export interface VehicleDef extends VehicleBodySpec {
   skill: number; // 0..1, how well the driver parks unaided
   colors: number[];
   weight: number; // spawn frequency weight
-  livery?: 'taxi' | 'indomerat' | 'jnd';
+  livery?: 'taxi' | 'indomerat' | 'jnd' | 'police' | 'army';
   trafficOnly?: boolean; // too large for the bays
+  /** Police and army: never in normal traffic, sent out now and then on patrol. */
+  patrol?: 'police' | 'army';
 }
 
 // Factory colours, repeated in rough proportion to what is seen on the road.
@@ -73,6 +75,27 @@ export const VEHICLE_DEFS: Record<string, VehicleDef> = {
     label: 'Truk J&D', type: 'car', style: 'truck', livery: 'jnd', fee: 0, patience: 0, skill: 1,
     length: 5.9, width: 2.0, height: 2.6, wheelbase: 3.3, rearOverhang: 1.45, minRadius: 5.6,
     colors: [WHITE], weight: 0.6, trafficOnly: true,
+  },
+  // Patrols: only ever sent out by the patrol schedule, never picked at random.
+  police: {
+    label: 'Patroli Polisi', type: 'car', style: 'suv', livery: 'police', fee: 0, patience: 0, skill: 1,
+    length: 4.45, width: 1.78, height: 1.82, wheelbase: 2.7, rearOverhang: 0.84, minRadius: 4.2,
+    colors: [WHITE], weight: 0, trafficOnly: true, patrol: 'police',
+  },
+  policeBike: {
+    label: 'Motor Polisi', type: 'motorcycle', style: 'underbone', livery: 'police', fee: 0, patience: 0, skill: 1,
+    length: 1.92, width: 0.66, height: 1.05, wheelbase: 1.24, rearOverhang: 0.35, minRadius: 1.2,
+    colors: [WHITE], weight: 0, trafficOnly: true, patrol: 'police',
+  },
+  armyTruck: {
+    label: 'Truk TNI', type: 'car', style: 'truck', livery: 'army', fee: 0, patience: 0, skill: 1,
+    length: 5.9, width: 2.0, height: 2.6, wheelbase: 3.3, rearOverhang: 1.45, minRadius: 5.6,
+    colors: [0x4b5532], weight: 0, trafficOnly: true, patrol: 'army',
+  },
+  armyJeep: {
+    label: 'Jip TNI', type: 'car', style: 'suv', livery: 'army', fee: 0, patience: 0, skill: 1,
+    length: 4.45, width: 1.78, height: 1.82, wheelbase: 2.7, rearOverhang: 0.84, minRadius: 4.2,
+    colors: [0x4b5532], weight: 0, trafficOnly: true, patrol: 'army',
   },
 };
 
@@ -140,7 +163,7 @@ export const CONFIG = {
 };
 
 export function pickVehicleKey(filter: (d: VehicleDef) => boolean, rnd = Math.random()): string {
-  const entries = Object.entries(VEHICLE_DEFS).filter(([, d]) => filter(d));
+  const entries = Object.entries(VEHICLE_DEFS).filter(([, d]) => !d.patrol && filter(d));
   let r = rnd * entries.reduce((s, [, v]) => s + v.weight, 0);
   for (const [key, v] of entries) {
     r -= v.weight;

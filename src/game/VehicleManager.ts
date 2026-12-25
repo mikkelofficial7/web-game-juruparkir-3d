@@ -73,7 +73,19 @@ export class VehicleManager implements VehicleContext {
 
   private trySpawn(): void {
     if (this.incoming >= CONFIG.spawn.maxQueue) return;
-    const s = Math.max(1, this.lot.serviceS - ENTRY_RUNUP);
+    // Come into being out of sight: 75 m up the street, or further back
+    // along it if the player can see that far; otherwise try again later.
+    let s = -1;
+    for (let back = ENTRY_RUNUP; back <= ENTRY_RUNUP + 90; back += 15) {
+      const at = this.lot.serviceS - back;
+      if (at < 1) break;
+      const p = this.lot.main.at(at);
+      if (this.world.canVanish(p.x, p.z)) {
+        s = at;
+        break;
+      }
+    }
+    if (s < 0) return;
     const key = pickVehicleKey((d) => !d.trafficOnly, this.rnd());
     const v = new Vehicle(key, VEHICLE_DEFS[key], s, this.lot, this.rnd);
     const body = v.body(2.5);

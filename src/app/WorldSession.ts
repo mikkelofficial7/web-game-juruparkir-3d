@@ -12,7 +12,7 @@ import { TrafficManager } from '../game/TrafficManager';
 import { Vehicle } from '../game/Vehicle';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
-import { Human, joggerLook, randomLook, vendorLook } from '../world/Human';
+import { Human, joggerLook, policeLook, randomLook, soldierLook, vendorLook } from '../world/Human';
 import { LotMarkers } from '../world/LotMarkers';
 import type { Materials } from '../world/Materials';
 import type { VehicleFactory } from '../world/VehicleFactory';
@@ -20,13 +20,15 @@ import { VehicleView } from '../world/VehicleView';
 import { VendorCartView } from '../world/VendorCart';
 import { World, type Region, type Stall } from '../world/World';
 import type { ParkingBay } from '../game/ParkingManager';
+import { Footprints } from '../world/Footprints';
+import { LIGHT } from '../game/Light';
 
 /** How far from the edge of the lot the attendant first appears (m). */
 const START_GAP = 10;
 
 const STREAM = {
-  /** Fetch a tile once the player is this close to its edge (m). */
-  loadAt: 330,
+  /** Fetch a tile once the player is this close to its edge (m); sooner on a slow link. */
+  loadAt: LIGHT.net ? 420 : 330,
   /** Drop a tile once the player is this far from its edge (m). */
   dropAt: 900,
   /** Wait before asking again for a tile that failed (ms). */
@@ -46,6 +48,8 @@ export class WorldSession {
   readonly traffic: TrafficManager;
   readonly interaction: InteractionManager;
   people!: PedestrianManager;
+  /** Wet prints left by anyone who came through water. */
+  readonly footprints = new Footprints();
   private markers: LotMarkers;
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
@@ -73,7 +77,7 @@ export class WorldSession {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
-    this.scene.add(this.world.group, this.markers.group);
+    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash);
     this.addSellers('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
     this.reset();
@@ -239,6 +243,7 @@ export class WorldSession {
     this.vehicles.reset();
     this.parking.reset();
     this.people.resetCustomers();
+    this.footprints.clear();
     this.dynamic.movers = [];
     this.traffic.populate();
     this.people.populate();
@@ -314,6 +319,13 @@ export class WorldSession {
 
     const people = new Set<Person>(this.people.walkers);
     for (const c of this.people.customers.values()) people.add(c.person);
+    // Wet feet: anyone near enough to see who walks through a ditch or pond.
+    const col = this.world.collision;
+    for (const p of people) {
+      if (!p.visible || Math.hypot(p.x - viewer.x, p.z - viewer.z) > SEE) continue;
+      this.footprints.track(p, p.x, p.z, p.h, p.speed, col.wetAt(p.x, p.z), dt);
+    }
+    this.footprints.update(dt);
     for (const p of people) {
       if (p.vendor || p.jogger) {
         this.syncSpecial(p, dt, viewer);
@@ -321,8 +333,11 @@ export class WorldSession {
       }
       let h = this.humans.get(p);
       if (!h) {
-        const i = this.pool.findIndex((x) => (x.look.head === 'helmet') === p.rider);
-        h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(randomLook(Math.random, p.rider), this.mats.skinned);
+        if (p.uniform) h = new Human(p.uniform === 'police' ? policeLook(Math.random) : soldierLook(Math.random), this.mats.skinned, this.mats.decals);
+        else {
+          const i = this.pool.findIndex((x) => (x.look.head === 'helmet') === p.rider && !x.look.badge);
+          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(randomLook(Math.random, p.rider), this.mats.skinned);
+        }
         this.humans.set(p, h);
         this.scene.add(h.group);
       }
@@ -332,6 +347,7 @@ export class WorldSession {
       h.group.position.set(p.x, 0, p.z);
       h.group.rotation.y = p.h;
       h.sitAt = p.sitAt;
+      h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
       h.update(dt, p.speed);
     }
     for (const [p, v] of this.special) {
@@ -343,7 +359,7 @@ export class WorldSession {
       h.group.removeFromParent();
       h.sitAt = null;
       this.humans.delete(p);
-      if (this.pool.length < 14) this.pool.push(h);
+      if (this.pool.length < 14 && !p.uniform) this.pool.push(h);
       else h.dispose();
     }
   }
@@ -387,6 +403,9 @@ export class WorldSession {
 
   dispose(): void {
     this.disposed = true;
+    this.footprints.mesh.removeFromParent();
+    this.footprints.splash.removeFromParent();
+    this.footprints.dispose();
     for (const s of this.sellers) this.dropSeller(s);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();

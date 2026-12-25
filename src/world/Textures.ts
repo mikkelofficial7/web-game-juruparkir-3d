@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
 import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS } from './Brands';
+import { LIGHT } from '../game/Light';
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
 
@@ -13,10 +14,21 @@ function make(w: number, h: number, seed: number, paint: Paint, opts: { repeat?:
   c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   paint(ctx, w, h, seededRandom(seed));
-  const t = new THREE.CanvasTexture(c);
+  // Light gameplay: painted at full size (so every layout is the same), kept
+  // at half size: a quarter of the GPU memory and upload time.
+  let out = c;
+  if (LIGHT.textures && w * h > 256 * 256) {
+    out = document.createElement('canvas');
+    out.width = w >> 1;
+    out.height = h >> 1;
+    const o = out.getContext('2d')!;
+    o.imageSmoothingQuality = 'high';
+    o.drawImage(c, 0, 0, out.width, out.height);
+  }
+  const t = new THREE.CanvasTexture(out);
   if (opts.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (opts.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = LIGHT.textures ? 4 : 8;
   return t;
 }
 
@@ -334,7 +346,208 @@ export function createTextures() {
     c.fillRect(0, 0, 128, 128);
   }, { repeat: false });
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob };
+  // --- Trunks and posts. Light and neutral: the vertex colour of each prop
+  // tints them, so one texture serves every kind of tree or pole. Tube UVs
+  // run once around (u) and in metres along (v); v = 0 is the foot.
+
+  /** Draw something at x and again one width over either side, so it wraps around a trunk. */
+  const wrapX = (w: number, x: number, draw: (x: number) => void) => [x - w, x, x + w].forEach(draw);
+
+  // Bark: plates split by deep, wavy vertical fissures, with lichen here and there.
+  const bark = make(256, 512, 31, (c, w, h, r) => {
+    fill(c, '#d9d4cc', w, h);
+    grain(c, w, h, r, 30, 46, 6);
+    // Raised plates, lighter in the middle.
+    for (let i = 0; i < 70; i++) {
+      const x = r() * w, y = r() * h, pw = 14 + r() * 22, ph = 30 + r() * 70;
+      wrapX(w, x, (px) => {
+        const g = c.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
+        g.addColorStop(0, 'rgba(255,250,240,0)');
+        g.addColorStop(0.5, `rgba(255,250,240,${0.1 + r() * 0.12})`);
+        g.addColorStop(1, 'rgba(255,250,240,0)');
+        c.fillStyle = g;
+        c.fillRect(px - pw / 2, y, pw, ph);
+        c.fillRect(px - pw / 2, y - h, pw, ph);
+      });
+    }
+    // Fissures: dark wavy lines from bottom to top, joining and parting.
+    for (let i = 0; i < 16; i++) {
+      const x0 = (i / 16) * w + r() * 8;
+      const width = 2 + r() * 3.5;
+      wrapX(w, x0, (sx) => {
+        c.strokeStyle = `rgba(48,38,30,${0.55 + r() * 0.3})`;
+        c.lineWidth = width;
+        // Wander built from whole waves over the height, so the line meets itself
+        // where the texture repeats: no seam up the trunk.
+        const k1 = 1 + Math.floor(r() * 3), k2 = 3 + Math.floor(r() * 4);
+        const p1 = r() * 7, p2 = r() * 7, a1 = 3 + r() * 5, a2 = 1 + r() * 2.5;
+        const at = (y: number) => sx + a1 * Math.sin((y / h) * Math.PI * 2 * k1 + p1) + a2 * Math.sin((y / h) * Math.PI * 2 * k2 + p2);
+        c.beginPath();
+        c.moveTo(at(0), 0);
+        for (let y = 8; y <= h; y += 8) c.lineTo(at(y), y);
+        c.stroke();
+      });
+    }
+    // Short cross cracks.
+    for (let i = 0; i < 90; i++) {
+      const x = r() * w, y = r() * h;
+      c.strokeStyle = `rgba(55,44,34,${0.3 + r() * 0.3})`;
+      c.lineWidth = 1 + r() * 1.5;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + (r() - 0.5) * 16, y + (r() - 0.5) * 5);
+      c.stroke();
+    }
+    // Lichen: pale grey-green blots.
+    for (let i = 0; i < 26; i++) {
+      const x = r() * w, y = r() * h, s = 4 + r() * 12;
+      c.fillStyle = `rgba(${200 + r() * 30},${215 + r() * 25},${185 + r() * 20},${0.25 + r() * 0.3})`;
+      wrapX(w, x, (px) => {
+        c.beginPath();
+        c.ellipse(px, y, s, s * (0.6 + r() * 0.5), r() * 3, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+  });
+  bark.repeat.set(1, 0.7);
+
+  // Palm trunk: rings of old leaf scars, a little ragged, close together.
+  const palmBark = make(128, 256, 32, (c, w, h, r) => {
+    fill(c, '#d6cfc4', w, h);
+    grain(c, w, h, r, 24, 30, 4);
+    const rings = 8;
+    for (let i = 0; i < rings; i++) {
+      const y = (i / rings) * h;
+      const g = c.createLinearGradient(0, y - 4, 0, y + 12);
+      g.addColorStop(0, 'rgba(60,48,38,0)');
+      g.addColorStop(0.3, 'rgba(60,48,38,0.6)');
+      g.addColorStop(1, 'rgba(60,48,38,0)');
+      c.fillStyle = g;
+      c.fillRect(0, y - 4, w, 16);
+      // Ragged edge of each scar.
+      for (let x = 0; x < w; x += 3) {
+        c.fillStyle = `rgba(50,40,32,${0.3 + r() * 0.4})`;
+        c.fillRect(x, y + 1 + r() * 4, 2, 2 + r() * 3);
+      }
+    }
+    for (let i = 0; i < 120; i++) {
+      c.fillStyle = `rgba(70,58,46,${0.15 + r() * 0.2})`;
+      c.fillRect(r() * w, r() * h, 1, 4 + r() * 10);
+    }
+  });
+  palmBark.repeat.set(2, 1.1);
+
+  // Banana pseudostem: long fibres, with browned, dried sheath streaks.
+  const stem = make(128, 256, 33, (c, w, h, r) => {
+    fill(c, '#e4ead8', w, h);
+    grain(c, w, h, r, 16, 22, 4);
+    for (let i = 0; i < 160; i++) {
+      const x = r() * w;
+      c.strokeStyle = `rgba(${r() < 0.5 ? '90,110,60' : '250,255,235'},${0.12 + r() * 0.18})`;
+      c.lineWidth = 0.6 + r();
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.lineTo(x + (r() - 0.5) * 4, h);
+      c.stroke();
+    }
+    // Dry brown sheaths peeling down the stem.
+    for (let i = 0; i < 6; i++) {
+      const x = r() * w, sw = 8 + r() * 20, y = r() * h * 0.6, l = 60 + r() * 160;
+      const g = c.createLinearGradient(0, y, 0, y + l);
+      g.addColorStop(0, 'rgba(120,88,50,0)');
+      g.addColorStop(0.3, `rgba(120,88,50,${0.5 + r() * 0.3})`);
+      g.addColorStop(1, 'rgba(120,88,50,0.1)');
+      c.fillStyle = g;
+      wrapX(w, x, (px) => c.fillRect(px, y, sw, l));
+    }
+  });
+  stem.repeat.set(1, 0.5);
+
+  // Spun-concrete utility pole, mapped once over its whole height: a muddy
+  // splash at the foot, rain streaks from the top, a seam, and the bills and
+  // stickers every Jakarta pole collects at eye level.
+  const concrete = make(256, 1024, 34, (c, w, h, r) => {
+    fill(c, '#e2dfd8', w, h);
+    grain(c, w, h, r, 22, 30, 6);
+    const yAt = (m: number) => h - (m / 9.4) * h; // metres above the ground to canvas y
+    // Rain streaks running down from the top.
+    for (let i = 0; i < 40; i++) {
+      const x = r() * w, y = r() * h * 0.6, l = 80 + r() * 380;
+      const g = c.createLinearGradient(0, y, 0, y + l);
+      g.addColorStop(0, `rgba(90,88,80,${0.12 + r() * 0.14})`);
+      g.addColorStop(1, 'rgba(90,88,80,0)');
+      c.fillStyle = g;
+      wrapX(w, x, (px) => c.fillRect(px, y, 2 + r() * 6, l));
+    }
+    // Mould seam along one side.
+    c.fillStyle = 'rgba(120,116,108,0.35)';
+    c.fillRect(w * 0.5, 0, 2, h);
+    // Mud and grime splashed up from the road.
+    const foot = c.createLinearGradient(0, yAt(0.9), 0, h);
+    foot.addColorStop(0, 'rgba(92,80,62,0)');
+    foot.addColorStop(0.6, 'rgba(92,80,62,0.4)');
+    foot.addColorStop(1, 'rgba(70,60,46,0.75)');
+    c.fillStyle = foot;
+    c.fillRect(0, yAt(0.9), w, h - yAt(0.9));
+    for (let i = 0; i < 160; i++) {
+      c.fillStyle = `rgba(80,68,52,${0.2 + r() * 0.35})`;
+      c.fillRect(r() * w, yAt(r() ** 2 * 1.1), 1 + r() * 3, 1 + r() * 3);
+    }
+    // Torn paper bills and stickers between knee and head height.
+    const stickers = ['SEDOT WC', 'LES PRIVAT', 'SERVIS AC', 'KOS PUTRI', 'BADUT ULTAH', 'TERIMA KOS'];
+    const cols = [['#f4e04d', '#222'], ['#ffffff', '#c62828'], ['#e53935', '#fff'], ['#e8f5e9', '#1b5e20'], ['#1565c0', '#fff']];
+    for (let i = 0; i < 11; i++) {
+      const sw = 26 + r() * 34, sh = 16 + r() * 30;
+      const x = r() * (w - sw), y = yAt(0.6 + r() * 1.8) - sh;
+      const old = r() < 0.45; // weathered scrap: pale, half torn away
+      const [bg, fg] = cols[Math.floor(r() * cols.length)];
+      c.globalAlpha = old ? 0.35 + r() * 0.2 : 0.85;
+      c.fillStyle = old ? '#f2efe6' : bg;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + sw, y + (r() - 0.5) * 3);
+      c.lineTo(x + sw - (old ? r() * sw * 0.5 : 0), y + sh);
+      c.lineTo(x + (old ? r() * 8 : 0), y + sh - (old ? r() * sh * 0.4 : 0));
+      c.fill();
+      if (!old) {
+        c.fillStyle = fg;
+        c.font = `bold ${Math.floor(sh * 0.32)}px sans-serif`;
+        c.textAlign = 'center';
+        c.fillText(stickers[Math.floor(r() * stickers.length)], x + sw / 2, y + sh * 0.45, sw - 4);
+        c.font = `${Math.floor(sh * 0.22)}px sans-serif`;
+        c.fillText('08xx-xxxx', x + sw / 2, y + sh * 0.8, sw - 4);
+      }
+      c.globalAlpha = 1;
+    }
+  });
+  concrete.repeat.set(1, 1 / 9.4);
+
+  // Galvanised steel lamp post: mottled zinc spangle, a little rust low down.
+  const galv = make(128, 512, 35, (c, w, h, r) => {
+    fill(c, '#e6e8ea', w, h);
+    for (let i = 0; i < 900; i++) {
+      const v = 200 + r() * 55;
+      c.fillStyle = `rgba(${v},${v + 2},${v + 5},0.35)`;
+      const s = 2 + r() * 7;
+      c.fillRect(r() * w, r() * h, s, s * (0.6 + r()));
+    }
+    grain(c, w, h, r, 14, 18, 5);
+    const yAt = (m: number) => h - (m / 7) * h;
+    const foot = c.createLinearGradient(0, yAt(0.7), 0, h);
+    foot.addColorStop(0, 'rgba(120,80,48,0)');
+    foot.addColorStop(1, 'rgba(120,80,48,0.55)');
+    c.fillStyle = foot;
+    c.fillRect(0, yAt(0.7), w, h - yAt(0.7));
+    for (let i = 0; i < 22; i++) {
+      c.fillStyle = `rgba(${130 + r() * 40},${70 + r() * 25},${40},${0.2 + r() * 0.3})`;
+      c.beginPath();
+      c.arc(r() * w, yAt(r() ** 3 * 1.2), 0.6 + r() * 1.6, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+  galv.repeat.set(1, 1 / 7);
+
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

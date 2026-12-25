@@ -112,7 +112,10 @@ export class TrafficManager {
   /** Fill the streets at once so the first frame is already alive. */
   populate(): void {
     this.vehicles = [];
+    // Filling at the start of a shift, before anything is seen: anywhere goes.
+    this.filling = true;
     for (let i = 0; i < CONFIG.traffic.vehicles * 3 && this.vehicles.length < CONFIG.traffic.vehicles; i++) this.spawn(this.rnd());
+    this.filling = false;
   }
 
   /** Routes of a map tile that just loaded. */
@@ -139,26 +142,69 @@ export class TrafficManager {
     return s;
   }
 
-  private spawn(at: number): void {
+  private filling = false;
+  /** Seconds until police or army next come by: irregular, never on a beat. */
+  private patrolIn = 30 + Math.random() * 90;
+
+  /** Police (a patrol car, or motorbikes) or an army convoy, sent down a road out of sight. */
+  private sendPatrol(): void {
+    const police = this.rnd() < 0.6;
+    const keys = police ? (this.rnd() < 0.65 ? ['police'] : this.rnd() < 0.5 ? ['policeBike'] : ['policeBike', 'policeBike']) : this.rnd() < 0.5 ? ['armyJeep', 'armyTruck'] : ['armyJeep', 'armyTruck', 'armyTruck'];
+    const lead = this.spawn(0.15 + this.rnd() * 0.5, keys[0]);
+    if (!lead) {
+      this.patrolIn = 5 + this.rnd() * 10; // nowhere unseen just now: try again soon
+      return;
+    }
+    // The rest follow in a column behind the leader on the same road.
+    let s = lead.s;
+    for (const key of keys.slice(1)) {
+      s -= VEHICLE_DEFS[key].length + 4 + this.rnd() * 3;
+      if (s < 0) break;
+      const v = new TrafficVehicle(key, VEHICLE_DEFS[key], lead.route, this.rnd);
+      v.s = s;
+      v.axle = lead.route.track.at(s);
+      const box = v.body(1.5);
+      if ([...this.world.movers, ...this.vehicles].some((m) => obbOverlap(box, m.body()))) break;
+      this.vehicles.push(v);
+    }
+  }
+
+  private spawn(at: number, forced?: string): TrafficVehicle | null {
     const f = this.focus;
     const pool = f ? this.routes.filter((r) => this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes;
-    if (!pool.length) return;
+    if (!pool.length) return null;
     let r = this.rnd() * pool.reduce((s, x) => s + x.weight, 0);
     const route = pool.find((x) => (r -= x.weight) <= 0) ?? pool[0];
-    const key = pickVehicleKey(() => true, this.rnd());
+    const key = forced ?? pickVehicleKey(() => true, this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
-    v.s = at * route.track.length * 0.85;
+    // Never pop up in view: the asked-for spot, else a few others along the
+    // route that the player cannot see (and not too far away).
+    const len = route.track.length * 0.85;
+    const tries = [at * len, ...Array.from({ length: 6 }, () => this.rnd() * len)];
+    const s = tries.find((d) => {
+      const p = route.track.at(d);
+      return (this.filling || this.world.canVanish(p.x, p.z)) && (!f || Math.hypot(p.x - f.x, p.z - f.z) < 260);
+    });
+    if (s === undefined) return null;
+    v.s = s;
     v.axle = route.track.at(v.s);
     const box = v.body(3);
-    if ([...this.world.movers, ...this.vehicles].some((m) => obbOverlap(box, m.body()))) return;
+    if ([...this.world.movers, ...this.vehicles].some((m) => obbOverlap(box, m.body()))) return null;
     this.vehicles.push(v);
+    return v;
   }
 
   update(dt: number): void {
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = CONFIG.traffic.spawnGap * (0.6 + this.rnd());
-      if (this.vehicles.length < CONFIG.traffic.vehicles) this.spawn(0);
+      if (this.vehicles.filter((v) => !v.def.patrol).length < CONFIG.traffic.vehicles) this.spawn(0);
+    }
+    this.patrolIn -= dt;
+    if (this.patrolIn <= 0) {
+      // Anywhere from under a minute to several minutes apart.
+      this.patrolIn = 40 + this.rnd() * 240;
+      this.sendPatrol();
     }
     for (const v of this.vehicles) v.update(dt, this.world);
     // Cars far from the player are let go, so new ones come where it is.

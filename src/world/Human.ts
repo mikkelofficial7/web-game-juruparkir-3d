@@ -25,7 +25,7 @@ export interface HumanLook {
   scale: number;
 }
 
-export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call';
+export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call' | 'surprise';
 
 const SKIN = [0xc68a5e, 0xb5794f, 0xd29a6e, 0x9c6541, 0xc08058];
 const TOPS = [0xf0eee6, 0x2f4d73, 0x8a2f35, 0x3f6b4f, 0xd6a53a, 0x6a6f78, 0x2a2c30, 0x9c5d7c, 0x4f8fa8, 0x5e2430, 0x7d8f4e];
@@ -74,6 +74,18 @@ export function vendorLook(rnd: () => number, female = false): HumanLook {
     ...l, head, headColor: head === 'caping' ? 0xcfae6a : l.headColor, top: tops[Math.floor(rnd() * tops.length)], bottom: female ? 0x5b3a2a : l.bottom,
     skirt: female, shorts: !female && rnd() < 0.25, sleeves: female ? 'long' : l.sleeves, bag: false, towel: !female && rnd() < 0.6 ? (rnd() < 0.5 ? 0xf1efe8 : 0xd9c27a) : undefined, scale: (female ? 0.93 : 1) * (0.95 + rnd() * 0.07),
   };
+}
+
+/** Police on foot: brown uniform, peaked cap, black shoes, POLISI on the back. */
+export function policeLook(rnd: () => number): HumanLook {
+  const l = randomLook(rnd);
+  return { ...l, top: 0x6e5a3f, bottom: 0x4e3e2b, shoes: 0x141414, head: 'cap', headColor: 0x4e3e2b, sleeves: 'short', skirt: false, shorts: false, bag: false, towel: undefined, vest: undefined, badge: 'polisiW', scale: 1 + rnd() * 0.05 };
+}
+
+/** Soldier: olive fatigues, helmet, boots, TNI AD on the back. */
+export function soldierLook(rnd: () => number): HumanLook {
+  const l = randomLook(rnd);
+  return { ...l, top: 0x4c5634, bottom: 0x434b2e, shoes: 0x1c1a16, head: 'helmet', headColor: 0x4a5432, sleeves: 'long', skirt: false, shorts: false, bag: false, towel: undefined, vest: undefined, badge: 'tni', scale: 1.01 + rnd() * 0.05 };
 }
 
 export const ATTENDANT: HumanLook = {
@@ -356,7 +368,7 @@ export class Human {
     seed: Math.random() * 9, stride: 0.95 + Math.random() * 0.1, sway: 0.8 + Math.random() * 0.5,
     arms: 0.75 + Math.random() * 0.5, tempo: 0.8 + Math.random() * 0.4, posture: (Math.random() - 0.4) * 0.035,
   };
-  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0 };
+  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0, surprise: 0 };
 
   constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
     const list = ORDER.map((n) => {
@@ -586,7 +598,7 @@ export class Human {
       top = lerp(h, top, e) - k * e * (1 - e);
     }
     this.hipY = damp(this.hipY, top - smoothstep(this.crouch) * 0.13, 55, dt);
-    const lean = lerp(0.015 + 0.022 * v * g, lerp(0.1, 0.17, fast), run) + m.posture + this.surge + w.push * 0.12 - w.call * 0.04;
+    const lean = lerp(0.015 + 0.022 * v * g, lerp(0.1, 0.17, fast), run) + m.posture + this.surge + w.push * 0.12 - w.call * 0.04 - w.surprise * 0.16;
     const twist = -Math.cos(ph) * lerp(0.085, 0.13, run) * g; // hip of the leading leg comes forward
     const list = side * lerp(0.045, 0.035, run) * g * m.sway + shift * 0.035; // the unsupported hip drops
     const bank = clamp(-this.yawRate * v * 0.035, -0.16, 0.16);
@@ -645,6 +657,9 @@ export class Human {
     mixTo(arm.R, [-1.05, 0.3, 0.42, -2.25], w.call);
     mixTo(arm.R, [-0.85, 0, 0.05, -0.75], w.interact);
     mixTo(arm.L, [-0.45, 0, 0, -0.9], w.interact);
+    // Startled: hands up in front of the chest, palms out, the body pulled back.
+    mixTo(arm.L, [-1.15, -0.35, 0.55, -1.75], w.surprise);
+    mixTo(arm.R, [-1.15, 0.35, -0.55, -1.75], w.surprise);
     // Leaning: arms folded across the chest.
     mixTo(arm.L, [-0.42, -1.0, 0.14, -1.72], leanBack);
     mixTo(arm.R, [-0.36, 1.0, -0.14, -1.86], leanBack);
