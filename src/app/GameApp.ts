@@ -110,6 +110,8 @@ export class GameApp {
   private hornCooldown = 0;
   private announced = new WeakSet<Vehicle>();
   private menuTime = 0;
+  /** Seconds the current map has been drawn. */
+  private warm = 0;
   private loadId = 0;
   /** The location last asked for, to try again after a failure. */
   private wanted: GeoLocation | null = null;
@@ -271,6 +273,7 @@ export class GameApp {
     if (next) {
       this.session?.dispose();
       this.session = next;
+      this.warm = 0;
       next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
       next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
       next.people.onShout = (p) => {
@@ -730,18 +733,14 @@ export class GameApp {
     const s = this.session;
     if (this.state === 'error') return;
     if (!s) {
-      // No map yet: only the sky behind the menu.
-      this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;
-      const a = this.menuTime * 0.02;
-      this.scene.camera.position.set(0, 2, 0);
-      this.scene.camera.lookAt(Math.sin(a) * 10, 6.4, Math.cos(a) * 10);
-      this.player.human.group.visible = false;
-      this.dayLight();
-      this.scene.setTime(this.time.clockMinutes);
-      this.scene.render();
+      // No map yet: the game cover fills the menu, so there is nothing to draw.
       return;
     }
 
+    // The cover hides the street behind the menu: draw a moment of it, so all
+    // is compiled before the shift starts, then rest.
+    if (this.state === 'main-menu' && this.warm > 1.5) return;
+    this.warm += dt;
     if (this.state === 'playing') {
       this.play(dt);
       this.scene.adapt(raw);

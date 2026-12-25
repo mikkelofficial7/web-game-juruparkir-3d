@@ -74,6 +74,14 @@ interface Walker extends Person {
   lateral: number;
   stuck: number;
   crossing: P2 | null;
+  /** A short way round something in the path, before going on. */
+  detour: P2 | null;
+  /** Where they came along lately, a point every few metres: not to be walked again. */
+  trail: P2[];
+  /** The side they pass things on, until clear of them. */
+  side: 1 | -1;
+  /** Times in a row that nothing gave way. */
+  jams: number;
   pause: number;
   /** Seconds spent far from the attendant. */
   away: number;
@@ -121,12 +129,13 @@ export class PedestrianManager {
   /** Pavements of map that just loaded; checked against what is solid there. */
   addWays(walkways: P2[][]): void {
     for (const raw of walkways) {
-      const w = this.clearRun(raw);
-      if (w.length > 1 && polylineLength(w) > 9) this.ways.push(w);
+      for (const w of this.around(raw)) {
+        this.ways.push(w);
+        this.source.set(w, raw);
+      }
       // A cart needs room on both sides.
       const c = this.clearRun(this.dense(raw), 0.5);
       if (c.length > 1 && polylineLength(c) > 18) this.cartWays.push(c);
-      this.source.set(w, raw);
       this.source.set(c, raw);
     }
   }
@@ -155,6 +164,49 @@ export class PedestrianManager {
       const n = Math.ceil(dist(w[i - 1], w[i]) / 1);
       for (let k = 1; k <= n; k++) out.push({ x: w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / n, z: w[i - 1].z + ((w[i].z - w[i - 1].z) * k) / n });
     }
+    return out;
+  }
+
+  /**
+   * A pavement as people walk it: a point every metre, shifted sideways where a
+   * pole, sign or planter stands in the line, so they pass it in one flow.
+   * Cut only where there is no way past.
+   */
+  private around(raw: P2[]): P2[][] {
+    const line = this.dense(raw);
+    const out: P2[][] = [];
+    let cur: P2[] = [];
+    let off = 0;
+    const cut = () => {
+      if (cur.length > 1 && polylineLength(cur) > 9) out.push(cur);
+      cur = [];
+    };
+    for (let i = 0; i < line.length; i++) {
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+      const l = dist(a, b) || 1;
+      const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
+      const prev = cur[cur.length - 1];
+      let best: P2 | null = null, cost = Infinity, at = 0;
+      for (let k = -6; k <= 6; k++) {
+        const o = k * 0.4;
+        const c = Math.abs(o) + Math.abs(o - off) * 0.7;
+        if (c >= cost) continue;
+        const q = { x: line[i].x + nx * o, z: line[i].z + nz * o };
+        if (this.inLot(q) || this.collision.blocked(q.x, q.z, 0.32) || (prev && !this.open(prev, q))) continue;
+        best = q;
+        cost = c;
+        at = o;
+      }
+      if (!best) {
+        // Look a little further on before giving this stretch up.
+        if (!prev || dist(prev, line[i]) > 3) cut();
+        off = 0;
+        continue;
+      }
+      off = at;
+      cur.push(best);
+    }
+    cut();
     return out;
   }
 
@@ -202,7 +254,7 @@ export class PedestrianManager {
 
   private place(way: P2[], leg: number): Walker {
     const pace = 1 + this.rnd() * 0.55;
-    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30 });
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, detour: null, trail: [], side: 1 as 1 | -1, jams: 0, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30 });
     const a = way[leg - 1];
     const b = way[leg];
     const t = this.rnd();
@@ -511,20 +563,22 @@ export class PedestrianManager {
     if (depth === 0 && this.rest(w, dt)) return;
     const resting = w.pause > 0;
     if (resting) w.pause -= dt;
-    const goal = w.crossing ?? w.way[w.leg];
+    const goal = w.detour ?? w.crossing ?? w.way[w.leg];
     let gx = goal.x - w.x;
     let gz = goal.z - w.z;
     const gd = Math.hypot(gx, gz);
-    if (gd < 0.6 && !resting) {
-      if (w.crossing) w.crossing = null;
+    if (!resting && (gd < 0.6 || this.passed(w, gx, gz, gd))) {
+      if (w.detour) w.detour = null;
+      else if (w.crossing) w.crossing = null;
       else this.nextLeg(w);
       return this.walk(w, dt, player, depth + 1);
     }
     gx /= gd || 1;
     gz /= gd || 1;
     const reach = Math.min(1, gd / 2);
-    gx += -gz * w.lateral * reach;
-    gz += gx * w.lateral * reach;
+    const [ax, az] = [gx, gz]; // the way they mean to go
+    gx += -az * w.lateral * reach;
+    gz += ax * w.lateral * reach;
 
     // Give way to others; everyone keeps left, as traffic does. A vendor
     // with a heavy cart mostly holds the line and lets people step around.
@@ -594,6 +648,14 @@ export class PedestrianManager {
         }
       }
     }
+    if (!w.vendor) {
+      // Round people and posts, but always onward: nobody is turned back.
+      const on = gx * ax + gz * az;
+      if (on < 0.35) {
+        gx += ax * (0.35 - on);
+        gz += az * (0.35 - on);
+      }
+    }
     const danger = this.vehicleNear(w, w.crossing ? 2.2 : 1.1, gx, gz);
     // Across a street people walk briskly, and break into a run when a car comes.
     let pace = w.pace0;
@@ -639,12 +701,46 @@ export class PedestrianManager {
     w.speed = Math.min(w.speed, dt > 0 ? moved / dt + 0.15 : 0);
     w.x = p.x;
     w.z = p.z;
-    if (w.stuck > 1.5) {
-      w.stuck = 0;
-      w.crossing = null;
-      w.dir = -w.dir as 1 | -1;
-      w.leg = Math.max(0, Math.min(w.way.length - 1, w.leg + w.dir));
+    const mark = w.trail[w.trail.length - 1];
+    if (!mark || dist(mark, w) > 4) {
+      w.trail.push({ x: w.x, z: w.z });
+      if (w.trail.length > 24) w.trail.shift();
     }
+    if (moved > 0.6 * dt) w.jams = Math.max(0, w.jams - dt * 0.5);
+    if (w.stuck > (w.vendor ? 1.5 : 0.8)) {
+      w.stuck = 0;
+      if (!w.vendor && this.goRound(w, ax, az)) return;
+      w.crossing = w.detour = null;
+      w.jams = 0;
+      if (w.vendor || !this.onward(w)) this.turnBack(w);
+    }
+  }
+
+  /** Close by the next point and already past it: no going back for it. */
+  private passed(w: Walker, gx: number, gz: number, gd: number): boolean {
+    if (w.vendor || w.crossing || w.detour || gd > 3.5) return false;
+    const a = w.way[w.leg - w.dir], b = w.way[w.leg];
+    if (!a) return false;
+    return gx * (b.x - a.x) + gz * (b.z - a.z) <= 0;
+  }
+
+  /** Something solid in the way: a few steps to whichever side is free, still going forward. */
+  private goRound(w: Walker, ax: number, az: number): boolean {
+    if (w.jams < 0.5) w.side = this.rnd() < 0.5 ? 1 : -1;
+    if (++w.jams > 4) return false;
+    const first = w.side;
+    for (const deg of [35, 60, 85]) {
+      for (const s of [first, -first]) {
+        const t = (deg * s * Math.PI) / 180;
+        const x = ax * Math.cos(t) + az * Math.sin(t), z = az * Math.cos(t) - ax * Math.sin(t);
+        const p = { x: w.x + x * (1.2 + w.jams * 0.5), z: w.z + z * (1.2 + w.jams * 0.5) };
+        if (!this.open(w, p) || this.collision.blocked(p.x, p.z, 0.27)) continue;
+        w.detour = p;
+        w.side = s as 1 | -1;
+        return true;
+      }
+    }
+    return false;
   }
 
   private nextLeg(w: Walker): void {
@@ -655,26 +751,113 @@ export class PedestrianManager {
       if (w.vendor && this.rnd() < 0.06) w.pause = 5 + this.rnd() * 8;
       return;
     }
-    // At the end of a block: cross to a nearby pavement when the way is open.
-    const options: Array<{ way: P2[]; leg: number; dir: 1 | -1 }> = [];
-    for (const way of w.vendor ? this.cartWays : this.ways) {
-      if (way === w.way) continue;
-      for (const [i, dir] of [[0, 1], [way.length - 1, -1]] as const) {
-        const d = dist(w, way[i]);
-        if (d < 15 && this.open(w, way[i])) options.push({ way, leg: i, dir });
+    if (!this.onward(w)) this.turnBack(w);
+  }
+
+  /**
+   * At the end of a block: on to the pavement that best continues the same
+   * way, across the street if need be. Turning off to a side is fine, coming
+   * back along the same pavement is not.
+   */
+  private onward(w: Walker): boolean {
+    const a = w.way[Math.max(0, Math.min(w.way.length - 1, w.leg - w.dir))], b = w.way[w.leg];
+    let hx = b.x - a.x, hz = b.z - a.z;
+    const hl = Math.hypot(hx, hz);
+    if (hl > 0.1) [hx, hz] = [hx / hl, hz / hl];
+    else [hx, hz] = [Math.sin(w.h), Math.cos(w.h)];
+    type Option = { way: P2[]; leg: number; dir: 1 | -1; k: number; via?: P2 };
+    const options: Option[] = [];
+    // First whatever leads on nearby, then further off, and last over the
+    // street and along the other side, whichever way that goes.
+    for (const [far, ahead, lead] of [[16, -0.25, -0.2], [34, -0.1, -0.2], [60, 0, -0.2], [40, -1, -0.6], [30, -1, -1]] as const) {
+      // Unseen, better go on elsewhere than double back.
+      if (lead < -0.2 && !w.vendor && !w.uniform && this.world.canVanish(w.x, w.z)) return false;
+      const found: Option[] = [];
+      for (const way of w.vendor ? this.cartWays : this.ways) {
+        if (way === w.way) continue;
+        let top: Option | null = null;
+        for (let i = 0; i < way.length; i++) {
+          const q = way[i];
+          const dx = q.x - w.x, dz = q.z - w.z;
+          if (Math.abs(dx) > far || Math.abs(dz) > far) continue;
+          const d = Math.hypot(dx, dz);
+          if (d > far || (lead < -0.5 && d < 7)) continue;
+          const to = d < 1.5 ? 1 : (dx * hx + dz * hz) / d; // is it ahead?
+          if (to < ahead) continue;
+          for (const dir of [1, -1] as const) {
+            const m = lead < -0.2 ? way[i + dir * 18] : way[i + dir * 8] ?? way[i + dir * 5];
+            if (!m) continue; // nothing left of it that way
+            const on = ((m.x - q.x) * hx + (m.z - q.z) * hz) / (dist(q, m) || 1); // and does it lead on?
+            if (on < lead) continue;
+            const been = w.trail.some((t, n) => n < w.trail.length - 1 && dist(t, m) < 6);
+            if (been && lead > -0.5) continue;
+            const k = on * 1.4 + to * 0.6 - d / 14 - (been ? 4 : 0);
+            if (!top || k > top.k) top = { way, leg: i, dir, k };
+          }
+        }
+        if (top) found.push(top);
+      }
+      found.sort((p, q) => q.k - p.k);
+      for (const o of found) {
+        const q = o.way[o.leg];
+        if (this.inLot(q)) continue;
+        if (!this.free(w, q)) {
+          const via = w.vendor ? null : this.bend(w, q);
+          if (!via) continue;
+          o.via = via;
+        }
+        options.push(o);
+        if (options.length === 3) break;
+      }
+      if (options.length) break;
+    }
+    if (!options.length) return false;
+    // Mostly the natural continuation, now and then the next best.
+    const o = options[Math.min(options.length - 1, this.rnd() < 0.72 ? 0 : this.rnd() < 0.7 ? 1 : 2)];
+    w.way = o.way;
+    w.dir = o.dir;
+    w.leg = o.leg;
+    const d = dist(w, o.way[o.leg]);
+    w.crossing = d > 0.6 ? o.way[o.leg] : null;
+    w.detour = o.via ?? null;
+    w.pause = d > 5 && !w.jogger ? 0.3 + this.rnd() * 0.9 : 0; // a look before stepping off the kerb
+    return true;
+  }
+
+  /** The attendant's car park (and its shop) is no thoroughfare; the pavement in front is. */
+  private inLot(p: P2): boolean {
+    return Math.abs(p.x) < this.lot.width / 2 + 0.5 && p.z < -1 && p.z > -this.lot.depth - 0.5;
+  }
+
+  private free(a: P2, b: P2): boolean {
+    for (let t = 0.1; t < 1; t += 0.1) if (this.inLot({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }) && !this.inLot(a)) return false;
+    return this.open(a, b);
+  }
+
+  /** One corner to turn on the way from a to b when something stands between them. */
+  private bend(a: P2, b: P2): P2 | null {
+    const l = dist(a, b);
+    if (l < 0.5) return null;
+    const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
+    for (const o of [1, -1, 2, -2, 3.5, -3.5, 5, -5]) for (const t of [0.5, 0.25, 0.75]) {
+      const q = { x: a.x + (b.x - a.x) * t + nx * o, z: a.z + (b.z - a.z) * t + nz * o };
+      if (this.free(a, q) && this.free(q, b)) return q;
+    }
+    return null;
+  }
+
+  /** A true dead end. Out of sight they go on elsewhere; in view there is nothing for it but to turn. */
+  private turnBack(w: Walker): void {
+    if (!w.vendor && !w.uniform && this.world.canVanish(w.x, w.z)) {
+      const s = this.spotNear(this.ways, w, 0, 70);
+      if (s) {
+        const { jogger, pace0, restIn } = w;
+        Object.assign(w, this.place(s.way, s.leg), { jogger, pace: pace0, pace0, restIn });
+        return;
       }
     }
-    if (options.length && this.rnd() < 0.8) {
-      const o = options[Math.floor(this.rnd() * options.length)];
-      w.way = o.way;
-      w.dir = o.dir;
-      w.leg = o.leg;
-      w.crossing = o.way[o.leg];
-      w.pause = 0.4 + this.rnd() * 1.2;
-      return;
-    }
     w.dir = -w.dir as 1 | -1;
-    w.leg += w.dir;
+    w.leg = Math.max(0, Math.min(w.way.length - 1, w.leg + w.dir));
     w.pause = w.vendor ? 3 + this.rnd() * 6 : w.jogger ? 0 : this.rnd() * 2;
   }
 

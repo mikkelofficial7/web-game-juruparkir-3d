@@ -9,12 +9,12 @@
     <style>
       html, body { background: #000; }
       #boot { position: fixed; inset: 0; background: #000; z-index: 1000; }
-      #cover { position: fixed; inset: 0; z-index: 1001; background: #121822; cursor: pointer; }
+      #cover { position: fixed; inset: 0; z-index: 1001; background: #121822 url(./cover.jpg) left top / cover no-repeat; cursor: pointer; }
       #cover.hidden { display: none; }
-      #cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      #cover-img { width: 100%; height: 100%; object-fit: cover; object-position: left top; display: block; }
       #cover-img:not([src]) { visibility: hidden; }
       #cover-note { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; color: #fff; font: 600 15px system-ui, sans-serif; text-shadow: 0 1px 4px #000; }
-      @media (max-aspect-ratio: 3/2) { #cover-img { object-fit: contain; } }
+      @media (max-aspect-ratio: 3/2) { #cover { background-size: contain; background-position: center; } #cover-img { object-fit: contain; object-position: center; } }
     </style>
   </head>
   <body>
@@ -111,8 +111,9 @@
 
     <!-- ===================== MAIN MENU ===================== -->
     <div id="screen-menu" class="screen">
+      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /></div>
       <div class="panel menu-panel">
-        <h1 class="game-title">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
+        <h1 class="game-title sr-only">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
         <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Main di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>
         <p id="menu-notice" class="menu-notice hidden"></p>
         <div class="menu-buttons">

@@ -296,6 +296,7 @@ export class UIManager {
 
   private applyReducedMotion(): void {
     document.body.classList.toggle('reduced-motion', this.settings.reducedMotion);
+    this.menuArt(!this.$('screen-menu').classList.contains('hidden'));
   }
 
   /** Closes an open popup; false when there was none. */
@@ -312,7 +313,18 @@ export class UIManager {
     this.$(id).classList.add('hidden');
   }
 
+  /** The game cover, moving, behind the main menu; a still when less motion or data is asked for. */
+  private menuArt(on: boolean): void {
+    const gif = this.$('menu-gif') as HTMLImageElement;
+    const saver = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+    const still = saver || this.settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (on && !still) {
+      if (!gif.getAttribute('src')) gif.src = './cover.gif';
+    } else gif.removeAttribute('src'); // stops decoding during play
+  }
+
   showScreen(name: ScreenName): void {
+    this.menuArt(name === 'menu');
     for (const [key, el] of Object.entries(this.screens)) {
       el.classList.toggle('hidden', key !== name);
     }

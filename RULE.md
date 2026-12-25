@@ -84,12 +84,15 @@ Rules:
    the location list; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
-   **Cover**: `public/cover.gif` (4 s, 800×450, about 1 MB; never let it grow
-   past that) plays in just two places: the first load of a browser tab, and
-   after a location is chosen, over the loading (it loops if that takes longer).
-   Not on a refresh, a resumed shift, Main Ulang or the way back to the menu.
-   A click, Enter, Space or Esc skips it; reduced motion turns it off
-   (`src/ui/Cover.ts`).
+   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 2.7 MB;
+   never let it grow past 3 MB) with `public/cover.jpg` as the still shown until
+   it has arrived. It is the background of the main menu, before and after a
+   location is chosen, and fills the screen for its 4 s on the first load of a
+   browser tab and over the loading of a location (`src/ui/Cover.ts`; click,
+   Enter, Space or Esc skips). Not over a refresh, a resumed shift or Main
+   Ulang. Always in proportion: never stretched; on screens taller than 3:2 it
+   is shown whole. Reduced motion or Data Saver get the still. While the menu
+   is up the 3D street is not drawn.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
@@ -300,7 +303,7 @@ is always the fifth + Rp 30.000 (`CONFIG.targets`):
 Bonus at the end: 20% of the highest target reached. Rating: 3 stars with 5
 or more targets, 2 with 2–4, else 1; a raid always gives 1. Titles: "Semua
 target tercapai!", "N dari 6 target tercapai", or "Jamnya habis" with none.
-The menu backdrop and the play sky both follow the device clock.
+The play sky follows the device clock; the menu shows the game cover.
 Without a timer ("Jaga selesai"): 3 stars with no incidents, 2 with up to 2,
 else 1; a raid gives 1.
 
@@ -346,6 +349,11 @@ else 1; a raid gives 1.
 ### People
 - About 19 pedestrians, 15% joggers, natural walk and run cycles, keeping left
   and giving way.
+- They **keep going forward**. Their route is laid round poles, signs and
+  planters beforehand (`around`), at the end of a block they go on to the
+  pavement that best continues their way, and nobody walks back over where they
+  just came along (`trail`). Only a real dead end in the player's view makes
+  someone turn; out of view they go on elsewhere. The car park is no shortcut.
 - They **steer round poles and trees** seen ahead (2.2 m, joggers 3.2 m),
   passing on the nearer side.
 - They sit on benches and stools now and then (35% chance every 1.5 s near a

@@ -50,8 +50,8 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
     look: look({ vest: undefined, top: 0x154078, bottom: 0x18202b, sleeves: 'long', headColor: 0x0e2d56 }) },
   { id: 'dishub-putih', label: 'Pemudi Orange', group: 1, tag: 'PEMUDI ORANGE', swatch: 0xf03a22,
     look: look({ vest: undefined, top: 0xf03a22, bottom: 0xf03a22, shoes: 0x141214, sleeves: 'long', headColor: 0xf03a22, camo: true }) },
-  { id: 'satpol-pp', label: 'Satpol BB', group: 1, tag: 'POL BB', swatch: 0x2c3b55,
-    look: look({ vest: undefined, top: 0x2c3b55, bottom: 0x171b22, sleeves: 'long', headColor: 0x171b22 }) },
+  { id: 'satpol-pp', label: 'Satpol BB', group: 1, tag: 'POL BB', swatch: 0x827e60,
+    look: look({ vest: undefined, top: 0x827e60, bottom: 0x171b22, sleeves: 'long', headColor: 0x171b22 }) },
   { id: 'dinas-perhubungan', label: 'Dinas Berhubungan', group: 1, tag: 'DUSHUB', swatch: 0x1f5da8,
     look: look({ vest: 0x1f5da8, top: 0xd5e3f0, bottom: 0x1e2a3a, sleeves: 'long', headColor: 0x1a5ca8 }) },
 ];
