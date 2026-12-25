@@ -66,13 +66,21 @@ export class UIManager {
   private wireButtons(): void {
     const on = (id: string, f: () => void) => this.$(id).addEventListener('click', f);
     on('btn-start', () => {
+      if (this.placed) this.openCharacter();
+      else {
+        // The map loads once a place is picked; then straight on to the character.
+        this.startNext = true;
+        this.openModal('modal-location');
+      }
+    });
+    this.openCharacter = () => {
       const name = this.$('char-name') as HTMLInputElement;
       this.$('char-count').textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
       name.dispatchEvent(new Event('input'));
       this.$('char-name-error').hidden = true;
       this.openModal('modal-character');
       name.focus();
-    });
+    };
     on('btn-resume', () => this.cb.onResume());
     on('btn-restart', () => this.cb.onRestart());
     on('btn-quit', () => this.cb.onMenu());
@@ -123,9 +131,25 @@ export class UIManager {
 
   // --- Locations: a plain text list, no map ------------------------------
 
+  /** A location has been loaded and is on screen. */
+  private placed = false;
+  /** The player pressed start before choosing a place. */
+  private startNext = false;
+  private openCharacter: () => void = () => {};
+
+  /** Back on the menu with a map loaded: carry on with what the player was doing. */
+  ready(): void {
+    const go = this.startNext;
+    this.startNext = false;
+    if (go) this.openCharacter();
+  }
+
   private wireLocations(): void {
     this.listPlaces(LOCATIONS, this.$('loc-list'));
-    this.$('btn-location').addEventListener('click', () => this.openModal('modal-location'));
+    this.$('btn-location').addEventListener('click', () => {
+      this.startNext = false;
+      this.openModal('modal-location');
+    });
     this.$('btn-location-close').addEventListener('click', () => this.closeModal('modal-location'));
   }
 
@@ -256,7 +280,9 @@ export class UIManager {
   }
 
   setLocation(l: GeoLocation, notice: string): void {
+    this.placed = true;
     this.$('menu-place-name').textContent = l.label;
+    this.$('btn-location').textContent = 'Ganti jalan';
     const n = this.$('menu-notice');
     n.textContent = notice;
     n.classList.toggle('hidden', !notice);

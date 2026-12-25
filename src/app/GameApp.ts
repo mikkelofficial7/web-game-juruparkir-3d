@@ -109,6 +109,8 @@ export class GameApp {
   private announced = new WeakSet<Vehicle>();
   private menuTime = 0;
   private loadId = 0;
+  /** The location last asked for, to try again after a failure. */
+  private wanted: GeoLocation | null = null;
   private liveTimer = 0;
   /** The attendant is at the lot; away from it the lot is free parking. */
   private onDuty = true;
@@ -122,7 +124,7 @@ export class GameApp {
       onResume: () => this.resume(),
       onRestart: () => this.startSession(),
       onMenu: () => this.toMenu(),
-      onRetry: () => void this.load(SaveManager.loadLocation()),
+      onRetry: () => void this.load(this.wanted ?? SaveManager.loadLocation()),
       onSettingsChange: (s) => this.applySettings(s),
       onLocation: (l) => void this.load(l),
       onCharacter: (c) => this.applyCharacter(c),
@@ -151,13 +153,16 @@ export class GameApp {
     // QA hook (harmless in production): inspect live state from the console.
     (window as unknown as { __app?: unknown }).__app = this;
     requestAnimationFrame(this.loop);
-    // A refresh in the middle of a shift picks it up again, skipping the menu.
-    const live = SaveManager.loadLive();
-    const loc = live ? LOCATIONS.find((l) => l.id === live.location)! : SaveManager.loadLocation();
     window.addEventListener('pagehide', () => this.saveLive());
-    void this.load(loc, live).then(() => {
-      if (/autostart/.test(location.search + location.hash) && this.session) this.startSession();
-    });
+    const live = SaveManager.loadLive();
+    if (live) {
+      // A refresh in the middle of a shift picks it up again, skipping the menu.
+      void this.load(LOCATIONS.find((l) => l.id === live.location)!, live);
+    } else {
+      // Otherwise no map is fetched or built until a location is clicked.
+      this.toMenu();
+      this.checkViewport();
+    }
   }
 
   private wire(): void {
@@ -206,6 +211,7 @@ export class GameApp {
 
   private async load(loc: GeoLocation, live: LiveShift | null = null): Promise<void> {
     const id = ++this.loadId;
+    this.wanted = loc;
     this.state = 'loading';
     this.hud.setVisible(false);
     this.ui.showScreen('loading');
@@ -260,7 +266,10 @@ export class GameApp {
     }
     this.ui.setLocation(this.session!.data.location, notice);
     if (live && used.id === live.location) this.resumeShift(live);
-    else this.toMenu();
+    else {
+      this.toMenu();
+      this.ui.ready();
+    }
     this.checkViewport();
   }
 
@@ -702,7 +711,19 @@ export class GameApp {
     const raw = this.clock.getDelta();
     const dt = Math.min(raw, 0.05); // clamp hitches so nothing tunnels
     const s = this.session;
-    if (!s || this.state === 'error') return;
+    if (this.state === 'error') return;
+    if (!s) {
+      // No map yet: only the sky behind the menu.
+      this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;
+      const a = this.menuTime * 0.02;
+      this.scene.camera.position.set(0, 2, 0);
+      this.scene.camera.lookAt(Math.sin(a) * 10, 6.4, Math.cos(a) * 10);
+      this.player.human.group.visible = false;
+      this.dayLight();
+      this.scene.setTime(this.time.clockMinutes);
+      this.scene.render();
+      return;
+    }
 
     if (this.state === 'playing') {
       this.play(dt);
