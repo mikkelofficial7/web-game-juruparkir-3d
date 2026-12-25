@@ -81,6 +81,9 @@
 /* At rest every button is the game's orange, 25% darker; under the pointer it lights up to the full orange. */
 .btn.primary, .btn.ghost { background: var(--accent-dark); color: #fff; }
 .btn:hover:not(:disabled), #screen-menu .btn:focus-visible { background: var(--accent); color: #1a1203; }
+/* Pause menu: icons in one column, labels lined up after them. */
+#screen-pause .menu-buttons .btn { display: grid; grid-template-columns: 24px 6.2em; justify-content: center; align-items: center; gap: 12px; text-align: left; }
+#screen-pause .menu-buttons .ico { width: 24px; height: 24px; }
 /* Cancel steps back beside the orange start button. */
 #btn-character-cancel { background: #4b5361; }
 #btn-character-cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }
