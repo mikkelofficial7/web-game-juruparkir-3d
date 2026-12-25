@@ -56,6 +56,7 @@ export class UIManager {
     this.wireSettings();
     this.wireLocations();
     this.wireCharacter();
+    this.wireOutsideClose();
     this.applyReducedMotion();
   }
 
@@ -307,6 +308,21 @@ export class UIManager {
   private applyReducedMotion(): void {
     document.body.classList.toggle('reduced-motion', this.settings.reducedMotion);
     this.menuArt(!this.$('screen-menu').classList.contains('hidden'));
+  }
+
+  /**
+   * A click beside a popup closes it. The press must start there too, so
+   * selecting text or dragging a slider past the edge does not.
+   */
+  private wireOutsideClose(): void {
+    for (const m of document.querySelectorAll<HTMLElement>('.modal')) {
+      let outside = false;
+      m.addEventListener('pointerdown', (e) => (outside = e.target === m));
+      m.addEventListener('click', (e) => {
+        if (outside && e.target === m) m.classList.add('hidden');
+        outside = false;
+      });
+    }
   }
 
   /** Closes an open popup; false when there was none. */
