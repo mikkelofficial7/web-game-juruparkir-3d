@@ -309,7 +309,7 @@ export class UIManager {
 
   setBest(revenue: number): void {
     const b = this.$('menu-best');
-    b.textContent = `Rekor: ${formatRupiah(revenue)}`;
+    b.textContent = `Rekor Diri Sendiri: ${formatRupiah(revenue)}`;
     b.classList.toggle('hidden', revenue <= 0);
   }
 
