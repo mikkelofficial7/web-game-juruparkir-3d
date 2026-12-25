@@ -140,6 +140,8 @@
 .character-panel .menu-buttons { margin-top: 18px; }
 .char-field { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
 .char-name-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.char-name-error { margin: -12px 0 14px; font-size: 13px; font-weight: 700; color: #ff6b5e; }
+#btn-character-start:disabled { opacity: 0.45; cursor: not-allowed; }
 #char-name {
   flex: 1; min-width: 0; padding: 11px 13px;
   border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18);

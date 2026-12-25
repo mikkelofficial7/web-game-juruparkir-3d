@@ -484,6 +484,7 @@ export class GameApp {
     const pl = this.player;
     if (pl.seat) return pl.standUp();
     if (pl.leanSpot) return pl.stopLeaning();
+    if (this.food) return this.buy(this.food);
     const c = this.chore;
     if (!c) return;
     if (c.kind === 'sit') pl.sit(c.seat);
@@ -493,6 +494,20 @@ export class GameApp {
       // The thump lands as the foot does.
       window.setTimeout(() => this.state === 'playing' && this.audio.bang(), 300);
     }
+  }
+
+  /** Food from a cart or stall (P), paid from the money collected. */
+  private buy(f: { name: string; price: number }): void {
+    // Bought with the money collected so far.
+    if (this.economy.revenue < f.price) {
+      this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
+      return;
+    }
+    this.economy.revenue -= f.price;
+    this.boughtAt = this.elapsed;
+    this.player.gesture('interact', 0.9);
+    this.audio.coins();
+    this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
   }
 
   private interact(): void {
@@ -512,20 +527,6 @@ export class GameApp {
       this.player.gesture('interact', 0.9, v.position);
       this.audio.coins();
       this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (dapet tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
-      return;
-    }
-    if (!t && this.food) {
-      // Bought with the money collected so far.
-      const f = this.food;
-      if (this.economy.revenue < f.price) {
-        this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
-        return;
-      }
-      this.economy.revenue -= f.price;
-      this.boughtAt = this.elapsed;
-      this.player.gesture('interact', 0.9);
-      this.audio.coins();
-      this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
       return;
     }
     if (!t) {
@@ -701,7 +702,7 @@ export class GameApp {
       if (visit) this.stallTarget = { v: visit.v, fee: s.stops.fee(visit), where: 'warung', pay: () => s.stops.pay(visit) };
       else if (car) this.stallTarget = { v: car.v, fee: s.areas.fee(car), where: 'parkiran', pay: () => s.areas.pay(car) };
     }
-    this.food = !this.target && !this.stallTarget && !this.player.seat && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
+    this.food = !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
     this.chore = this.findChore();
     this.guide(dt);
     s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
@@ -728,8 +729,8 @@ export class GameApp {
 
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else if (this.stallTarget) this.hud.showPrompt(`Tagih ${formatRupiah(this.stallTarget.fee)}`, false, false);
-    else if (this.food) this.hud.showPrompt(`Beli ${this.food.name} seharga ${formatRupiah(this.food.price)}`, false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(this.player.seat ? 'Berdiri' : 'Berhenti bersandar', false, false, 'P');
+    else if (this.food) this.hud.showPrompt(`Beli ${this.food.name} seharga ${formatRupiah(this.food.price)}`, false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);

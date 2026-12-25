@@ -2,7 +2,7 @@
 
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
-import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, type CharacterData } from '../game/Character';
+import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
 import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
@@ -66,6 +66,8 @@ export class UIManager {
     on('btn-start', () => {
       const name = this.$('char-name') as HTMLInputElement;
       this.$('char-count').textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
+      name.dispatchEvent(new Event('input'));
+      this.$('char-name-error').hidden = true;
       this.openModal('modal-character');
       name.focus();
     });
@@ -132,9 +134,16 @@ export class UIManager {
     name.maxLength = MAX_NAME_LENGTH;
     name.value = '';
     count.textContent = `0/${MAX_NAME_LENGTH}`;
+    const startBtn = this.$('btn-character-start') as HTMLButtonElement;
+    const error = this.$('char-name-error');
+    // No shift without a name of at least 3 letters (spaces do not count).
+    const nameOk = () => name.value.trim().length >= MIN_NAME_LENGTH;
     name.addEventListener('input', () => {
       count.textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
+      startBtn.disabled = !nameOk();
+      if (nameOk()) error.hidden = true;
     });
+    startBtn.disabled = !nameOk();
 
     const select = (id: string) => {
       this.character = { ...this.character, outfit: id };
@@ -181,6 +190,11 @@ export class UIManager {
     select(this.character.outfit);
 
     const start = () => {
+      if (!nameOk()) {
+        error.hidden = false;
+        name.focus();
+        return;
+      }
       const c: CharacterData = {
         name: name.value.trim().slice(0, MAX_NAME_LENGTH),
         outfit: this.character.outfit,

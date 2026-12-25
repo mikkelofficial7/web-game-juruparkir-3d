@@ -25,10 +25,10 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | Mouse | Look around (click to capture, or drag) |
 | Wheel | Zoom |
 | `Space` | Jump |
-| `E` | Assign a bay, collect payment (also from cars at food stalls and in other parking areas), tell a car to re-park, buy food at a cart (paid from the money collected) |
+| `E` | Assign a bay, collect payment (also from cars at food stalls and in other parking areas), tell a car to re-park |
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
-| `P` | Sit on a bench or stool, lean on a tree or wall, kick a rubbish bin (again to stop) |
+| `P` | Buy food at a cart or stall (paid from the money collected), sit on a bench or stool, lean on a tree or wall, kick a rubbish bin (again to stop) |
 | `R` | Snap camera behind you |
 | `Esc` | Pause |
 
@@ -54,7 +54,7 @@ Signs, cars, products and uniforms borrow the colours and layout of familiar Ind
 
 ## Places and map data
 
-Three addresses in South Jakarta: Cipete (Jl. Cipete Raya), Tebet (Jl. Tebet Raya) and Fatmawati (Jl. RS. Fatmawati). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
+Three addresses in Jakarta: Kemang - Jaksel (Jl. Kemang Raya), Cengkareng - Jakbar (Jl. Nurul Amal Raya) and Kelapa Gading - Jakut (Jl. Boulevard Raya). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
 
 Edit `src/geo/GeoConfig.ts` and run `npm run osm` to change them.
 

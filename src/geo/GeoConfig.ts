@@ -21,16 +21,16 @@ export const GEO = {
  */
 export const LOCATIONS: GeoLocation[] = [
   {
-    id: 'cipete', label: 'Cipete', street: 'Cipete Raya', lat: -6.2778078, lon: 106.8022109, snapshot: 'osm/cipete.json',
-    address: 'Jl. Cipete Raya No.5, RT.5/RW.4, Cipete Sel., Kec. Cilandak, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12410',
+    id: 'kemang', label: 'Kemang - Jaksel', street: 'Kemang Raya', lat: -6.2704045, lon: 106.8154431, snapshot: 'osm/kemang.json',
+    address: 'Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730',
   },
   {
-    id: 'tebet', label: 'Tebet', street: 'Tebet Raya', lat: -6.2300698, lon: 106.8507066, snapshot: 'osm/tebet.json',
-    address: 'Jl. Tebet Raya No.30 A, RT.2/RW.2, Tebet Bar., Kec. Tebet, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12810',
+    id: 'cengkareng', label: 'Cengkareng - Jakbar', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322, snapshot: 'osm/cengkareng.json',
+    address: 'Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730',
   },
   {
-    id: 'fatmawati', label: 'Fatmawati', street: 'RS Fatmawati', lat: -6.294092, lon: 106.7950921, snapshot: 'osm/fatmawati.json',
-    address: '5, Jl. RS. Fatmawati Raya No.35, RT.5/RW.4, Cilandak Bar., Kec. Cilandak, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12440',
+    id: 'kelapagading', label: 'Kelapa Gading - Jakut', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915, snapshot: 'osm/kelapagading.json',
+    address: 'Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240',
   },
 ];
 

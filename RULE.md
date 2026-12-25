@@ -1,42 +1,376 @@
-# Simulasi Juru Parkir 3D
+# RULE.md: Simulasi Juru Parkir 3D
 
-Vite + TypeScript + Three.js game on OpenStreetMap streets in South Jakarta.
-`npm run dev`, `npm test`, `npm run build` (static site, deployed on Netlify).
+The rule book for building and changing this game: what it is, how it is
+built, how every system behaves, and the numbers behind it. When code and this
+file disagree, fix one of them in the same change.
 
-## Light gameplay rules
+---
 
-Every texture and every piece of OpenStreetMap data must keep the game light
-enough to play smoothly on a middle-speed connection (about 5 Mbit/s) and a
-modest device. New work follows these rules:
+## 1. What the game is
+
+A third-person 3D game in the browser. You play a *juru parkir* (street parking
+attendant) on real Jakarta streets taken from OpenStreetMap. You direct cars
+and motorbikes into bays, make sure they park neatly, collect the parking
+money, and keep the street calm enough that the authorities do not raid you.
+
+- Language of all in-game text: Indonesian (casual Jakarta tone). Code,
+  comments and docs: English.
+- One shift lasts 5 real minutes and shows a clock running 08:00 to 17:00.
+- No account, no server, no downloads besides the map snapshot of the chosen
+  street.
+
+---
+
+## 2. Tech stack
+
+| Part | Choice |
+|---|---|
+| Language | TypeScript ~5.4 (strict), ES modules |
+| 3D | three.js 0.160.0 (WebGL, `MeshStandardMaterial`, instancing) |
+| Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`) |
+| Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
+| Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
+| Audio | Web Audio API (synthesised sounds) and the browser's Speech Synthesis for voices |
+| Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles) |
+| Hosting | Static site on Netlify (`netlify.toml`: publish `dist`, Node 22) |
+
+No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
+`npm run osm` (or `npm run osm -- <location id>`).
+
+### Folder layout
+
+| Folder | Holds |
+|---|---|
+| `src/app` | `main.ts` (entry), `GameApp` (game loop, states, player actions), `WorldSession` (everything in one loaded street: world, traffic, people, streaming) |
+| `src/game` | Gameplay rules: config, vehicles, traffic, pedestrians, vendors, parking, economy, input, camera, saving, light mode |
+| `src/sim` | Pure simulation: lot layout, paths, collision, oriented boxes, parking validation (no three.js) |
+| `src/geo` | Locations, Overpass client, OSM parser, projection, road graph, lot site finder, map tiles |
+| `src/world` | Everything drawn: buildings, roads, props, people, vehicles, carts, textures, materials, sky |
+| `src/ui` | HUD and menus |
+| `src/audio` | Sound and voices |
+| `src/styles` | CSS for HUD and menus |
+| `public/osm` | Start-area map snapshots |
+| `scripts` | `fetch-osm.mjs` (snapshot refresher) |
+
+---
+
+## 3. Locations
+
+Defined only in `src/geo/GeoConfig.ts` (`LOCATIONS`). This is the only file
+with coordinates.
+
+| id | Menu label | Address | Lot street (OSM name contains) |
+|---|---|---|---|
+| `kemang` | Kemang - Jaksel | Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730 | `Kemang Raya` |
+| `cengkareng` | Cengkareng - Jakbar | Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730 | `Masjid Nurul Amal` (the OSM name of the main Nurul Amal road) |
+| `kelapagading` | Kelapa Gading - Jakut | Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240 | `Boulevard Raya` |
+
+Rules:
+- OSM has no house numbers here, so each point is the right stretch of the
+  street (same RW); the lot is placed on that street near the point.
+- Each location has a snapshot `public/osm/<id>.json` (500 m radius).
+- The first entry is the default. An unknown saved id falls back to it.
+- The lot site finder (`SiteFinder.findSite`) picks a frontage on a road whose
+  name contains the street text, at least 5 m wide, with no street crossing the
+  lot, preferring lively frontages (buildings around and across the street).
+- Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
+
+---
+
+## 4. Starting a shift
+
+1. Main menu → **Mulai Jaga** opens the character panel.
+2. **Name rule: the name must have at least 3 characters** (leading and
+   trailing spaces do not count; at most 100). The start button stays disabled
+   below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
+   Constants: `MIN_NAME_LENGTH = 3`, `MAX_NAME_LENGTH = 100`
+   (`src/game/Character.ts`).
+3. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
+   baton). Tag text on the back turns light on dark outfits.
+4. The attendant starts **10 m out from the lot's edge** (`START_GAP`), on open
+   ground with a clear view of the lot entrance, no walls right beside, and room
+   behind for the camera; as close to the entrance as possible, facing the lot.
+5. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
+   clears old caches; the map is rebuilt in the background.
+
+---
+
+## 5. Controls
+
+| Key | Action |
+|---|---|
+| W A S D / arrows | Walk |
+| Shift | Run |
+| Space | Jump (climbs onto short things: stools, benches, low walls, shrubs) |
+| Mouse | Look (pointer lock) |
+| Wheel | Zoom |
+| R | Camera back behind the attendant |
+| **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, other parking areas), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
+| E (hold) | Guide a driver into the bay |
+| Q | Choose another bay |
+| **P** | Non-parking action: **buy food**, sit down / stand up, lean on a tree or wall / stop, kick a rubbish bin |
+| Esc | Pause (the "Jeda" screen) |
+
+Rules:
+- E is for parking only and always does a parking act. P is for everything
+  else.
+- Prompt priority on screen: parking action (E) → collect at a stall or other
+  parking area (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
+  kick (P).
+- "Press ESC to pause" is plain white text in the bottom-right corner.
+- There is no fullscreen game mode. Losing pointer lock pauses.
+- Pause freezes everything: vehicles, people, clouds, the clock, all sound and
+  all voices (the audio context is suspended).
+
+---
+
+## 6. The main lot: parking rules
+
+Vehicle flow (`VehicleStatus`): arriving → queued → waiting (needs directing)
+→ assigned → entering → parking → parked → customer away at the shop →
+customer-returning → awaiting-payment → departing → leaving → exited.
+
+- New customers come every **5.5–10.5 s** (first after 2 s), at most **3**
+  waiting in line, always appearing out of the player's view 75–165 m up the
+  street.
+- The attendant directs a waiting vehicle to a free bay of its kind (car or
+  motorbike). With no bay free, E sends it away ("Penuh: suruh cari parkir
+  lain"; reputation −1).
+- Drivers park with their own skill; the result is checked by
+  `ParkingValidator` (inside the lines, straight, not touching others).
+  Misparked: E asks them to re-park.
+- Customers walk to the shop and stay **14–34 s**, then come back and wait to
+  pay for up to **45 s**.
+- Patience while waiting to be directed: per vehicle type (below). Running out
+  means an angry exit.
+
+### Free parking (attendant away)
+
+When the attendant is **more than 7 m past the lot's edges**, the lot is free
+parking: the timer and reputation are hidden, drivers find their own bay,
+re-park themselves after 3 s and leave without paying. Drivers remark on it
+("Wah, parkir gratis nih, lumayan banget!"). Coming back puts the attendant on
+duty again, silently.
+
+---
+
+## 7. Price definitions
+
+### 7.1 Parking fees (main lot, rupiah)
+
+| Vehicle | Type | Fee | Patience (s) | Driver skill |
+|---|---|---|---|---|
+| Toyoda Avanca (MPV) | car | 5.000 | 34 | 0.55 |
+| Hondo Bria (hatchback) | car | 4.000 | 32 | 0.60 |
+| Toyoda Rusk (SUV) | car | 6.000 | 28 | 0.45 |
+| Suzuka Carri (pickup) | car | 5.000 | 40 | 0.70 |
+| Hondo Beit (scooter) | motorcycle | 2.000 | 26 | 0.60 |
+| Hondo Supri (underbone) | motorcycle | 2.000 | 28 | 0.70 |
+
+Traffic-only vehicles (angkot, taxi, delivery trucks, police, army) never use
+the lot and have fee 0.
+
+### 7.2 Street rate (food stalls and other parking areas)
+
+The vehicle's own fee; when that is 0 (trucks and the like): **Rp 2.000** for
+a motorbike, **Rp 5.000** for a car.
+
+### 7.3 Tips
+
+Tip = round to Rp 500 of `max(0, service − 0.45) × 2.000`, halved for
+motorbikes. `service` (0..1) at the lot = 60% parking quality + 40%
+promptness; at stalls and other areas a random 0.5–0.8.
+
+### 7.4 Food prices (hard-coded, rupiah, `src/game/VendorTypes.ts` `menu`)
+
+| Trade | Item | Price |
+|---|---|---|
+| Tukang Bakso | Bakso Malang | 15.000 |
+| Tukang Sayur | Seikat Bayam | 5.000 |
+| Tukang Siomay | Siomay | 15.000 |
+| Tukang Mie Ayam | Mie Ayam | 15.000 |
+| Tukang Gorengan | Gorengan 5 biji | 10.000 |
+| Tukang Sate | Sate Ayam 10 tusuk | 25.000 |
+| Tukang Nasi Goreng | Nasi Goreng | 18.000 |
+| Tukang Bubur Ayam | Bubur Ayam | 15.000 |
+| Tukang Roti Keliling | Roti Manis | 8.000 |
+| Tukang Tahu Bulat | Tahu Bulat 10 biji | 5.000 |
+| Tukang Cilok | Cilok | 5.000 |
+| Tukang Es Krim | Es Krim | 5.000 |
+| Tukang Buah | Potongan Buah | 7.000 |
+| Tukang Batagor | Batagor | 15.000 |
+| Tukang Gas LPG | Gas LPG 3 kg | 22.000 |
+| Tukang Air Galon | Air Galon Isi Ulang | 7.000 |
+| Tukang Ketoprak | Ketoprak | 15.000 |
+| Tukang Martabak | Martabak Manis | 35.000 |
+| Tukang Tahu Tempe | Tahu Tempe | 5.000 |
+| Tukang Jamu | Jamu Kunyit Asam | 5.000 |
+| Tukang Cendol / Dawet | Es Cendol | 8.000 |
+| Tukang Es Kelapa | Es Kelapa Muda | 12.000 |
+| Tukang Telur Gulung | Telur Gulung 5 tusuk | 5.000 |
+| Tukang Pempek | Pempek | 15.000 |
+| Tukang Mainan Anak | Balon Mainan | 5.000 |
+| Tukang Ikan | Ikan Nila 1 kg | 35.000 |
+| Tukang Jagung Rebus | Jagung Rebus | 7.000 |
+| Tukang Kerupuk | Kerupuk Sebungkus | 5.000 |
+| Street food stall ("Bakso Pak Min") | Bakso | 15.000 |
+| Tukang Rongsok, Tukang Sol Sepatu | nothing for sale | – |
+
+### 7.5 Buying food
+
+- Within about 2.4 m of a vendor or their cart, or of an open stall's seller,
+  P shows **"Beli <nama makanan> seharga <harga>"**.
+- The price is taken from the money collected this shift (revenue). With too
+  little money: "Uangnya kurang: perlu Rp …, baru ada Rp …" and nothing is
+  bought.
+- 1.5 s before the next purchase is offered.
+
+---
+
+## 8. Shift goal, reputation and risk
+
+| Setting | Value |
+|---|---|
+| Shift length | 300 s (clock 08:00–17:00, "Senin") |
+| Revenue target | Rp 60.000 |
+| Bonus for reaching it | 20% of the target |
+| Starting reputation | 50 (range 0–100) |
+
+Reputation changes: good park +2, perfect park +3, misparked −2, paid +2,
+sent away −1, left unpaid −4, angry exit −6.
+
+Risk (0–100): angry exit +26, unpaid +10, misparked +4, falls 0.25 per second
+on duty. **At 100 the lot is raided** and the shift ends.
+
+Rating at the end: target reached → 3 stars with no incidents, else 2;
+otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
+
+---
+
+## 9. Street life
+
+### Traffic
+- About 9 cars at once on real OSM streets, driving on the **left**, keeping
+  gaps, slowing in curves, overtaking anything standing at the kerb.
+- Cars and people **only appear and disappear out of the player's view**
+  (`DynamicWorld.canVanish`: outside the camera view with a margin, or beyond
+  `SEE + 10` m).
+- **Police and army** come by at irregular times (first after 30–120 s, then
+  every 40–280 s): 60% police (patrol SUV with light bar, or 1–2 police
+  motorbikes), otherwise an army jeep with one or two troop trucks in a column.
+  Foot patrols (2 police or 2–3 soldiers) every 60–320 s for 70–180 s.
+
+### People
+- About 16 pedestrians, 15% joggers, natural walk and run cycles, keeping left
+  and giving way.
+- They **steer round poles and trees** seen ahead (2.2 m, joggers 3.2 m),
+  passing on the nearer side.
+- They sit on benches and stools now and then (35% chance every 1.5 s near a
+  free seat, for 10–30 s); some start seated.
+- Wet footprints for 3 s after walking through water; splashes and ripples
+  while in it.
+
+### Vendors
+- 30 trades (bakso, sate, nasi goreng, jamu, …), each with its own
+  Indonesian-style cart (gerobak) and hawker shouts every 2–6 s in a deep,
+  street-hawker voice.
+- Carts: painted wooden cabinet, aluminium checker-plate counter, hand-painted
+  sign, green 3 kg LPG tank and bucket underneath, bicycle-type wheels.
+
+### Food stalls
+- 60% of street stalls are open with a seller; the rest show a **TUTUP**
+  board.
+- 60% of street stalls have a dine-in table with 2–4 plastic stools.
+
+### Cars at food stalls
+- A passing car or motorbike with the stall on its kerb side stops there with
+  a chance of 30% (motorbikes 38%), at most 2 per stall.
+- 1–2 people get out: they sit at the table and eat for 40–85 s, or buy at the
+  cart for 12–26 s, then drive off when the lane behind is clear.
+- While stopped, E collects the parking money (street rate). A driver who sees
+  the attendant within 9 m when leaving waits up to 8 s to pay.
+
+### Other parking areas (OSM `amenity=parking`)
+- Every mapped parking area (except the main lot) gets up to 28 bays (2.7×5 m)
+  in rows, 30% of them for motorbikes, filled at about 55% at the start.
+- New vehicles arrive only out of view; each stays 40–200 s.
+- The driver walks back from out of view, waits at the door (up to 12 s if the
+  attendant is within 10 m), and E collects the parking money (street rate).
+  The vehicle then leaves when out of view.
+
+### Player body
+- The attendant is solid to people and vehicles. Bumping a person: a surprise
+  gesture and a quick step aside. Bumping a moving vehicle: it stops and honks
+  (again every 2.5–4 s) until the attendant moves 0.7 m away.
+- Gates and walls block; jumping climbs short objects.
+
+---
+
+## 10. Light gameplay rules (performance and data)
+
+Every texture and every piece of map data must keep the game smooth on a
+middle-speed connection (about 5 Mbit/s) and a modest device.
 
 **Textures**
 - Paint textures on a canvas at startup (`src/world/Textures.ts`, `make()`).
   Never download image files for textures, models or sprites.
-- Keep a texture within 512×512 pixels in all (a tall strip such as
-  256×1024 for a pole is fine). Only atlases (signs, decals, shelves) may be
-  larger, and never more than 4096×2048.
-- Detail that needs no texture belongs in a shader, worked out from the
-  geometry (as `src/world/VehicleSkin.ts` does for vehicle wear).
+- Keep a texture within 512×512 pixels in all (a tall strip such as 256×1024
+  for a pole is fine). Only atlases (signs, decals, shelves) may be larger,
+  never more than 4096×2048.
+- Detail that needs no texture belongs in a shader worked out from the
+  geometry (as `src/world/VehicleSkin.ts` does for vehicle and cart wear).
 - Light mode (`src/game/Light.ts`: 4 GB of memory or less, the Low quality
   setting, or Data Saver) halves every texture larger than 256×256 and lowers
-  anisotropy. Paint at full size; `make()` does the downscaling, so
-  painting code never needs to know.
+  anisotropy from 8 to 4. Paint at full size; `make()` downscales.
 
 **Map data**
-- The start area ships as a snapshot (`public/osm/*.json`, served gzipped and
-  cached for a day). Do not fetch the start area from Overpass at load.
+- The start area ships as a snapshot (`public/osm/*.json`, gzipped, cached for
+  a day). Never fetch the start area from Overpass at load.
 - Beyond the start, load the map in 400 m tiles (`src/geo/Tiles.ts`), one
-  request at a time, and cache each tile in the Cache API (`parkir-osm-v1`).
-  Prune old tiles on a fresh page.
-- Ask Overpass only for the tags the game draws, with `out geom qt`. Add a tag
-  to the query only when something is built from it.
-- Over a slow link (`LIGHT.net`), request tiles earlier (`STREAM.loadAt`) and
-  give them longer (45 s) before trying another endpoint.
+  request at a time, cached in the Cache API (`parkir-osm-v1`); prune old
+  tiles on a fresh page.
+- Ask Overpass only for tags the game draws, with `out geom qt`.
+- Over a slow link (`LIGHT.net`: Data Saver, 2G/3G, or under 5 Mbit/s), fetch
+  tiles earlier (`STREAM.loadAt` 420 m instead of 330 m) and give each 45 s
+  instead of 25 s before trying another endpoint.
 
 **Scene**
 - Instance repeated props (`PropField`), batch static geometry per material
-  (`MeshBatch`), and share materials. Do not create a material per object.
-- Spawn people and vehicles only out of the player's view
-  (`DynamicWorld.canVanish`). Remove them the same way.
-- Draw people within `SEE` (150 m). Drop map tiles more than `STREAM.dropAt`
-  away.
+  (`MeshBatch`), share materials; never one material per object.
+- Draw people within `SEE` = 150 m. Drop map tiles beyond `STREAM.dropAt`
+  (900 m).
+
+---
+
+## 11. Audio and voices
+
+- Engine, horn, whistle, coins, parked chime, bin bang, ambient street.
+- Vendors shout their lines with the speech synthesiser, pitched low and
+  rough like a real hawker.
+- Everything stops instantly on pause and resumes after.
+
+---
+
+## 12. Saving
+
+| Key | Store | Holds |
+|---|---|---|
+| `pas.settings.v1` | localStorage | Settings (quality low/medium/high, sensitivity, volume, …) |
+| `pas.location.v2` | localStorage | Chosen street id |
+| `pas.character.v1` | localStorage | Name and outfit |
+| `pas.summary.v1` | localStorage | Best and last results |
+| `pas.live.v1` | sessionStorage | The shift in progress (time, money, reputation, transactions) |
+| `parkir-osm-v1` | Cache API | Streamed map tiles |
+
+---
+
+## 13. Working rules for changes
+
+1. Keep `npm test` passing and `npm run build` clean (TypeScript strict).
+2. Test in a real browser: start a shift at each location and check the
+   console stays free of errors.
+3. Follow the light gameplay rules (section 10) for any texture or map work.
+4. Spawn and remove anything visible only out of view.
+5. Indonesian for in-game text, English for code and docs.
+6. Original names only for brands and vehicles (Toyoda, Hondo, Indomerat, …).
+7. Update this file when a rule, price or number changes.

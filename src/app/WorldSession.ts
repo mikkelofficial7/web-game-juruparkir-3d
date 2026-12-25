@@ -265,6 +265,12 @@ export class WorldSession {
       const heading = Math.atan2(tx - x, tz - z);
       const [bx, bz] = [-Math.sin(heading), -Math.cos(heading)];
       if ([0.8, 1.8, 2.8, 3.8].some((k) => col.blocked(x + bx * k, z + bz * k, 0.45))) continue;
+      // The lot in plain view: nothing solid between, and not wedged in a gap between walls.
+      // (judged toward the entrance: the back of the lot is the shop's blank wall).
+      const gap = Math.hypot(entry.x - x, entry.z - z);
+      let seen = true;
+      for (let k = 1; k < gap - 1 && seen; k += 1) if (col.blocked(x + ((entry.x - x) * k) / gap, z + ((entry.z - z) * k) / gap, 0.25)) seen = false;
+      if (!seen || [-1, 1].some((side) => col.blocked(x - bz * side * 1.8, z + bx * side * 1.8, 0.5))) continue;
       const d = Math.hypot(x - entry.x, z - entry.z);
       if (!best || d < best.d) best = { x, z, d, heading };
     }

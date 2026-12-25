@@ -1,6 +1,8 @@
 import { ATTENDANT, type HumanLook } from '../world/Human';
 
 export const MAX_NAME_LENGTH = 100;
+/** A shift cannot start until the attendant has a name at least this long. */
+export const MIN_NAME_LENGTH = 3;
 
 export const OUTFIT_GROUPS = [
   'Parkiran Non Resmi (Umum / Liar)',
