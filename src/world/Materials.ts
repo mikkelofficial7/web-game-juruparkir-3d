@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { createTextures } from './Textures';
+import { personSkin } from './VehicleSkin';
 
 export function createMaterials() {
   const t = createTextures();
@@ -37,7 +38,8 @@ export function createMaterials() {
     leaves: std({ map: t.leaves, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82 }),
     frond: std({ map: t.frond, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 }),
     plates: std({ map: t.plates, roughness: 0.5 }),
-    skinned: std({ roughness: 0.82 }),
+    // People: skin, cloth and hair worked out in the shader (see personSkin).
+    skinned: personSkin(std({ roughness: 0.82 })),
     lamp: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 }),
     blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -60 }),
   };

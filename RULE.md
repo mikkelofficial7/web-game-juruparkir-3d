@@ -301,6 +301,15 @@ otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
   attendant is within 10 m), and E collects the parking money (street rate).
   The vehicle then leaves when out of view.
 
+### How people look
+- Built in code (`src/world/Human.ts`), one skinned mesh per person: face with
+  eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
+  uneven volume (long hair falls beside the face); hands with four fingers and
+  a thumb; shirt collar, hem, sometimes a belt and buttons.
+- Surfaces come from a shader (`personSkin` in `src/world/VehicleSkin.ts`) by a
+  per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
+  patches), hair (strands, shine), shoes. No textures are downloaded.
+
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise
   gesture and a quick step aside. Bumping a moving vehicle: it stops and honks

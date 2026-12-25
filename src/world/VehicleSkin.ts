@@ -23,6 +23,50 @@ float sk_fbm(vec3 p) { return sk_noise(p) * 0.55 + sk_noise(p * 2.7) * 0.3 + sk_
 export type SkinKind = 'paint' | 'glass' | 'trim' | 'wood' | 'alu';
 
 /**
+ * Surfaces of people, from the geometry's own shape (bind pose) and a per-vertex
+ * kind: skin with faint blotches and a soft sheen, cloth with a fine weave and
+ * fold shading, hair in strands with a little shine, shoes a touch glossy.
+ */
+export function personSkin(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDirt = { value: 0 };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin;\nattribute float aKind;\nvarying float vKind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;\nvKind = aKind;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + NOISE + '\nvarying float vKind;\nfloat vRough = -1.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 p = vSkin;
+    if (vKind < 0.5) {
+      // Skin: faint uneven tone, a little warmer in the creases.
+      float n = sk_fbm(p * 40.0);
+      diffuseColor.rgb *= 0.95 + n * 0.1;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.95, 0.92), smoothstep(0.55, 0.8, sk_noise(p * 18.0)) * 0.5);
+      vRough = 0.58;
+    } else if (vKind < 1.5) {
+      // Cloth: fine weave, soft folds (more round the waist and joints), worn lighter patches.
+      float weave = (sin(p.x * 900.0 + p.z * 900.0) * sin(p.y * 900.0)) * 0.5 + 0.5;
+      float folds = sk_fbm(vec3(p.x * 9.0, p.y * 26.0, p.z * 9.0));
+      diffuseColor.rgb *= 0.9 + weave * 0.06 + (folds - 0.5) * 0.22;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.12, smoothstep(0.72, 0.9, sk_fbm(p * 6.0 + 3.0)) * 0.6);
+      vRough = 0.93;
+    } else if (vKind < 2.5) {
+      // Hair: strands running back over the head, with a sheen.
+      float strand = sk_noise(vec3(p.x * 260.0, p.y * 30.0, p.z * 40.0));
+      diffuseColor.rgb *= 0.75 + strand * 0.5;
+      vRough = 0.42;
+    } else {
+      vRough = 0.45;
+    }
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vRough > 0.0) roughnessFactor = vRough;\n');
+  };
+  mat.customProgramCacheKey = () => 'person';
+  return mat;
+}
+
+/**
  * Give a vehicle material its wear. `dirt` is 0 (just washed) to 1 (weeks of
  * Jakarta rain and dust).
  */

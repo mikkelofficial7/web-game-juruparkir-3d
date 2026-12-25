@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
 import { decal, REAR, type DecalKey } from './Brands';
-import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
+import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
+import { seededRandom } from '../geo/geometry2d';
 
 export interface HumanLook {
   skin: number;
@@ -196,26 +197,63 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     // Whistle on a cord.
     v.box(0.03, 1.2, 0.152, 0.03, 0.045, 0.02, rgb(0xd9b13a));
   }
+  // Shirt details: collar, a hem over the trousers, a belt, buttons down the front.
+  const shirtRnd = seededRandom((l.top * 31 + l.bottom) >>> 0);
+  if (l.head !== 'hijab') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
+  if (!l.skirt) {
+    body(on('torso'), [[0.968, 0.163, 0.119, 0], [0.975, 0.169, 0.125, 0], [1.0, 0.166, 0.122, 0], [1.006, 0.16, 0.116, 0]], shade(top, 0.92));
+    if (!l.vest && shirtRnd() < 0.45) {
+      body(on('torso'), [[0.94, 0.167, 0.122, 0], [0.945, 0.171, 0.126, 0], [0.965, 0.171, 0.126, 0], [0.97, 0.166, 0.121, 0]], rgb(0x2a1d14));
+      on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
+    }
+  }
+  if (!l.vest && l.head !== 'hijab' && shirtRnd() < 0.4) {
+    for (const [y, z] of [[1.12, 0.121], [1.2, 0.131], [1.28, 0.131], [1.36, 0.118]]) on('torso').box(0, y, z, 0.011, 0.011, 0.006, shade(top, 0.62));
+  }
   // Neck and head.
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
   h.ball(0, 1.615, 0.012, 0.079, 0.108, 0.094, skin, 16, 12);
   h.ball(0, 1.555, 0.045, 0.05, 0.05, 0.05, skin, 10, 7);
   h.ball(0, 1.605, 0.108, 0.013, 0.022, 0.016, shade(skin, 0.94), 7, 5);
+  const rnd = seededRandom((l.skin ^ (l.top << 3) ^ (l.hair << 7) ^ Math.round(l.scale * 1e4)) >>> 0);
+  // Face: nose bridge and nostrils, cheekbones, chin, lips.
+  h.ball(0, 1.622, 0.1, 0.008, 0.014, 0.009, skin, 6, 5);
+  for (const s of [-1, 1]) h.ball(s * 0.0075, 1.594, 0.111, 0.0042, 0.003, 0.003, shade(skin, 0.45), 5, 3);
+  for (const s of [-1, 1]) h.ball(s * 0.03, 1.603, 0.08, 0.019, 0.016, 0.018, skin, 8, 6); // kept inside the face outline
+  h.ball(0, 1.537, 0.083, 0.023, 0.018, 0.017, skin, 8, 6);
+  const lips = mix(skin, rgb(0x8f4440), 0.32);
+  h.ball(0, 1.5735, 0.0985, 0.021, 0.0055, 0.008, lips, 9, 4);
+  h.ball(0, 1.565, 0.097, 0.018, 0.0068, 0.009, shade(lips, 1.06), 9, 4);
   for (const s of [-1, 1]) {
+    // Eye: white, brown iris, pupil, and an upper lid so nobody stares.
     h.ball(s * 0.03, 1.632, 0.092, 0.013, 0.009, 0.008, rgb(0xeeeae2), 7, 5);
-    h.ball(s * 0.03, 1.632, 0.0985, 0.006, 0.007, 0.004, rgb(0x17100c), 6, 4);
+    h.ball(s * 0.03, 1.631, 0.0985, 0.0068, 0.0068, 0.0035, rgb(0x3b2414), 7, 4);
+    h.ball(s * 0.03, 1.631, 0.1012, 0.0033, 0.0033, 0.0015, rgb(0x0b0806), 5, 3);
+    h.ball(s * 0.03, 1.6375, 0.0935, 0.0145, 0.0065, 0.0098, shade(skin, 0.96), 8, 4);
     h.box(s * 0.031, 1.652, 0.098, 0.03, 0.006, 0.008, rgb(l.hair));
     if (l.head !== 'hijab' && l.head !== 'helmet') h.ball(s * 0.08, 1.61, 0.0, 0.012, 0.024, 0.016, skin, 6, 5);
   }
-  h.box(0, 1.568, 0.092, 0.034, 0.007, 0.008, shade(skin, 0.62));
   const hair = rgb(l.hair);
   const hc = rgb(l.headColor);
   if (l.head === 'hair' || l.head === 'cap' || l.head === 'long') {
     h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
     h.ball(0, 1.615, -0.03, 0.083, 0.095, 0.078, hair, 12, 8);
+    // Sideburns, and (bareheaded) a fringe at the hairline and uneven volume on top.
+    for (const s of [-1, 1]) h.ball(s * 0.076, 1.615, 0.036, 0.007, 0.02, 0.01, hair, 6, 5);
+    if (l.head !== 'cap') {
+      const side = rnd() < 0.5 ? -1 : 1;
+      h.ball(side * 0.02, 1.69, 0.066, 0.068, 0.024, 0.036, hair, 10, 6);
+      for (let i = 0; i < 5; i++) {
+        const a = rnd() * Math.PI * 2;
+        h.ball(Math.cos(a) * 0.04, 1.688 + rnd() * 0.008, -0.012 + Math.sin(a) * 0.045, 0.036, 0.016, 0.036, shade(hair, 0.9 + rnd() * 0.2), 8, 5);
+      }
+    }
   }
-  if (l.head === 'long') h.ball(0, 1.53, -0.05, 0.085, 0.15, 0.06, hair, 12, 8);
+  if (l.head === 'long') {
+    h.ball(0, 1.53, -0.05, 0.085, 0.15, 0.06, hair, 12, 8);
+    for (const s of [-1, 1]) h.ball(s * 0.08, 1.56, -0.005, 0.022, 0.085, 0.04, hair, 8, 6); // strands beside the face
+  }
   if (l.head === 'cap') {
     h.ball(0, 1.655, 0, 0.096, 0.09, 0.106, hc, 16, 6, 0, Math.PI / 2);
     body(h, [[1.652, 0.097, 0.107, 0], [1.668, 0.097, 0.107, 0]], shade(hc, 0.75));
@@ -263,8 +301,14 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     limb(arm, [
       [1.238, 0.012, 0.045, 0.047], [1.24, 0.012, 0.055, 0.057], [1.29, 0.008, 0.055, 0.058], [1.34, 0.002, 0.057, 0.06], [1.385, -0.004, 0.057, 0.06], [1.418, -0.014, 0.047, 0.053], [1.44, -0.028, 0.028, 0.036], [1.448, -0.034, 0.004, 0.006],
     ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, top] as Ring));
-    arm.ball(x + s * 0.019, 0.85, 0.006, 0.021, 0.052, 0.034, skin, 9, 7);
-    arm.ball(x + s * 0.008, 0.862, 0.036, 0.011, 0.031, 0.013, skin, 6, 5);
+    // Hand: palm, four fingers curling in toward the thigh, and a thumb.
+    arm.ball(x + s * 0.019, 0.868, 0.006, 0.019, 0.036, 0.033, skin, 9, 7);
+    for (const zf of [-0.02, -0.007, 0.006, 0.019]) {
+      const len = zf === -0.02 ? 0.85 : zf === 0.006 ? 1.06 : 1;
+      arm.tube([x + s * 0.02, 0.845, zf], [x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], 0.0085, 0.0075, 6, skin);
+      arm.tube([x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], [x + s * 0.005, 0.845 - 0.058 * len, zf + 0.006], 0.0075, 0.006, 6, skin);
+    }
+    arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, skin);
 
     const hx = s * HIP_X;
     if (!l.skirt) {
@@ -287,7 +331,13 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   }
 
   // Merge into one geometry, skinned across the joints.
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [], kind: number[] = [];
+  // What each vertex is, for the surface shader: 0 skin, 1 cloth, 2 hair, 3 shoes and small hard bits.
+  const like = (c: RGB, ref: RGB) => {
+    const k = (c[0] + c[1] + c[2]) / Math.max(1e-3, ref[0] + ref[1] + ref[2]);
+    return k > 0.4 && k < 1.25 && Math.abs(c[0] - ref[0] * k) < 0.025 && Math.abs(c[1] - ref[1] * k) < 0.025 && Math.abs(c[2] - ref[2] * k) < 0.025;
+  };
+  const skinRef = rgb(l.skin), hairRef = rgb(l.hair), shoeRef = rgb(l.shoes);
   for (const [name, b] of parts) {
     const g = b.build();
     const base = pos.length / 3;
@@ -295,7 +345,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     nor.push(...(g.attributes.normal.array as Float32Array));
     col.push(...(g.attributes.color.array as Float32Array));
     const at = g.attributes.position;
+    const ca = g.attributes.color;
     for (let i = 0; i < at.count; i++) {
+      const c: RGB = [ca.getX(i), ca.getY(i), ca.getZ(i)];
+      const head = name === 'head';
+      kind.push(like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
       const w = weigh(name, at.getX(i), at.getY(i), at.getZ(i));
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);
@@ -310,6 +364,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
   g.setIndex(idx);
   return g;
 }
