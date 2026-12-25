@@ -84,7 +84,7 @@ Rules:
    the location list; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
-   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 2.7 MB;
+   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 1.1 MB;
    never let it grow past 3 MB) with `public/cover.jpg` as the still shown until
    it has arrived. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
@@ -94,6 +94,9 @@ Rules:
    Always in proportion: never stretched; on screens taller than 3:2 it
    is shown whole. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
+   Look: a quiet film still, not a cartoon. Dusk, wet street, blurred background,
+   the attendant from behind against headlights, a thin wide-set title. No
+   speech bubbles, outlined lettering or busy movement.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
@@ -523,6 +526,20 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 | `pas.summary.v1` | localStorage | Best and last results |
 | `pas.live.v1` | sessionStorage | The shift in progress (time, money, reputation, transactions) |
 | `parkir-osm-v1` | Cache API | Streamed map tiles |
+
+---
+
+## 12b. Search (SEO and ads)
+
+- Titles, descriptions, share tags and JSON-LD sit in the head of `index.html`
+  and the two landing pages, `game-simulator-parkir.html` (Indonesian) and
+  `parking-simulator-game.html` (English). Keep all three in step with the game.
+- Full addresses come from `%SITE%` (`vite.config.ts`): `SITE_URL`, else the
+  `URL` Netlify sets. The build then also writes `sitemap.xml` and `robots.txt`.
+- Only true claims, in text people can see: no hidden keywords, invented
+  ratings or player numbers, and no real brand names.
+- `public/share.jpg` (1200×630) is the picture shown when a link is shared.
+- Ad texts and keywords: `docs/SEM.md`.
 
 ---
 

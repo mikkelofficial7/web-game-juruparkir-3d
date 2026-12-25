@@ -68,6 +68,10 @@ Map data © OpenStreetMap contributors, ODbL. Missing building heights are guess
 
 `netlify.toml` already has the build command, publish folder, Node version, headers and redirect. Import the repo in Netlify and hit Deploy, or run `netlify deploy --build --prod`. You can also `npm run build` and drag `dist/` onto <https://app.netlify.com/drop> — drop `dist/`, not the project folder, since the source needs building first.
 
+## Search engines and ads
+
+The build fills in full page addresses from Netlify's own `URL` (or set `SITE_URL`) and writes `sitemap.xml` and `robots.txt`. After the first deploy, submit `/sitemap.xml` in Google Search Console. Keywords and ad texts for Google Ads are in `docs/SEM.md`.
+
 ## Code layout
 
 ```
