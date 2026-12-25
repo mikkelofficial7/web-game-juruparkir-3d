@@ -81,6 +81,9 @@
 /* At rest every button is the game's orange, 25% darker; under the pointer it lights up to the full orange. */
 .btn.primary, .btn.ghost { background: var(--accent-dark); color: #fff; }
 .btn:hover:not(:disabled), #screen-menu .btn:focus-visible { background: var(--accent); color: #1a1203; }
+/* Cancel steps back beside the orange start button. */
+#btn-character-cancel { background: #4b5361; }
+#btn-character-cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }
 .link-btn:hover:not(:disabled) { color: #ffd0a3; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn:disabled { opacity: 0.55; cursor: default; }
 /* Main menu: one big start button, and under it three see-through tiles with an icon. */
