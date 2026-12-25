@@ -84,7 +84,7 @@ Rules:
    the location list; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
-   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 1.1 MB;
+   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 1.2 MB;
    never let it grow past 3 MB) with `public/cover.jpg` as the still shown until
    it has arrived. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
@@ -95,7 +95,8 @@ Rules:
    is shown whole. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
    Look: a quiet film still, not a cartoon. Dusk, wet street, blurred background,
-   the attendant from behind against headlights, a thin wide-set title. No
+   a photo-real attendant from behind (cut out of the owner's reference picture,
+   relit) against headlights, a thin wide-set title. No
    speech bubbles, outlined lettering or busy movement.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
@@ -113,6 +114,10 @@ Rules:
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
 4. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
    baton). Tag text on the back turns light on dark outfits.
+   The attendant has a **dad bod** in every outfit (`dad` in `HumanLook`): round
+   belly over the belt, soft waist, arms and neck, moustache. One bend
+   (`dadBod` in `Human.ts`) shapes body, vest, pockets and lettering together,
+   so nothing comes off the cloth. Passers-by keep the slim build.
 5. Every shift starts with the attendant **leaning on the parking post**
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.

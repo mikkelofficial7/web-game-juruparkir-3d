@@ -24,6 +24,7 @@ export interface HumanLook {
   camo?: boolean;
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
+  dad?: boolean; // a middle-aged build: round belly, soft waist and arms, full neck, moustache
   scale: number;
 }
 
@@ -91,7 +92,7 @@ export function soldierLook(rnd: () => number): HumanLook {
 }
 
 export const ATTENDANT: HumanLook = {
-  skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: 0xf26a16, scale: 1.02,
+  skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: 0xf26a16, scale: 1.02, dad: true,
 };
 
 const HIP = 0.9;
@@ -179,6 +180,55 @@ const VEST: Hoop[] = [
   [1.22, 0.189, 0.136, 0.008], [1.33, 0.196, 0.131, 0.004], [1.388, 0.193, 0.118, 0], [1.428, 0.158, 0.101, -0.004], [1.456, 0.1, 0.08, -0.006],
 ];
 
+/** The same outline with a ring every 2 cm, fine enough to bend round a belly. */
+function fine(hoops: Hoop[]): Hoop[] {
+  const out: Hoop[] = [];
+  for (let i = 0; i < hoops.length - 1; i++) {
+    const a = hoops[i], b = hoops[i + 1];
+    const n = Math.max(1, Math.ceil((b[0] - a[0]) / 0.02));
+    for (let k = 0; k < n; k++) out.push([0, 1, 2, 3].map((j) => lerp(a[j] as number, b[j] as number, k / n)) as unknown as Hoop);
+  }
+  out.push(hoops[hoops.length - 1]);
+  return out;
+}
+const SHIRT_FINE = fine(SHIRT), VEST_FINE = fine(VEST);
+
+const bell = (v: number, at: number, below: number, above: number) => Math.exp(-0.5 * ((v - at) / (v < at ? below : above)) ** 2);
+
+/**
+ * The dad build, as a bend of the slim body: everything laid on it (vest,
+ * pockets, lettering) goes through the same bend and so stays on the cloth.
+ */
+function dadBod(r: Region, x: number, y: number, z: number): [number, number, number] {
+  const s = Math.sign(x);
+  if (r === 'torso') {
+    // Belly: hangs low, drops away quickly over the belt, fades up to the ribs.
+    const front = smoothstep((z + 0.035) / 0.12);
+    const belly = 0.112 * bell(y, 1.105, 0.068, 0.115) * front * Math.max(0, 1 - (x / 0.25) ** 2);
+    const chest = 0.018 * bell(y, 1.3, 0.045, 0.05) * front * bell(Math.abs(x), 0.085, 0.045, 0.05);
+    const waist = 1 + 0.2 * bell(y, 1.06, 0.08, 0.12) + 0.05 * bell(y, 1.32, 0.12, 0.05);
+    // Soft back: a roll above the belt, rounded shoulders.
+    const back = (0.02 * bell(y, 1.07, 0.05, 0.08) + 0.012 * bell(y, 1.33, 0.09, 0.06)) * smoothstep((-z + 0.02) / 0.1);
+    return [x * waist, y - 0.012 * bell(y, 1.08, 0.07, 0.1) * front, z + belly + chest - back];
+  }
+  if (r === 'head') {
+    // Full neck and cheeks.
+    const k = 1 + 0.2 * bell(y, 1.47, 0.08, 0.04) + 0.1 * bell(y, 1.575, 0.04, 0.035);
+    return [x * k, y, z > 0 ? z * (1 + 0.12 * bell(y, 1.51, 0.05, 0.03)) : z * k];
+  }
+  if (r === 'armL' || r === 'armR') {
+    const c = s * (SHOULDER[0] + 0.012);
+    const k = 1 + 0.17 * bell(y, 1.27, 0.1, 0.08) + 0.12 * bell(y, 1.06, 0.07, 0.05);
+    return [c + (x - c) * k + s * 0.012, y, z * k];
+  }
+  if (r === 'legL' || r === 'legR') {
+    const c = s * HIP_X;
+    const k = 1 + 0.1 * smoothstep((y - 0.45) / 0.3);
+    return [c + (x - c) * k, y, z * k];
+  }
+  return [x, y, z];
+}
+
 /** The point on the cloth at (x, y), front or back, lifted `out` metres off it. */
 function onBody(hoops: Hoop[], x: number, y: number, out: number, front = true): [number, number, number] {
   let i = 0;
@@ -219,12 +269,13 @@ function limbPanel(b: MeshBatch, cx: number, s: number, half: number, rings: Arr
 
 /** Printing that lies on the attendant's shirt or vest, relative to the chest bone. */
 export function printOn(look: HumanLook, x: number, y: number, w: number, h: number, front: boolean, out = 0.0075): THREE.BufferGeometry {
-  const hoops = look.vest ? VEST : SHIRT;
+  const hoops = look.dad ? (look.vest ? VEST_FINE : SHIRT_FINE) : look.vest ? VEST : SHIRT;
   const nx = 12, ny = 4;
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
     // Seen from behind, the text runs the other way round the body.
-    const p = onBody(hoops, x + (front ? 1 : -1) * w * (i / nx - 0.5), y + h * (j / ny - 0.5), out, front);
+    let p = onBody(hoops, x + (front ? 1 : -1) * w * (i / nx - 0.5), y + h * (j / ny - 0.5), out, front);
+    if (look.dad) p = dadBod('torso', ...p);
     pos.push(p[0], p[1] - REST.chest.at[1], p[2]);
     uv.push(i / nx, j / ny);
     if (i < nx && j < ny) {
@@ -245,7 +296,7 @@ export function printOn(look: HumanLook, x: number, y: number, w: number, h: num
  * two flapped pockets, gold-edged emblem patches, a name tape and a shield.
  * The emblem is our own (a star over crossed batons).
  */
-function fatigues(t: MeshBatch, top: RGB, ink: RGB): void {
+function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[]): void {
   panel(t, SHIRT, -0.018, 0.018, 0.99, 1.4, 0.006, ink);
   for (const s of [-1, 1]) {
     // Collar points lying open.
@@ -281,8 +332,29 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB): void {
   }
 }
 
+/** Move every point through `f`, turning the normals along with the surface. */
+function bend(pos: number[], nor: number[], f: (x: number, y: number, z: number) => [number, number, number]): void {
+  const e = 1e-3;
+  const n = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let i = 0; i < pos.length; i += 3) {
+    p.fromArray(pos, i);
+    n.fromArray(nor, i);
+    a.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize();
+    b.crossVectors(n, a);
+    o.set(...f(p.x, p.y, p.z));
+    a.multiplyScalar(e).add(p);
+    b.multiplyScalar(e).add(p);
+    a.set(...f(a.x, a.y, a.z)).sub(o);
+    b.set(...f(b.x, b.y, b.z)).sub(o);
+    n.crossVectors(a, b).normalize();
+    o.toArray(pos, i);
+    if (n.lengthSq() > 0.5) n.toArray(nor, i);
+  }
+}
+
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
-  const round = l.vest || l.camo ? 28 : 14; // smoother under things laid on it
+  const round = l.dad || l.vest || l.camo ? 28 : 14; // smoother under things laid on it
+  const shirt = l.dad ? SHIRT_FINE : SHIRT, vestCut = l.dad ? VEST_FINE : VEST;
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
     let b = parts.get(n);
@@ -299,19 +371,19 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
 
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
-  body(on('torso'), SHIRT, top, 0, round);
+  body(on('torso'), shirt, top, 0, round);
   if (l.vest) {
     const v = on('torso');
-    body(v, [[0.982, 0.158, 0.114, 0, shade(vest, 0.6)], ...VEST.map(([y, rx, rz, z]): Hoop => [y, rx, rz, z, y > 1.0755 && y < 1.1255 ? silver : vest])], vest, 0, round);
+    body(v, [[0.982, 0.158, 0.114, 0, shade(vest, 0.6)], ...vestCut.map(([y, rx, rz, z]): Hoop => [y, rx, rz, z, y > 1.0755 && y < 1.1255 ? silver : vest])], vest, 0, round);
     // Reflective braces over front and back, the zip, and a whistle on its cord:
     // all laid on the curve of the vest.
     const sw = l.reflective ? 0.0275 : 0.0175;
     for (const front of [true, false]) for (const x of front ? [-0.1, 0.1] : [-0.134, 0.134]) panel( // clear of the lettering behind
-      v, VEST, x - sw, x + sw, 1.12, 1.425, 0.004, silver, front);
-    panel(v, VEST, -0.006, 0.006, 0.99, 1.43, 0.004, rgb(0x2b2b2b));
-    const [wx, wy, wz] = onBody(VEST, 0.03, 1.2, 0.008);
+      v, vestCut, x - sw, x + sw, 1.12, 1.425, 0.004, silver, front);
+    panel(v, vestCut, -0.006, 0.006, 0.99, 1.43, 0.004, rgb(0x2b2b2b));
+    const [wx, wy, wz] = onBody(vestCut, 0.03, 1.2, 0.008);
     v.box(wx, wy, wz, 0.026, 0.04, 0.016, rgb(0xd9b13a), 0.15);
-    const cord = [1.44, 1.38, 1.3, 1.22].map((y, i) => onBody(VEST, 0.05 - i * 0.006, y, 0.005));
+    const cord = [1.44, 1.38, 1.3, 1.22].map((y, i) => onBody(vestCut, 0.05 - i * 0.006, y, 0.005));
     for (let i = 0; i < 3; i++) v.tube(cord[i], cord[i + 1], 0.0022, 0.0022, 4, rgb(0x2b2b2b));
   }
   // Shirt details: collar, a hem over the trousers, a belt, buttons down the front.
@@ -325,9 +397,9 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     }
   }
   if (!l.vest && l.head !== 'hijab' && shirtRnd() < 0.4) {
-    for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), SHIRT, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
+    for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
-  if (l.camo) fatigues(on('torso'), top, ink);
+  if (l.camo) fatigues(on('torso'), top, ink, shirt);
   // Neck and head.
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
@@ -464,6 +536,12 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     ], pants, 0, 20);
   }
 
+  if (l.dad) {
+    // Moustache with a little grey, and a soft second chin.
+    for (const s of [-1, 1]) h.ball(s * 0.014, 1.5825, 0.1035, 0.0165, 0.006, 0.0065, mix(hair, rgb(0x8d8a86), 0.18), 8, 5);
+    h.ball(0, 1.517, 0.052, 0.045, 0.026, 0.042, skin, 10, 7);
+  }
+
   // Merge into one geometry, skinned across the joints.
   const pos: number[] = [], nor: number[] = [], col: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [], kind: number[] = [];
   // What each vertex is, for the surface shader: 0 skin, 1 cloth, 2 hair, 3 shoes and small hard bits.
@@ -475,6 +553,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   for (const [name, b] of parts) {
     const g = b.raw();
     const base = pos.length / 3;
+    if (l.dad) bend(g.pos, g.nor, (x, y, z) => dadBod(name, x, y, z));
     for (const v of g.pos) pos.push(v);
     for (const v of g.nor) nor.push(v);
     for (const v of g.col) col.push(v);
@@ -867,6 +946,14 @@ export class Human {
     // Seated: hands resting on the thighs.
     mixTo(arm.L, [-0.38, 0.1, 0.16, -0.78], sit);
     mixTo(arm.R, [-0.38, -0.1, -0.16, -0.78], sit);
+    if (this.look.dad) {
+      // Arms hang clear of a wide waist; folded, they rest on top of the belly.
+      const hang = 0.075 * (1 - leanBack) * (1 - w.direct) * (1 - w.wave);
+      arm.L[2] += hang;
+      arm.R[2] -= hang;
+      arm.L[0] -= 0.1 * leanBack;
+      arm.R[0] -= 0.1 * leanBack;
+    }
     for (const s of ['L', 'R'] as const) {
       B[`arm${s}`].rotation.set(arm[s][0], arm[s][1], arm[s][2]);
       B[`fore${s}`].rotation.set(arm[s][3], 0, 0);
