@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { createTextures } from './Textures';
+import { foliage, NIGHT, surface, tintGlow } from './SurfaceSkin';
 import { personSkin } from './VehicleSkin';
 
 export function createMaterials() {
@@ -12,17 +13,18 @@ export function createMaterials() {
   const layer = (o: THREE.MeshStandardMaterialParameters, k: number) => std({ polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k * 6, ...o });
   return {
     tex: t,
-    ground: std({ map: t.ground, roughness: 1 }),
-    grass: layer({ map: t.grass, roughness: 1 }, 1),
-    water: layer({ roughness: 0.12, metalness: 0.1 }, 1),
+    ground: surface(std({ map: t.ground, roughness: 1 }), 'ground'),
+    grass: surface(layer({ map: t.grass, roughness: 1 }, 1), 'grass'),
+    water: surface(layer({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
     path: layer({ map: t.paving }, 2),
-    asphalt: layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3),
-    paint: layer({ roughness: 0.75 }, 6),
-    paving: std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }),
-    plaster: std({ map: t.plaster, roughness: 0.93 }),
-    tiles: std({ map: t.tiles, roughness: 0.85, bumpMap: t.tiles, bumpScale: 2 }),
-    metal: std({ map: t.metal, roughness: 0.55, metalness: 0.35 }),
-    trim: std({ roughness: 0.78 }),
+    asphalt: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
+    paint: surface(layer({ roughness: 0.75 }, 6), 'paint'),
+    paving: surface(std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }), 'paving'),
+    plaster: surface(std({ map: t.plaster, roughness: 0.93 }), 'plaster'),
+    tiles: surface(std({ map: t.tiles, roughness: 0.85, bumpMap: t.tiles, bumpScale: 2 }), 'tiles'),
+    metal: surface(std({ map: t.metal, roughness: 0.55, metalness: 0.35 }), 'metal'),
+    trim: surface(std({ roughness: 0.78 }), 'trim'),
+    gloss: surface(std({ roughness: 0.32, metalness: 0.2 }), 'trim'),
     bark: std({ map: t.bark, bumpMap: t.bark, bumpScale: 2.5, roughness: 0.97 }),
     palmBark: std({ map: t.palmBark, bumpMap: t.palmBark, bumpScale: 2, roughness: 0.95 }),
     stem: std({ map: t.stem, roughness: 0.75 }),
@@ -33,18 +35,31 @@ export function createMaterials() {
     warung: std({ map: t.warung, roughness: 0.6 }),
     gate: std({ map: t.gate, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.35 }),
     shutter: std({ map: t.shutter, roughness: 0.5, metalness: 0.4 }),
-    glass: std({ roughness: 0.08, metalness: 0.25, envMapIntensity: 1.25 }),
-    signs: std({ map: t.signs, roughness: 0.55 }),
+    glass: surface(std({ roughness: 0.08, metalness: 0.25, envMapIntensity: 1.25 }), 'glass'),
+    signs: std({ map: t.signs, roughness: 0.55, emissiveMap: t.signs, emissive: 0xffffff, emissiveIntensity: 0 }),
     decals: std({ map: t.decals, roughness: 0.45, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }),
-    shelves: std({ map: t.shelves, roughness: 0.8, emissiveMap: t.shelves, emissive: 0xffffff, emissiveIntensity: 0.35 }),
-    leaves: std({ map: t.leaves, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82 }),
-    frond: std({ map: t.frond, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 }),
+    shelves: surface(std({ map: t.shelves, roughness: 0.8, emissiveMap: t.shelves, emissive: 0xffffff, emissiveIntensity: 0.1 }), 'interior'),
+    leaves: foliage(std({ map: t.leaves, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.82 })),
+    frond: foliage(std({ map: t.frond, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 })),
     plates: std({ map: t.plates, roughness: 0.5 }),
     // People: skin, cloth and hair worked out in the shader (see personSkin).
     skinned: personSkin(std({ roughness: 0.82 })),
-    lamp: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 }),
+    lamp: tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 })),
+    // Light from lamps and shop fronts lying on the street; only seen after dark.
+    pool: new THREE.MeshBasicMaterial({ map: t.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, visible: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -50 }),
     blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -60 }),
   };
 }
+/** Turn the city's lights up (1) or off (0): signs, shop interiors, lamps and what they throw on the street. */
+export function lightCity(m: Materials, night: number): void {
+  if (NIGHT.value === night) return;
+  NIGHT.value = night;
+  m.signs.emissiveIntensity = 0.62 * night;
+  m.shelves.emissiveIntensity = 0.1 + 0.8 * night;
+  m.lamp.emissiveIntensity = 0.18 + 3.2 * night;
+  m.pool.opacity = night;
+  m.pool.visible = night > 0;
+}
+
 export type Materials = ReturnType<typeof createMaterials>;
 export type MaterialKey = Exclude<keyof Materials, 'tex' | 'blob'>;

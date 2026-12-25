@@ -22,7 +22,7 @@ import { clamp, formatRupiah } from '../game/utils';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
 import { HUD } from '../ui/HUD';
 import { UIManager } from '../ui/UIManager';
-import { createMaterials, type Materials } from '../world/Materials';
+import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession } from './WorldSession';
 import type { Seat, Spot } from '../sim/CollisionWorld';
@@ -498,9 +498,16 @@ export class GameApp {
 
   // --- Interaction and events -------------------------------------------
 
-  private static readonly TREES = ['treeRound', 'treeTall', 'palm', 'banana'];
+  private static readonly TREES = ['treeRound', 'treeTall', 'treeWide', 'palm', 'banana'];
+  /** Sky, sun and the city's own lights follow the device clock. */
+  private dayLight(): void {
+    const part = dayPart(new Date().getHours()).key;
+    this.scene.setDayPart(part);
+    lightCity(this.mats, part === 'malam' ? 1 : part === 'sore' ? 0.55 : 0);
+  }
+
   /** Every kind of pole: power and phone poles, street lamps, traffic lights, sign posts. */
-  private static readonly POLES = ['pole', 'lamp', 'signal', 'signNoPark', 'signParking'];
+  private static readonly POLES = ['pole', 'lamp', 'signal', 'signNoPark', 'signParking', 'billboard'];
 
   /** The nearest thing to do with P: a free seat, a bin to kick, a tree or wall to lean on. */
   private findChore(): typeof this.chore {
@@ -705,7 +712,7 @@ export class GameApp {
       s.update(dt, { x: 0, z: -200 }, { x: 0, z: 0 }, false, null);
       this.cam.showcase(this.menuTime);
       // The menu backdrop follows the device clock too: dusk at sore, dark at malam.
-      this.scene.setDayPart(dayPart(new Date().getHours()).key);
+      this.dayLight();
       this.scene.setTime(this.time.clockMinutes);
       this.scene.follow(0, 0);
       this.player.human.group.visible = false;
@@ -726,7 +733,7 @@ export class GameApp {
       this.liveTimer = 2;
       this.saveLive();
     }
-    this.scene.setDayPart(dayPart(new Date().getHours()).key);
+    this.dayLight();
     this.scene.setTime(this.time.clockMinutes);
 
     const look = this.input.consumeLook();

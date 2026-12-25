@@ -145,14 +145,7 @@ export function createTextures() {
   });
   const plaster = make(512, 512, 15, (c, w, h, r) => {
     fill(c, '#e9e9e9', w, h);
-    for (let i = 0; i < 46; i++) {
-      const x = r() * w, l = 50 + r() * 230, y = r() * h;
-      const g = c.createLinearGradient(0, y, 0, y + l);
-      g.addColorStop(0, `rgba(96,92,84,${0.05 + r() * 0.09})`);
-      g.addColorStop(1, 'rgba(96,92,84,0)');
-      c.fillStyle = g;
-      c.fillRect(x, y, 3 + r() * 16, l);
-    }
+    // Only the trowelled grain: rain streaks and dirt come from the shader (SurfaceSkin).
     grain(c, w, h, r, 9, 20, 5);
   });
   const tiles = make(256, 256, 16, (c, w, h, r) => {
@@ -184,25 +177,41 @@ export function createTextures() {
     }
     grain(c, w, h, r, 10, 14, 4);
   });
-  const leaves = make(256, 256, 18, (c, w, h, r) => {
+  // A spray of small leaves on twigs, ragged at the edge so that overlapping
+  // cards never add up to a smooth ball.
+  const leaves = make(512, 512, 18, (c, w, h, r) => {
     c.clearRect(0, 0, w, h);
-    for (let i = 0; i < 190; i++) {
-      const a = r() * Math.PI * 2;
-      const d = Math.sqrt(r()) * 104;
-      const v = 0.62 + r() * 0.5;
+    const leaf = (x: number, y: number, a: number, l: number, v: number) => {
       c.save();
-      c.translate(w / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d);
-      c.rotate(a + (r() - 0.5) * 1.6);
-      c.fillStyle = `rgb(${88 * v},${124 * v},${46 * v})`;
+      c.translate(x, y);
+      c.rotate(a);
+      const warm = r();
+      c.fillStyle = `rgb(${(58 + warm * 34) * v},${(84 + warm * 18) * v},${(34 + warm * 8) * v})`;
       c.beginPath();
-      c.ellipse(0, 0, 15 + r() * 7, 5 + r() * 3, 0, 0, Math.PI * 2);
+      c.moveTo(0, 0);
+      c.quadraticCurveTo(l * 0.45, -l * 0.3, l, 0);
+      c.quadraticCurveTo(l * 0.45, l * 0.3, 0, 0);
       c.fill();
-      c.strokeStyle = `rgba(190,205,130,${0.25 * v})`;
+      c.strokeStyle = `rgba(150,165,95,${0.3 * v})`;
+      c.lineWidth = 1;
       c.beginPath();
-      c.moveTo(-14, 0);
-      c.lineTo(14, 0);
+      c.moveTo(0, 0);
+      c.lineTo(l * 0.9, 0);
       c.stroke();
       c.restore();
+    };
+    for (let i = 0; i < 30; i++) {
+      // Twigs from the middle outward, some much shorter: a ragged outline.
+      const a = (i / 30) * Math.PI * 2 + (r() - 0.5) * 0.35;
+      const len = w * (0.2 + 0.29 * Math.sqrt(r()));
+      const bend = (r() - 0.5) * 0.9;
+      const v0 = 0.5 + r() * 0.65;
+      for (let t = 0.08; t < 1; t += 0.085) {
+        const d = len * t, q = a + bend * t;
+        const x = w / 2 + Math.cos(q) * d, y = h / 2 + Math.sin(q) * d;
+        for (const s of [-1, 1]) leaf(x, y, q + s * (0.65 + r() * 0.5), 24 + r() * 15, v0 * (0.8 + r() * 0.4));
+      }
+      leaf(w / 2 + Math.cos(a + bend) * len, h / 2 + Math.sin(a + bend) * len, a + bend, 30, v0);
     }
   }, { repeat: false });
   const frond = make(128, 512, 19, (c, w, h, r) => {
@@ -260,7 +269,7 @@ export function createTextures() {
     });
   }, { repeat: false });
 
-  const decals = make(2048, 1024, 24, (c, w, h) => {
+  const decals = make(2048, 1536, 24, (c, w, h) => {
     const cw = w / DECAL_COLS, ch = h / DECAL_ROWS;
     Object.values(DECALS).forEach((paint, i) => {
       c.save();
@@ -346,6 +355,13 @@ export function createTextures() {
     c.fillRect(0, 0, 128, 128);
   }, { repeat: false });
 
+  const glow = make(128, 128, 25, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 63);
+    for (const [at, k] of [[0, 1], [0.15, 0.72], [0.35, 0.36], [0.6, 0.12], [1, 0]]) g.addColorStop(at, `rgba(255,255,255,${k})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  }, { repeat: false });
+
   // --- Trunks and posts. Light and neutral: the vertex colour of each prop
   // tints them, so one texture serves every kind of tree or pole. Tube UVs
   // run once around (u) and in metres along (v); v = 0 is the foot.
@@ -371,11 +387,11 @@ export function createTextures() {
       });
     }
     // Fissures: dark wavy lines from bottom to top, joining and parting.
-    for (let i = 0; i < 16; i++) {
-      const x0 = (i / 16) * w + r() * 8;
-      const width = 2 + r() * 3.5;
+    for (let i = 0; i < 38; i++) {
+      const x0 = (i / 38) * w + r() * 8;
+      const width = 0.8 + r() * 2.2;
       wrapX(w, x0, (sx) => {
-        c.strokeStyle = `rgba(48,38,30,${0.55 + r() * 0.3})`;
+        c.strokeStyle = `rgba(62,50,40,${0.14 + r() * 0.3})`;
         c.lineWidth = width;
         // Wander built from whole waves over the height, so the line meets itself
         // where the texture repeats: no seam up the trunk.
@@ -869,7 +885,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung };
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

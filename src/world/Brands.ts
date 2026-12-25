@@ -207,10 +207,44 @@ export const DECALS = {
   polisiW: plain('POLISI', '#ffffff', undefined, 0.78),
   tni: plain('TNI AD', '#e9e4c8', undefined, 0.74),
 } satisfies Record<string, (c: Ctx, w: number, h: number) => void>;
-export type DecalKey = keyof typeof DECALS;
+const cloth = (bg: string, top: string, topInk: string, line: string, ink: string) => (c: Ctx, w: number, h: number) => {
+  // Printed street banner: a headline on a band, a line below, hems and creases.
+  c.fillStyle = bg;
+  c.fillRect(0, 0, w, h);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = topInk;
+  c.font = `900 ${h * 0.42}px "Arial Narrow", Arial, sans-serif`;
+  c.fillText(top, w / 2, h * 0.36, w * 0.92);
+  c.fillStyle = ink;
+  c.font = `700 ${h * 0.2}px Arial, sans-serif`;
+  c.fillText(line, w / 2, h * 0.76, w * 0.92);
+  for (let i = 0; i < 9; i++) {
+    c.fillStyle = i % 2 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.08)';
+    c.fillRect((i * w) / 9 + 8, 0, 10, h);
+  }
+  c.strokeStyle = 'rgba(0,0,0,0.3)';
+  c.lineWidth = 3;
+  c.strokeRect(2, 2, w - 4, h - 4);
+};
+/** Banners hung along the street; their cells follow the lettering in the atlas. */
+export const BANNERS = ['bnLele', 'bnKontrak', 'bnSedot', 'bnDiskon', 'bnRt', 'bnKopi', 'bnNikah', 'bnServis'] as const;
+Object.assign(DECALS, {
+  bnLele: cloth('#f4efe2', 'PECEL LELE', '#c4161c', 'Ayam • Bebek • Tahu Tempe', '#1b7a3d'),
+  bnKontrak: cloth('#ffd400', 'DIKONTRAKKAN', '#111111', 'Hubungi yang punya rumah', '#8a1010'),
+  bnSedot: cloth('#1d5fae', 'SEDOT WC', '#ffffff', 'Cepat • Murah • 24 Jam', '#ffe066'),
+  bnDiskon: cloth('#d6121f', 'DISKON 50%', '#ffffff', 'Khusus minggu ini', '#ffe066'),
+  bnRt: cloth('#f6f6f2', 'JAGA KEBERSIHAN', '#1b7a3d', 'Pengurus RT 05 / RW 03', '#222222'),
+  bnKopi: cloth('#3a2418', 'KOPI SUSU 10 RIBU', '#f6dfb4', 'Gratis ongkir satu gang', '#ffffff'),
+  bnNikah: cloth('#7b1f52', 'TENDA & PELAMINAN', '#ffe9b8', 'Sewa untuk segala acara', '#ffffff'),
+  bnServis: cloth('#0f3f36', 'SERVIS AC', '#ffffff', 'Cuci • Isi Freon • Bongkar Pasang', '#c8f26a'),
+});
+export type BannerKey = (typeof BANNERS)[number];
+
+export type DecalKey = keyof typeof DECALS | BannerKey;
 
 export const DECAL_COLS = 4;
-export const DECAL_ROWS = 8;
+export const DECAL_ROWS = 12;
 
 /** UVs of one lettering cell, for corners bl, br, tr, tl. */
 export function decalUV(key: DecalKey): number[] {

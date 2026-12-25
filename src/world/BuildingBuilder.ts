@@ -8,15 +8,17 @@ import type { CollisionWorld } from '../sim/CollisionWorld';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { StreetIndex } from './RoadBuilder';
-import { BRANDS, brandFor, decal, FRONT, REAR } from './Brands';
+import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, REAR } from './Brands';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
-import { gardenBush } from './Props';
+import { gardenBush, type PropField, type PropKey } from './Props';
 
+/** Stand a prop by a building; `radius` makes it solid. */
+export type Place = (key: PropKey, x: number, z: number, radius: number, o: Parameters<PropField['add']>[3]) => void;
 export type Batches = (key: MaterialKey, detail?: boolean) => MeshBatch;
 
 // Mostly the whites, creams and greys of Jakarta streets, with the odd pastel.
-const HOUSE = [0xf4f2ec, 0xefe9da, 0xe9dfc6, 0xf6f5f1, 0xdcd8ce, 0xe4d2ae, 0xcfcac0, 0xefeade, 0xd9c7a6, 0xb8c9bd, 0xc9b39c, 0xe6cf9a].map(rgb);
-const SHOP = [0xf2efe7, 0xe6dfce, 0xf5f4f0, 0xc9ccce, 0xdccba6, 0xb9bdbd, 0xe9e2d2, 0xcfc4b0].map(rgb);
+const HOUSE = [0xf4f2ec, 0xefe9da, 0xe9dfc6, 0xf6f5f1, 0xdcd8ce, 0xe4d2ae, 0xcfcac0, 0xefeade, 0xd9c7a6, 0xb8c9bd, 0xc9b39c, 0xe6cf9a, 0xa9c4b4, 0xe0b48a, 0x9fb8c6, 0xd98f6a, 0xc7d08f].map(rgb);
+const SHOP = [0xf2efe7, 0xe6dfce, 0xf5f4f0, 0xc9ccce, 0xdccba6, 0xb9bdbd, 0xe9e2d2, 0xcfc4b0, 0xd8b26a, 0x8fb0a4, 0xc98a6c, 0x9aa9b8, 0xe3d08a].map(rgb);
 const OFFICE = [0xd5d8da, 0xc2c7ca, 0xe2ded5, 0xaab2b8].map(rgb);
 const ROOF = [0x9a5238, 0x86452f, 0xa55d3b, 0x6e3e30, 0x5d5a58, 0x7f4c3a, 0x4b4a4b].map(rgb);
 const ACCENT = [0xb4452f, 0x2f6f8f, 0x3f7d4f, 0xd19a2a, 0x7a3b46, 0x44546a].map(rgb);
@@ -51,8 +53,8 @@ class WallPen {
     return [a.x + dx * u + nx * o, y, a.z + dz * u + nz * o];
   }
   /** Rectangle on the wall, seen from outside; UV (0,0) is bottom-left. */
-  panel(b: MeshBatch, u0: number, u1: number, y0: number, y1: number, o: number, c: RGB, uv = [0, 0, 1, 0, 1, 1, 0, 1], top?: RGB): void {
-    b.quad(this.at(u1, y0, o), this.at(u0, y0, o), this.at(u0, y1, o), this.at(u1, y1, o), c, uv, top);
+  panel(b: MeshBatch, u0: number, u1: number, y0: number, y1: number, o: number, c: RGB, uv = [0, 0, 1, 0, 1, 1, 0, 1], top?: RGB, mark?: number, markTop?: number): void {
+    b.quad(this.at(u1, y0, o), this.at(u0, y0, o), this.at(u0, y1, o), this.at(u1, y1, o), c, uv, top, mark, markTop);
   }
   box(b: MeshBatch, u0: number, u1: number, y0: number, y1: number, o0: number, o1: number, c: RGB): void {
     const p = this.at((u0 + u1) / 2, (y0 + y1) / 2, (o0 + o1) / 2);
@@ -60,7 +62,7 @@ class WallPen {
   }
 }
 
-export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1): void {
+export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1, place?: Place): void {
   const rnd = seededRandom(b.id * 31 + 5);
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   world.addPolygon(b.ring, b.height);
@@ -79,6 +81,11 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
   const pitched = boxy && !tall && box.hw < 9 && (b.use === 'house' ? rnd() < 0.86 : b.use === 'civic' || b.use === 'industrial' || rnd() < 0.12);
   const floor = b.height / b.levels;
 
+  // Windows of a tall building are seen from far off: never part of the detail that gets hidden.
+  if (b.height > 13) {
+    const near = out;
+    out = (key) => near(key);
+  }
   const plaster = out('plaster');
   const walls = b.ring.map((a, i) => makeWall(a, b.ring[(i + 1) % b.ring.length], b, index));
   if (frontEdge >= 0) walls.forEach((w, i) => (w.front = i === frontEdge));
@@ -96,13 +103,19 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     const flipped = [0, 0, uv[0], 0, uv[0], uv[5], 0, uv[5]];
     // Grime at the foot of the wall doubles as cheap ambient occlusion.
     const foot = Math.min(1.1, b.height * 0.3);
-    pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.62), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base);
-    pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03));
+    pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.72), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base, -(b.height - 0.01), -(b.height - foot));
+    pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03), -(b.height - foot), -0.01);
     if (!w.exposed || w.len < 1.6) continue;
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
-    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world);
+    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world, index, place);
     else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index, world);
     else sideWall(pen, b, floor, out, frame, rnd);
+    pipes(pen, b, out, rnd);
+    if (w.front && !shop && place && w.gap > 3.4 && rnd() < 0.6) bikes(pen, index, place, w.len * (0.2 + rnd() * 0.6), 1, rnd);
+    if (place && rnd() < 0.7) {
+      const p = pen.at(rnd() * w.len, 0, 0.14);
+      if (index.isOpen(p[0], p[2], 0.05)) place('weeds', p[0], p[2], 0, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.8 });
+    }
   }
 
   if (pitched) hipRoof(box, b.height, out('tiles'), out('trim'), pick(ROOF), b.use === 'house' ? 0.5 : 0.35);
@@ -134,17 +147,47 @@ function makeWall(a: P2, c: P2, b: Building, index: StreetIndex): Wall {
   return { a, dx, dz, nx, nz, len, exposed, gap, front: exposed && len > 2.6 && gap < 14 };
 }
 
+/** A row of parked motorbikes, noses to the wall, where there is room for them. */
+function bikes(pen: WallPen, index: StreetIndex, place: Place, u: number, n: number, rnd: () => number): void {
+  for (let i = 0; i < n; i++) {
+    const p = pen.at(u + i * 0.78, 0, 1.35 + rnd() * 0.15);
+    if (u + i * 0.78 > pen.w.len - 0.4 || !index.isOpen(p[0], p[2], 1.05)) continue;
+    const road = index.nearestRoad(p[0], p[2], 3.4);
+    if (road && road.edge < 3.1) continue; // leave the pavement to people
+    place(rnd() < 0.5 ? 'motor' : 'scooter', p[0], p[2], 0.42, { yaw: pen.yaw + Math.PI + (rnd() - 0.5) * 0.25, roll: -0.12, tint: 0.85 + rnd() * 0.3 });
+  }
+}
+
+/** Rainwater pipe down a corner, and a run of conduit under the eaves. */
+function pipes(pen: WallPen, b: Building, out: Batches, rnd: () => number): void {
+  const t = out('trim', true);
+  const L = pen.w.len;
+  if (rnd() < 0.6) {
+    const u = rnd() < 0.5 ? 0.18 : L - 0.18;
+    t.tube(pen.at(u, 0.1, 0.09), pen.at(u, b.height - 0.1, 0.09), 0.045, 0.045, 6, rnd() < 0.6 ? rgb(0xc9c7bf) : rgb(0x7d8184));
+    t.tube(pen.at(u, 0.12, 0.09), pen.at(u, 0.04, 0.24), 0.045, 0.045, 6, rgb(0x9a9a94));
+  }
+  if (rnd() < 0.35) {
+    const y = Math.min(b.height - 0.35, 3.05);
+    t.tube(pen.at(0.2, y, 0.03), pen.at(L - 0.2, y - 0.05, 0.03), 0.014, 0.014, 3, DARK);
+  }
+}
+
 function windowUnit(pen: WallPen, u: number, y: number, w: number, h: number, out: Batches, frame: RGB, rnd: () => number, ledge = true): void {
   const trim = out('trim', true);
   const glass = out('glass', true);
   pen.panel(trim, u - w / 2 - 0.07, u + w / 2 + 0.07, y - 0.07, y + h + 0.07, 0.035, frame);
   const g = GLASS[Math.floor(rnd() * GLASS.length)];
-  const curtain = rnd() < 0.35 ? mix(g, rgb(0xb8ad98), 0.35) : g;
+  // Which curtain, how far drawn, lit or not: read by the glass shader. 3.x has security bars.
+  const seed = (y < 3.4 && rnd() < 0.62 ? 3 : 2) + 0.02 + rnd() * 0.96;
   const panes = w > 1.3 ? 3 : w > 0.75 ? 2 : 1;
   for (let i = 0; i < panes; i++) {
     const p0 = u - w / 2 + (w / panes) * i + 0.03;
-    pen.panel(glass, p0, p0 + w / panes - 0.06, y + 0.03, y + h - 0.03, 0.05, curtain);
+    pen.panel(glass, p0, p0 + w / panes - 0.06, y + 0.03, y + h - 0.03, 0.05, g, undefined, undefined, seed);
   }
+  // Sill, with the reveal's shadow above the glass.
+  pen.box(trim, u - w / 2 - 0.1, u + w / 2 + 0.1, y - 0.13, y - 0.05, 0, 0.13, shade(frame, 0.9));
+  pen.panel(trim, u - w / 2, u + w / 2, y + h - 0.09, y + h, 0.052, shade(frame, 0.25));
   if (ledge) pen.box(trim, u - w / 2 - 0.2, u + w / 2 + 0.2, y + h + 0.1, y + h + 0.18, 0, 0.42, CONCRETE);
 }
 
@@ -154,6 +197,10 @@ function acUnit(pen: WallPen, u: number, y: number, out: Batches): void {
   const c = pen.at(u - 0.1, y + 0.27, 0.385);
   const n = pen.at(u - 0.1, y + 0.27, 0.4);
   t.tube(c, n, 0.2, 0.2, 10, rgb(0x55595c), true);
+  // Brackets, the insulated pipe into the wall and the drip hose with its stain.
+  for (const e of [-0.28, 0.28]) pen.box(t, u + e - 0.02, u + e + 0.02, y - 0.04, y, 0, 0.4, rgb(0x6a6e70));
+  t.tube(pen.at(u + 0.42, y + 0.15, 0.2), pen.at(u + 0.55, y + 0.62, 0.02), 0.022, 0.022, 4, rgb(0xd8d6cc));
+  pen.panel(t, u + 0.4, u + 0.52, Math.max(0.05, y - 1.5), y + 0.1, 0.012, rgb(0x6f6b60));
 }
 
 function sideWall(pen: WallPen, b: Building, floor: number, out: Batches, frame: RGB, rnd: () => number): void {
@@ -177,7 +224,7 @@ function officeWall(pen: WallPen, b: Building, floor: number, out: Batches, acce
   for (let l = 0; l < b.levels; l++) {
     const y = l * floor;
     const ground = l === 0 && pen.w.front;
-    for (let u = 0; u < L - 0.5; u += bay) pen.panel(glass, u + 0.22, u + bay - 0.22, y + (ground ? 0.25 : 0.95), y + floor - 0.45, 0.03, shade(g, 0.85 + rnd() * 0.5));
+    for (let u = 0; u < L - 0.5; u += bay) pen.panel(glass, u + 0.22, u + bay - 0.22, y + (ground ? 0.25 : 0.95), y + floor - 0.45, 0.03, shade(g, 0.85 + rnd() * 0.5), undefined, undefined, 4.02 + rnd() * 0.46);
     pen.box(trim, 0, L, y + floor - 0.2, y + floor + 0.02, 0, 0.22, rgb(0xd9d6ce));
   }
   for (let u = 0; u <= L + 0.01; u += bay) pen.box(trim, Math.max(0, u - 0.14), Math.min(L, u + 0.14), 0, b.height, 0, 0.16, shade(rgb(0xd9d6ce), 0.94));
@@ -196,7 +243,7 @@ function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number,
   pen.panel(out('signs'), u0, u1, y0, y1, o, [1, 1, 1], [c + e, r + e, c + 1 / SIGN_COLS - e, r + e, c + 1 / SIGN_COLS - e, r + 1 / SIGN_ROWS - e, c + e, r + 1 / SIGN_ROWS - e]);
 }
 
-function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld): void {
+function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld, index: StreetIndex, place?: Place): void {
   const L = pen.w.len;
   const units = Math.max(1, Math.round(L / 4.6));
   const uw = L / units;
@@ -224,6 +271,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       // A solid footprint on the street side, so nobody walks through it.
       const block = (c0: number, c1: number, o0: number, o1: number, hgt: number) =>
         world.addPolygon([pen.at(c0, 0, o0), pen.at(c1, 0, o0), pen.at(c1, 0, o1), pen.at(c0, 0, o1)].map(([x, , z]) => ({ x, z })), hgt);
+      spill(pen, (u0 + u1) / 2, uw, out);
       const wr = out('warung', true);
       if (rnd() < 0.7) {
         // Counter: glass snack case over a painted front with a poster and prices.
@@ -254,6 +302,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       }
     } else {
       // Glass shopfront with a door.
+      if (brand !== undefined) spill(pen, (u0 + u1) / 2, uw, out);
       const n = 3;
       pen.panel(fine, u0 + 0.22, u1 - 0.22, 0.05, top, 0.02, rgb(0x34373a));
       for (let k = 0; k < n; k++) {
@@ -270,7 +319,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
           pen.panel(out('shelves', true), p0 + 0.04, p1, 0.55, top - 0.5, 0.045, [0.95, 0.94, 0.9], [k * 0.31, 0, k * 0.31 + 0.3, 0, k * 0.31 + 0.3, 0.68, k * 0.31, 0.68]);
           pen.panel(fine, p0 + 0.04, p1, top - 0.5, top - 0.06, 0.045, rgb(0xf4f1e6));
           pen.panel(fine, p0 + 0.04, p1, 0.12, 0.55, 0.045, shade(base, 0.8));
-        } else pen.panel(out('glass', true), p0 + 0.04, p1, 0.14, top - 0.06, 0.045, rgb(0x3b4c52));
+        } else pen.panel(out('glass', true), p0 + 0.04, p1, 0.14, top - 0.06, 0.045, rgb(0x3b4c52), undefined, undefined, 2.5 + rnd() * 0.48);
       }
     }
     // Pilaster, sign band, canopy.
@@ -288,8 +337,20 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       }
     }
   }
+  if (place && pen.w.gap > 3.6) for (let u = 0.7 + rnd() * 2; u < L - 1; u += 5 + rnd() * 5) bikes(pen, index, place, u, 1 + Math.floor(rnd() * 4), rnd);
+  if (b.levels > 1 && L > 4 && rnd() < 0.3) {
+    // Banner tied across the upper floor.
+    const c = L * (0.3 + rnd() * 0.4), y = floor + 0.32;
+    pen.panel(out('decals', true), c - 1.5, c + 1.5, y, y + 0.72, 0.24, [1, 1, 1], decalUV(BANNERS[b.id % BANNERS.length]));
+    pen.box(out('trim', true), c - 1.5, c + 1.5, y, y + 0.72, 0.2, 0.232, rgb(0xd9d4c6));
+  }
   pen.box(trim, L - 0.22, L + 0.02, 0, b.height, 0, 0.14, shade(base, 0.93));
   for (let l = 1; l < b.levels; l++) pen.box(trim, 0, L, l * floor - 0.12, l * floor + 0.06, 0, 0.2, shade(base, 0.86));
+}
+
+/** Light from an open shop on the ground in front of it, after dark. */
+function spill(pen: WallPen, u: number, w: number, out: Batches): void {
+  out('pool').quad(pen.at(u + w * 0.8, 0.17, 3.6), pen.at(u - w * 0.8, 0.17, 3.6), pen.at(u - w * 0.8, 0.17, -2.2), pen.at(u + w * 0.8, 0.17, -2.2), [0.3, 0.27, 0.2]);
 }
 
 /** Upright stretch of the stocked-shelf texture. */
@@ -342,7 +403,9 @@ function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base
   const wood = [0x6b4226, 0x4e3524, 0x8a5a33, 0x3f4a50].map(rgb)[Math.floor(rnd() * 4)];
   pen.panel(t, door - 0.52, door + 0.52, 0.05, 2.18, 0.03, frame);
   pen.panel(out('door', true), door - 0.44, door + 0.44, 0.05, 2.1, 0.045, wood);
-  pen.panel(out('glass', true), door - 0.44, door + 0.44, 2.22, 2.5, 0.045, GLASS[0]);
+  pen.panel(out('glass', true), door - 0.44, door + 0.44, 2.22, 2.5, 0.045, GLASS[0], undefined, undefined, 2.75);
+  pen.box(t, door + 0.62, door + 0.84, 1.55, 1.85, 0, 0.1, rgb(0xb9bcbc)); // PLN meter
+  t.tube(pen.at(door + 0.73, 1.85, 0.03), pen.at(door + 0.73, Math.min(b.height - 0.2, 2.9), 0.03), 0.012, 0.012, 3, DARK);
   for (const side of [-1, 1]) {
     const room = side < 0 ? door - 0.8 : L - door - 0.8;
     if (room > 1.5) windowUnit(pen, door + side * (0.8 + room / 2), 0.9, Math.min(1.9, room * 0.6), 1.3, out, frame, rnd);
@@ -422,7 +485,35 @@ function flatRoof(b: Building, walls: Wall[], base: RGB, accent: RGB, out: Batch
     fine.ball(x, b.height + 2.7, z, 0.55, 0.24, 0.55, shade(col, 0.92), 14, 4, 0, Math.PI / 2);
     for (const [r, s] of [[FRONT, 1], [REAR, -1]] as const) decal(out('decals', true), 'pinguin', [x, b.height + 2.1, z + s * 0.57], r, 0.8);
   }
-  if (b.levels > 2 && signedArea(b.ring) > 90) fine.box(c.x - 2.2, b.height + 1.1, c.z + 1.2, 2.4, 2.2, 2.2, shade(base, 0.9));
+  // What collects on a flat roof: a lean-to of corrugated sheet, washing, aerials, a dish.
+  const area = signedArea(b.ring);
+  const spot = (r: number): P2 | null => {
+    const p = { x: c.x + (rnd() - 0.5) * Math.sqrt(area) * 0.6, z: c.z + (rnd() - 0.5) * Math.sqrt(area) * 0.6 };
+    return [[r, r], [-r, r], [r, -r], [-r, -r]].every(([x, z]) => pointInPolygon({ x: p.x + x, z: p.z + z }, b.ring)) ? p : null;
+  };
+  const y = b.height;
+  const shed = area > 45 && rnd() < 0.45 ? spot(1.9) : null;
+  if (shed) {
+    const w = 1.8, m = out('metal', true), col = [0xa8adb0, 0x8f5a44, 0x4f7ea3, 0x9aa08f].map(rgb)[Math.floor(rnd() * 4)];
+    m.quad([shed.x - w, y + 2.0, shed.z + w], [shed.x + w, y + 2.0, shed.z + w], [shed.x + w, y + 2.6, shed.z - w], [shed.x - w, y + 2.6, shed.z - w], col, [0, 0, 0, 3, 3, 3, 3, 0]);
+    m.quad([shed.x + w, y + 1.97, shed.z + w], [shed.x - w, y + 1.97, shed.z + w], [shed.x - w, y + 2.57, shed.z - w], [shed.x + w, y + 2.57, shed.z - w], shade(col, 0.45));
+    for (const [ox, oz, h1] of [[-1, 1, 2], [1, 1, 2], [-1, -1, 2.6], [1, -1, 2.6]]) fine.tube([shed.x + ox * (w - 0.1), y, shed.z + oz * (w - 0.1)], [shed.x + ox * (w - 0.1), y + h1, shed.z + oz * (w - 0.1)], 0.035, 0.035, 4, DARK);
+    for (let i = 0; i < 6; i++) fine.box(shed.x - 1.3 + i * 0.5, y + 1.35, shed.z + 1.2, 0.36, 0.6, 0.02, [0xd9dde0, 0x8f3f4a, 0x3e6f9a, 0xdcc65a, 0x4a5a48].map(rgb)[Math.floor(rnd() * 5)]);
+    fine.tube([shed.x - 1.7, y + 1.66, shed.z + 1.2], [shed.x + 1.7, y + 1.66, shed.z + 1.2], 0.008, 0.008, 3, DARK);
+  }
+  const mast = rnd() < 0.5 ? spot(0.3) : null;
+  if (mast) {
+    fine.tube([mast.x, y, mast.z], [mast.x, y + 3.4, mast.z], 0.022, 0.016, 4, rgb(0x8d9296));
+    fine.box(mast.x, y + 3.3, mast.z, 1.3, 0.025, 0.025, rgb(0x9ca1a4));
+    for (let i = 0; i < 6; i++) fine.box(mast.x - 0.6 + i * 0.24, y + 3.3, mast.z, 0.014, 0.014, 0.75 - i * 0.07, rgb(0x9ca1a4));
+  }
+  const dish = rnd() < 0.4 ? spot(0.6) : null;
+  if (dish) {
+    fine.tube([dish.x, y, dish.z], [dish.x, y + 0.9, dish.z], 0.03, 0.03, 5, rgb(0x6f757a));
+    fine.tube([dish.x, y + 0.95, dish.z], [dish.x + 0.16, y + 1.12, dish.z + 0.12], 0.08, 0.5, 12, rgb(0xc9cccb));
+    fine.tube([dish.x + 0.16, y + 1.12, dish.z + 0.12], [dish.x, y + 0.95, dish.z], 0.49, 0.07, 12, rgb(0xaeb2b1));
+  }
+  if (b.levels > 2 && area > 90) fine.box(c.x - 2.2, b.height + 1.1, c.z + 1.2, 2.4, 2.2, 2.2, shade(base, 0.9));
 }
 
 function hipRoof(box: OrientedBox, y: number, tiles: MeshBatch, trim: MeshBatch, col: RGB, pitch: number): void {

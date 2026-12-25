@@ -207,7 +207,9 @@ export class TrafficManager {
     if (!pool.length) return null;
     let r = this.rnd() * pool.reduce((s, x) => s + x.weight, 0);
     const route = pool.find((x) => (r -= x.weight) <= 0) ?? pool[0];
-    const key = forced ?? pickVehicleKey(() => true, this.rnd());
+    // Jakarta traffic: more motorbikes than anything else.
+    const bike = this.rnd() < CONFIG.traffic.bikeShare;
+    const key = forced ?? pickVehicleKey((d) => (d.type === 'motorcycle') === bike, this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
     // Never pop up in view: the asked-for spot, else a few others along the
     // route that the player cannot see (and not too far away).

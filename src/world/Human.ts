@@ -183,7 +183,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
   body(on('torso'), [
-    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.188, 0.12, 0.004], [1.385, 0.184, 0.108, 0], [1.422, 0.152, 0.092, -0.004], [1.45, 0.095, 0.072, -0.006], [1.472, 0.052, 0.055, 0],
+    [0.97, 0.162, 0.118, 0], [1.08, 0.158, 0.114, 0.004], [1.22, 0.178, 0.124, 0.008], [1.33, 0.188, 0.12, 0.004], [1.385, 0.186, 0.108, 0], [1.418, 0.166, 0.094, -0.004], [1.447, 0.108, 0.074, -0.006], [1.472, 0.052, 0.055, 0],
   ], top);
   if (l.vest) {
     const v = on('torso');
@@ -299,7 +299,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       [1.14, 0.019, 0.038 * k, 0.039 * k], [1.17, 0.017, 0.039 * k, 0.041 * k], [1.21, 0.014, 0.042 * k, 0.044 * k], [1.244, 0.012, 0.044 * k, 0.046 * k],
     ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, sleeve] as Ring));
     limb(arm, [
-      [1.238, 0.012, 0.045, 0.047], [1.24, 0.012, 0.055, 0.057], [1.29, 0.008, 0.055, 0.058], [1.34, 0.002, 0.057, 0.06], [1.385, -0.004, 0.057, 0.06], [1.418, -0.014, 0.047, 0.053], [1.44, -0.028, 0.028, 0.036], [1.448, -0.034, 0.004, 0.006],
+      [1.238, 0.012, 0.045, 0.047], [1.24, 0.012, 0.055, 0.059], [1.29, 0.007, 0.052, 0.057], [1.34, -0.002, 0.051, 0.057], [1.38, -0.012, 0.049, 0.056], [1.41, -0.028, 0.044, 0.052], [1.434, -0.05, 0.034, 0.043], [1.45, -0.075, 0.018, 0.026], [1.455, -0.085, 0.003, 0.005],
     ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, top] as Ring));
     // Hand: palm, four fingers curling in toward the thigh, and a thumb.
     arm.ball(x + s * 0.019, 0.868, 0.006, 0.019, 0.036, 0.033, skin, 9, 7);
@@ -339,24 +339,22 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   };
   const skinRef = rgb(l.skin), hairRef = rgb(l.hair), shoeRef = rgb(l.shoes);
   for (const [name, b] of parts) {
-    const g = b.build();
+    const g = b.raw();
     const base = pos.length / 3;
-    pos.push(...(g.attributes.position.array as Float32Array));
-    nor.push(...(g.attributes.normal.array as Float32Array));
-    col.push(...(g.attributes.color.array as Float32Array));
-    const at = g.attributes.position;
-    const ca = g.attributes.color;
-    for (let i = 0; i < at.count; i++) {
-      const c: RGB = [ca.getX(i), ca.getY(i), ca.getZ(i)];
+    for (const v of g.pos) pos.push(v);
+    for (const v of g.nor) nor.push(v);
+    for (const v of g.col) col.push(v);
+    for (let i = 0; i * 3 < g.pos.length; i++) {
+      const c: RGB = [g.col[i * 3], g.col[i * 3 + 1], g.col[i * 3 + 2]];
       const head = name === 'head';
       kind.push(like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
-      const w = weigh(name, at.getX(i), at.getY(i), at.getZ(i));
+      const w = weigh(name, g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]);
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);
         sw.push(w[k]?.[1] ?? 0);
       }
     }
-    for (const i of Array.from(g.index!.array)) idx.push(base + i);
+    for (const i of g.idx) idx.push(base + i);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

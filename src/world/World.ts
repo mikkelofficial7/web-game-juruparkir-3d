@@ -16,12 +16,16 @@ import { buildBuilding } from './BuildingBuilder';
 import { buildLot } from './LotBuilder';
 import type { MaterialKey, Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
-import { addSeats, PropField, STAND_TOP } from './Props';
+import { PropRenderer } from './PropRenderer';
+import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
 import { buildRoads, StreetIndex, type RoadMeshes } from './RoadBuilder';
+import { NIGHT, WIND } from './SurfaceSkin';
 
 export const WORLD = {
   chunk: 46,
-  detailDistance: 105,
+  detailDistance: 90,
+  /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
+  cell: 110,
   /** Blocks within this range are ready before the player sees the world. */
   initialRadius: 75,
   frameBudgetMs: 5,
@@ -60,6 +64,7 @@ export interface Region {
   /** Setup steps still to run, one per frame. */
   jobs: Array<() => void>;
   walkways: P2[][];
+  props: PropField;
   stalls: Stall[];
   closedStalls: Stall[];
   /** Food carts set out by a street (open or showing TUTUP), and the dine-in tables beside some open ones. */
@@ -73,8 +78,8 @@ export interface Region {
   area: number;
 }
 
-/** Flat ground layers never cast shadows. */
-const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint']);
+/** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
+const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'shelves', 'door', 'shutter', 'warung']);
 
 export class World {
   readonly group = new THREE.Group();
@@ -86,6 +91,9 @@ export class World {
   private lodTimer = 0;
   private layers = 0;
   private floor: THREE.Mesh;
+  private drawn: PropRenderer;
+  /** After dark a few real lights follow the nearest street lamps, so people and cars are lit too. */
+  private lamps = Array.from({ length: 4 }, () => new THREE.PointLight(0xffc27a, 0, 17, 1.6));
 
   constructor(
     private data: WorldData,
@@ -95,7 +103,9 @@ export class World {
     const wf = data.frame;
     const limit = startLimit();
     this.floor = this.makeFloor();
-    this.group.add(this.floor);
+    this.drawn = new PropRenderer(mats);
+    this.group.add(this.floor, this.drawn.group, ...this.lamps);
+    for (const l of this.lamps) l.visible = false;
     const start = this.region('start', map, (p) => Math.hypot(wf.fromLot(p).x, wf.fromLot(p).z) < limit, (rnd) => {
       const a = rnd() * Math.PI * 2;
       const d = Math.sqrt(rnd()) * limit;
@@ -178,6 +188,7 @@ export class World {
       else if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     this.collision.drop(r.layer);
+    this.drawn.touch();
     this.readyQueue = this.readyQueue.filter((q) => q !== r);
     return r;
   }
@@ -218,10 +229,37 @@ export class World {
         this.readyQueue.push(r);
       }
     }
+    WIND.value += dt;
+    this.drawn.update(viewer, all.map((r) => r.props));
     this.lodTimer -= dt;
     if (this.lodTimer > 0) return;
     this.lodTimer = 0.4;
     for (const r of all) for (const c of r.chunks) if (c.detail) c.detail.visible = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) < WORLD.detailDistance;
+    this.lightLamps(viewer, all);
+  }
+
+  /** Move the few real lights to the lamps closest to the viewer, fading in and out at the change-over. */
+  private lightLamps(viewer: P2, all: Region[]): void {
+    const on = NIGHT.value > 0;
+    for (const l of this.lamps) l.visible = on;
+    if (!on) return;
+    const near: Array<{ x: number; z: number; y: number; d: number }> = [];
+    for (const r of all) {
+      for (const [key, y, reach] of [['lamp', 6.6, 1.78], ['pole', 6.1, 1.32]] as const) {
+        for (const p of r.props.placements(key)) {
+          const x = p.x + Math.sin(p.yaw) * reach, z = p.z + Math.cos(p.yaw) * reach;
+          const d = Math.hypot(x - viewer.x, z - viewer.z);
+          if (d < 45) near.push({ x, y, z, d });
+        }
+      }
+    }
+    near.sort((a, b) => a.d - b.d);
+    const edge = near[this.lamps.length]?.d ?? 45;
+    this.lamps.forEach((l, i) => {
+      const p = near[i];
+      if (p) l.position.set(p.x, p.y, p.z);
+      l.intensity = p ? 85 * NIGHT.value * Math.min(1, Math.max(0, (edge - p.d) / 6)) : 0;
+    });
   }
 
   private index(map: MapData, others: MapData[] = []): StreetIndex {
@@ -233,13 +271,13 @@ export class World {
    * Lay out a region. Collision for every footprint goes in at once (so
    * pavements can be checked against it); the rest is queued as jobs.
    */
-  private region(id: string, map: MapData, contains: (p: P2) => boolean, sample: (rnd: () => number) => P2 | null, area: number, index: StreetIndex, viewer: P2 = { x: 0, z: 0 }): Region & { batches: ReturnType<World['batches']>; props: PropField } {
+  private region(id: string, map: MapData, contains: (p: P2) => boolean, sample: (rnd: () => number) => P2 | null, area: number, index: StreetIndex, viewer: P2 = { x: 0, z: 0 }): Region & { batches: ReturnType<World['batches']> } {
     const layer = id === 'start' ? 0 : ++this.layers;
     const group = new THREE.Group();
     this.group.add(group);
     const batches = this.batches();
     const props = new PropField();
-    const r: Region & { batches: ReturnType<World['batches']>; props: PropField } = {
+    const r: Region & { batches: ReturnType<World['batches']> } = {
       id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], closedStalls: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
@@ -272,7 +310,7 @@ export class World {
         }
       }
       flush(group, false, true);
-      group.add(props.build(this.mats));
+      this.drawn.touch();
       if (id !== 'start') r.routes = streetRoutes(map, 4, seededRandom(layer * 7919 + 13));
     });
 
@@ -324,12 +362,19 @@ export class World {
     const flush = (to: THREE.Object3D, detail: boolean, all = false) => {
       for (const [k, b] of detail ? fine : main) this.addMesh(to, k, b);
       if (all) for (const [k, b] of fine) this.addMesh(to, k, b);
+      // On the graphics card now: let the working arrays go.
+      if (all || !detail) main.clear();
+      if (all || detail) fine.clear();
     };
     return { get, flush };
   }
 
-  private addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch): void {
+  private addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch, whole = false): void {
     if (b.empty) return;
+    if (!whole && b.vertexCount > 4000) {
+      for (const c of b.cells(WORLD.cell)) this.addMesh(to, key, c, true);
+      return;
+    }
     const m = new THREE.Mesh(b.build(), this.mats[key]);
     m.castShadow = !FLAT.has(key);
     m.receiveShadow = true;
@@ -345,8 +390,13 @@ export class World {
           addPolygon: (ring: P2[], h: number) => ring !== b.ring && this.within(r.layer, () => this.collision.addPolygon(ring, h)),
           addShop: (x: number, z: number, seed: number) => this.within(r.layer, () => this.collision.addShop(x, z, seed)),
         } as unknown as CollisionWorld;
-      buildBuilding(b, r.index, get, extras);
+      buildBuilding(b, r.index, get, extras, -1, (key, x, z, radius, o) => {
+        // Bikes, weeds and the like that belong to a house front.
+        r.props.add(key, x, z, o);
+        if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
+      });
     }
+    this.drawn.touch();
     const solid = new THREE.Group();
     r.group.add(solid);
     flush(solid, false);
@@ -423,6 +473,8 @@ export class World {
       let nextLamp = 14;
       let nextTree = 4;
       let nextMisc = 9;
+      let nextBoard = 30 + rnd() * 60;
+      let nextWeed = rnd() * 4;
       let last: { x: number; z: number; yaw: number; s: number } | null = null;
       for (const k of ks) {
         const o = wide ? 0.42 : 0.2;
@@ -433,9 +485,23 @@ export class World {
           continue;
         }
         const yaw = Math.atan2(-k.nx, -k.nz); // facing the street
+        if (k.s >= nextWeed) {
+          // Weeds at the back edge of the pavement or gutter.
+          const wo = wide ? 1.95 : 0.5;
+          if (index.isOpen(k.x + k.nx * wo, k.z + k.nz * wo, 0.05)) props.add('weeds', k.x + k.nx * wo, k.z + k.nz * wo, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.9, tint: 0.75 + rnd() * 0.4 });
+          nextWeed = k.s + 1.6 + rnd() * 5;
+        }
+        if ((r.cls === 'primary' || r.cls === 'secondary') && k.s >= nextBoard) {
+          const bx = k.x + k.nx * 3.2, bz = k.z + k.nz * 3.2;
+          if (index.isOpen(bx, bz, 1.2) && free(bx, bz, 4)) {
+            put('billboard', bx, bz, 0.4, { yaw: yaw + Math.PI / 2 });
+            nextBoard = k.s + 130 + rnd() * 90;
+          }
+        }
         if (poles && k.s >= nextPole && !index.buildingAt(x, z)) {
           put('pole', x, z, 0.18, { yaw });
           if (last && k.s - last.s < 45) this.cables(trim, last, { x, z, yaw });
+          this.houseDrop(trim, { x, z, yaw }, k, index);
           last = { x, z, yaw, s: k.s };
           nextPole = k.s + 26 + rnd() * 7;
         } else if (!poles && wide && k.s >= nextLamp && free(x, z, 3)) {
@@ -444,7 +510,9 @@ export class World {
         } else if (wide && k.s >= nextTree && free(x, z, 3.2)) {
           const tx = k.x + k.nx * 0.8;
           const tz = k.z + k.nz * 0.8;
-          if (index.isOpen(tx, tz, 0.45)) put(rnd() < 0.55 ? 'treeTall' : 'treeRound', tx, tz, 0.2, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.35, tint: 0.85 + rnd() * 0.3 });
+          const kind = rnd();
+          const roomy = r.cls !== 'tertiary' && index.isOpen(k.x + k.nx * 4.2, k.z + k.nz * 4.2, 1.5) && free(tx, tz, 6);
+          if (index.isOpen(tx, tz, 0.45)) put(roomy && kind < 0.5 ? 'treeWide' : kind < 0.7 ? 'treeTall' : 'treeRound', tx, tz, 0.2, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.35, tint: 0.85 + rnd() * 0.3 });
           nextTree = k.s + 9 + rnd() * 9;
         } else if (k.s >= nextMisc && free(x, z, 2)) {
           const c = rnd();
@@ -479,6 +547,15 @@ export class World {
               }
             }
             else if (c < 0.8 && wide) put('bench', mx, mz, 0.5, { yaw });
+            else if (c < 0.93) {
+              const bo = wide ? 2.3 : 1.1;
+              const bx = k.x + k.nx * bo, bz = k.z + k.nz * bo;
+              if (index.isOpen(bx, bz, 0.4) && index.isOpen(bx - k.nz * 1.45, bz + k.nx * 1.45, 0.2) && index.isOpen(bx + k.nz * 1.45, bz - k.nx * 1.45, 0.2) && free(bx, bz, 2)) {
+                props.add((['spanduk', 'spanduk2', 'spanduk3', 'spanduk4'] as PropKey[])[Math.floor(rnd() * 4)], bx, bz, { yaw });
+                take(bx, bz);
+                for (const e of [-1.45, 1.45]) this.collision.addPost(bx - k.nz * e, bz + k.nx * e, 0.05);
+              }
+            }
           }
           nextMisc = k.s + 7 + rnd() * 12;
         }
@@ -549,10 +626,31 @@ export class World {
     for (const s of [1, -1]) decal(decals, 'pertamana', P(0, s * (D / 2 + 0.02), 5.12), [ux * s, 0, uz * s], 4.4, 0.6);
   }
 
+  /** Two slack wires from a pole to the house behind it. */
+  private houseDrop(b: MeshBatch, pole: { x: number; z: number; yaw: number }, k: { nx: number; nz: number }, index: StreetIndex): void {
+    for (const lean of [-0.45, 0.4]) {
+      const ux = k.nx * Math.cos(lean) - k.nz * Math.sin(lean), uz = k.nz * Math.cos(lean) + k.nx * Math.sin(lean);
+      for (let d = 1.5; d < 13; d += 0.5) {
+        const x = pole.x + ux * d, z = pole.z + uz * d;
+        const home = index.buildingAt(x, z);
+        if (!home) continue;
+        const y1 = Math.min(home.height - 0.3, 5.6);
+        let prev: [number, number, number] = [pole.x, 7.05, pole.z];
+        for (let i = 1; i <= 5; i++) {
+          const t = i / 5;
+          const cur: [number, number, number] = [pole.x + ux * d * t, 7.05 + (y1 - 7.05) * t - 1.5 * t * (1 - t), pole.z + uz * d * t];
+          b.tube(prev, cur, 0.011, 0.011, 3, rgb(0x1b1c1e));
+          prev = cur;
+        }
+        break;
+      }
+    }
+  }
+
   private cables(b: MeshBatch, a: { x: number; z: number; yaw: number }, c: { x: number; z: number; yaw: number }): void {
     const black = rgb(0x17181a);
     const end = (p: { x: number; z: number; yaw: number }, o: number, y: number) => ({ x: p.x + Math.cos(p.yaw) * o, y, z: p.z - Math.sin(p.yaw) * o });
-    for (const [o, y, sag] of [[-0.75, 8.1, 0.5], [-0.3, 8.1, 0.55], [0.3, 8.1, 0.48], [0.75, 8.1, 0.6], [-0.4, 7.25, 0.85], [0.1, 7.1, 1.0], [0.35, 6.7, 0.7]]) {
+    for (const [o, y, sag] of [[-0.75, 8.1, 0.5], [-0.3, 8.1, 0.55], [0.3, 8.1, 0.48], [0.75, 8.1, 0.6], [-0.4, 7.25, 0.85], [0.1, 7.1, 1.0], [0.35, 6.7, 0.7], [0.15, 6.35, 1.15], [-0.2, 5.9, 1.3], [0.25, 5.65, 0.95]]) {
       const p = end(a, o, y);
       const q = end(c, o, y);
       const n = 7;

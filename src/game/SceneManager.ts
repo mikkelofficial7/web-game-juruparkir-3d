@@ -77,7 +77,7 @@ export class SceneManager {
     cam.far = 190;
     cam.updateProjectionMatrix();
     this.fog.far = o.far;
-    this.fog.near = o.far * 0.16;
+    this.fog.near = o.far * 0.24;
     this.camera.far = o.far + 60;
     this.composer?.dispose();
     this.composer = null;
@@ -126,10 +126,10 @@ export class SceneManager {
     u.sun.value.copy(this.sunDir);
     const warm = clamp(1.05 - this.sunDir.y * 1.45, 0, 1);
     u.zenith.value.setRGB(lerp(0.12, 0.17, warm), lerp(0.3, 0.32, warm), lerp(0.68, 0.6, warm));
-    u.horizon.value.setRGB(lerp(0.56, 0.86, warm), lerp(0.7, 0.72, warm), lerp(0.82, 0.62, warm));
+    u.horizon.value.setRGB(lerp(0.50, 0.80, warm), lerp(0.60, 0.66, warm), lerp(0.70, 0.56, warm));
     this.sun.color.setRGB(1, lerp(0.94, 0.79, warm), lerp(0.84, 0.55, warm));
-    this.sun.intensity = lerp(3.5, 3.0, warm);
-    this.hemi.intensity = 0.75;
+    this.sun.intensity = lerp(4.3, 3.7, warm);
+    this.hemi.intensity = 0.55;
     this.hemi.color.setHex(0xfff6e8);
     this.hemi.groundColor.setHex(0xb09a78);
     this.renderer.toneMappingExposure = 1.0;
@@ -161,7 +161,7 @@ export class SceneManager {
       this.hemi.groundColor.setHex(0x3a3530);
       this.renderer.toneMappingExposure = 0.95;
     }
-    this.fog.color.copy(u.horizon.value as THREE.Color).multiplyScalar(0.96);
+    this.fog.color.copy(u.horizon.value as THREE.Color).multiplyScalar(this.dark === 'night' ? 0.4 : 0.96);
 
     // Refresh image-based light from the sky.
     const s = new THREE.Scene();

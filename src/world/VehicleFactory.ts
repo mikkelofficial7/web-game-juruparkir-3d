@@ -6,6 +6,7 @@ import type { VehicleDef } from '../game/GameConfig';
 import { decal, flank, FRONT, REAR, type DecalKey } from './Brands';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
 import type { Materials } from './Materials';
+import { tintGlow } from './SurfaceSkin';
 import { skin } from './VehicleSkin';
 
 type V3 = [number, number, number];
@@ -29,7 +30,7 @@ const BLACK = rgb(0x17181a);
 const DARK = rgb(0x2a2c2f);
 const GREY = rgb(0x6d7277);
 const CHROME = rgb(0xc9ced1);
-const GLASS = rgb(0x18222a);
+const GLASS = rgb(0x27333a);
 
 interface CarShape {
   sill: number; // lower edge
@@ -77,7 +78,7 @@ function car(d: VehicleDef, k: CarShape): VehicleParts {
     const y0 = k.sill + lift;
     const y1 = top(z) - lift * 0.55;
     const waist = y0 + (y1 - y0) * 0.55;
-    const pts: Array<[number, number]> = [[w * 0.86, y0], [w * 0.97, y0 + 0.05], [w, waist - 0.1], [w * 0.995, waist + 0.03], [w * 0.965, y1 - 0.055], [w * 0.9, y1 - 0.012], [w * 0.55, y1 + (z > wsBase ? 0.02 : 0)]];
+    const pts: Array<[number, number]> = [[w * 0.86, y0], [w * 0.97, y0 + 0.05], [w, waist - 0.12], [w * 0.982, waist - 0.02], [w * 0.999, waist + 0.045], [w * 0.985, waist + 0.075], [w * 0.962, y1 - 0.05], [w * 0.9, y1 - 0.012], [w * 0.55, y1 + (z > wsBase ? 0.02 : 0)]];
     return [...pts.map(([x, y]) => [x, y, z] as V3), ...pts.slice().reverse().map(([x, y]) => [-x, y, z] as V3)];
   };
   const rings = zs.map(([z, w, l]) => ring(z, w, l));
@@ -105,7 +106,16 @@ function car(d: VehicleDef, k: CarShape): VehicleParts {
   const T = (x: number, z: number): V3 => [x, roofY, z];
   const fb = wsBase + 0.03, rb = cabinRear;
   glass.quad(B(-wb * 0.97, fb), B(wb * 0.97, fb), T(wt, tf), T(-wt, tf), GLASS);
-  glass.quad(B(wb * 0.97, rb), B(-wb * 0.97, rb), T(-wt, tr), T(wt, tr), GLASS);
+  // Tailgate: painted frame with the rear window set into it, wiper and washer.
+  const rq = [B(wb * 0.97, rb), B(-wb * 0.97, rb), T(-wt, tr), T(wt, tr)];
+  paint.quad(rq[0], rq[1], rq[2], rq[3], W);
+  const inset = (u: number, v: number, out: number): V3 => {
+    const p = [0, 1, 2].map((q) => lerp1(lerp1(rq[1][q], rq[0][q], u), lerp1(rq[2][q], rq[3][q], u), v));
+    return [p[0], p[1], p[2] - out];
+  };
+  trim.quad(inset(0.93, 0.1, 0.006), inset(0.07, 0.1, 0.006), inset(0.07, 0.93, 0.006), inset(0.93, 0.93, 0.006), BLACK);
+  glass.quad(inset(0.91, 0.13, 0.01), inset(0.09, 0.13, 0.01), inset(0.09, 0.9, 0.01), inset(0.91, 0.9, 0.01), GLASS);
+  trim.tube(inset(0.5, 0.1, 0.02), inset(0.28, 0.42, 0.022), 0.008, 0.006, 4, BLACK);
   glass.quad(B(wb, fb), B(wb, rb), T(wt, tr), T(wt, tf), GLASS);
   glass.quad(B(-wb, rb), B(-wb, fb), T(-wt, tf), T(-wt, tr), GLASS);
   // Roof: gently crowned loft with soft edges.
@@ -132,6 +142,7 @@ function car(d: VehicleDef, k: CarShape): VehicleParts {
       const q = lerp1(rb, fb, d.style === 'hatch' ? 0.14 : 0.24);
       pil(s, q, lerp1(tr, tf, d.style === 'hatch' ? 0.14 : 0.24), d.style === 'hatch' ? 0.42 : 0.1, d.style === 'hatch' ? W : BLACK, d.style === 'hatch' ? paint : trim);
     }
+    trim.box(s * (wb + 0.012), beltY + 0.012, (fb + rb) / 2, 0.02, 0.022, fb - rb - 0.1, d.style === 'mpv' || d.style === 'suv' ? CHROME : BLACK);
     // Door shut lines, handles, mirrors, sill trim.
     const doors = k.roofEnd ? [wsBase - 0.12, cabinRear + 0.12] : [wsBase - 0.1, lerp1(rb, fb, 0.56), Math.max(rearAxle + k.wheelR + 0.12, lerp1(rb, fb, 0.24))];
     for (const z of doors) trim.box(s * (hw + 0.001), (k.sill + k.belt) / 2 + 0.06, z, 0.012, k.belt - k.sill - 0.16, 0.012, BLACK);
@@ -364,9 +375,9 @@ function truck(d: VehicleDef): VehicleParts {
   };
 }
 
-function bikeWheel(r: number): THREE.BufferGeometry {
+function bikeWheel(r: number): MeshBatch {
   const b = new MeshBatch();
-  const seg = 24, w = 0.045;
+  const seg = MeshBatch.lod < 1 ? 9 : 20, w = 0.045;
   const prof: Array<[number, number]> = [[r * 0.8, -w * 0.7], [r * 0.93, -w], [r, 0], [r * 0.93, w], [r * 0.8, w * 0.7], [r * 0.76, 0], [r * 0.8, -w * 0.7]];
   b.loft(prof.map(([rr, x]) => Array.from({ length: seg }, (_, i) => [x, Math.cos((i / seg) * Math.PI * 2) * rr, Math.sin((i / seg) * Math.PI * 2) * rr] as V3)), rgb(0x1b1c1e));
   for (let i = 0; i < 6; i++) {
@@ -375,17 +386,33 @@ function bikeWheel(r: number): THREE.BufferGeometry {
   }
   b.tube([-0.05, 0, 0], [0.05, 0, 0], 0.045, 0.045, 10, GREY, true);
   b.tube([0.028, 0, 0], [0.034, 0, 0], r * 0.4, r * 0.4, 16, CHROME, true);
-  return b.build();
+  return b;
+}
+
+/** A parked motorbike as one prop: painted body and everything else. */
+export function parkedBike(def: VehicleDef, color: number, body: MeshBatch, rest: MeshBatch, decals: MeshBatch): void {
+  const p = bikeBatches(def);
+  body.append(p.paint, [0, 0, 0], rgb(color));
+  rest.append(p.trim);
+  rest.append(p.tail, [0, 0, 0], rgb(0x9a1a16));
+  rest.append(p.lamp);
+  decals.append(p.decals);
+  for (const w of p.wheels) rest.append(p.wheel, w);
 }
 
 function motorbike(d: VehicleDef): VehicleParts {
+  const p = bikeBatches(d);
+  return { ...p, paint: p.paint.build(), trim: p.trim.build(), glass: null, decals: p.decals.build(), tail: p.tail.build(), lamp: p.lamp.build(), wheel: p.wheel.build() };
+}
+
+function bikeBatches(d: VehicleDef) {
   const paint = new MeshBatch(), trim = new MeshBatch(), tail = new MeshBatch(), lamp = new MeshBatch();
   const scooter = d.style === 'scooter';
   const r = scooter ? 0.255 : 0.285;
   const rear = -d.length / 2 + d.rearOverhang, front = rear + d.wheelbase;
   // Loft along z: [z, half width, y bottom, y top]
   const hull = (b: MeshBatch, st: Array<[number, number, number, number]>, col: RGB) => {
-    const n = 12;
+    const n = MeshBatch.lod < 1 ? 6 : 12;
     const rs = st.map(([z, w, y0, y1]) => Array.from({ length: n }, (_, i) => {
       const t = (i / n) * Math.PI * 2 - Math.PI / 2;
       const c = Math.cos(t), s = Math.sin(t);
@@ -449,11 +476,10 @@ function motorbike(d: VehicleDef): VehicleParts {
     beacon = { red: red.build(), blue: blue.build() };
   }
   return {
-    beacon,
-    paint: paint.build(), trim: trim.build(), glass: null, decals: decals.build(), tail: tail.build(), lamp: lamp.build(), wheel: bikeWheel(r),
-    wheels: [[0, r, front], [0, r, rear]],
+    beacon, paint, trim, decals, tail, lamp, wheel: bikeWheel(r),
+    wheels: [[0, r, front], [0, r, rear]] as V3[],
     plates: [{ y: 0.5, z: rear - 0.29, w: 0.26, front: false }],
-    seat: [0, 0, rear + 0.32],
+    seat: [0, 0, rear + 0.32] as V3,
   };
 }
 
@@ -467,8 +493,16 @@ export class VehicleFactory {
   readonly beaconBlue = new THREE.MeshStandardMaterial({ color: 0x2a6bff, emissive: 0x1050ff, emissiveIntensity: 3 });
   readonly tailOn = new THREE.MeshStandardMaterial({ color: 0xff3b2a, roughness: 0.3, emissive: 0xff2414, emissiveIntensity: 1.8 });
   readonly trim = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.8 }), 'trim', 0.6);
-  readonly glass = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.35, envMapIntensity: 1.3 }), 'glass', 0.5);
+  readonly glass = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.55, envMapIntensity: 1.6 }), 'glass', 0.5);
   readonly lamp = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.2, envMapIntensity: 1.2 });
+  /** Headlights and tail lights switched on after dark, and the beam on the road ahead. */
+  readonly lampOn = tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, emissive: 0xffffff, emissiveIntensity: 2.6 }));
+  readonly tailNight = new THREE.MeshStandardMaterial({ color: 0xa01a15, roughness: 0.3, emissive: 0xff1a10, emissiveIntensity: 0.32 });
+  readonly beam = (() => {
+    const b = new MeshBatch();
+    b.quad([-0.5, 0, 1], [0.5, 0, 1], [0.5, 0, 0], [-0.5, 0, 0], [0.62, 0.58, 0.48]);
+    return b.build();
+  })();
 
   constructor(readonly mats: Materials) {
     for (let i = 0; i < 16; i++) {
@@ -489,7 +523,7 @@ export class VehicleFactory {
   paint(color: number, grime = 1): THREE.MeshStandardMaterial {
     const key = color * 4 + grime;
     let m = this.paints.get(key);
-    if (!m) this.paints.set(key, (m = skin(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.28, metalness: 0.25, envMapIntensity: 1.05 }), 'paint', [0.45, 0.8, 1.15][grime])));
+    if (!m) this.paints.set(key, (m = skin(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.17, metalness: 0.3, envMapIntensity: 1.15 }), 'paint', [0.45, 0.8, 1.15][grime])));
     return m;
   }
 

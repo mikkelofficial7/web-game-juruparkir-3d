@@ -296,7 +296,7 @@ else 1; a raid gives 1.
 ## 9. Street life
 
 ### Traffic
-- About 9 cars at once on real OSM streets, driving on the **left**, keeping
+- About 13 vehicles at once (55% motorbikes) on real OSM streets, driving on the **left**, keeping
   gaps, slowing in curves, overtaking anything standing at the kerb.
 - Cars and people **only appear and disappear out of the player's view**
   (`DynamicWorld.canVanish`: outside the camera view with a margin, or beyond
@@ -307,7 +307,7 @@ else 1; a raid gives 1.
   Foot patrols (2 police or 2–3 soldiers) every 60–320 s for 70–180 s.
 
 ### People
-- About 16 pedestrians, 15% joggers, natural walk and run cycles, keeping left
+- About 19 pedestrians, 15% joggers, natural walk and run cycles, keeping left
   and giving way.
 - They **steer round poles and trees** seen ahead (2.2 m, joggers 3.2 m),
   passing on the nearer side.
@@ -355,6 +355,23 @@ Pagi and siang keep the normal light sky. Sore turns to dusk (low sun in the
 west, deep blue sky with an orange horizon, dimmer warm light); malam turns
 to night (near-black sky, cool moonlight, faint clouds), still bright enough
 to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
+
+### City detail
+- Wear comes from `src/world/SurfaceSkin.ts`, by world position: patched,
+  cracked and oil-stained asphalt with manholes and damp spots, chipped road
+  paint, rain-streaked and mouldy walls, earth and old cement instead of lawn
+  on open land, mossy roof tiles, rusty sheet metal, guiding blocks on the
+  pavements.
+- Windows hold curtains, rooms, office blinds or security bars (tralis), also
+  worked out in the shader.
+- Street props: angsana trees, weeds, parked motorbikes in front of shops
+  (solid; never on the pavement), banners, billboards on primary and secondary
+  roads, tangled wires with house drops, open drains with slabs, roof sheds,
+  aerials and dishes.
+- After dark (`lightCity`: malam full, sore about half) windows, signs, shops,
+  street lamps, headlights and tail lights come on. Pools of light on the
+  street are flat glowing quads; only 4 real lights exist and follow the
+  nearest lamps.
 
 ### Pavements
 Raised pavements (15 cm) and the shop terrace are recorded as walking surfaces
@@ -419,6 +436,14 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 **Scene**
 - Instance repeated props (`PropField`), batch static geometry per material
   (`MeshBatch`), share materials; never one material per object.
+- Props are drawn by `PropRenderer`: full detail and shadows only close by
+  (24-46 m by size), a simplified version beyond, small things not at all past
+  about 105 m. Give every new prop a range there.
+- Vertices are packed (32 bytes); map-wide batches are cut into 110 m squares;
+  flat things on walls and ground cast no shadow; working arrays are cleared
+  once built.
+- Budget on Medium: about 1-2 million triangles and at most about 1100 draw
+  calls a frame (shadows included). Measure before and after adding detail.
 - Draw people within `SEE` = 150 m. Drop map tiles beyond `STREAM.dropAt`
   (900 m).
 

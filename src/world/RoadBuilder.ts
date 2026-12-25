@@ -126,8 +126,8 @@ function ribbon(b: MeshBatch, pts: P2[], hw: number, y: number, col: RGB): void 
   const r = offsetPolyline(pts, -hw);
   const base = b.vertexCount;
   pts.forEach((_, i) => {
-    b.vertex([l[i].x, y, l[i].z], [0, 1, 0], l[i].x / 6, -l[i].z / 6, col);
-    b.vertex([r[i].x, y, r[i].z], [0, 1, 0], r[i].x / 6, -r[i].z / 6, col);
+    b.vertex([l[i].x, y, l[i].z], [0, 1, 0], l[i].x / 6, -l[i].z / 6, col, 1);
+    b.vertex([r[i].x, y, r[i].z], [0, 1, 0], r[i].x / 6, -r[i].z / 6, col, -1);
   });
   for (let i = 0; i + 1 < pts.length; i++) {
     const k = base + i * 2;
@@ -138,12 +138,12 @@ function ribbon(b: MeshBatch, pts: P2[], hw: number, y: number, col: RGB): void 
 
 function disc(b: MeshBatch, p: P2, r: number, y: number, col: RGB): void {
   const n = 14;
-  const c = b.vertex([p.x, y, p.z], [0, 1, 0], p.x / 6, -p.z / 6, col);
+  const c = b.vertex([p.x, y, p.z], [0, 1, 0], p.x / 6, -p.z / 6, col, 0.45);
   for (let i = 0; i <= n; i++) {
     const t = (i / n) * Math.PI * 2;
     const x = p.x + Math.cos(t) * r;
     const z = p.z - Math.sin(t) * r;
-    b.vertex([x, y, z], [0, 1, 0], x / 6, -z / 6, col);
+    b.vertex([x, y, z], [0, 1, 0], x / 6, -z / 6, col, 0.45);
     if (i) b.tri(c, c + i, c + i + 1);
   }
 }
@@ -239,12 +239,20 @@ function kerbSide(m: RoadMeshes, r: Road, side: 1 | -1, index: StreetIndex, lot:
         const a = P(p, band, top), d = P(p, p.w, top), e = P(q, q.w, top), f = P(q, band, top);
         m.pavements.push({ ring: [P(p, 0, top), P(p, p.w, top), P(q, q.w, top), P(q, 0, top)].map(([x, , z]) => ({ x, z })), top });
         const uv = (v: number[]) => [v[0] / 2, -v[2] / 2];
-        side > 0 ? batch.quad(a, f, e, d, col, [...uv(a), ...uv(f), ...uv(e), ...uv(d)]) : batch.quad(f, a, d, e, col, [...uv(f), ...uv(a), ...uv(d), ...uv(e)]);
+        // 2 at the kerb to 3 at the back: where the shader lays the guiding blocks.
+        const [m0, m1] = p.w > 1.4 && q.w > 1.4 && r.cls !== 'tertiary' ? [2, 3] : [1, 1];
+        side > 0 ? batch.quad(a, f, e, d, col, [...uv(a), ...uv(f), ...uv(e), ...uv(d)], col, m0, m1) : batch.quad(f, a, d, e, col, [...uv(f), ...uv(a), ...uv(d), ...uv(e)], col, m0, m1);
         const g = P(p, p.w, 0), h = P(q, q.w, 0);
         side > 0 ? m.trim.quad(h, g, d, e, shade(KERB, 0.7)) : m.trim.quad(g, h, e, d, shade(KERB, 0.7));
       } else {
         quad(m.trim, 0, 0.01, 0, top, 1, 1, shade(col, 0.7));
-        quad(m.trim, 0, top, 0.34, top, 1, 1, col);
+        // The got: a narrow open drain between two concrete lips, slabbed over here and there.
+        const lid = Math.floor((p.s + run * 3.7) / 2.4) % 5;
+        if (lid < 3) {
+          quad(m.trim, 0, top, 0.07, top, 1, 1, col);
+          quad(m.trim, 0.07, top - 0.004, 0.26, top - 0.004, 1, 1, rgb(0x23241f));
+          quad(m.trim, 0.26, top, 0.34, top, 1, 1, col);
+        } else quad(m.trim, 0, top, 0.34, top, 1, 1, shade(col, lid === 3 ? 0.8 : 1.1));
       }
     }
     // Close both ends of a raised slab.

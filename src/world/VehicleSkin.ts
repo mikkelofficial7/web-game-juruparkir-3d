@@ -5,6 +5,7 @@
 // amount of dirt.
 
 import * as THREE from 'three';
+import { skyline } from './SurfaceSkin';
 
 /** GLSL: cheap 3D value noise and a few octaves of it. */
 const NOISE = /* glsl */ `
@@ -78,6 +79,8 @@ export function skin(mat: THREE.MeshStandardMaterial, kind: SkinKind, dirt = 0.5
       .replace('#include <common>', '#include <common>\nvarying vec3 vSkin;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE);
+    // Paint and glass mirror the street around them, not only the sky.
+    if (kind === 'paint' || kind === 'glass') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + skyline(kind === 'paint' ? 0.5 : 0.3, kind === 'paint' ? 0.16 : 0.03));
     if (kind === 'paint') {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -146,7 +149,11 @@ export function skin(mat: THREE.MeshStandardMaterial, kind: SkinKind, dirt = 0.5
     float film = sk_fbm(p * 4.0) * (0.6 + 0.4 * (1.0 - smoothstep(0.9, 1.4, p.y)));
     float spots = smoothstep(0.9, 0.97, sk_noise(p * 55.0));
     vSkinDirt = clamp((smoothstep(0.35, 0.8, film) * 0.4 + spots * 0.2) * uDirt, 0.0, 1.0);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.49, 0.46), vSkinDirt * 0.22);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.49, 0.46), vSkinDirt * 0.16);
+    // Seats and headrests just showing through the tint.
+    float row = abs(fract(p.z / 0.95 + 0.2) - 0.5);
+    float seat = (1.0 - smoothstep(0.12, 0.2, row)) * (1.0 - smoothstep(1.18, 1.3, p.y));
+    diffuseColor.rgb *= mix(1.25, 0.45, seat);
   }`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.4, vSkinDirt);\n');
     } else {

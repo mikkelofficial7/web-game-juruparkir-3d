@@ -6,6 +6,7 @@ import { damp } from '../game/utils';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
 import { Human, ojekLook, policeLook, randomLook } from './Human';
+import { NIGHT } from './SurfaceSkin';
 import type { VehicleFactory } from './VehicleFactory';
 
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -15,6 +16,8 @@ export class VehicleView {
   private chassis = new THREE.Group();
   private wheels: THREE.Object3D[] = [];
   private tail: THREE.Mesh;
+  private lamp: THREE.Mesh;
+  private beam: THREE.Mesh;
   /** Police light bar halves, flashing in turn. */
   private beacon: [THREE.Mesh, THREE.Mesh] | null = null;
   private flash = Math.random() * 2;
@@ -40,7 +43,7 @@ export class VehicleView {
     add(parts.trim, factory.trim);
     if (parts.glass) add(parts.glass, factory.glass);
     add(parts.decals, factory.mats.decals, false);
-    add(parts.lamp, factory.lamp, false);
+    this.lamp = add(parts.lamp, factory.lamp, false);
     this.tail = add(parts.tail, factory.tailOff, false);
     if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
     for (const p of parts.plates) {
@@ -69,7 +72,11 @@ export class VehicleView {
     const blob = new THREE.Mesh(blobGeo, factory.mats.blob);
     blob.scale.set(mover.def.width * 1.35, 1, mover.def.length * 1.14);
     blob.position.y = 0.045;
-    this.group.add(blob, this.chassis);
+    const wide = mover.def.type === 'motorcycle' ? 2.6 : 4.6;
+    this.beam = new THREE.Mesh(factory.beam, factory.mats.pool);
+    this.beam.scale.set(wide, 1, wide * 2.3);
+    this.beam.position.set(0, 0.06, mover.def.length / 2 - 0.5);
+    this.group.add(blob, this.chassis, this.beam);
     this.lastH = mover.axle.h;
     this.update(0, true);
   }
@@ -79,7 +86,10 @@ export class VehicleView {
     const b = bodyAt(m.axle, m.def);
     this.group.position.set(b.x, 0, b.z);
     this.group.rotation.y = b.h;
-    this.tail.material = m.braking && occupied ? this.factory.tailOn : this.factory.tailOff;
+    const night = occupied && NIGHT.value > 0;
+    this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
+    this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;
+    this.beam.visible = night;
     if (this.rider) this.rider.group.visible = occupied;
     if (this.beacon && dt > 0) {
       // Red, red, blue, blue: two quick flashes each.

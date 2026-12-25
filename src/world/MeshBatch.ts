@@ -21,13 +21,19 @@ export function rgb(hex: number): RGB {
 export const shade = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
+const half = THREE.DataUtils.toHalfFloat;
+
 const UV01 = [0, 0, 1, 0, 1, 1, 0, 1];
 
 export class MeshBatch {
+  /** Below 1 while building distant versions: rounder shapes get fewer sides, specks are left out. */
+  static lod = 1;
   private pos: number[] = [];
   private nor: number[] = [];
   private uv: number[] = [];
   private col: number[] = [];
+  /** Fourth colour component: a number for the surface shader (see SurfaceSkin). */
+  private mark: number[] = [];
   private idx: number[] = [];
 
   get empty(): boolean {
@@ -37,11 +43,12 @@ export class MeshBatch {
     return this.pos.length / 3;
   }
 
-  vertex(p: V3, n: V3, u: number, v: number, c: RGB): number {
+  vertex(p: V3, n: V3, u: number, v: number, c: RGB, mark = 1): number {
     this.pos.push(p[0], p[1], p[2]);
     this.nor.push(n[0], n[1], n[2]);
     this.uv.push(u, v);
     this.col.push(c[0], c[1], c[2]);
+    this.mark.push(mark);
     return this.pos.length / 3 - 1;
   }
   tri(a: number, b: number, c: number): void {
@@ -49,17 +56,17 @@ export class MeshBatch {
   }
 
   /** Counter-clockwise quad; colours may differ between the bottom (a,b) and top (c,d). */
-  quad(a: V3, b: V3, c: V3, d: V3, col: RGB, uv: number[] = UV01, top: RGB = col): void {
+  quad(a: V3, b: V3, c: V3, d: V3, col: RGB, uv: number[] = UV01, top: RGB = col, mark = 1, markTop = mark): void {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     const n: V3 = [nx, ny, nz];
-    const i = this.vertex(a, n, uv[0], uv[1], col);
-    this.vertex(b, n, uv[2], uv[3], col);
-    this.vertex(c, n, uv[4], uv[5], top);
-    this.vertex(d, n, uv[6], uv[7], top);
+    const i = this.vertex(a, n, uv[0], uv[1], col, mark);
+    this.vertex(b, n, uv[2], uv[3], col, mark);
+    this.vertex(c, n, uv[4], uv[5], top, markTop);
+    this.vertex(d, n, uv[6], uv[7], top, markTop);
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
@@ -92,6 +99,11 @@ export class MeshBatch {
 
   /** Smooth tube/cone between two points. */
   tube(a: V3, b: V3, ra: number, rb: number, seg: number, col: RGB, caps = false): void {
+    if (MeshBatch.lod < 1) {
+      if (Math.max(ra, rb) < 0.012) return;
+      seg = Math.max(3, Math.round(seg * MeshBatch.lod));
+      caps &&= Math.max(ra, rb) > 0.12;
+    }
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const len = d.length() || 1;
     d.divideScalar(len);
@@ -127,6 +139,11 @@ export class MeshBatch {
 
   /** Ellipsoid (used for heads, domes, shrubs, joints). */
   ball(x: number, y: number, z: number, rx: number, ry: number, rz: number, col: RGB, seg = 12, rings = 8, from = 0, to = Math.PI): void {
+    if (MeshBatch.lod < 1) {
+      if (Math.max(rx, ry, rz) < 0.05) return;
+      seg = Math.max(5, Math.round(seg * MeshBatch.lod));
+      rings = Math.max(3, Math.round(rings * MeshBatch.lod));
+    }
     const base = this.vertexCount;
     for (let j = 0; j <= rings; j++) {
       const p = from + ((to - from) * j) / rings;
@@ -196,13 +213,67 @@ export class MeshBatch {
     }
   }
 
+  /** Copy another batch in, moved by `at` and tinted. */
+  append(o: MeshBatch, at: V3 = [0, 0, 0], tint: RGB = [1, 1, 1]): void {
+    const base = this.vertexCount;
+    for (let i = 0; i < o.pos.length; i++) {
+      this.pos.push(o.pos[i] + at[i % 3]);
+      this.nor.push(o.nor[i]);
+      this.col.push(o.col[i] * tint[i % 3]);
+    }
+    for (const v of o.uv) this.uv.push(v);
+    for (const v of o.mark) this.mark.push(v);
+    for (const i of o.idx) this.idx.push(base + i);
+  }
+
+  /**
+   * Split into square cells by where each triangle lies, so that map-wide
+   * batches can be skipped piece by piece when out of view.
+   */
+  cells(size: number): MeshBatch[] {
+    const out = new Map<string, { b: MeshBatch; map: Map<number, number> }>();
+    for (let t = 0; t < this.idx.length; t += 3) {
+      const [i, j, k] = [this.idx[t], this.idx[t + 1], this.idx[t + 2]];
+      const x = (this.pos[i * 3] + this.pos[j * 3] + this.pos[k * 3]) / 3;
+      const z = (this.pos[i * 3 + 2] + this.pos[j * 3 + 2] + this.pos[k * 3 + 2]) / 3;
+      const key = `${Math.floor(x / size)},${Math.floor(z / size)}`;
+      let c = out.get(key);
+      if (!c) out.set(key, (c = { b: new MeshBatch(), map: new Map() }));
+      for (const v of [i, j, k]) {
+        let n = c.map.get(v);
+        if (n === undefined) {
+          n = c.b.vertex([this.pos[v * 3], this.pos[v * 3 + 1], this.pos[v * 3 + 2]], [this.nor[v * 3], this.nor[v * 3 + 1], this.nor[v * 3 + 2]], this.uv[v * 2], this.uv[v * 2 + 1], [this.col[v * 3], this.col[v * 3 + 1], this.col[v * 3 + 2]], this.mark[v]);
+          c.map.set(v, n);
+        }
+        c.b.idx.push(n);
+      }
+    }
+    return [...out.values()].map((c) => c.b);
+  }
+
+  /** Plain arrays, for callers that merge the parts further themselves. */
+  raw(): { pos: number[]; nor: number[]; uv: number[]; col: number[]; idx: number[] } {
+    return { pos: this.pos, nor: this.nor, uv: this.uv, col: this.col, idx: this.idx };
+  }
+
+  /** Normals go in as bytes and colours as half floats: 32 bytes a vertex, not 44. */
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
+    const n = this.pos.length / 3;
+    const nor = new Int8Array(n * 4);
+    const col = new Uint16Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) {
+        nor[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, this.nor[i * 3 + k])) * 127);
+        col[i * 4 + k] = half(this.col[i * 3 + k]);
+      }
+      col[i * 4 + 3] = half(this.mark[i]);
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    g.setAttribute('color', new THREE.Float16BufferAttribute(col, 4));
+    g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     return g;
   }

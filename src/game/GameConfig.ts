@@ -164,7 +164,7 @@ export const CONFIG = {
 
   spawn: { first: 2, minInterval: 5.5, maxInterval: 10.5, maxQueue: 3, dwellMin: 14, dwellMax: 34, paymentPatience: 10 },
 
-  traffic: { vehicles: 9, pedestrians: 16, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4 },
+  traffic: { vehicles: 13, bikeShare: 0.55, pedestrians: 19, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4 },
 
   economy: { targetBonusRatio: 0.2, maxTip: 2000 },
 
