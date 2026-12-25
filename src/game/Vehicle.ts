@@ -351,6 +351,7 @@ export class Vehicle extends Mover {
         this.v = 0;
         this.err.lat *= 0.12;
         this.err.ang *= 0.12;
+        this.err.lon *= 0.12; // a long car has centimetres to spare lengthwise
       }
       return null;
     }
@@ -363,9 +364,11 @@ export class Vehicle extends Mover {
     this.squeeze = 0;
     this.retry = null;
     this.timer = 0;
-    ctx.release(this);
     this.check = ctx.validate(this);
     this.status = this.check.ok ? 'parked' : 'misparked';
+    // A nose left sticking out keeps the aisle: whoever pulled up beside it
+    // could neither get past nor let this driver back out to correct it.
+    if (this.check.ok || this.check.outside < 0.3) ctx.release(this);
     return this.status;
   }
 

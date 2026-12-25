@@ -59,6 +59,6 @@ export class InteractionManager {
   /** Free bays, those furthest down the aisle first so followers are not held up. */
   private ranked(v: Vehicle): ParkingBay[] {
     const order = { perpendicular: 0, angled: 0, motorcycle: 0, parallel: 1 };
-    return this.parking.available(v.def.type).sort((a, b) => order[a.def.kind] - order[b.def.kind] || b.def.box.x - a.def.box.x);
+    return this.parking.available(v.def).sort((a, b) => order[a.def.kind] - order[b.def.kind] || b.def.box.x - a.def.box.x);
   }
 }

@@ -2,6 +2,8 @@
 // streets, every name altered. Real names are only matched against the map
 // data so the altered sign can stand where the real shop does.
 
+import { VEHICLE_DEFS } from '../game/Fleet';
+
 type Ctx = CanvasRenderingContext2D;
 
 export interface Brand {
@@ -57,7 +59,7 @@ const flat = (back: string, fore: string, label: string, font = `900 {}px ${SANS
   text(c, label, w / 2, h * 0.53, h * k, fore, font, w * 0.9);
 };
 /** Round badge on the left, name beside it. */
-const badge = (back: string, fore: string, label: string, disk: string, icon: string, iconColor: string, font = `900 {}px ${SANS}`, k = 0.52) => (c: Ctx, w: number, h: number) => {
+const badgePlate = (back: string, fore: string, label: string, disk: string, icon: string, iconColor: string, font = `900 {}px ${SANS}`, k = 0.52) => (c: Ctx, w: number, h: number) => {
   bg(c, w, h, back);
   c.font = font.replace('{}', String(Math.round(h * k)));
   const tw = Math.min(c.measureText(label).width, w * 0.74);
@@ -96,8 +98,8 @@ export const BRANDS: Brand[] = [
       text(c, 'FamiliMerat', w / 2, h * 0.51, h * 0.44, '#0072bc', `900 {}px ${SANS}`, w * 0.8);
     },
   },
-  { id: 'kenanga', match: /kopi kenangan/i, wall: 0xefeae2, paint: badge('#ffffff', '#1b1b1b', 'kopi kenanga', '#c8202f', '♥', '#ffffff', RD, 0.5) },
-  { id: 'sterbaks', match: /starbucks/i, wall: 0x3f4a44, paint: badge('#1e3932', '#ffffff', 'STERBAKS KOPI', '#00704a', '★', '#ffffff', `800 {}px ${SANS}`, 0.42) },
+  { id: 'kenanga', match: /kopi kenangan/i, wall: 0xefeae2, paint: badgePlate('#ffffff', '#1b1b1b', 'kopi kenanga', '#c8202f', '♥', '#ffffff', RD, 0.5) },
+  { id: 'sterbaks', match: /starbucks/i, wall: 0x3f4a44, paint: badgePlate('#1e3932', '#ffffff', 'STERBAKS KOPI', '#00704a', '★', '#ffffff', `800 {}px ${SANS}`, 0.42) },
   {
     id: 'kfg', match: /^kfc/i, wall: 0xf1ece6, paint: (c, w, h) => {
       bg(c, w, h, '#e4002b');
@@ -110,7 +112,7 @@ export const BRANDS: Brand[] = [
   { id: 'pizzahat', match: /pizza hut/i, wall: 0xf1ece4, paint: flat('#d5111f', '#ffffff', 'Pizza Hat', `italic 700 {}px ${SERIF}`, 0.68) },
   { id: 'hokbon', match: /hoka hoka|hokben/i, wall: 0xf6efe0, paint: flat('#ffd400', '#d71920', 'HokBon', RD, 0.68) },
   { id: 'wna', match: /^a\s?&?\s?w\b/i, wall: 0xf0e6d8, paint: flat('#5a2d18', '#ff8200', 'W&A', `italic 900 {}px ${SERIF}`, 0.78) },
-  { id: 'bce', match: /\bbca\b/i, wall: 0xf2f4f6, paint: badge('#0060af', '#ffffff', 'BCE', '#ffffff', '✿', '#0060af', `900 {}px ${SANS}`, 0.72) },
+  { id: 'bce', match: /\bbca\b/i, wall: 0xf2f4f6, paint: badgePlate('#0060af', '#ffffff', 'BCE', '#ffffff', '✿', '#0060af', `900 {}px ${SANS}`, 0.72) },
   {
     id: 'mandari', match: /bank mandiri/i, wall: 0xe9edf1, paint: (c, w, h) => {
       bg(c, w, h, '#003d79');
@@ -123,8 +125,8 @@ export const BRANDS: Brand[] = [
       text(c, 'mandari', w / 2, h * 0.6, h * 0.6, '#ffffff', RD);
     },
   },
-  { id: 'bry', match: /\bbri\b/i, wall: 0xeef2f6, paint: badge('#00529c', '#ffffff', 'BANK BRY', '#ffffff', 'BRY', '#00529c') },
-  { id: 'ocbd', match: /ocbc/i, wall: 0xf2f2f2, paint: badge('#ffffff', '#e1251b', 'OCBD', '#e1251b', '≋', '#ffffff', `900 {}px ${SANS}`, 0.62) },
+  { id: 'bry', match: /\bbri\b/i, wall: 0xeef2f6, paint: badgePlate('#00529c', '#ffffff', 'BANK BRY', '#ffffff', 'BRY', '#00529c') },
+  { id: 'ocbd', match: /ocbc/i, wall: 0xf2f2f2, paint: badgePlate('#ffffff', '#e1251b', 'OCBD', '#e1251b', '≋', '#ffffff', `900 {}px ${SANS}`, 0.62) },
   {
     id: 'kimia', match: /kimia farma/i, goods: true, wall: 0xf4f5f7, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
@@ -135,7 +137,7 @@ export const BRANDS: Brand[] = [
   },
   { id: 'guardiun', match: /guardian/i, goods: true, wall: 0xf5f3f0, paint: flat('#f37021', '#ffffff', 'guardiun', RD, 0.66) },
   { id: 'watsens', match: /watsons/i, goods: true, wall: 0xf1f5f5, paint: flat('#00a19b', '#ffffff', 'watsens', `italic 900 {}px ${ROUND}`, 0.66) },
-  { id: 'k25', match: /k-?24/i, goods: true, wall: 0xf3f6ee, paint: badge('#0b8a3e', '#ffffff', 'APOTEK K-25', '#ffe600', '25', '#0b8a3e') },
+  { id: 'k25', match: /k-?24/i, goods: true, wall: 0xf3f6ee, paint: badgePlate('#0b8a3e', '#ffffff', 'APOTEK K-25', '#ffe600', '25', '#0b8a3e') },
   {
     id: 'jna', match: /\bjne\b/i, wall: 0xf1f2f5, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
@@ -158,12 +160,12 @@ export const BRANDS: Brand[] = [
       band(c, w, h, 0.92, 1, '#ed1b2f');
     },
   },
-  { id: 'hollond', match: /holland bakery/i, goods: true, wall: 0xf6e9d6, paint: badge('#f47b20', '#ffffff', 'Hollond Bakery', '#ffffff', '✤', '#d71920', SF, 0.52) },
+  { id: 'hollond', match: /holland bakery/i, goods: true, wall: 0xf6e9d6, paint: badgePlate('#f47b20', '#ffffff', 'Hollond Bakery', '#ffffff', '✤', '#d71920', SF, 0.52) },
   { id: 'tuko', match: /tuku/i, wall: 0xe9dfcf, paint: flat('#efe6d6', '#3a2a20', 'TOKO KOPI TUKO', `800 {}px ${SANS}`, 0.5) },
-  { id: 'tomoru', match: /tomoro/i, wall: 0xf3efe9, paint: badge('#ff5a00', '#ffffff', 'TOMORU COFFEE', '#ffffff', 'T', '#ff5a00', `800 {}px ${SANS}`, 0.42) },
+  { id: 'tomoru', match: /tomoro/i, wall: 0xf3efe9, paint: badgePlate('#ff5a00', '#ffffff', 'TOMORU COFFEE', '#ffffff', 'T', '#ff5a00', `800 {}px ${SANS}`, 0.42) },
   { id: 'fora', match: /^fore\b/i, wall: 0xf1f1ec, paint: flat('#006041', '#ffffff', 'fora coffee', RD, 0.58) },
   { id: 'melawei', match: /melawai/i, wall: 0xf1f3f6, paint: flat('#ffffff', '#0b3f8f', 'OPTIK MELAWEI', `800 {}px ${SANS}`, 0.5) },
-  { id: 'mixui', match: /mixue/i, wall: 0xf7f2f0, paint: badge('#e60020', '#ffffff', 'MIXUI', '#ffffff', '☃', '#e60020', RD, 0.68) },
+  { id: 'mixui', match: /mixue/i, wall: 0xf7f2f0, paint: badgePlate('#e60020', '#ffffff', 'MIXUI', '#ffffff', '☃', '#e60020', RD, 0.68) },
 ];
 
 export function brandFor(name: string): number {
@@ -172,24 +174,11 @@ export function brandFor(name: string): number {
 
 // --- Small lettering on vehicles, props and jackets ----------------------
 
-const chrome = (s: string) => (c: Ctx, w: number, h: number) => {
-  c.lineJoin = 'round';
-  c.strokeStyle = 'rgba(25,28,32,0.8)';
-  c.lineWidth = h * 0.09;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.font = `900 ${Math.round(h * 0.58)}px ${SANS}`;
-  c.strokeText(s, w / 2, h * 0.53, w * 0.92);
-  c.fillStyle = '#dfe4e8';
-  c.fillText(s, w / 2, h * 0.53, w * 0.92);
-};
 const plain = (s: string, color: string, font = `900 {}px ${SANS}`, k = 0.66) => (c: Ctx, w: number, h: number) => text(c, s, w / 2, h * 0.53, h * k, color, font, w * 0.94);
 
 const brandPaint = (id: string) => (c: Ctx, w: number, h: number) => BRANDS.find((b) => b.id === id)!.paint(c, w, h);
 
 export const DECALS = {
-  toyoda: chrome('TOYODA'), avanca: chrome('AVANCA'), rusk: chrome('RUSK'), hondo: chrome('HONDO'), bria: chrome('BRIA'),
-  suzuka: chrome('SUZUKA'), carri: chrome('CARRI'), beit: chrome('BeiT'), supri: chrome('SUPRI X'), mitsubisi: plain('MITSUBISI', '#c4161c'),
   jeklingko: plain('JEK LINGKO', '#123c7c', RD), mikrolet: plain('MIKROLET  M.44', '#ffffff'), route: plain('BLOK M – CIPETE', '#15181c', undefined, 0.5),
   taxi: plain('BlueBurd', '#ffffff', IT), taxiSign: plain('TAKSI', '#0b3f8f'),
   indomerat: paintIndomerat, jnd: plain('J&D EXPRESS', '#ffffff', IT, 0.7),
@@ -244,7 +233,38 @@ export type BannerKey = (typeof BANNERS)[number];
 export type DecalKey = keyof typeof DECALS | BannerKey;
 
 export const DECAL_COLS = 4;
-export const DECAL_ROWS = 12;
+export const DECAL_ROWS = 16;
+/** The last four rows hold small vehicle badges, eight across and sixteen down. */
+const BADGE_ROW = 12;
+export const BADGES = [...new Set(Object.values(VEHICLE_DEFS).flatMap((d) => d.badge))];
+
+export function paintBadges(c: Ctx, w: number, h: number): void {
+  const cw = w / 8, ch = h / (DECAL_ROWS * 4);
+  BADGES.forEach((name, i) => {
+    c.save();
+    c.translate((i % 8) * cw, (BADGE_ROW * 4 + Math.floor(i / 8)) * ch);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.font = `${/[a-z]/.test(name) ? 'italic ' : ''}900 ${Math.round(ch * 0.8)}px ${SANS}`;
+    c.strokeStyle = 'rgba(25,28,32,0.75)';
+    c.lineWidth = ch * 0.12;
+    c.strokeText(name, cw / 2, ch * 0.54, cw * 0.94);
+    c.fillStyle = '#e2e7ea';
+    c.fillText(name, cw / 2, ch * 0.54, cw * 0.94);
+    c.restore();
+  });
+}
+
+/** Raised maker or model lettering centred at p, `w` metres wide (8:1). */
+export function badge(b: QuadSink, name: string, p: V3, right: V3, w: number): void {
+  const i = BADGES.indexOf(name);
+  if (i < 0) return;
+  const h = w / 8;
+  const at = (s: number, t: number): V3 => [p[0] + (right[0] * s * w) / 2, p[1] + (t * h) / 2, p[2] + (right[2] * s * w) / 2];
+  const u = (i % 8) / 8, v = 1 - (BADGE_ROW * 4 + Math.floor(i / 8) + 1) / (DECAL_ROWS * 4), dv = 1 / (DECAL_ROWS * 4), e = 0.0006;
+  b.quad(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), [1, 1, 1], [u + e, v + e, u + 0.125 - e, v + e, u + 0.125 - e, v + dv - e, u + e, v + dv - e]);
+}
 
 /** UVs of one lettering cell, for corners bl, br, tr, tl. */
 export function decalUV(key: DecalKey): number[] {

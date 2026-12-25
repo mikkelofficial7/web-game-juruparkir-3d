@@ -12,7 +12,7 @@ import { LOCATIONS } from '../src/geo/GeoConfig';
 import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
 import { buildWorldData } from '../src/geo/WorldSource';
-import { bodyAt, layoutProblems, planManoeuvre } from '../src/sim/LotLayout';
+import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
 import { DynamicWorld } from '../src/sim/Mover';
 import { corners, obbOverlap, type OBB } from '../src/sim/obb';
 import { validateParking } from '../src/sim/ParkingValidator';
@@ -48,10 +48,10 @@ for (const w of worlds) {
   test(`${name}: every vehicle can enter every compatible bay with all others full`, () => {
     for (const bay of lot.bays) {
       for (const def of Object.values(VEHICLE_DEFS)) {
-        if (def.trafficOnly || def.type !== bay.accepts) continue;
-        const worst = Object.values(VEHICLE_DEFS).filter((d) => !d.trafficOnly && d.type === 'car').sort((a, b) => b.width * b.length - a.width * a.length)[0];
+        if (def.trafficOnly || !roomFor(def, bay)) continue;
+        // Every other bay holds the largest vehicle that may stand there.
         const others: Array<[string, OBB]> = lot.bays.filter((b) => b !== bay).map((b) => {
-          const d = b.accepts === 'car' ? worst : VEHICLE_DEFS.scooter;
+          const d = Object.values(VEHICLE_DEFS).filter((o) => !o.trafficOnly && roomFor(o, b)).sort((p, q) => q.width * q.length - p.width * p.length)[0];
           return [b.id, { ...b.box, hw: d.width / 2, hl: d.length / 2 }];
         });
         const plan = planManoeuvre(lot, bay, def);
@@ -72,6 +72,7 @@ for (const w of worlds) {
   test(`${name}: full sessions run without collisions or gridlock`, () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const rnd = seededRandom(seed);
+      Math.random = seededRandom(seed + 100); // patrols and plates draw from it: same run every time
       const world = new DynamicWorld();
       const parking = new ParkingManager(lot);
       const mgr = new VehicleManager(lot, parking, world, rnd);
@@ -93,7 +94,7 @@ for (const w of worlds) {
           // Bot attendant: direct quickly, guide most cars, collect payment.
           const act = v.needsAction();
           if (act === 'direct' && v.waited > 2) {
-            const free = parking.available(v.def.type);
+            const free = parking.available(v.def);
             if (free.length) mgr.direct(v, free[Math.floor(rnd() * free.length)], t);
           } else if (act === 'pay') {
             eco.collect({ vehicleId: v.id, vehicleKey: v.key, vehicleType: v.def.type, bayId: v.bay!.id, startedAt: v.startedAt, paidAt: t, service: 0.5 });

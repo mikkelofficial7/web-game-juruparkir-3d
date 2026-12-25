@@ -98,7 +98,7 @@ export class VehicleManager implements VehicleContext {
     switch (v.needsAction()) {
       case 'direct': {
         // The first free bay of the right kind; with none, try elsewhere.
-        const bay = this.parking.available(v.def.type)[0];
+        const bay = this.parking.available(v.def)[0];
         if (bay) this.direct(v, bay, this.clock);
         else v.sendAway();
         break;

@@ -45,6 +45,18 @@ export function personSkin(mat: THREE.MeshStandardMaterial): THREE.MeshStandardM
       diffuseColor.rgb *= 0.95 + n * 0.1;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.95, 0.92), smoothstep(0.55, 0.8, sk_noise(p * 18.0)) * 0.5);
       vRough = 0.58;
+    } else if (vKind > 3.5) {
+      // Flame camouflage: tall dark tongues, warped so no two alike, denser on
+      // sleeves and trousers than on the chest.
+      float bend = sk_noise(p * vec3(9.0, 5.0, 9.0) + 7.0) - 0.5;
+      vec3 q = vec3(p.x + bend * 0.07, p.y + bend * 0.05, p.z);
+      float f = sk_noise(q * vec3(21.0, 7.5, 21.0) + 2.0) * 0.72 + sk_noise(q * vec3(46.0, 17.0, 46.0) + 11.0) * 0.28;
+      float limbs = max(smoothstep(0.17, 0.21, abs(p.x)) * step(0.88, p.y), 1.0 - smoothstep(0.9, 0.98, p.y));
+      float ink = smoothstep(-0.012, 0.012, f - mix(0.52, 0.45, limbs));
+      float weave = (sin(p.x * 900.0 + p.z * 900.0) * sin(p.y * 900.0)) * 0.5 + 0.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.006, 0.007), ink);
+      diffuseColor.rgb *= 0.88 + weave * 0.07 + (sk_fbm(vec3(p.x * 9.0, p.y * 26.0, p.z * 9.0)) - 0.5) * 0.2;
+      vRough = 0.9;
     } else if (vKind < 1.5) {
       // Cloth: fine weave, soft folds (more round the waist and joints), worn lighter patches.
       float weave = (sin(p.x * 900.0 + p.z * 900.0) * sin(p.y * 900.0)) * 0.5 + 0.5;

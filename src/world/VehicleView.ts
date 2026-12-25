@@ -52,18 +52,20 @@ export class VehicleView {
       m.position.set(0, p.y, p.z);
       if (!p.front) m.rotation.y = Math.PI;
     }
-    for (const [x, y, z] of parts.wheels) {
-      const w = new THREE.Mesh(parts.wheel, factory.trim);
+    const steered = mover.def.type === 'motorcycle' ? 1 : 2;
+    parts.wheels.forEach(([x, y, z], i) => {
+      const w = new THREE.Mesh((i >= steered && parts.wheelRear) || parts.wheel, factory.trim);
       w.castShadow = true;
       w.position.set(x, y, z);
       w.rotation.order = 'YXZ';
       this.wheels.push(w);
       (mover.def.type === 'motorcycle' ? this.chassis : this.group).add(w);
-    }
+    });
     if (parts.seat) {
-      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), head: 'helmet' as const, headColor: 0xf3f4f3 } : passing && Math.random() < 0.5 ? ojekLook(Math.random) : randomLook(Math.random, true);
+      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), head: 'helmet' as const, headColor: 0xf3f4f3 } : mover.def.pedal ? { ...randomLook(Math.random), scale: 1 } : passing && Math.random() < 0.5 ? ojekLook(Math.random) : randomLook(Math.random, true);
       this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
       this.rider.pose = 'ride';
+      if (parts.ride) this.rider.mount = parts.ride;
       this.rider.group.position.set(...parts.seat);
       this.rider.update(0, 0);
       this.chassis.add(this.rider.group);

@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
-import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS } from './Brands';
+import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS, paintBadges } from './Brands';
 import { LIGHT } from '../game/Light';
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
@@ -269,7 +269,7 @@ export function createTextures() {
     });
   }, { repeat: false });
 
-  const decals = make(2048, 1536, 24, (c, w, h) => {
+  const decals = make(2048, 2048, 24, (c, w, h) => {
     const cw = w / DECAL_COLS, ch = h / DECAL_ROWS;
     Object.values(DECALS).forEach((paint, i) => {
       c.save();
@@ -280,6 +280,7 @@ export function createTextures() {
       paint(c, cw, ch);
       c.restore();
     });
+    paintBadges(c, w, h);
   }, { repeat: false });
 
   // Shelves stocked with colourful goods, seen through shop windows.

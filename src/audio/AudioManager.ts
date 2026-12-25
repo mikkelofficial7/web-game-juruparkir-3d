@@ -174,12 +174,12 @@ export class AudioManager {
       const moto = m.def.type === 'motorcycle';
       const sp = Math.abs(m.v);
       const gear = moto ? sp / 9 : (sp % 5.2) / 5.2;
-      const f = moto ? 62 + 75 * gear + sp * 4 : (m.def.style === 'truck' ? 25 : 33) + 30 * gear + sp * 1.6;
+      const f = moto ? 62 + 75 * gear + sp * 4 : (m.def.heavy ? 25 : 33) + 30 * gear + sp * 1.6;
       v.osc[0].frequency.setTargetAtTime(f, now, 0.09);
       v.osc[1].frequency.setTargetAtTime(f * (moto ? 0.5 : 2.01), now, 0.09);
       v.filter.frequency.setTargetAtTime((moto ? 380 : 190) + sp * 55, now, 0.1);
       const s = this.spatial(m.axle.x, m.axle.z);
-      v.gain.gain.setTargetAtTime(s.gain * (moto ? 0.055 : 0.085) * (0.55 + Math.min(1, sp / 5)), now, 0.08);
+      v.gain.gain.setTargetAtTime(s.gain * (m.def.pedal ? 0 : moto ? 0.055 : 0.085) * (0.55 + Math.min(1, sp / 5)), now, 0.08);
       v.pan.pan.setTargetAtTime(s.pan, now, 0.08);
 
       const cool = (this.squeal.get(m) ?? 0) - dt;

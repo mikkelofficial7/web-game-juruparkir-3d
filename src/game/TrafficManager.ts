@@ -22,7 +22,7 @@ export class TrafficVehicle extends Mover {
 
   constructor(key: string, def: VehicleDef, readonly route: TrafficRoute, rnd: () => number) {
     super(key, def, rnd);
-    this.cruise = route.speed * (0.8 + rnd() * 0.35);
+    this.cruise = Math.min(route.speed * (0.8 + rnd() * 0.35), def.pedal ? 3.6 + rnd() : 99);
     this.v = this.cruise * 0.8;
     this.axle = this.pose(0);
   }
@@ -84,9 +84,10 @@ export class TrafficVehicle extends Mover {
 
     // Go around something that is standing at the kerb.
     if (!this.stop && seen.blocker && Math.abs(seen.blocker.v) < 0.3 && seen.dist < 9 && this.latTarget === 0 && this.blockedFor > 0.6) {
-      if (this.passable(world)) {
+      const need = 7 + this.def.length + seen.blocker.def.length;
+      if (this.passable(world, need)) {
         this.latTarget = 2.35;
-        this.overtakeLeft = 16;
+        this.overtakeLeft = need;
       }
     }
 
@@ -103,7 +104,7 @@ export class TrafficVehicle extends Mover {
     this.lat += Math.max(-rate, Math.min(rate, this.latTarget - this.lat));
     if (this.latTarget > 0) {
       this.overtakeLeft -= moved;
-      if (this.overtakeLeft <= 0 && this.clearToReturn(world)) this.latTarget = 0;
+      if ((this.overtakeLeft <= 0 || this.blockedFor > 3) && this.clearToReturn(world)) this.latTarget = 0;
     }
     const slope = moved > 1e-4 ? Math.max(-1, Math.min(1, (this.latTarget - this.lat) / 4)) * 0.3 : 0;
     this.axle = this.pose(this.s);
@@ -111,8 +112,21 @@ export class TrafficVehicle extends Mover {
     this.steerFor(t.curvature(this.s + 1), dt);
   }
 
-  private passable(world: DynamicWorld): boolean {
-    for (let x = 4; x < 34; x += 3) {
+  /** Room to go round: the other lane free now and for the seconds it takes, and a gap to come back into. */
+  private passable(world: DynamicWorld, need: number): boolean {
+    const back = [need, need + 3].map((x) => bodyAt(this.pose(this.s + x, 0), this.def, 0.3));
+    const ahead = this.pose(this.s + need / 2, 2.35);
+    for (const m of world.movers) {
+      if (m === this) continue;
+      const body = m.body();
+      if (back.some((b) => obbOverlap(b, body))) return false;
+      const dx = m.axle.x - ahead.x, dz = m.axle.z - ahead.z;
+      const run = dx * Math.sin(ahead.h) + dz * Math.cos(ahead.h);
+      const off = Math.abs(dx * Math.cos(ahead.h) - dz * Math.sin(ahead.h));
+      const oncoming = Math.cos(m.axle.h - ahead.h) < -0.5 && Math.abs(m.v) > 0.3;
+      if (oncoming && off < 2.2 && run > -need / 2 && run < need / 2 + 14 + Math.abs(m.v) * 4) return false;
+    }
+    for (let x = 4; x < 30 + this.def.length; x += 3) {
       const b = bodyAt(this.pose(this.s + x, 2.35), this.def, 0.15);
       if (world.movers.some((m) => m !== this && obbOverlap(b, m.body()))) return false;
     }
@@ -120,7 +134,7 @@ export class TrafficVehicle extends Mover {
   }
 
   private clearToReturn(world: DynamicWorld): boolean {
-    for (const x of [0, 2.5, 5, 7.5]) {
+    for (let x = -this.def.length / 4; x < 8; x += 2.5) {
       const b = bodyAt(this.pose(this.s + x, 0), this.def, 0.3);
       if (world.movers.some((m) => m !== this && obbOverlap(b, m.body()))) return false;
     }
@@ -209,7 +223,7 @@ export class TrafficManager {
     const route = pool.find((x) => (r -= x.weight) <= 0) ?? pool[0];
     // Jakarta traffic: more motorbikes than anything else.
     const bike = this.rnd() < CONFIG.traffic.bikeShare;
-    const key = forced ?? pickVehicleKey((d) => (d.type === 'motorcycle') === bike, this.rnd());
+    const key = forced ?? pickVehicleKey((d) => (d.type === 'motorcycle') === bike && route.speed >= (d.minRoad ?? 0), this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
     // Never pop up in view: the asked-for spot, else a few others along the
     // route that the player cannot see (and not too far away).

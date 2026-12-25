@@ -204,7 +204,7 @@ function buildParts(): Record<PropKey, Part[]> {
   const bikes: Array<['motor' | 'scooter', string, number]> = [['motor', 'underbone', 0xffffff], ['scooter', 'scooter', 0xffffff]];
   for (const [key, style, color] of bikes) {
     def(key, (g) => {
-      const d = Object.values(VEHICLE_DEFS).find((v) => v.style === style)!;
+      const d = VEHICLE_DEFS[style];
       parkedBike(d, color, g('gloss'), g('trim'), g('decals'));
     });
   }

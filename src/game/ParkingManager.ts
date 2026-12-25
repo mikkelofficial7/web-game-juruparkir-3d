@@ -1,7 +1,7 @@
 // Bay occupancy and assignment. Counts are always derived from bay state.
 
 import { CUSTOMER_SPEED, customerPath, pathLength } from '../sim/CustomerPath';
-import type { Bay, LotLayout } from '../sim/LotLayout';
+import { roomFor, type Bay, type LotLayout } from '../sim/LotLayout';
 import type { ParkingBayStatus, TypeCapacity, VehicleType } from './types';
 
 export class ParkingBay {
@@ -35,8 +35,9 @@ export class ParkingManager {
     }
   }
 
-  available(type: VehicleType): ParkingBay[] {
-    return this.bays.filter((b) => b.status === 'available' && b.accepts === type);
+  /** Free bays this vehicle can get into. */
+  available(v: { type: VehicleType; long?: boolean }): ParkingBay[] {
+    return this.bays.filter((b) => b.status === 'available' && roomFor(v, b.def));
   }
 
   reserve(bay: ParkingBay, vehicleId: string): boolean {

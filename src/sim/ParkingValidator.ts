@@ -10,6 +10,8 @@ export interface ParkingCheck {
   faults: ParkingFault[];
   /** 0..1, 1 = dead centre and perfectly straight. */
   quality: number;
+  /** Metres the worst corner sticks out of the bay (negative when inside). */
+  outside: number;
 }
 
 export const PARKING_TOLERANCE = {
@@ -40,5 +42,5 @@ export function validateParking(
   const off = toBox(bay.box, body.x, body.z);
   const slack = Math.max(0.05, bay.box.hw - body.hw);
   const quality = Math.max(0, 1 - Math.abs(off.u) / slack / 2 - angle / PARKING_TOLERANCE.angle / 2);
-  return { ok: faults.length === 0, faults, quality };
+  return { ok: faults.length === 0, faults, quality, outside };
 }

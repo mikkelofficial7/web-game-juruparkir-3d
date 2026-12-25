@@ -176,6 +176,9 @@ export interface Manoeuvre {
   claim: [number, number];
 }
 
+/** Whether a vehicle of this kind can be sent to a bay at all. */
+export const roomFor = (v: { type: VehicleType; long?: boolean }, bay: Bay): boolean => bay.accepts === v.type && !(v.long && bay.kind === 'perpendicular');
+
 /** Distance from the rear axle to the body centre. */
 export const axleToCentre = (v: VehicleBodySpec): number => v.length / 2 - v.rearOverhang;
 

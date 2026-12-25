@@ -21,6 +21,7 @@ export interface HumanLook {
   towel?: number; // small towel over the shoulder, as street vendors wear
   vest?: number;
   reflective?: boolean;
+  camo?: boolean;
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
   scale: number;
@@ -166,6 +167,49 @@ function limb(b: MeshBatch, rings: Ring[], seg = 12): void {
   );
 }
 
+const GOLD = rgb(0xd9a92c);
+
+/**
+ * Front of a youth-organisation field shirt: covered button strip, open collar,
+ * two flapped pockets, gold-edged emblem patches, a name tape and a shield.
+ * The emblem is our own (a star over crossed batons).
+ */
+function fatigues(t: MeshBatch, top: RGB, ink: RGB): void {
+  t.box(0, 1.19, 0.127, 0.036, 0.4, 0.012, ink);
+  for (const s of [-1, 1]) {
+    // Collar points lying open.
+    t.quad([s * 0.012, 1.425, 0.098], [s * 0.075, 1.385, 0.118], [s * 0.085, 1.435, 0.075], [s * 0.035, 1.465, 0.062], ink);
+    t.quad([s * 0.035, 1.465, 0.062], [s * 0.085, 1.435, 0.075], [s * 0.075, 1.385, 0.118], [s * 0.012, 1.425, 0.098], ink);
+    // Pocket and flap, turned a little with the chest.
+    const yaw = s * 0.28;
+    t.box(s * 0.086, 1.205, 0.121, 0.096, 0.115, 0.014, top, yaw);
+    t.box(s * 0.086, 1.262, 0.123, 0.104, 0.034, 0.018, top, yaw);
+    // Emblem patch above it.
+    const at = (u: number, v: number, out: number): [number, number, number] => [s * 0.087 + Math.cos(yaw) * u + Math.sin(yaw) * out, v, 0.119 - Math.sin(yaw) * u + Math.cos(yaw) * out];
+    const cy = 1.335;
+    const plate = (w: number, h: number, out: number, c: RGB, y = cy) => t.quad(at(-w, y - h, out), at(w, y - h, out), at(w, y + h, out), at(-w, y + h, out), c);
+    plate(0.046, 0.033, 0.013, GOLD);
+    plate(0.042, 0.029, 0.0145, ink);
+    for (const m of [-1, 1]) t.quad(at(-0.028 * m - 0.003, cy - 0.022, 0.016), at(-0.028 * m + 0.003, cy - 0.022, 0.016), at(0.028 * m + 0.003, cy + 0.022, 0.016), at(0.028 * m - 0.003, cy + 0.022, 0.016), GOLD);
+    for (let i = 0; i < 5; i++) {
+      const p = (k: number, r: number) => at(Math.sin((k * Math.PI) / 5) * r, cy + Math.cos((k * Math.PI) / 5) * r, 0.0175);
+      t.triangle(at(0, cy, 0.0175), p(i * 2 + 1, 0.0075), p(i * 2, 0.018), GOLD);
+      t.triangle(at(0, cy, 0.0175), p(i * 2, 0.018), p(i * 2 - 1, 0.0075), GOLD);
+    }
+    if (s < 0) continue;
+    // Shield on the wearer's left pocket.
+    const shield = (k: number, out: number, c: RGB) => {
+      const y = 1.2;
+      t.quad(at(-0.021 * k, y - 0.008 * k, out), at(0.021 * k, y - 0.008 * k, out), at(0.021 * k, y + 0.026 * k, out), at(-0.021 * k, y + 0.026 * k, out), c);
+      t.triangle(at(-0.021 * k, y - 0.008 * k, out), at(0, y - 0.034 * k, out), at(0.021 * k, y - 0.008 * k, out), c);
+    };
+    shield(1.12, 0.0095, rgb(0xe9e6da));
+    shield(1, 0.011, rgb(0xb3171d));
+    t.quad(at(0, 1.2, 0.0125), at(0.02, 1.2, 0.0125), at(0.02, 1.225, 0.0125), at(0, 1.225, 0.0125), rgb(0xf0efe8));
+    t.quad(at(-0.02, 1.193, 0.0125), at(0, 1.193, 0.0125), at(0, 1.2, 0.0125), at(-0.02, 1.2, 0.0125), GOLD);
+  }
+}
+
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
@@ -179,6 +223,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   const shoes = rgb(l.shoes);
   const vest = rgb(l.vest ?? 0xf26a16);
   const silver = rgb(l.reflective ? 0xf7ffbe : 0xdfe4e6);
+  const ink = rgb(0x1b0f12);
 
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
@@ -210,6 +255,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (!l.vest && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const [y, z] of [[1.12, 0.121], [1.2, 0.131], [1.28, 0.131], [1.36, 0.118]]) on('torso').box(0, y, z, 0.011, 0.011, 0.006, shade(top, 0.62));
   }
+  if (l.camo) fatigues(on('torso'), top, ink);
   // Neck and head.
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
@@ -309,6 +355,14 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       arm.tube([x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], [x + s * 0.005, 0.845 - 0.058 * len, zf + 0.006], 0.0075, 0.006, 6, skin);
     }
     arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, skin);
+    if (l.camo) {
+      // Shoulder patch, and a button cuff.
+      const px = x + s * 0.0465;
+      for (const [sz, c, o] of [[0.062, GOLD, 0], [0.054, ink, 0.002]] as const) arm.box(px + s * o, 1.335, 0, 0.009, sz * 1.1, sz, c);
+      arm.box(px + s * 0.004, 1.33, 0, 0.006, 0.03, 0.012, GOLD);
+      arm.box(px + s * 0.004, 1.332, 0, 0.006, 0.012, 0.034, GOLD);
+      limb(arm, [[0.893, 0.0235, 0.0262, 0.0292], [0.895, 0.0235, 0.0305, 0.034], [0.93, 0.0235, 0.0325, 0.036], [0.932, 0.0235, 0.029, 0.032]].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx * 1.12, rz * 1.12, ink] as Ring));
+    }
 
     const hx = s * HIP_X;
     if (!l.skirt) {
@@ -317,12 +371,18 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
         [0.49, 0.057, 0.059, 0.005], [0.525, 0.06, 0.062, 0.004], [0.6, 0.067, 0.071, 0.003], [0.7, 0.076, 0.082, 0.001], [0.8, 0.083, 0.092, 0], [0.88, 0.082, 0.097, -0.003], [0.95, 0.066, 0.088, -0.004],
       ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring));
     } else limb(on(`leg${L}`), [[0.088, 0.036, 0.04], [0.16, 0.036, 0.04], [0.3, 0.045, 0.05]].map(([y, rx, rz]) => [y, hx, 0, rx, rz, skin] as Ring));
+    if (l.camo && !l.skirt) {
+      // Cargo pocket with its flap, on the outside of the thigh.
+      const lg = on(`leg${L}`);
+      lg.box(hx + s * 0.077, 0.62, 0, 0.022, 0.15, 0.1, top);
+      lg.box(hx + s * 0.082, 0.685, 0, 0.026, 0.036, 0.108, top);
+    }
 
     const foot = on(`foot${L}`);
     foot.tube([hx, 0.05, -0.015], [hx, 0.12, 0], 0.045, 0.042, 9, shoes);
     foot.ball(hx, 0.042, 0.052, 0.045, 0.043, 0.115, shoes, 14, 8);
     foot.box(hx, 0.012, 0.004, 0.08, 0.024, 0.132, shade(shoes, 0.45));
-    foot.box(hx, 0.012, 0.115, 0.074, 0.024, 0.09, shade(shoes, 0.45));
+    foot.box(hx, 0.013, 0.098, 0.066, 0.022, 0.056, shade(shoes, 0.45));
   }
   if (l.skirt) {
     body(on('skirt'), [
@@ -347,7 +407,9 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     for (let i = 0; i * 3 < g.pos.length; i++) {
       const c: RGB = [g.col[i * 3], g.col[i * 3 + 1], g.col[i * 3 + 2]];
       const head = name === 'head';
-      kind.push(like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
+      // Patterned cloth is every panel in the shirt colour; the shader paints the flames.
+      const cloth = l.camo && Math.abs(c[0] - top[0]) < 0.3 * top[0] && Math.abs(c[1] / c[0] - top[1] / top[0]) < 0.01;
+      kind.push(cloth ? 4 : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
       const w = weigh(name, g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]);
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);
@@ -753,17 +815,21 @@ export class Human {
     B[`foot${s}`].rotation.set(f.pitch - (hips.rotation.x + hip + knee), side * 0.11 - hips.rotation.y * 0.8, -splay - hips.rotation.z);
   }
 
+  /** How they sit on a bike: lean forward, feet drawn back (sport bikes). */
+  mount = { lean: 0.1, feet: 0 };
+
   private ride(): void {
+    const { lean, feet } = this.mount;
     const B = this.bones;
     B.hips.position.set(0, 0.86, -0.12);
-    B.hips.rotation.set(0.1, 0, 0);
-    B.chest.rotation.set(0.1, 0, 0);
-    B.head.rotation.set(-0.16, 0, 0);
+    B.hips.rotation.set(lean, 0, 0);
+    B.chest.rotation.set(lean * 0.9 + 0.01, 0, 0);
+    B.head.rotation.set(-0.06 - lean * 1.3, 0, 0);
     for (const [s, x] of [['L', 1], ['R', -1]] as const) {
-      B[`leg${s}`].rotation.set(-1.42, x * 0.12, x * 0.1);
-      B[`shin${s}`].rotation.x = 1.36;
+      B[`leg${s}`].rotation.set(-1.42 + feet * 0.35 - lean + 0.1, x * 0.12, x * 0.1);
+      B[`shin${s}`].rotation.x = 1.36 + feet * 0.6;
       B[`foot${s}`].rotation.x = -0.05;
-      B[`arm${s}`].rotation.set(-0.95, 0, x * 0.13);
+      B[`arm${s}`].rotation.set(-0.82 - lean * 0.6, 0, x * 0.13);
       B[`fore${s}`].rotation.set(-0.3, 0, 0);
     }
   }

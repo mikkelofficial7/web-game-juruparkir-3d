@@ -70,12 +70,13 @@ export abstract class Mover {
   /** Free travel distance along predicted poses, and the speed of the blocker. */
   protected look(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore?: (m: Mover) => boolean, pad = 0.1): { dist: number; speed: number; blocker: Mover | null } {
     const here = this.body(pad);
-    const reach = horizon + 7;
+    const reach = horizon + this.frontLen + 1;
     const near = world.movers.filter((m) => {
       if (m === this || ignore?.(m) || this.breaksTie(m)) return false;
       const dx = m.axle.x - this.axle.x;
       const dz = m.axle.z - this.axle.z;
-      if (dx * dx + dz * dz > reach * reach) return false;
+      const far = reach + m.def.length; // a bus reaches well past its rear axle
+      if (dx * dx + dz * dz > far * far) return false;
       return !obbOverlap(here, m.body()); // already touching: let them separate
     });
     const people = world.people.filter((p) => Math.hypot(p.x - this.axle.x, p.z - this.axle.z) < reach && !circleVsObb(p.x, p.z, p.r, here));

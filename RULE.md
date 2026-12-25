@@ -79,7 +79,11 @@ Rules:
 
 ## 4. Starting a shift
 
-1. Main menu → **Mulai Jaga** opens the character panel.
+1. **No map is loaded until the player picks a location.** On first open the
+   menu shows only the backdrop. **Mulai Jaga** or the location button opens
+   the location list; choosing one loads that map and then opens the character
+   panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
+   shift loads the map by itself, to resume that shift.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
@@ -168,17 +172,20 @@ duty again, silently.
 
 ### 7.1 Parking fees (main lot, rupiah)
 
-| Vehicle | Type | Fee | Patience (s) | Driver skill |
-|---|---|---|---|---|
-| Toyoda Avanca (MPV) | car | 5.000 | 34 | 0.55 |
-| Hondo Bria (hatchback) | car | 4.000 | 32 | 0.60 |
-| Toyoda Rusk (SUV) | car | 6.000 | 28 | 0.45 |
-| Suzuka Carri (pickup) | car | 5.000 | 40 | 0.70 |
-| Hondo Beit (scooter) | motorcycle | 2.000 | 26 | 0.60 |
-| Hondo Supri (underbone) | motorcycle | 2.000 | 28 | 0.70 |
+Every model has its own fee in `src/game/Fleet.ts`; by group:
 
-Traffic-only vehicles (angkot, taxi, delivery trucks, police, army) never use
-the lot and have fee 0.
+| Vehicles | Fee |
+|---|---|
+| Bicycles | 1.000 |
+| Motorbikes | 2.000 |
+| Small hatchbacks (Bria, Agia, Ayli) and Air EW | 4.000 |
+| MPVs, minibuses, small pickups, compact cars | 5.000 |
+| SUVs, crossovers, Inova, Ekspander, sedan | 6.000 |
+| Fortuna, Pajera, CR-W | 7.000 |
+
+Traffic-only vehicles (angkot, taxi, trucks, buses, police, army, and the
+pickups longer than a bay) never use the lot. Trucks, buses and patrols have
+fee 0.
 
 ### 7.2 Street rate (food stalls and other parking areas)
 
@@ -306,6 +313,30 @@ else 1; a raid gives 1.
   motorbikes), otherwise an army jeep with one or two troop trucks in a column.
   Foot patrols (2 police or 2–3 soldiers) every 60–320 s for 70–180 s.
 
+### The fleet
+- 22 motorbikes and bicycles, 38 cars, vans and pickups, and 22 trucks and
+  buses, each drawn after a real model sold in Indonesia, plus the angkot,
+  taxi, courier, police and army versions. **Names are always altered.**
+- **Size** (`src/game/Fleet.ts`): length, width, height, wheelbase and front
+  overhang in millimetres, from the maker's published figures where there are
+  any. The body used for collisions is the same size as the one drawn.
+- **Shape** (`src/world/FleetShapes.ts` for four wheels and up, `BIKE_SHAPES`
+  in `src/world/BikeModel.ts` for two): bonnet, screen and roof lines, window
+  pillars, grille, lamps, tail lamps, cladding, rims, cargo body.
+- **To add a model**: a row in `Fleet.ts`, a shape under the same key, its
+  altered maker and model name as `badge` (painted into the lettering atlas by
+  itself). Keep it under about 11,000 triangles and look at it from the front,
+  side and back before calling it done.
+- **Bays**: `roomFor()` decides. Cars marked long (Inova, Zeniks, Fortuna,
+  CR-W, Pajera) only get angled and parallel bays. Anything longer than a bay
+  is traffic only.
+- **Roads**: trucks and buses appear only on streets of their class or faster
+  (`minRoad`). Bicycles ride at 3.6–4.6 m/s and make no engine sound.
+- **Never a deadlock**: a car left with its nose more than 0.3 m out of the bay
+  keeps the aisle reserved until it is corrected; overtaking needs a free lane,
+  nothing oncoming and a gap to come back into. `npm test` fails if any car
+  stands still for more than 100 s.
+
 ### People
 - About 19 pedestrians, 15% joggers, natural walk and run cycles, keeping left
   and giving way.
@@ -391,6 +422,10 @@ and corner posts.
 - Surfaces come from a shader (`personSkin` in `src/world/VehicleSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
   patches), hair (strands, shine), shoes. No textures are downloaded.
+- The **Pemudi Orange** outfit is a red-orange field uniform with black flame
+  camouflage (drawn in the shader): button strip, flapped chest and thigh
+  pockets, gold-edged patches, shield, name tape. Emblem and name are our own;
+  never copy those of a real organisation.
 
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise

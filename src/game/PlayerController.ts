@@ -43,17 +43,33 @@ export class PlayerController {
     const human = new Human(look, this.material);
     // The tag sits on the vest (or the shirt without one): light ink on dark cloth.
     const ink = inkFor(look.vest ?? look.top);
-    const tex = labelTexture(256, 96, (c) => {
-      c.fillStyle = ink;
-      c.font = `900 ${tag.length > 6 ? 48 : 60}px Arial`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(tag, 128, 50);
-    });
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.1), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8 }));
+    const print = (w: number, h: number, tape: boolean): THREE.Mesh => {
+      const tex = labelTexture(256, 96, (c) => {
+        if (tape) {
+          // Embroidered name tape: gold on black, gold edge.
+          c.fillStyle = '#d9a92c';
+          c.fillRect(0, 0, 256, 96);
+          c.fillStyle = '#1b0f12';
+          c.fillRect(5, 9, 246, 78);
+        }
+        c.fillStyle = tape ? '#eebf45' : ink;
+        c.font = `900 ${tag.length > 6 ? 48 : 60}px Arial`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(tag, 128, 50, 236);
+      });
+      return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
+    };
+    const label = print(0.27, 0.1, !!look.camo);
     label.position.set(0, 1.27 - 1.04, -0.134);
     label.rotation.y = Math.PI;
     human.chest.add(label);
+    if (look.camo) {
+      const name = print(0.1, 0.024, true); // under the emblem on the wearer's left
+      name.position.set(0.0915, 1.29 - 1.04, 0.1345);
+      name.rotation.y = 0.28;
+      human.chest.add(name);
+    }
     human.rightHand.add(this.buildProp(attribute));
     return human;
   }
