@@ -47,6 +47,42 @@ function leafCards(b: MeshBatch, blobs: Array<[number, number, number, number]>,
   }
 }
 
+/**
+ * A garden bush as planted in Jakarta front yards: a dark leafy core (so it is
+ * never see-through), clusters of leaves round it, now and then bougainvillea
+ * flowers through the leaves, sometimes in a terracotta pot.
+ */
+export function gardenBush(trim: MeshBatch, leaves: MeshBatch, x: number, z: number, size: number, seed: number): void {
+  const rnd = seededRandom(seed);
+  let y0 = 0;
+  if (rnd() < 0.35) {
+    // Big glazed or terracotta pot with a rim.
+    const pot = [0xa65f3c, 0x8a4a2e, 0x5b6b73, 0xb88a5a][Math.floor(rnd() * 4)];
+    trim.tube([x, 0, z], [x, 0.46, z], size * 0.42, size * 0.55, 14, rgb(pot), true);
+    trim.tube([x, 0.44, z], [x, 0.52, z], size * 0.6, size * 0.6, 14, shade(rgb(pot), 0.85), true);
+    y0 = 0.45;
+  }
+  const r = size * (0.85 + rnd() * 0.25);
+  const cy = y0 + r * 0.95;
+  trim.ball(x, cy, z, r * 0.78, r * 0.72, r * 0.78, rgb(0x3f5a24), 10, 7);
+  // Uneven crown: a main mass and three smaller lobes, not one perfect sphere.
+  const blobs: Array<[number, number, number, number]> = [[x, cy, z, r]];
+  for (let i = 0; i < 3; i++) {
+    const a = rnd() * Math.PI * 2;
+    blobs.push([x + Math.cos(a) * r * 0.55, cy + (rnd() - 0.35) * r * 0.5, z + Math.sin(a) * r * 0.55, r * (0.5 + rnd() * 0.2)]);
+  }
+  leafCards(leaves, blobs, 16, r * 0.42, seed);
+  if (rnd() < 0.55) {
+    const flower = [0xd8327a, 0xe8559a, 0xf08a2e, 0xb02a8a, 0xf2f0f4][Math.floor(rnd() * 5)];
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * Math.PI * 2;
+      const e = Math.acos(1 - 1.5 * rnd());
+      const d = r * (0.92 + rnd() * 0.1);
+      trim.ball(x + Math.sin(e) * Math.cos(a) * d, cy + Math.cos(e) * d * 0.8, z + Math.sin(e) * Math.sin(a) * d, 0.05, 0.035, 0.05, shade(rgb(flower), 0.85 + rnd() * 0.3), 5, 3);
+    }
+  }
+}
+
 function fronds(b: MeshBatch, y: number, n: number, len: number, wid: number, rise: number, droop: number, seed: number, col: RGB): void {
   const rnd = seededRandom(seed);
   for (let i = 0; i < n; i++) {
@@ -126,10 +162,30 @@ function buildParts(): Record<PropKey, Part[]> {
       void n;
     }
   });
-  def('shrub', (g) => leafCards(g('leaves'), [[0, 0.35, 0, 0.42], [0.35, 0.3, 0.1, 0.32]], 22, 0.27, 9));
+  def('shrub', (g) => {
+    // Dark core so light does not show straight through, leaves in uneven lobes, a few stems at the foot.
+    const t = g('trim');
+    t.ball(0, 0.3, 0, 0.28, 0.24, 0.28, rgb(0x3f5a24), 10, 7);
+    t.ball(0.3, 0.26, 0.1, 0.19, 0.16, 0.19, rgb(0x3f5a24), 8, 6);
+    for (const [x, z] of [[-0.08, 0.05], [0.1, -0.06], [0.3, 0.12]]) t.tube([x, 0, z], [x * 1.4, 0.22, z * 1.4], 0.018, 0.012, 4, rgb(0x5a4330));
+    leafCards(g('leaves'), [[0, 0.36, 0, 0.42], [0.35, 0.3, 0.1, 0.32], [-0.2, 0.42, -0.15, 0.28]], 22, 0.25, 9);
+  });
   def('pot', (g) => {
-    g('trim').tube([0, 0, 0], [0, 0.42, 0], 0.19, 0.27, 12, rgb(0xa65f3c), true);
-    leafCards(g('leaves'), [[0, 0.72, 0, 0.3]], 20, 0.22, 10);
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 0.42, 0], 0.19, 0.27, 12, rgb(0xa65f3c), true);
+    t.tube([0, 0.4, 0], [0, 0.47, 0], 0.29, 0.29, 12, rgb(0x8f4f31), true); // rim
+    t.tube([0, 0.44, 0], [0, 0.46, 0], 0.26, 0.26, 12, rgb(0x3b2a1e), true); // soil
+    t.ball(0, 0.72, 0, 0.22, 0.2, 0.22, rgb(0x3f5a24), 9, 6);
+    leafCards(g('leaves'), [[0, 0.74, 0, 0.3], [0.1, 0.9, 0.05, 0.18]], 18, 0.2, 10);
+    // Small clusters of pink blooms (as on the potted plants outside warung).
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.4;
+      const y = 0.76 + Math.sin(i * 1.7) * 0.12;
+      for (let k = 0; k < 3; k++) {
+        const b = a + (k - 1) * 0.12;
+        t.ball(Math.cos(b) * 0.29, y + (k % 2) * 0.04, Math.sin(b) * 0.29, 0.024, 0.018, 0.024, rgb(k === 1 ? 0xf06aa8 : 0xd8327a), 5, 3);
+      }
+    }
   });
   def('pole', (g) => {
     const t = g('trim');

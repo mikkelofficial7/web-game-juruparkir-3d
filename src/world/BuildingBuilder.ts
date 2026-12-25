@@ -10,6 +10,7 @@ import type { MaterialKey } from './Materials';
 import type { StreetIndex } from './RoadBuilder';
 import { BRANDS, brandFor, decal, FRONT, REAR } from './Brands';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
+import { gardenBush } from './Props';
 
 export type Batches = (key: MaterialKey, detail?: boolean) => MeshBatch;
 
@@ -363,7 +364,7 @@ function houseFront(pen: WallPen, b: Building, floor: number, out: Batches, base
       world.addPolygon(strip, 1.5);
       if (rnd() < 0.8) {
         const p = pen.at(g0 > L / 2 ? L * 0.2 : L * 0.82, 0, Math.max(0.6, o - 0.7));
-        out('trim', true).ball(p[0], 0.55, p[2], 0.55, 0.6, 0.55, rgb(0x4f7038), 9, 6);
+        gardenBush(out('trim', true), out('leaves', true), p[0], p[2], 0.55, b.id);
       }
     }
   }
