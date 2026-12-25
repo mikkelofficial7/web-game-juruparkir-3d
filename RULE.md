@@ -113,9 +113,9 @@ Rules:
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
 4. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
    baton). Tag text on the back turns light on dark outfits.
-5. The attendant starts **10 m out from the lot's edge** (`START_GAP`), on open
-   ground with a clear view of the lot entrance, no walls right beside, and room
-   behind for the camera; as close to the entrance as possible, facing the lot.
+5. Every shift starts with the attendant **leaning on the parking post**
+   (`WorldSession.start`), on a side with room for the camera, which looks at
+   them from the front at an angle. Any move or P ends the lean.
 6. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
    clears old caches; the map is rebuilt in the background.
 

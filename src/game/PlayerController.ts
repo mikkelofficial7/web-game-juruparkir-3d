@@ -166,6 +166,15 @@ export class PlayerController {
     this.human.leaning = true;
   }
 
+  /** Already leaning there, settled, as a shift begins. */
+  startLeaning(s: Spot): void {
+    const gap = s.r + CONFIG.player.radius + 0.02;
+    this.place(s.x + s.nx * gap, s.z + s.nz * gap, Math.atan2(s.nx, s.nz));
+    this.leanOn(s);
+    this.leanSpot!.t = 1;
+    this.human.settleLean();
+  }
+
   stopLeaning(): void {
     this.leanSpot = null;
     this.human.leaning = false;

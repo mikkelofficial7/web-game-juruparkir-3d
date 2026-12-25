@@ -16,6 +16,8 @@ import { Vehicle } from '../game/Vehicle';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, joggerLook, policeLook, randomLook, soldierLook, vendorLook } from '../world/Human';
+import type { Spot } from '../sim/CollisionWorld';
+import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
 import type { Materials } from '../world/Materials';
 import type { VehicleFactory } from '../world/VehicleFactory';
@@ -26,8 +28,6 @@ import type { ParkingBay } from '../game/ParkingManager';
 import { Footprints } from '../world/Footprints';
 import { LIGHT } from '../game/Light';
 
-/** How far from the edge of the lot the attendant first appears (m). */
-const START_GAP = 10;
 
 const STREAM = {
   /** Fetch a tile once the player is this close to its edge (m); sooner on a slow link. */
@@ -277,39 +277,25 @@ export class WorldSession {
   }
 
   /**
-   * Where the attendant starts: on open ground 10 m out from the edge of the
-   * lot, as close to its entrance as the street allows, facing the lot.
+   * Where the attendant starts: leaning on the parking post, on the side that
+   * is free, with the camera in front and to the side so that both show and
+   * walking ahead leads into the lot.
    */
-  get start(): { x: number; z: number; heading: number; azimuth: number } {
-    const { lot } = this.data;
-    const entry = lot.main.at(lot.serviceS);
-    const half = lot.width / 2;
-    const out = START_GAP;
-    let best: { x: number; z: number; d: number; heading: number } | null = null;
-    // Walk round the lot at 10 m from its edge: sides, back and the street front.
-    const ring: Array<[number, number]> = [];
-    for (let t = -lot.depth; t <= 0; t += 1) ring.push([half + out, t], [-half - out, t]);
-    for (let t = -half; t <= half; t += 1) ring.push([t, -lot.depth - out], [t, out]);
+  get start(): { lean: Spot; azimuth: number } {
+    const { x, z, half } = boothAt(this.data.lot);
     const col = this.world.collision;
-    for (const [x, z] of ring) {
-      if (!this.world.start.index.isOpen(x, z, 0.7) || col.blocked(x, z, 0.6)) continue;
-      // Face the nearest point of the lot, with room behind for the camera (no pole in the shot).
-      const tx = Math.max(-half, Math.min(half, x));
-      const tz = Math.max(-lot.depth, Math.min(0, z));
-      const heading = Math.atan2(tx - x, tz - z);
-      const [bx, bz] = [-Math.sin(heading), -Math.cos(heading)];
-      if ([0.8, 1.8, 2.8, 3.8].some((k) => col.blocked(x + bx * k, z + bz * k, 0.45))) continue;
-      // The lot in plain view: nothing solid between, and not wedged in a gap between walls.
-      // (judged toward the entrance: the back of the lot is the shop's blank wall).
-      const gap = Math.hypot(entry.x - x, entry.z - z);
-      let seen = true;
-      for (let k = 1; k < gap - 1 && seen; k += 1) if (col.blocked(x + ((entry.x - x) * k) / gap, z + ((entry.z - z) * k) / gap, 0.25)) seen = false;
-      if (!seen || [-1, 1].some((side) => col.blocked(x - bz * side * 1.8, z + bx * side * 1.8, 0.5))) continue;
-      const d = Math.hypot(x - entry.x, z - entry.z);
-      if (!best || d < best.d) best = { x, z, d, heading };
-    }
-    if (!best) return { x: entry.x + 2.6, z: entry.z - 5.6, heading: -0.36, azimuth: Math.PI - 0.36 };
-    return { x: best.x, z: best.z, heading: best.heading, azimuth: best.heading + Math.PI };
+    const sides = [
+      { nx: 0, nz: 1, turn: -0.85 }, // the street side
+      { nx: 1, nz: 0, turn: -1.15 }, // the driving aisle
+      { nx: 0, nz: -1, turn: 0.85 },
+    ];
+    const free = sides.find(({ nx, nz, turn }) => {
+      const px = x + nx * (half + 0.5), pz = z + nz * (half + 0.5);
+      const az = Math.atan2(nx, nz) + turn;
+      return !col.blocked(px, pz, 0.3) && [1, 2, 3, 4].every((k) => !col.blocked(px + Math.sin(az) * k, pz + Math.cos(az) * k, 0.4));
+    }) ?? sides[0];
+    const { nx, nz, turn } = free;
+    return { lean: { x: x + nx * half, z: z + nz * half, r: 0, nx, nz, kind: 'wall' }, azimuth: Math.atan2(nx, nz) + turn };
   }
 
   reset(): void {

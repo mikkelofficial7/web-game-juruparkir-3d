@@ -335,7 +335,7 @@ export class GameApp {
 
   private placePlayer(): void {
     const s = this.session!.start;
-    this.player.place(s.x, s.z, s.heading);
+    this.player.startLeaning(s.lean);
     this.cam.snapTo(this.player.position, s.azimuth);
   }
 
@@ -356,7 +356,6 @@ export class GameApp {
     this.remarks = [];
     this.held.clear();
     this.placePlayer();
-    // Starting out from the lot: the shift begins on reaching it.
     this.updateDuty(true);
     this.input.clear();
     this.hud.clearNotifications();

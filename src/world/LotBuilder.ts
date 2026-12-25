@@ -137,10 +137,13 @@ function pylon(x: number, z: number, out: Batches, world: CollisionWorld): void 
   world.addPost(x, z, 0.12);
 }
 
+/** The parking post: beside the entrance wall, out of the driving line and the camera's way. */
+export function boothAt(lot: LotLayout): { x: number; z: number; half: number } {
+  return { x: -lot.width / 2 + 1.25, z: -4.6, half: 0.78 };
+}
+
 function booth(lot: LotLayout, out: Batches, world: CollisionWorld): void {
-  // Beside the entrance wall, out of the driving line and the camera's way.
-  const x = -lot.width / 2 + 1.25;
-  const z = -4.6;
+  const { x, z, half } = boothAt(lot);
   const t = out('trim');
   // Painted steel sides (stencil, tariff card, rust), a galvanised counter
   // ledge, corner posts and roof.
@@ -151,7 +154,7 @@ function booth(lot: LotLayout, out: Batches, world: CollisionWorld): void {
   for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) galv.box(x + a * 0.71, 1.65, z + b * 0.71, 0.09, 1.05, 0.09, rgb(0xe9e7df));
   out('metal', true).box(x, 2.25, z, 2.0, 0.14, 2.0, GOLD);
   t.box(x, 2.36, z, 1.7, 0.1, 1.7, shade(GOLD, 0.85));
-  world.addRect(x - 0.78, z - 0.78, x + 0.78, z + 0.78, 2.4);
+  world.addRect(x - half, z - half, x + half, z + half, 2.4);
 }
 
 function bayNumbers(bays: Bay[]): THREE.Mesh {

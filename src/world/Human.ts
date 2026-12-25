@@ -526,6 +526,12 @@ export class Human {
   /** Leaning back against a tree or a wall (shoulders on it, one sole up behind). */
   leaning = false;
   private leanW = 0;
+
+  /** Skip the easing: already leaning when first seen. */
+  settleLean(): void {
+    this.leanW = 1;
+  }
+
   private kickT = 0;
   private static readonly KICK = 0.55;
 
