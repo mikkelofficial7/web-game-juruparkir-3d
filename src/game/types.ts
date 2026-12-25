@@ -57,6 +57,8 @@ export interface SessionState {
   reputation: number; // 0..100
   risk: number; // 0..100
   timeRemaining: number;
+  /** Shift length in seconds; 0 = no timer. */
+  duration: number;
   clockMinutes: number;
   dayLabel: string;
   raided: boolean;

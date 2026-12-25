@@ -37,6 +37,19 @@
             <span>Target <b id="hud-goal">Rp 0</b></span>
             <span><b id="hud-tx">0</b> sudah bayar</span>
           </div>
+          <div id="hud-timer" class="shift-timer" role="timer" aria-live="off">
+            <svg class="timer-ring" viewBox="0 -6 44 50" aria-hidden="true">
+              <rect class="timer-crown" x="18.5" y="-5" width="7" height="4" rx="1.5" />
+              <path class="timer-stem" d="M22 -1v4.5M34.5 7.5l2.5-2.5" />
+              <circle class="timer-ring-bg" cx="22" cy="24" r="18" />
+              <circle id="timer-ring-fill" class="timer-ring-fill" cx="22" cy="24" r="18" />
+              <circle class="timer-dot" cx="22" cy="24" r="2.2" />
+            </svg>
+            <div class="timer-text">
+              <div id="timer-digits" class="timer-digits">5:00</div>
+              <div id="timer-label" class="timer-label">sisa waktu jaga</div>
+            </div>
+          </div>
         </div>
       </div>
 

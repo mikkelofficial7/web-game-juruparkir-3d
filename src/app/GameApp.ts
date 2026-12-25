@@ -808,9 +808,8 @@ export class GameApp {
       risk: this.risk,
       timeRemaining: this.time.timeRemaining,
       clockMinutes: this.time.clockMinutes,
-      dayLabel: this.time.timed
-        ? `${this.time.dayLabel} · sisa ${Math.floor(this.time.timeRemaining / 60)}:${String(Math.floor(this.time.timeRemaining % 60)).padStart(2, '0')}`
-        : `${this.time.dayLabel} · tanpa batas waktu`,
+      dayLabel: this.time.dayLabel,
+      duration: this.time.duration,
       raided: this.raided,
     });
   }

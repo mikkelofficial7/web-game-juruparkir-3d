@@ -35,6 +35,32 @@
 .tx-row { display: flex; justify-content: space-between; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .tx-row b { color: var(--text); font-variant-numeric: tabular-nums; }
 
+/* Shift timer: a stopwatch ring that empties, with big digits beside it. */
+.shift-timer {
+  --t: var(--good);
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.timer-ring { width: 40px; height: 45px; flex: none; overflow: visible; }
+.timer-ring-bg { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 4; }
+.timer-ring-fill {
+  fill: none; stroke: var(--t); stroke-width: 4; stroke-linecap: round;
+  stroke-dasharray: 113.1; stroke-dashoffset: 0;
+  transform: rotate(-90deg); transform-origin: 22px 24px;
+  transition: stroke-dashoffset 0.25s linear, stroke 0.4s;
+}
+.timer-crown, .timer-dot { fill: var(--t); transition: fill 0.4s; }
+.timer-stem { stroke: var(--t); stroke-width: 3; stroke-linecap: round; fill: none; transition: stroke 0.4s; }
+.timer-digits { font-size: 24px; font-weight: 800; line-height: 1; color: var(--t); font-variant-numeric: tabular-nums; transition: color 0.4s; }
+.timer-label { font-size: 11.5px; color: var(--muted); margin-top: 3px; font-weight: 600; }
+.shift-timer.warn { --t: var(--warn); }
+.shift-timer.danger { --t: var(--bad); }
+.shift-timer.danger .timer-digits, .shift-timer.danger .timer-ring { animation: timer-pulse 1s ease-in-out infinite; }
+.shift-timer.open .timer-digits { font-size: 26px; }
+@keyframes timer-pulse { 50% { transform: scale(1.08); opacity: 0.75; } }
+@media (prefers-reduced-motion: reduce) { .shift-timer.danger .timer-digits, .shift-timer.danger .timer-ring { animation: none; } }
+
 .capacity-card { min-width: 232px; }
 .bays { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 14px; }
 .bays th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 0; }

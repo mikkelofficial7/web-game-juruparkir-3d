@@ -25,6 +25,11 @@ export class HUD {
   private revenue = this.$('hud-revenue');
   private tx = this.$('hud-tx');
 
+  private timer = this.$('hud-timer');
+  private timerRing = this.$('timer-ring-fill');
+  private timerDigits = this.$('timer-digits');
+  private timerLabel = this.$('timer-label');
+
   private goalFill = this.$('goal-fill');
   private goalText = this.$('hud-goal');
   private incoming = this.$('hud-incoming');
@@ -105,6 +110,23 @@ export class HUD {
     }
   }
 
+  /** The shift timer under the money: ring empties, colour turns amber then red. */
+  private updateTimer(s: SessionState): void {
+    const open = !(s.duration > 0);
+    const left = open ? 0 : Math.max(0, Math.ceil(s.timeRemaining));
+    const key = open ? 'open' : String(left);
+    if (this.last.timer === key) return;
+    this.last.timer = key;
+    const share = open ? 1 : left / s.duration;
+    this.timerRing.style.strokeDashoffset = String(113.1 * (1 - share));
+    this.timerDigits.textContent = open ? '∞' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    this.timerLabel.textContent = open ? 'tanpa batas waktu' : left === 0 ? 'waktu habis' : 'sisa waktu jaga';
+    this.timer.classList.toggle('open', open);
+    this.timer.classList.toggle('warn', !open && left <= 60 && left > 30);
+    this.timer.classList.toggle('danger', !open && left <= 30);
+    this.timer.setAttribute('aria-label', open ? 'Tanpa batas waktu' : `Sisa ${Math.floor(left / 60)} menit ${left % 60} detik`);
+  }
+
   update(s: SessionState): void {
     this.set(this.clock, 'clock', formatClock(s.clockMinutes));
     this.set(this.day, 'day', s.dayLabel);
@@ -127,6 +149,7 @@ export class HUD {
         this.last[key + 'full'] = String(full);
       }
     }
+    this.updateTimer(s);
     const late = s.timeRemaining < 30;
     if (this.last.late !== String(late)) {
       this.clock.classList.toggle('danger', late);
