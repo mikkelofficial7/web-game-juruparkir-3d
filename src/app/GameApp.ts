@@ -24,6 +24,7 @@ import { UIManager } from '../ui/UIManager';
 import { createMaterials, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession } from './WorldSession';
+import type { Seat, Spot } from '../sim/CollisionWorld';
 
 /** Drivers at a lot left unattended, on parking for free. */
 const FREE_PARKED = [
@@ -152,6 +153,7 @@ export class GameApp {
 
   private wire(): void {
     this.input.onInteract = () => this.interact();
+    this.input.onAction = () => this.act();
     this.input.onCycle = () => this.session?.interaction.cycle();
     this.input.onJump = () => this.state === 'playing' && this.player.jump() && this.audio.jump();
     this.player.onLand = (k) => this.audio.land(k);
@@ -254,6 +256,8 @@ export class GameApp {
   }
 
   private viewPoint = new THREE.Vector3();
+  /** What P would do here, apart from parking work: sit, kick a bin or lean on something. */
+  private chore: { kind: 'sit'; seat: Seat; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
   private outOfView(x: number, z: number): boolean {
@@ -413,6 +417,42 @@ export class GameApp {
 
   // --- Interaction and events -------------------------------------------
 
+  private static readonly TREES = ['treeRound', 'treeTall', 'palm', 'banana'];
+
+  /** The nearest thing to do with P: a free seat, a bin to kick, a tree or wall to lean on. */
+  private findChore(): typeof this.chore {
+    const pl = this.player;
+    if (pl.seat || pl.leanSpot || pl.airborne) return null;
+    const col = this.session!.world.collision;
+    const { x, z } = pl.position;
+    const seat = col.freeSeat(x, z, 1.4);
+    if (seat) return { kind: 'sit', seat, label: 'Duduk' };
+    const bin = col.postNear(x, z, 0.9, ['bin']);
+    if (bin) return { kind: 'kick', spot: bin, label: 'Tendang tong sampah' };
+    const tree = col.postNear(x, z, 0.9, GameApp.TREES);
+    if (tree) return { kind: 'lean', spot: tree, label: 'Bersandar di pohon' };
+    const wall = col.wallNear(x, z, 0.9);
+    if (wall) return { kind: 'lean', spot: wall, label: 'Bersandar di tembok' };
+    return null;
+  }
+
+  /** P: anything that is not parking work. Sit or get up, kick a bin, lean or stop leaning. */
+  private act(): void {
+    if (this.state !== 'playing') return;
+    const pl = this.player;
+    if (pl.seat) return pl.standUp();
+    if (pl.leanSpot) return pl.stopLeaning();
+    const c = this.chore;
+    if (!c) return;
+    if (c.kind === 'sit') pl.sit(c.seat);
+    else if (c.kind === 'lean') pl.leanOn(c.spot);
+    else {
+      pl.kick(c.spot);
+      // The thump lands as the foot does.
+      window.setTimeout(() => this.state === 'playing' && this.audio.bang(), 300);
+    }
+  }
+
   private interact(): void {
     const t = this.target;
     const s = this.session;
@@ -571,7 +611,9 @@ export class GameApp {
     this.cam.zoom(this.input.consumeZoom());
     this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies());
 
-    this.target = s.interaction.find(p.x, p.z);
+    // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
+    this.target = this.player.seat ? null : s.interaction.find(p.x, p.z);
+    this.chore = this.findChore();
     this.guide(dt);
     s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
     this.cam.update(dt, p, this.player.heading, this.player.speed, s.world.collision, s.dynamic.movers);
@@ -596,6 +638,8 @@ export class GameApp {
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers, s.people.walkers);
 
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
+    else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(this.player.seat ? 'Berdiri' : 'Berhenti bersandar', false, false, 'P');
+    else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);
     this.updateRemarks(dt);

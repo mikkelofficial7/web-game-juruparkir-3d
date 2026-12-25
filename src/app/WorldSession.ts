@@ -331,6 +331,7 @@ export class WorldSession {
       if (!h.group.visible) continue;
       h.group.position.set(p.x, 0, p.z);
       h.group.rotation.y = p.h;
+      h.sitAt = p.sitAt;
       h.update(dt, p.speed);
     }
     for (const [p, v] of this.special) {
@@ -340,6 +341,7 @@ export class WorldSession {
     for (const [p, h] of this.humans) {
       if (people.has(p) && !p.vendor && !p.jogger) continue;
       h.group.removeFromParent();
+      h.sitAt = null;
       this.humans.delete(p);
       if (this.pool.length < 14) this.pool.push(h);
       else h.dispose();

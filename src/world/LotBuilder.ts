@@ -10,7 +10,7 @@ import { decal, paintIndomerat } from './Brands';
 import { buildBuilding, type Batches } from './BuildingBuilder';
 import type { Materials } from './Materials';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
-import { STAND_TOP, type PropField } from './Props';
+import { addSeats, STAND_TOP, type PropField } from './Props';
 import { stripe, type StreetIndex } from './RoadBuilder';
 import { labelTexture } from './Textures';
 
@@ -93,7 +93,8 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   const post = (key: Parameters<PropField['add']>[0], x: number, z: number, r: number, o: Parameters<PropField['add']>[3] = {}) => {
     props.add(key, x, z, o);
     const top = STAND_TOP[key];
-    if (r) world.addPost(x, z, r, top ? top * (o.scale ?? 1) + (o.y ?? 0) : undefined);
+    if (r) world.addPost(x, z, r, top ? top * (o.scale ?? 1) + (o.y ?? 0) : undefined, key);
+    addSeats(world, key, x, z, o.yaw ?? 0, o.scale ?? 1, o.y ?? 0);
   };
   const isl = lot.island;
   post('signParking', isl.x1 + 0.2, -0.5, 0.08);
@@ -109,7 +110,8 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   post('treeRound', cx - 1.8, -13.6, 0.25, { scale: 0.95 });
   post('cart', cx - 0.6, -10.6, 0.95, { yaw: 0.25 });
   post('table', cx + 0.4, -13.2, 0.5, { yaw: 0.3 });
-  for (const [dx, dz] of [[-0.6, 0.6], [0.5, 0.75], [1.2, 0.1], [0.2, -0.8]]) post('stool', cx + 0.4 + dx, -13.2 + dz, 0.19);
+  // Stools round the table, each sitter facing it.
+  for (const [dx, dz] of [[-0.6, 0.6], [0.5, 0.75], [1.2, 0.1], [0.2, -0.8]]) post('stool', cx + 0.4 + dx, -13.2 + dz, 0.19, { yaw: Math.atan2(-dx, -dz) });
   post('treeTall', half - 1.6, -13.4, 0.22);
   post('bin', half - 2.6, -15.0, 0.6, { y: 0 });
   for (const x of [-7.6, 7.4]) post('pot', x, -15.75, 0.28, { y: 0.15 });

@@ -3,7 +3,7 @@
 // vehicle and the shop.
 
 import { closestOnSegment, dist, polylineLength, type P2 } from '../geo/geometry2d';
-import type { CollisionWorld } from '../sim/CollisionWorld';
+import type { CollisionWorld, Seat } from '../sim/CollisionWorld';
 import { alongPath, customerPath } from '../sim/CustomerPath';
 import type { LotLayout } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
@@ -35,6 +35,8 @@ export class Person {
   visible = true;
   jogger = false;
   vendor: VendorState | null = null;
+  /** Seat height while sitting down, otherwise null. */
+  sitAt: number | null = null;
   private spin = 0; // rad/s
   constructor(readonly rider = false) {}
 
@@ -65,6 +67,10 @@ interface Walker extends Person {
   pause: number;
   /** Seconds spent far from the attendant. */
   away: number;
+  /** On the way to a seat, or sitting on it. */
+  rest: { seat: Seat; phase: 'go' | 'down'; t: number; left: number; from: P2 } | null;
+  /** Seconds until this person might sit down somewhere again. */
+  restIn: number;
 }
 
 export interface Customer {
@@ -167,6 +173,9 @@ export class PedestrianManager {
       if (w.jogger) w.pace = w.pace0 = 2.7 + this.rnd() * 0.8;
       this.walkers.push(w);
     }
+    // A few already sitting down: at the lot's stools and bench, and on benches near it.
+    const seats = this.collision.freeSeats(0, -8, 60).sort(() => this.rnd() - 0.5);
+    for (const w of this.walkers.filter((x) => !x.jogger).slice(0, Math.min(4, seats.length))) this.seatAt(w, seats.pop()!);
     const types = [...VENDOR_TYPES].sort(() => this.rnd() - 0.5);
     const near = this.cartWays.map((w) => ({ w, k: polylineLength(w) / (25 + Math.min(...w.map((p) => Math.hypot(p.x, p.z)))) ** 2 }));
     const sum = near.reduce((s, x) => s + x.k, 0);
@@ -181,7 +190,7 @@ export class PedestrianManager {
 
   private place(way: P2[], leg: number): Walker {
     const pace = 1 + this.rnd() * 0.55;
-    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0, away: 0 });
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30 });
     const a = way[leg - 1];
     const b = way[leg];
     const t = this.rnd();
@@ -238,9 +247,32 @@ export class PedestrianManager {
     const s = this.spotNear(this.ways, player, 40, 85);
     if (!s) return;
     const jogger = w.jogger;
+    this.getUp(w);
     Object.assign(w, this.place(s.way, s.leg), { away: 0 });
     w.jogger = jogger;
     if (jogger) w.pace = w.pace0 = 2.7 + this.rnd() * 0.8;
+    // Some come back sitting on a bench somewhere out of sight.
+    else if (this.rnd() < 0.3) {
+      const seat = this.collision.freeSeats(player.x, player.z, 85).find((q) => Math.hypot(q.x - player.x, q.z - player.z) > 40 && this.world.canVanish(q.x, q.z));
+      if (seat) this.seatAt(w, seat);
+    }
+  }
+
+  /** Put someone straight down on a seat, for a while, then back to the pavement nearby. */
+  private seatAt(w: Walker, seat: Seat): void {
+    const s = this.spotNear(this.ways, seat, 0, 20);
+    if (s) {
+      w.way = s.way;
+      w.leg = s.leg;
+    }
+    seat.by = w;
+    w.x = seat.x;
+    w.z = seat.z;
+    w.h = seat.heading;
+    w.speed = 0;
+    w.sitAt = seat.y;
+    w.crossing = null;
+    w.rest = { seat, phase: 'down', t: 1, left: 25 + this.rnd() * 50, from: { x: seat.x, z: seat.z } };
   }
 
   /** A random leg of some way between `lo` and `hi` metres from a point. */
@@ -286,8 +318,79 @@ export class PedestrianManager {
     return this.vendors.map((w) => ({ ...w.vendor!.cart, hw: CART.hw, hl: CART.hl }));
   }
 
+  /** The spot just in front of a seat, to sit down from and stand up to. */
+  private seatFront(s: Seat): P2 {
+    return { x: s.x + Math.sin(s.heading) * 0.55, z: s.z + Math.cos(s.heading) * 0.55 };
+  }
+
+  private getUp(w: Walker): void {
+    const r = w.rest;
+    if (!r) return;
+    r.seat.by = null;
+    w.rest = null;
+    w.sitAt = null;
+    w.restIn = 40 + this.rnd() * 80;
+    if (r.phase === 'down') Object.assign(w, this.seatFront(r.seat));
+    w.speed = 0;
+  }
+
+  /** Going to a seat and sitting on it; true while that is what this person does. */
+  private rest(w: Walker, dt: number): boolean {
+    w.restIn -= dt;
+    if (!w.rest) {
+      // Now and then a passer-by takes a free bench or stool within a few steps.
+      if (w.vendor || w.jogger || w.crossing || w.restIn > 0) return false;
+      w.restIn = 1.5;
+      if (this.rnd() > 0.35) return false;
+      const seat = this.collision.freeSeat(w.x, w.z, 10);
+      if (!seat || !this.open(w, this.seatFront(seat))) return false;
+      seat.by = w;
+      w.rest = { seat, phase: 'go', t: 0, left: 10 + this.rnd() * 20, from: { x: 0, z: 0 } };
+    }
+    const r = w.rest;
+    if (!this.collision.hasSeat(r.seat)) {
+      this.getUp(w);
+      return false;
+    }
+    if (r.phase === 'go') {
+      const f = this.seatFront(r.seat);
+      const d = Math.hypot(f.x - w.x, f.z - w.z);
+      r.t += dt;
+      if (r.t > 16) {
+        this.getUp(w); // could not get there
+        return false;
+      }
+      if (d < 0.25) {
+        r.phase = 'down';
+        r.t = 0;
+        r.from = { x: w.x, z: w.z };
+        w.sitAt = r.seat.y;
+        return true;
+      }
+      const left = Math.abs(w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 16));
+      const want = Math.min(w.pace0, d * 1.6) * Math.max(0.3, Math.cos(Math.min(left, 1.5)));
+      w.speed += Math.max(-2.8 * dt, Math.min(1.7 * dt, want - w.speed));
+      const p = { x: w.x + Math.sin(w.h) * w.speed * dt, z: w.z + Math.cos(w.h) * w.speed * dt };
+      this.collision.resolve(p, w.r - 0.05);
+      w.x = p.x;
+      w.z = p.z;
+      return true;
+    }
+    // Down on the seat: slide back onto it, turned to face its way, and stay a while.
+    r.t = Math.min(1, r.t + dt / 0.5);
+    const k = r.t * r.t * (3 - 2 * r.t);
+    w.x = r.from.x + (r.seat.x - r.from.x) * k;
+    w.z = r.from.z + (r.seat.z - r.from.z) * k;
+    w.turnTo(r.seat.heading, dt, 20);
+    w.speed = r.t < 1 ? 0.5 * (1 - k) : 0;
+    r.left -= dt;
+    if (r.left <= 0) this.getUp(w);
+    return true;
+  }
+
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
     if (depth > 3) return;
+    if (depth === 0 && this.rest(w, dt)) return;
     const resting = w.pause > 0;
     if (resting) w.pause -= dt;
     const goal = w.crossing ?? w.way[w.leg];

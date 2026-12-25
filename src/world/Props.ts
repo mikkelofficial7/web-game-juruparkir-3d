@@ -5,6 +5,7 @@ import { seededRandom } from '../geo/geometry2d';
 import { decal, FRONT } from './Brands';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey, Materials } from './Materials';
+import type { CollisionWorld } from '../sim/CollisionWorld';
 
 export type PropKey =
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
@@ -336,5 +337,20 @@ export class PropField {
       }
     }
     return g;
+  }
+}
+
+/** Places to sit on a prop: two on a bench, one on a stool. */
+export function addSeats(col: CollisionWorld, key: string, x: number, z: number, yaw: number, scale = 1, lift = 0): void {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  // Local (lx, lz) to world: three.js turns +z towards (sin yaw, cos yaw).
+  const at = (lx: number, lz: number) => [x + lx * c + lz * s, z - lx * s + lz * c] as const;
+  if (key === 'bench') {
+    for (const lx of [-0.42, 0.42]) {
+      const [sx, sz] = at(lx * scale, 0.04 * scale);
+      col.addSeat(sx, sz, 0.46 * scale + lift, yaw);
+    }
+  } else if (key === 'stool') {
+    col.addSeat(x, z, 0.44 * scale + lift, yaw);
   }
 }

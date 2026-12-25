@@ -16,7 +16,7 @@ import { buildBuilding } from './BuildingBuilder';
 import { buildLot } from './LotBuilder';
 import type { MaterialKey, Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
-import { PropField, STAND_TOP } from './Props';
+import { addSeats, PropField, STAND_TOP } from './Props';
 import { buildRoads, StreetIndex, type RoadMeshes } from './RoadBuilder';
 
 export const WORLD = {
@@ -385,7 +385,8 @@ export class World {
       const s = o.scale ?? 1;
       if (key === 'shrub') r = 0.3 * s; // a bush to push through or hop onto
       const top = STAND_TOP[key];
-      if (r) this.collision.addPost(x, z, r, top ? top * s : undefined);
+      if (r) this.collision.addPost(x, z, r, top ? top * s : undefined, key);
+      addSeats(this.collision, key, x, z, o.yaw ?? 0, s, o.y ?? 0);
     };
 
     const runs = new Map<number, typeof roads.kerbs>();
@@ -523,3 +524,4 @@ export class World {
     }
   }
 }
+

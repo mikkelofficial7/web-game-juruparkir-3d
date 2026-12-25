@@ -148,11 +148,13 @@ export class HUD {
     }
   }
 
-  showPrompt(label: string, cycle: boolean, hold: boolean): void {
-    const key = `${label}|${cycle}|${hold}`;
+  /** `press` is the key shown: E for parking, P for anything else (sitting). */
+  showPrompt(label: string, cycle: boolean, hold: boolean, press = 'E'): void {
+    const key = `${label}|${cycle}|${hold}|${press}`;
     if (this.last.prompt === key) return;
     this.last.prompt = key;
     this.promptLabel.textContent = label;
+    document.getElementById('prompt-key')!.textContent = press;
     this.promptCycle.classList.toggle('hidden', !cycle);
     this.promptEl.classList.toggle('hold', hold);
     this.promptEl.classList.remove('hidden');

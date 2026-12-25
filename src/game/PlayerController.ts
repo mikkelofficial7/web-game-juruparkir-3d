@@ -2,7 +2,7 @@
 // against buildings, props and vehicles, and pose selection.
 
 import * as THREE from 'three';
-import type { CollisionWorld } from '../sim/CollisionWorld';
+import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { Human, type HumanLook, type HumanPose } from '../world/Human';
@@ -108,6 +108,8 @@ export class PlayerController {
     next.group.rotation.copy(prev.group.rotation);
     next.group.visible = prev.group.visible;
     next.pose = prev.pose;
+    next.sitAt = prev.sitAt;
+    next.leaning = prev.leaning;
     this.scene.add(next.group);
     prev.group.removeFromParent();
     this.disposeExtras(prev);
@@ -122,12 +124,73 @@ export class PlayerController {
     return this.vel.length();
   }
 
+  /** The seat the attendant is sitting on, if any. */
+  seat: Seat | null = null;
+  private sitFrom = { x: 0, z: 0, heading: 0, t: 0 };
+
+  /** Sit down on a free seat: slide onto it, turning to face its way. */
+  sit(seat: Seat): void {
+    if (seat.by || this.airborne) return;
+    this.stopLeaning();
+    seat.by = this;
+    this.seat = seat;
+    this.sitFrom = { x: this.position.x, z: this.position.z, heading: this.heading, t: 0 };
+    this.vel.set(0, 0);
+    this.human.pose = 'stand';
+    this.poseHold = 0;
+    this.human.sitAt = seat.y;
+  }
+
+  /** Leaning against a tree or wall: where, and facing away from it. */
+  leanSpot: { x: number; z: number; heading: number; fromX: number; fromZ: number; fromH: number; t: number } | null = null;
+
+  /** Back up against a tree trunk or a wall and lean on it. */
+  leanOn(s: Spot): void {
+    if (this.airborne || this.seat) return;
+    const gap = s.r + CONFIG.player.radius + 0.02;
+    this.leanSpot = { x: s.x + s.nx * gap, z: s.z + s.nz * gap, heading: Math.atan2(s.nx, s.nz), fromX: this.position.x, fromZ: this.position.z, fromH: this.heading, t: 0 };
+    this.vel.set(0, 0);
+    this.human.pose = 'stand';
+    this.poseHold = 0;
+    this.human.leaning = true;
+  }
+
+  stopLeaning(): void {
+    this.leanSpot = null;
+    this.human.leaning = false;
+  }
+
+  /** Kick at something in front (a bin): turn to it and swing the right foot. */
+  kick(toward: { x: number; z: number }): void {
+    this.stopLeaning();
+    this.vel.set(0, 0);
+    this.facing = toward;
+    this.poseHold = 0.6;
+    this.human.pose = 'stand';
+    this.human.kick();
+  }
+
+  /** Get up and step off the front of the seat. */
+  standUp(): void {
+    const s = this.seat;
+    if (!s) return;
+    s.by = null;
+    this.seat = null;
+    this.human.sitAt = null;
+    this.position.set(s.x + Math.sin(s.heading) * 0.45, 0, s.z + Math.cos(s.heading) * 0.45);
+  }
+
   get airborne(): boolean {
     return this.y > this.floor + 1e-3 || this.vy > 0;
   }
 
   /** Jump if standing on the ground; false when already in the air. */
   jump(): boolean {
+    this.stopLeaning();
+    if (this.seat) {
+      this.standUp();
+      return false;
+    }
     if (this.airborne) return false;
     this.vy = CONFIG.player.jumpSpeed;
     this.human.takeOff();
@@ -135,6 +198,10 @@ export class PlayerController {
   }
 
   place(x: number, z: number, heading: number): void {
+    this.stopLeaning();
+    if (this.seat) this.seat.by = null;
+    this.seat = null;
+    this.human.sitAt = null;
     this.y = this.vy = this.floor = 0;
     this.position.set(x, 0, z);
     this.heading = heading;
@@ -151,6 +218,15 @@ export class PlayerController {
 
   update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = []): void {
     const c = CONFIG.player;
+    if (this.seat) {
+      // Any move gets up again; so does the seat's map tile going away.
+      if (Math.hypot(move.x, move.y) > 0.2 || !world.hasSeat(this.seat)) this.standUp();
+      else return this.updateSeated(dt);
+    }
+    if (this.leanSpot) {
+      if (Math.hypot(move.x, move.y) > 0.2) this.stopLeaning();
+      else return this.updateLeaning(dt);
+    }
     const max = move.sprint && this.poseHold <= 0 ? c.sprintSpeed : c.speed;
     const wx = (forward.x * move.y + right.x * move.x) * max;
     const wz = (forward.z * move.y + right.z * move.x) * max;
@@ -211,6 +287,33 @@ export class PlayerController {
     this.heading += diff * (1 - Math.exp(-c.turnRate * dt));
     this.human.group.rotation.y = this.heading;
     this.human.update(dt, real, diff * 0.5);
+  }
+
+  private updateLeaning(dt: number): void {
+    const l = this.leanSpot!;
+    l.t = Math.min(1, l.t + dt / 0.4);
+    const k = l.t * l.t * (3 - 2 * l.t);
+    this.y = this.vy = this.floor = 0;
+    this.position.set(l.fromX + (l.x - l.fromX) * k, 0, l.fromZ + (l.z - l.fromZ) * k);
+    const turn = Math.atan2(Math.sin(l.heading - l.fromH), Math.cos(l.heading - l.fromH));
+    this.heading = l.fromH + turn * Math.min(1, k * 1.3);
+    this.human.group.rotation.y = this.heading;
+    this.human.air = false;
+    this.human.update(dt, l.t < 1 ? 0.6 * (1 - k) : 0, 0);
+  }
+
+  private updateSeated(dt: number): void {
+    const s = this.seat!;
+    const f = this.sitFrom;
+    f.t = Math.min(1, f.t + dt / 0.45);
+    const k = f.t * f.t * (3 - 2 * f.t);
+    this.y = this.vy = this.floor = 0;
+    this.position.set(f.x + (s.x - f.x) * k, 0, f.z + (s.z - f.z) * k);
+    const turn = Math.atan2(Math.sin(s.heading - f.heading), Math.cos(s.heading - f.heading));
+    this.heading = f.heading + turn * Math.min(1, k * 1.3);
+    this.human.group.rotation.y = this.heading;
+    this.human.air = false;
+    this.human.update(dt, f.t < 1 ? 0.6 * (1 - k) : 0, 0);
   }
 }
 

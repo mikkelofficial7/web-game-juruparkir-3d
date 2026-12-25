@@ -318,6 +318,20 @@ export class Human {
   pose: HumanPose = 'stand';
   /** In the air after a jump. */
   air = false;
+  /** Seat height (m above the feet) while sitting down, otherwise null. */
+  sitAt: number | null = null;
+  private sitW = 0;
+  private seatY = 0.45;
+  /** Leaning back against a tree or a wall (shoulders on it, one sole up behind). */
+  leaning = false;
+  private leanW = 0;
+  private kickT = 0;
+  private static readonly KICK = 0.55;
+
+  /** A quick kick with the right foot (at a bin). */
+  kick(): void {
+    this.kickT = Human.KICK;
+  }
   private airW = 0;
   private crouch = 0; // knees giving on take-off and landing
   private bones = {} as Record<BoneName, THREE.Bone>;
@@ -377,6 +391,11 @@ export class Human {
 
   land(impact: number): void {
     this.crouch = Math.max(this.crouch, 0.35 + impact * 0.65);
+  }
+
+  /** 0 standing .. 1 fully down on the seat. */
+  get seated(): number {
+    return this.sitW;
   }
 
   get chest(): THREE.Object3D {
@@ -494,6 +513,53 @@ export class Human {
       }
     }
 
+    // Sitting: both feet planted a little ahead, flat on the ground.
+    if (this.sitAt !== null) this.seatY = this.sitAt / this.look.scale;
+    this.sitW = damp(this.sitW, this.sitAt !== null ? 1 : 0, this.sitAt !== null ? 4.5 : 6, dt);
+    const sit = smoothstep(this.sitW);
+    if (sit > 0.001) {
+      for (const [i, s] of [[0, 1], [1, -1]] as const) {
+        const f = feet[i];
+        f.x = lerp(f.x, s * (HIP_X + 0.03), sit);
+        f.z = lerp(f.z, 0.3 + (i ? 0.03 : -0.02) * Math.min(1, this.seatY * 2), sit);
+        f.y = lerp(f.y, ANKLE, sit);
+        f.pitch = lerp(f.pitch, 0, sit);
+        f.toe = lerp(f.toe, 0, sit);
+        f.slack = lerp(f.slack, 0, sit);
+      }
+    }
+
+    // Leaning: left foot a little out in front, right sole flat on the trunk or wall behind.
+    this.leanW = damp(this.leanW, this.leaning ? 1 : 0, 6, dt);
+    const leanBack = smoothstep(this.leanW);
+    if (leanBack > 0.001) {
+      const [l, r] = feet;
+      l.x = lerp(l.x, HIP_X + 0.02, leanBack);
+      l.z = lerp(l.z, 0.16, leanBack);
+      l.y = lerp(l.y, ANKLE, leanBack);
+      r.x = lerp(r.x, -HIP_X + 0.03, leanBack);
+      r.z = lerp(r.z, -0.17, leanBack);
+      r.y = lerp(r.y, 0.36, leanBack);
+      for (const f of feet) {
+        f.pitch = lerp(f.pitch, f === r ? -0.25 : 0, leanBack);
+        f.toe = lerp(f.toe, 0, leanBack);
+        f.slack = lerp(f.slack, 0, leanBack);
+      }
+    }
+    // Kick: the right leg cocks back, swings through forward and low, and comes home.
+    this.kickT = Math.max(0, this.kickT - dt);
+    const kt = this.kickT > 0 ? 1 - this.kickT / Human.KICK : 0;
+    const kick = this.kickT > 0 ? Math.sin(Math.PI * kt) : 0;
+    if (kick > 0) {
+      const f = feet[1];
+      const swing = kt < 0.3 ? -0.18 * (kt / 0.3) : lerp(-0.18, 0.5, smoothstep((kt - 0.3) / 0.35));
+      f.z = lerp(f.z, swing, kick);
+      f.y = lerp(f.y, ANKLE + 0.16, kick);
+      f.x = lerp(f.x, -HIP_X + 0.02, kick);
+      f.pitch = lerp(f.pitch, kt < 0.3 ? 0.5 : -0.35, kick);
+      f.toe = 0;
+    }
+
     // --- Pelvis -----------------------------------------------------------
     const ph = this.phase * tau;
     const mid = (duty / 2) * tau; // left foot at mid-stance
@@ -526,6 +592,16 @@ export class Human {
     const bank = clamp(-this.yawRate * v * 0.035, -0.16, 0.16);
     B.hips.position.set(px, this.hipY, 0);
     B.hips.rotation.set(lean * 0.55, twist, list + bank * 0.6);
+    if (leanBack > 0.001) {
+      // Weight back on the support: hips a touch lower and set back, chest resting on it.
+      B.hips.position.set(lerp(B.hips.position.x, 0.01, leanBack), lerp(this.hipY, STAND - 0.025, leanBack), lerp(0, -0.03, leanBack));
+      B.hips.rotation.set(lerp(B.hips.rotation.x, -0.04, leanBack), lerp(twist, 0.05, leanBack), lerp(B.hips.rotation.z, 0.03, leanBack));
+    }
+    if (sit > 0.001) {
+      // Pelvis down on the seat (the joint sits above the buttocks), set back a little.
+      B.hips.position.set(lerp(px, 0, sit), lerp(this.hipY, this.seatY + 0.085, sit), lerp(0, -0.09, sit));
+      B.hips.rotation.set(lerp(B.hips.rotation.x, -0.06, sit), lerp(twist, 0, sit), lerp(B.hips.rotation.z, 0, sit));
+    }
 
     this.leg('L', 1, feet[0]);
     this.leg('R', -1, feet[1]);
@@ -533,7 +609,7 @@ export class Human {
     // --- Upper body: shoulders answer the hips, the head stays level -------
     const amp = lerp((0.12 + 0.17 * Math.min(v, 2)) * m.arms, lerp(0.42, 0.62, fast), run) * g;
     const yawChest = -twist * 1.75;
-    B.chest.rotation.set(lean * 0.45 + breath * 0.007 - bob * 0.012 * g, yawChest, -list * 1.15 + bank * 0.4);
+    B.chest.rotation.set(lerp(lerp(lean * 0.45 - bob * 0.012 * g, -0.1, leanBack), 0.1, sit) + breath * 0.007 - kick * 0.12, yawChest * (1 - sit), (-list * 1.15 + bank * 0.4) * (1 - sit));
     const ahead = clamp(this.yawRate * 0.22 + turn * 0.6, -0.65, 0.65);
     this.gaze = damp(this.gaze, ahead + (Math.sin(this.clock * 0.37 + m.seed) * 0.16 + Math.sin(this.clock * 0.9 + m.seed * 2) * 0.05) * lerp(1, 0.35, g), 6, dt);
     B.head.rotation.set(-lean * 0.6 + 0.05 + lerp(0, 0.04, run) + bob * 0.008 * g, this.gaze - (twist + yawChest) * 0.8, list * 0.1 - bank * 0.6);
@@ -569,6 +645,15 @@ export class Human {
     mixTo(arm.R, [-1.05, 0.3, 0.42, -2.25], w.call);
     mixTo(arm.R, [-0.85, 0, 0.05, -0.75], w.interact);
     mixTo(arm.L, [-0.45, 0, 0, -0.9], w.interact);
+    // Leaning: arms folded across the chest.
+    mixTo(arm.L, [-0.42, -1.0, 0.14, -1.72], leanBack);
+    mixTo(arm.R, [-0.36, 1.0, -0.14, -1.86], leanBack);
+    // Kicking: arms out a little for balance.
+    mixTo(arm.L, [-0.35, 0, 0.45, -0.5], kick * 0.8);
+    mixTo(arm.R, [0.3, 0, -0.4, -0.4], kick * 0.8);
+    // Seated: hands resting on the thighs.
+    mixTo(arm.L, [-0.38, 0.1, 0.16, -0.78], sit);
+    mixTo(arm.R, [-0.38, -0.1, -0.16, -0.78], sit);
     for (const s of ['L', 'R'] as const) {
       B[`arm${s}`].rotation.set(arm[s][0], arm[s][1], arm[s][2]);
       B[`fore${s}`].rotation.set(arm[s][3], 0, 0);

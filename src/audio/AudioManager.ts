@@ -41,11 +41,13 @@ export class AudioManager {
   /** Indonesian system voices for the vendors: a man's, and a woman's for jamu. */
   private speech: { male: SpeechSynthesisVoice | null; female: SpeechSynthesisVoice | null; maleReal: boolean } = { male: null, female: null, maleReal: false };
   private speaking = false;
+  /** Paused (Jeda): nothing may sound, whatever wakes the audio, until unfrozen. */
+  private frozen = false;
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock(): void {
     if (this.ctx) {
-      void this.ctx.resume();
+      if (!this.frozen) void this.ctx.resume();
       return;
     }
     try {
@@ -117,12 +119,21 @@ export class AudioManager {
    * cut any speech; unfreezing carries on from the same moment.
    */
   freeze(on: boolean): void {
+    this.frozen = on;
     if (on && 'speechSynthesis' in window) speechSynthesis.cancel();
-    if (!this.ctx) return;
-    void (on ? this.ctx.suspend() : this.ctx.resume());
+    const c = this.ctx;
+    if (!c) return;
+    if (on) {
+      // Silence the world at once: a fade would be cut short by the suspend
+      // and finish only after the next resume, letting shouts through.
+      this.world.gain.cancelScheduledValues(c.currentTime);
+      this.world.gain.setValueAtTime(0, c.currentTime);
+      void c.suspend();
+    } else void c.resume();
   }
 
   setActive(on: boolean): void {
+    if (this.frozen) on = false;
     this.active = on;
     if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();
     if (this.ctx) this.world.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.12);
@@ -526,6 +537,14 @@ export class AudioManager {
       this.tone(f, f, 0.24, 0.13 * s.gain, 'square', 0.24, s.pan, this.world);
     }
   }
+  /** A kicked rubbish bin: hollow thump with a rattle of what is inside. */
+  bang(): void {
+    this.tone(120, 62, 0.22, 0.2, 'sine');
+    this.tone(260, 180, 0.12, 0.07, 'triangle');
+    this.hiss(1800, 2.5, 0.16, 0.1, 0);
+    for (let i = 0; i < 4; i++) this.hiss(3200 + Math.random() * 1500, 6, 0.04, 0.035, 0, 0.08 + i * 0.05 + Math.random() * 0.03);
+  }
+
   fanfare(good: boolean): void {
     (good ? [523, 659, 784, 1047, 1319] : [392, 349, 311, 262]).forEach((f, i) => this.tone(f, f, 0.32, 0.08, 'triangle', i * 0.14));
   }

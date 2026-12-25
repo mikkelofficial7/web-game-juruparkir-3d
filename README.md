@@ -28,6 +28,7 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | `E` | Assign a bay, collect payment, tell a car to re-park |
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
+| `P` | Sit on a bench or stool, lean on a tree or wall, kick a rubbish bin (again to stop) |
 | `R` | Snap camera behind you |
 | `Esc` | Pause |
 

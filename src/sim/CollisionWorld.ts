@@ -15,6 +15,30 @@ interface Post {
   r: number;
   height: number;
   layer: number;
+  /** What the post stands for (a prop's name: treeRound, bin…), if known. */
+  kind?: string;
+}
+
+/** A surface to do something at: where to stand and the way it faces out. */
+export interface Spot {
+  x: number;
+  z: number;
+  /** Outward normal: from the surface towards whoever is there. */
+  nx: number;
+  nz: number;
+  r: number;
+  kind: string;
+}
+
+/** A place to sit: the seat's middle, its height, and the way a sitter faces. */
+export interface Seat {
+  x: number;
+  z: number;
+  y: number;
+  heading: number;
+  layer: number;
+  /** Whoever sits here now (the player or a pedestrian), if anyone. */
+  by: object | null;
 }
 
 /** Anything at most this tall can be stood on (with a jump). */
@@ -25,6 +49,8 @@ export class CollisionWorld {
   private posts = new Grid<Post>(12);
   private allSolids: Solid[] = [];
   private allPosts: Post[] = [];
+  private seatGrid = new Grid<Seat>(12);
+  private allSeats: Seat[] = [];
   /** Everything added is tagged with this, so a map tile can be taken out again. */
   layer = 0;
 
@@ -36,6 +62,72 @@ export class CollisionWorld {
     this.posts = new Grid<Post>(12);
     for (const s of this.allSolids) this.solids.insert(s, ...s.box);
     for (const p of this.allPosts) this.posts.insert(p, p.x - p.r - 1, p.z - p.r - 1, p.x + p.r + 1, p.z + p.r + 1);
+    for (const s of this.allSeats) if (s.layer === layer) s.by = null;
+    this.allSeats = this.allSeats.filter((s) => s.layer !== layer);
+    this.seatGrid = new Grid<Seat>(12);
+    for (const s of this.allSeats) this.seatGrid.insert(s, s.x, s.z, s.x, s.z);
+  }
+
+  /** A seat facing `heading` (0 faces +z). */
+  addSeat(x: number, z: number, y: number, heading: number): void {
+    const s: Seat = { x, z, y, heading, layer: this.layer, by: null };
+    this.allSeats.push(s);
+    this.seatGrid.insert(s, x, z, x, z);
+  }
+
+  /** The nearest free seat within `r` of a point. */
+  freeSeat(x: number, z: number, r: number): Seat | null {
+    let best: Seat | null = null;
+    let bd = r;
+    for (const s of this.seatGrid.query(x - r, z - r, x + r, z + r)) {
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (!s.by && d < bd) [best, bd] = [s, d];
+    }
+    return best;
+  }
+
+  /** The nearest post of one of these kinds whose edge is within `reach` of a point. */
+  postNear(x: number, z: number, reach: number, kinds: readonly string[]): Spot | null {
+    let best: Spot | null = null;
+    let bd = reach;
+    for (const p of this.posts.query(x - reach - 1, z - reach - 1, x + reach + 1, z + reach + 1)) {
+      if (!p.kind || !kinds.includes(p.kind)) continue;
+      const c = Math.hypot(x - p.x, z - p.z);
+      const d = c - p.r;
+      if (d < bd) {
+        bd = d;
+        best = { x: p.x, z: p.z, nx: c > 1e-3 ? (x - p.x) / c : 0, nz: c > 1e-3 ? (z - p.z) / c : 1, r: p.r, kind: p.kind };
+      }
+    }
+    return best;
+  }
+
+  /** The nearest point within `reach` on the side of a wall (anything taller than a person can step on). */
+  wallNear(x: number, z: number, reach: number): Spot | null {
+    let best: Spot | null = null;
+    let bd = reach;
+    for (const s of this.solids.query(x - reach, z - reach, x + reach, z + reach)) {
+      if (s.height < 1.2) continue;
+      const n = s.ring.length;
+      for (let i = 0; i < n; i++) {
+        const a = s.ring[i], b = s.ring[(i + 1) % n];
+        const h = closestOnSegment(x, z, a.x, a.z, b.x, b.z);
+        if (h.d >= bd || h.d < 1e-3) continue;
+        bd = h.d;
+        best = { x: h.x, z: h.z, nx: (x - h.x) / h.d, nz: (z - h.z) / h.d, r: 0, kind: 'wall' };
+      }
+    }
+    return best;
+  }
+
+  /** Every free seat within `r` of a point. */
+  freeSeats(x: number, z: number, r: number): Seat[] {
+    return [...this.seatGrid.query(x - r, z - r, x + r, z + r)].filter((s) => !s.by && Math.hypot(s.x - x, s.z - z) < r);
+  }
+
+  /** Whether a seat is still part of the world (its map tile not dropped). */
+  hasSeat(s: Seat): boolean {
+    return this.allSeats.includes(s);
   }
 
   addPolygon(ring: P2[], height: number): void {
@@ -56,8 +148,8 @@ export class CollisionWorld {
   }
 
   /** A round obstacle; `height` makes it low enough to jump onto. */
-  addPost(x: number, z: number, r: number, height = 9): void {
-    const p: Post = { x, z, r, height, layer: this.layer };
+  addPost(x: number, z: number, r: number, height = 9, kind?: string): void {
+    const p: Post = { x, z, r, height, layer: this.layer, kind };
     this.allPosts.push(p);
     this.posts.insert(p, x - r - 1, z - r - 1, x + r + 1, z + r + 1);
   }
