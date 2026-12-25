@@ -172,6 +172,11 @@ export class HUD {
     this.mapNoteEl.classList.toggle('hidden', !text);
   }
 
+  /** Off duty: no clock, reputation or raid risk, as the lot is free parking. */
+  setDuty(on: boolean): void {
+    this.hud.classList.toggle('off-duty', !on);
+  }
+
   callout(text: string): void {
     this.calloutEl.textContent = text;
     this.calloutEl.classList.remove('hidden');

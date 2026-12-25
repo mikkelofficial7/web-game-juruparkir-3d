@@ -25,6 +25,13 @@ export class VehicleManager implements VehicleContext {
     private rnd: () => number = Math.random,
   ) {}
 
+  /**
+   * False while nobody minds the lot: it is free parking, and drivers find a
+   * bay, sort out their own parking and drive off without paying.
+   */
+  attended = true;
+  private clock = 0;
+
   reset(): void {
     this.vehicles = [];
     this.claims.clear();
@@ -42,6 +49,9 @@ export class VehicleManager implements VehicleContext {
     for (const v of this.vehicles.filter((x) => x.outRange).sort((a, b) => b.outWait - a.outWait)) {
       if (!this.claims.has(v) && v.exitPathClear(this.world)) this.claim(v, v.outRange!);
     }
+
+    this.clock += dt;
+    if (!this.attended) for (const v of this.vehicles) this.selfService(v);
 
     for (const v of this.vehicles) {
       const wasDeparting = v.status === 'departing';
@@ -69,6 +79,27 @@ export class VehicleManager implements VehicleContext {
     const body = v.body(2.5);
     if (this.world.movers.some((m) => obbOverlap(body, m.body()))) return;
     this.vehicles.push(v);
+  }
+
+  /** What a driver does alone at a free lot. */
+  private selfService(v: Vehicle): void {
+    switch (v.needsAction()) {
+      case 'direct': {
+        // The first free bay of the right kind; with none, try elsewhere.
+        const bay = this.parking.available(v.def.type)[0];
+        if (bay) this.direct(v, bay, this.clock);
+        else v.sendAway();
+        break;
+      }
+      case 'fix':
+        if (v.misparkedFor > 3) v.fixParking();
+        break;
+      case 'pay':
+        v.pay(this.clock); // free parking: nothing to pay
+        break;
+      default:
+        break;
+    }
   }
 
   direct(v: Vehicle, bay: ParkingBay, now: number): boolean {

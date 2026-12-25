@@ -202,3 +202,11 @@
   #prompt { font-size: 15px; }
   .notif { font-size: 13px; max-width: 240px; }
 }
+
+/* Away from the lot it is free parking: no clock, reputation or raid risk. */
+#hud .free-text { display: none; }
+#hud.off-duty .free-text { display: block; }
+#hud.off-duty #hud-objective,
+#hud.off-duty #hud-clock,
+#hud.off-duty #hud-day,
+#hud.off-duty .duty-only { display: none; }

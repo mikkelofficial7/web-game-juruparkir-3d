@@ -53,6 +53,8 @@ export class GameApp {
   private menuTime = 0;
   private loadId = 0;
   private liveTimer = 0;
+  /** The attendant is at the lot; away from it the lot is free parking. */
+  private onDuty = true;
   private clock = new THREE.Clock();
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -219,6 +221,9 @@ export class GameApp {
     this.time.reset();
     this.economy.reset();
     this.session.reset();
+    this.onDuty = true;
+    this.session.vehicles.attended = true;
+    this.hud.setDuty(true);
     this.placePlayer();
     this.input.clear();
     this.hud.clearNotifications();
@@ -370,6 +375,7 @@ export class GameApp {
   }
 
   private onVehicleEvent(type: VehicleEvent, v: Vehicle): void {
+    if (!this.onDuty) return; // free parking: nobody to praise or blame
     const R = CONFIG.reputation;
     switch (type) {
       case 'parked': {
@@ -465,8 +471,10 @@ export class GameApp {
   private play(dt: number): void {
     const s = this.session!;
     const p = this.player.position;
+    this.updateDuty();
     this.elapsed += dt;
-    this.time.update(dt);
+    // The shift clock only runs while someone minds the lot.
+    if (this.onDuty) this.time.update(dt);
     this.liveTimer -= dt;
     if (this.liveTimer <= 0) {
       this.liveTimer = 2;
@@ -486,9 +494,9 @@ export class GameApp {
     this.player.human.group.visible = this.cam.tooClose ? false : true;
     this.scene.follow(p.x, p.z);
 
-    this.risk = Math.max(0, this.risk - CONFIG.risk.decayPerSecond * dt);
+    if (this.onDuty) this.risk = Math.max(0, this.risk - CONFIG.risk.decayPerSecond * dt);
     for (const v of s.vehicles.vehicles) {
-      if (v.status !== 'waiting' || this.announced.has(v)) continue;
+      if (!this.onDuty || v.status !== 'waiting' || this.announced.has(v)) continue;
       this.announced.add(v);
       this.audio.arrival();
     }
@@ -509,7 +517,20 @@ export class GameApp {
     this.hud.bubbles(s.people.vendors, this.scene.camera, p);
     this.hud.mapNote(s.streamNote);
     this.syncHud();
-    if (this.raided || this.time.isOver) this.endSession();
+    if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
+  }
+
+  /** On duty within reach of the lot; walking off leaves it as free parking. */
+  private updateDuty(): void {
+    const lot = this.session!.data.lot;
+    const p = this.player.position;
+    const m = 7; // metres past the lot's edges before it counts as left
+    const near = Math.abs(p.x) < lot.width / 2 + m && p.z > -lot.depth - m && p.z < lot.roadZ + m;
+    if (near === this.onDuty) return;
+    this.onDuty = near;
+    this.session!.vehicles.attended = near;
+    this.hud.setDuty(near);
+    this.hud.notify(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
   }
 
   private syncHud(): void {

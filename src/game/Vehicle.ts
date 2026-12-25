@@ -156,6 +156,11 @@ export class Vehicle extends Mover {
     this.startedAt = now;
   }
 
+  /** Seconds spent parked crooked, waiting for someone to say so. */
+  get misparkedFor(): number {
+    return this.status === 'misparked' ? this.timer : 0;
+  }
+
   sendAway(): void {
     this.status = 'leaving';
   }
