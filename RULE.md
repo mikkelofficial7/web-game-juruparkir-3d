@@ -263,7 +263,7 @@ board, jars of crackers) and stacked drink crates. Both are solid. Within
 | Setting | Value |
 |---|---|
 | Shift length | chosen: 5 / 10 / 15 / 30 min or no timer (clock 08:00–17:00, "Senin"; without a timer the day passes as over 30 min) |
-| Revenue target | Rp 60.000 per 5 minutes of shift (10 min Rp 120.000, 30 min or no timer Rp 360.000) |
+| Revenue target | Rp 60.000 per 5 minutes of shift (10 min Rp 120.000, 30 min Rp 360.000); **no timer: no target** (HUD "Target tidak ada", no bonus; the money never decides the result) |
 | Bonus for reaching it | 20% of the target |
 | Starting reputation | 50 (range 0–100) |
 
@@ -275,6 +275,8 @@ on duty. **At 100 the lot is raided** and the shift ends.
 
 Rating at the end: target reached → 3 stars with no incidents, else 2;
 otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
+Without a timer ("Jaga selesai"): 3 stars with no incidents, 2 with up to 2,
+else 1; a raid gives 1.
 
 ---
 
@@ -308,6 +310,11 @@ otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
 - Carts: painted wooden cabinet, aluminium checker-plate counter, hand-painted
   sign, green 3 kg LPG tank and bucket underneath, bicycle-type wheels.
 
+Cart vendors steer round everything the cart would hit: poles, trees, bins
+and other low objects seen from the front of the cart (3.4 m ahead), and
+walls, fences, counters and parked cars felt with two probes ahead. The cart's
+middle, front and back are all solid.
+
 ### Food stalls
 - 60% of street stalls are open with a seller; the rest show a **TUTUP**
   board.
@@ -329,6 +336,12 @@ otherwise 2 stars at 60% of the target, else 1; a raid always gives 1.
 - The driver walks back from out of view, waits at the door (up to 10 s if the
   attendant is within 10 m), and E collects the parking money (street rate).
   The vehicle then leaves when out of view.
+
+### Sky by device time
+Pagi and siang keep the normal light sky. Sore turns to dusk (low sun in the
+west, deep blue sky with an orange horizon, dimmer warm light); malam turns
+to night (near-black sky, cool moonlight, faint clouds), still bright enough
+to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 
 ### Pavements
 Raised pavements (15 cm) and the shop terrace are recorded as walking surfaces

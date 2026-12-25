@@ -314,7 +314,7 @@ export class UIManager {
       ['Mobil / motor', `${s.cars} / ${s.motorcycles}`, false],
       ['Kesalahan', String(s.incidents), s.incidents > 0],
       ['Nama baik', Math.round(s.reputation) + '%', false],
-      ['Target', formatRupiah(s.target), false],
+      ['Target', s.target > 0 ? formatRupiah(s.target) : 'Tanpa target', false],
     ];
     const container = this.$('summary-rows');
     container.innerHTML = '';

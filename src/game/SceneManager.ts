@@ -33,6 +33,8 @@ export class SceneManager {
   private fast = 0;
   private sunDir = new THREE.Vector3(0.5, 0.7, 0.4);
   private fog = new THREE.Fog(0xc9d8e0, 60, 330);
+  /** From the device clock: sore and malam darken the sky, pagi and siang keep it light. */
+  private dark: 'day' | 'dusk' | 'night' = 'day';
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -104,6 +106,14 @@ export class SceneManager {
     this.resize();
   }
 
+  /** The part of the day on the device: sore = dusk, malam = night, else daylight. */
+  setDayPart(part: 'pagi' | 'siang' | 'sore' | 'malam'): void {
+    const dark = part === 'malam' ? 'night' : part === 'sore' ? 'dusk' : 'day';
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.envMinutes = -999; // relight now
+  }
+
   /** Move the sun with the in-game clock (tropical, passing near overhead). */
   setTime(minutes: number): void {
     if (Math.abs(minutes - this.envMinutes) < 4) return;
@@ -120,6 +130,37 @@ export class SceneManager {
     this.sun.color.setRGB(1, lerp(0.94, 0.79, warm), lerp(0.84, 0.55, warm));
     this.sun.intensity = lerp(3.5, 3.0, warm);
     this.hemi.intensity = 0.75;
+    this.hemi.color.setHex(0xfff6e8);
+    this.hemi.groundColor.setHex(0xb09a78);
+    this.renderer.toneMappingExposure = 1.0;
+    (u.sunColor.value as THREE.Color).setRGB(1, 0.86, 0.62);
+    if (this.dark === 'dusk') {
+      (u.sunColor.value as THREE.Color).setRGB(1, 0.5, 0.26);
+      // Sore: the sun low in the west, a deep blue sky going orange at the edge.
+      this.sunDir.set(-0.9, 0.16, 0.35).normalize();
+      u.sun.value.copy(this.sunDir);
+      u.zenith.value.setRGB(0.05, 0.07, 0.2);
+      u.horizon.value.setRGB(0.62, 0.34, 0.26);
+      this.sun.color.setRGB(1, 0.58, 0.36);
+      this.sun.intensity = 1.5;
+      this.hemi.intensity = 0.45;
+      this.hemi.color.setHex(0x8f8fb8);
+      this.hemi.groundColor.setHex(0x5a4a40);
+      this.renderer.toneMappingExposure = 0.85;
+    } else if (this.dark === 'night') {
+      // Malam: near-black sky, cool moonlight from high up, a faint glow of city light.
+      (u.sunColor.value as THREE.Color).setRGB(0.5, 0.55, 0.7); // the moon
+      this.sunDir.set(0.35, 0.8, -0.3).normalize();
+      u.sun.value.copy(this.sunDir);
+      u.zenith.value.setRGB(0.008, 0.012, 0.04);
+      u.horizon.value.setRGB(0.07, 0.08, 0.13);
+      this.sun.color.setRGB(0.62, 0.72, 1);
+      this.sun.intensity = 0.9;
+      this.hemi.intensity = 0.6;
+      this.hemi.color.setHex(0x6f7fb0);
+      this.hemi.groundColor.setHex(0x3a3530);
+      this.renderer.toneMappingExposure = 0.95;
+    }
     this.fog.color.copy(u.horizon.value as THREE.Color).multiplyScalar(0.96);
 
     // Refresh image-based light from the sky.
@@ -130,12 +171,14 @@ export class SceneManager {
     u.gain.value = 0.8;
     // Haze and sunlit streets whiten the light that reaches shaded walls.
     const zen = (u.zenith.value as THREE.Color).clone();
-    (u.zenith.value as THREE.Color).lerp(new THREE.Color(0.52, 0.53, 0.55), 0.62);
-    (u.ground.value as THREE.Color).setRGB(0.36, 0.32, 0.26);
+    (u.zenith.value as THREE.Color).lerp(this.dark === 'day' ? new THREE.Color(0.52, 0.53, 0.55) : zen, this.dark === 'day' ? 0.62 : 0);
+    (u.ground.value as THREE.Color).setRGB(0.36, 0.32, 0.26).multiplyScalar(this.dark === 'night' ? 0.2 : this.dark === 'dusk' ? 0.5 : 1);
+    if (this.dark !== 'day') u.gain.value = this.dark === 'night' ? 0.25 : 0.5;
     const next = this.pmrem.fromScene(s, 0.03);
-    u.clouds.value = u.gain.value = 1;
+    u.clouds.value = this.dark === 'night' ? 0.25 : this.dark === 'dusk' ? 0.6 : 1;
+    u.gain.value = this.dark === 'night' ? 0.35 : this.dark === 'dusk' ? 0.7 : 1;
     u.zenith.value.copy(zen);
-    (u.ground.value as THREE.Color).setRGB(0.4, 0.44, 0.44);
+    (u.ground.value as THREE.Color).setRGB(0.4, 0.44, 0.44).multiplyScalar(this.dark === 'night' ? 0.15 : this.dark === 'dusk' ? 0.5 : 1);
     parent?.add(this.sky);
     this.env?.dispose();
     this.env = next;

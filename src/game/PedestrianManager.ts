@@ -547,23 +547,51 @@ export class PedestrianManager {
     }
     // Poles and trees: seen a few steps ahead, passed on the side already
     // nearer, so nobody walks into a lamp post and slides round it.
+    // A vendor looks from the front of the cart, further ahead, and also
+    // steers round low things (bins, hydrants, kerb stones) the cart would hit.
     {
       const n = Math.hypot(gx, gz) || 1;
       const fx = gx / n, fz = gz / n;
-      const look = w.jogger || w.pace0 > 2 ? 3.2 : 2.2;
-      for (const q of this.collision.postsNear(w.x, w.z, look)) {
-        const dx = q.x - w.x, dz = q.z - w.z;
+      const cart = !!w.vendor;
+      const ox = cart ? w.x + Math.sin(w.h) * CART.centre : w.x, oz = cart ? w.z + Math.cos(w.h) * CART.centre : w.z;
+      const look = cart ? 3.4 : w.jogger || w.pace0 > 2 ? 3.2 : 2.2;
+      for (const q of this.collision.postsNear(ox, oz, look, cart ? 0.12 : 0.5)) {
+        const dx = q.x - ox, dz = q.z - oz;
         const ahead = dx * fx + dz * fz;
         if (ahead < -0.1 || ahead > look) continue;
         const side = dx * fz - dz * fx; // which side of the path the post is on
         const clear = q.r + w.r + (w.vendor ? CART.hw : 0.25);
         if (Math.abs(side) > clear) continue;
         // Steer to the far side, harder the closer and the more head-on it is.
-        const k = ((clear - Math.abs(side)) / clear) * (1 - Math.max(0, ahead) / look) * 2.2;
+        const k = ((clear - Math.abs(side)) / clear) * (1 - Math.max(0, ahead) / look) * (cart ? 3 : 2.2);
         // Push along (-fz, fx) or its opposite: always away from the post's side.
         const s = side >= 0 ? 1 : -1;
         gx += -fz * s * k;
         gz += fx * s * k;
+      }
+      if (cart) {
+        // Walls, fences, counters, benches and parked cars: feel ahead of the
+        // cart and turn away from whatever would push it back.
+        for (const [d, wgt] of [[0.9, 1.6], [1.9, 0.9]] as const) {
+          const probe = { x: ox + fx * d, z: oz + fz * d };
+          const p0 = { ...probe };
+          for (const m of this.world.movers) {
+            if (Math.abs(m.axle.x - probe.x) > 6 || Math.abs(m.axle.z - probe.z) > 6) continue;
+            const push = circleVsObb(probe.x, probe.z, 0.55, m.body());
+            if (push) {
+              probe.x += push.x;
+              probe.z += push.z;
+            }
+          }
+          this.collision.resolve(probe, 0.55);
+          const px = probe.x - p0.x, pz = probe.z - p0.z;
+          const pl = Math.hypot(px, pz);
+          if (pl < 1e-3) continue;
+          // Turn along the obstacle (the side the push leans to) rather than straight back.
+          const side = px * -fz + pz * fx >= 0 ? 1 : -1;
+          gx += (px / pl) * wgt + -fz * side * wgt * 0.8;
+          gz += (pz / pl) * wgt + fx * side * wgt * 0.8;
+        }
       }
     }
     const danger = this.vehicleNear(w, w.crossing ? 2.2 : 1.1, gx, gz);
@@ -589,19 +617,22 @@ export class PedestrianManager {
     this.collision.resolve(p, w.r - 0.05);
     if (w.vendor) {
       // The cart is solid too: whatever it runs into holds the vendor back.
-      const c = { x: p.x + Math.sin(w.h) * CART.centre, z: p.z + Math.cos(w.h) * CART.centre };
-      const c0 = { ...c };
-      for (const m of this.world.movers) {
-        if (Math.abs(m.axle.x - c.x) > 6 || Math.abs(m.axle.z - c.z) > 6) continue;
-        const push = circleVsObb(c.x, c.z, 0.5, m.body());
-        if (push) {
-          c.x += push.x;
-          c.z += push.z;
+      // Middle, front and back of the cart, so neither end pokes into a pole.
+      for (const along of [0, -0.42, 0.42]) {
+        const c = { x: p.x + Math.sin(w.h) * (CART.centre + along), z: p.z + Math.cos(w.h) * (CART.centre + along) };
+        const c0 = { ...c };
+        for (const m of this.world.movers) {
+          if (Math.abs(m.axle.x - c.x) > 6 || Math.abs(m.axle.z - c.z) > 6) continue;
+          const push = circleVsObb(c.x, c.z, along ? 0.48 : 0.5, m.body());
+          if (push) {
+            c.x += push.x;
+            c.z += push.z;
+          }
         }
+        this.collision.resolve(c, 0.46);
+        p.x += c.x - c0.x;
+        p.z += c.z - c0.z;
       }
-      this.collision.resolve(c, 0.46);
-      p.x += c.x - c0.x;
-      p.z += c.z - c0.z;
     }
     const moved = Math.hypot(p.x - w.x, p.z - w.z);
     w.stuck = moved < 0.2 * dt && !danger && !resting ? w.stuck + dt : 0;

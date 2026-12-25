@@ -1,6 +1,7 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
+import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
@@ -348,10 +349,10 @@ export class GameApp {
     this.syncHud();
   }
 
-  /** Money to collect: the 5-minute target, scaled to the chosen shift length (no timer: as for 30 minutes). */
+  /** Money to collect: the 5-minute target, scaled to the chosen shift length. No timer, no target (0). */
   private get shiftTarget(): number {
-    const minutes = this.time.timed ? this.time.duration / 60 : 30;
-    return Math.round((CONFIG.session.revenueTarget * minutes) / 5);
+    if (!this.time.timed) return 0;
+    return Math.round((CONFIG.session.revenueTarget * this.time.duration) / 60 / 5);
   }
 
   /** Back into the shift that was on before the page was reloaded. */
@@ -434,12 +435,16 @@ export class GameApp {
     this.hud.hidePrompt();
 
     const target = this.shiftTarget;
-    const reached = this.economy.revenue >= target && !this.raided;
+    // Without a timer there is no target: the money collected never decides the result.
+    const open = target <= 0;
+    const reached = !open && this.economy.revenue >= target && !this.raided;
     const bonus = reached ? Math.round(target * CONFIG.economy.targetBonusRatio) : 0;
-    let rating = reached ? (this.incidents === 0 ? 3 : 2) : this.economy.revenue >= target * 0.6 ? 2 : 1;
+    let rating = open
+      ? (this.incidents === 0 ? 3 : this.incidents <= 2 ? 2 : 1)
+      : reached ? (this.incidents === 0 ? 3 : 2) : this.economy.revenue >= target * 0.6 ? 2 : 1;
     if (this.raided) rating = 1;
     this.economy.revenue += bonus;
-    this.audio.fanfare(reached);
+    this.audio.fanfare(open ? !this.raided : reached);
 
     const prev = SaveManager.loadSummary();
     SaveManager.saveSummary({
@@ -450,7 +455,7 @@ export class GameApp {
       reputation: this.reputation,
     });
     this.ui.showSummary({
-      title: this.raided ? 'Kena Razia!' : reached ? 'Target tercapai!' : 'Jamnya habis',
+      title: this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : reached ? 'Target tercapai!' : 'Jamnya habis',
       rating,
       revenue: this.economy.revenue,
       transactions: this.economy.completedTransactions,
@@ -689,6 +694,7 @@ export class GameApp {
       this.liveTimer = 2;
       this.saveLive();
     }
+    this.scene.setDayPart(dayPart(new Date().getHours()).key);
     this.scene.setTime(this.time.clockMinutes);
 
     const look = this.input.consumeLook();

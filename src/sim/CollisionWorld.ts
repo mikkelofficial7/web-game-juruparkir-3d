@@ -157,10 +157,10 @@ export class CollisionWorld {
   }
 
   /** Posts (poles, trees, bollards…) a person would have to walk round, near a point. */
-  postsNear(x: number, z: number, reach: number): Array<{ x: number; z: number; r: number }> {
+  postsNear(x: number, z: number, reach: number, minHeight = 0.5): Array<{ x: number; z: number; r: number }> {
     const out: Array<{ x: number; z: number; r: number }> = [];
     for (const p of this.posts.query(x - reach - 1, z - reach - 1, x + reach + 1, z + reach + 1)) {
-      if (p.height < 0.5) continue;
+      if (p.height < minHeight) continue;
       if (Math.hypot(x - p.x, z - p.z) - p.r < reach) out.push(p);
     }
     return out;

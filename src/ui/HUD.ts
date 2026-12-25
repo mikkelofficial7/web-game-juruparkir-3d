@@ -149,8 +149,10 @@ export class HUD {
     this.set(this.revenue, 'rev', formatRupiah(s.revenue));
     this.set(this.tx, 'tx', String(s.completedTransactions));
 
-    this.set(this.goalText, 'goal', formatRupiah(s.target));
-    const goal = Math.min(100, Math.round((s.revenue / s.target) * 100));
+    // No timer, no target: the bar goes and the label says so.
+    this.set(this.goalText, 'goal', s.target > 0 ? formatRupiah(s.target) : 'tidak ada');
+    this.goalFill.parentElement!.hidden = !(s.target > 0);
+    const goal = s.target > 0 ? Math.min(100, Math.round((s.revenue / s.target) * 100)) : 0;
     if (this.last.goalPct !== goal) {
       this.goalFill.style.width = goal + '%';
       this.last.goalPct = goal;
