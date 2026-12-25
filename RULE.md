@@ -93,7 +93,9 @@ Rules:
    Every popup closes with its button, Esc, or a click outside its panel.
    Buttons rest in the game orange 25% darker (`--accent-dark`, white text) and
    light up to the full orange (`--accent`) under the pointer.
-   Batal in the character popup is grey.
+   Batal buttons are grey. In the Jeda popup, Main Ulang and Ke Menu ask for
+   confirmation first, since the running shift is lost; after a finished shift
+   they do not.
    On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
    row of three tiles under it, 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched; on screens taller than 3:2 it

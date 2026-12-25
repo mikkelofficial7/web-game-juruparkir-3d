@@ -84,9 +84,11 @@
 /* Pause menu: icons in one column, labels lined up after them. */
 #screen-pause .menu-buttons .btn { display: grid; grid-template-columns: 24px 6.2em; justify-content: center; align-items: center; gap: 12px; text-align: left; }
 #screen-pause .menu-buttons .ico { width: 24px; height: 24px; }
-/* Cancel steps back beside the orange start button. */
-#btn-character-cancel { background: #4b5361; }
-#btn-character-cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }
+/* Cancel steps back beside the orange button. */
+.btn.cancel { background: #4b5361; }
+.btn.cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }
+.confirm-panel { max-width: 400px; }
+.confirm-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
 .link-btn:hover:not(:disabled) { color: #ffd0a3; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn:disabled { opacity: 0.55; cursor: default; }
 /* Main menu: one big start button, and under it three see-through tiles with an icon. */

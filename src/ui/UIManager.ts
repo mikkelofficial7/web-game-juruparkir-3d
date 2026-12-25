@@ -83,8 +83,14 @@ export class UIManager {
       name.focus();
     };
     on('btn-resume', () => this.cb.onResume());
-    on('btn-restart', () => this.cb.onRestart());
-    on('btn-quit', () => this.cb.onMenu());
+    // Leaving a running shift loses it, so both ask first.
+    on('btn-restart', () => this.confirm('Main ulang dari awal?', 'Main Ulang', () => this.cb.onRestart()));
+    on('btn-quit', () => this.confirm('Balik ke menu?', 'Ke Menu', () => this.cb.onMenu()));
+    on('btn-confirm-no', () => this.closeModal('modal-confirm'));
+    on('btn-confirm-yes', () => {
+      this.closeModal('modal-confirm');
+      this.confirmed();
+    });
     on('btn-again', () => this.cb.onStart());
     on('btn-menu', () => this.cb.onMenu());
     on('btn-retry', () => this.cb.onRetry());
@@ -330,6 +336,17 @@ export class UIManager {
     const open = document.querySelector('.modal:not(.hidden)');
     open?.classList.add('hidden');
     return !!open;
+  }
+
+  private confirmed: () => void = () => {};
+
+  /** Ask before doing something that cannot be undone; Batal, Esc or a click outside leaves things as they are. */
+  private confirm(title: string, yes: string, then: () => void): void {
+    this.$('confirm-title').textContent = title;
+    this.$('btn-confirm-yes').textContent = yes;
+    this.confirmed = then;
+    this.openModal('modal-confirm');
+    this.$('btn-confirm-no').focus(); // so Enter does not throw the shift away
   }
 
   private openModal(id: string): void {

@@ -179,7 +179,7 @@
         <div id="char-timer" class="char-timer" role="radiogroup" aria-labelledby="char-timer-label"></div>
         <div id="char-outfits" class="char-outfits"></div>
         <div class="menu-buttons">
-          <button id="btn-character-cancel" class="btn ghost">Batal</button>
+          <button id="btn-character-cancel" class="btn ghost cancel">Batal</button>
           <button id="btn-character-start" class="btn primary">Mulai Jaga</button>
         </div>
       </div>
@@ -274,6 +274,18 @@
         <h3>Mau main di mana?</h3>
         <div id="loc-list" class="loc-list"></div>
         <div class="menu-buttons"><button id="btn-location-close" class="btn ghost">Tutup</button></div>
+      </div>
+    </div>
+
+    <!-- ===================== CONFIRM ===================== -->
+    <div id="modal-confirm" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <div class="modal-panel confirm-panel">
+        <h3 id="confirm-title"></h3>
+        <p id="confirm-text" class="credits-text">Uang yang terkumpul di jaga kali ini bakal hilang.</p>
+        <div class="confirm-buttons">
+          <button id="btn-confirm-no" class="btn ghost cancel">Batal</button>
+          <button id="btn-confirm-yes" class="btn primary"></button>
+        </div>
       </div>
     </div>
 
