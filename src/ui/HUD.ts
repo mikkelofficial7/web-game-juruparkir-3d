@@ -14,6 +14,16 @@ const NOTIF_ICONS: Record<NotifyKind, string> = {
 
 const MAX_NOTIFS = 3;
 
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+/** Part of the day for a device hour: pagi 04–10, siang 11–14, sore 15–17, malam 18–03. */
+export function dayPart(hour: number): { key: 'pagi' | 'siang' | 'sore' | 'malam'; label: string } {
+  if (hour >= 4 && hour < 11) return { key: 'pagi', label: 'Pagi' };
+  if (hour >= 11 && hour < 15) return { key: 'siang', label: 'Siang' };
+  if (hour >= 15 && hour < 18) return { key: 'sore', label: 'Sore' };
+  return { key: 'malam', label: 'Malam' };
+}
+
 export class HUD {
   private $ = (id: string) => document.getElementById(id)!;
 
@@ -128,8 +138,14 @@ export class HUD {
   }
 
   update(s: SessionState): void {
-    this.set(this.clock, 'clock', formatClock(s.clockMinutes));
-    this.set(this.day, 'day', s.dayLabel);
+    // The device's own clock, with the part of the day.
+    const now = new Date();
+    const part = dayPart(now.getHours());
+    this.set(this.clock, 'clock', `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
+    if (this.last.part !== part.key + now.getDay()) {
+      this.day.replaceChildren(document.createTextNode(`${HARI[now.getDay()]} · `), Object.assign(document.createElement('span'), { className: `day-part ${part.key}`, textContent: part.label }));
+      this.last.part = part.key + now.getDay();
+    }
     this.set(this.revenue, 'rev', formatRupiah(s.revenue));
     this.set(this.tx, 'tx', String(s.completedTransactions));
 
@@ -150,11 +166,6 @@ export class HUD {
       }
     }
     this.updateTimer(s);
-    const late = s.timeRemaining < 30;
-    if (this.last.late !== String(late)) {
-      this.clock.classList.toggle('danger', late);
-      this.last.late = String(late);
-    }
 
     const rep = Math.round(s.reputation);
     if (this.last.rep !== rep) {

@@ -23,10 +23,20 @@
   color: var(--text);
 }
 
-.clock-card { display: flex; align-items: center; gap: 16px; max-width: 400px; }
+.clock-card { display: flex; align-items: center; gap: 16px; max-width: 560px; }
 .clock-time { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .clock-time.danger { color: #ff7d6e; animation: pulse 1s infinite; }
-.clock-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.clock-sub { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+.day-part { font-weight: 700; padding: 1px 7px; border-radius: 6px; }
+.day-part::before { margin-right: 4px; }
+.day-part.pagi { color: #ffd97a; background: rgba(255, 200, 90, 0.16); }
+.day-part.pagi::before { content: '🌅'; }
+.day-part.siang { color: #ffe45c; background: rgba(255, 220, 60, 0.16); }
+.day-part.siang::before { content: '☀️'; }
+.day-part.sore { color: #ffab6b; background: rgba(255, 140, 70, 0.18); }
+.day-part.sore::before { content: '🌇'; }
+.day-part.malam { color: #aebdff; background: rgba(120, 140, 255, 0.18); }
+.day-part.malam::before { content: '🌙'; }
 .clock-name { font-size: 12px; font-weight: 700; color: var(--accent); margin-top: 2px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-text { font-size: 13px; line-height: 1.4; color: #d7dde8; }
 
@@ -38,9 +48,9 @@
 /* Shift timer: a stopwatch ring that empties, with big digits beside it. */
 .shift-timer {
   --t: var(--good);
-  display: flex; align-items: center; gap: 10px;
-  margin-top: 10px; padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex; align-items: center; gap: 10px; flex: none;
+  padding-left: 16px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
 }
 .timer-ring { width: 40px; height: 45px; flex: none; overflow: visible; }
 .timer-ring-bg { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 4; }
@@ -52,7 +62,7 @@
 }
 .timer-crown, .timer-dot { fill: var(--t); transition: fill 0.4s; }
 .timer-stem { stroke: var(--t); stroke-width: 3; stroke-linecap: round; fill: none; transition: stroke 0.4s; }
-.timer-digits { font-size: 24px; font-weight: 800; line-height: 1; color: var(--t); font-variant-numeric: tabular-nums; transition: color 0.4s; }
+.timer-digits { font-size: 28px; font-weight: 800; line-height: 1; color: var(--t); font-variant-numeric: tabular-nums; transition: color 0.4s; }
 .timer-label { font-size: 11.5px; color: var(--muted); margin-top: 3px; font-weight: 600; }
 .shift-timer.warn { --t: var(--warn); }
 .shift-timer.danger { --t: var(--bad); }
@@ -229,12 +239,10 @@
   .notif { font-size: 13px; max-width: 240px; }
 }
 
-/* Away from the lot it is free parking: no clock, reputation or raid risk. */
+/* Away from the lot it is free parking: no reputation or raid risk (the device clock stays). */
 #hud .free-text { display: none; }
 #hud.off-duty .free-text { display: block; }
 #hud.off-duty #hud-objective,
-#hud.off-duty #hud-clock,
-#hud.off-duty #hud-day,
 #hud.off-duty .duty-only { display: none; }
 
 /* Bottom-right reminder of the pause key. */
