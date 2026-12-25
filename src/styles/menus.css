@@ -82,7 +82,7 @@
 /* Main menu: the button under the pointer slides out and lights up. */
 #screen-menu .menu-buttons .btn { transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease; }
 #screen-menu .menu-buttons .btn.ghost { background: rgba(18, 24, 34, 0.62); }
-#screen-menu .menu-buttons .btn:hover:not(:disabled), #screen-menu .menu-buttons .btn:focus-visible { transform: translateX(10px); box-shadow: -5px 0 0 #fff, 0 8px 22px rgba(0, 0, 0, 0.4); }
+#screen-menu .menu-buttons .btn:hover:not(:disabled), #screen-menu .menu-buttons .btn:focus-visible { transform: translateX(10px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4); }
 #screen-menu .menu-buttons .btn.ghost:hover:not(:disabled), #screen-menu .menu-buttons .btn.ghost:focus-visible { background: var(--accent); color: #1a1203; }
 #screen-menu .menu-buttons .btn.primary:hover:not(:disabled) { background: #ff9a3d; }
 #screen-menu .menu-buttons .btn:active:not(:disabled) { transform: translateX(6px) scale(0.985); }
