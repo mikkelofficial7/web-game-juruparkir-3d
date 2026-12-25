@@ -1,16 +1,21 @@
 import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
-import { GameApp } from './GameApp';
+import { keyboardReady } from './keyboard';
 
 document.getElementById('boot')?.remove();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
 
-if (!canvas) {
-  document.body.innerHTML = '<p style="color:#fff;padding:2rem">Layar game tidak ditemukan.</p>';
-} else {
+async function start(): Promise<void> {
+  if (!canvas) {
+    document.body.innerHTML = '<p style="color:#fff;padding:2rem">Layar game tidak ditemukan.</p>';
+    return;
+  }
+  // Phones and tablets stop here, before the game code is even fetched.
+  await keyboardReady();
   try {
+    const { GameApp } = await import('./GameApp');
     new GameApp(canvas);
   } catch (err) {
     console.error('Gagal mulai game:', err);
@@ -22,3 +27,5 @@ if (!canvas) {
     }
   }
 }
+
+void start();

@@ -102,6 +102,9 @@ Rules:
    a photo-real attendant from behind (cut out of the owner's reference picture,
    relit) against headlights, a thin wide-set title. No
    speech bubbles, outlined lettering or busy movement.
+   **Keyboard only** (`src/app/keyboard.ts`): phones and tablets get a "Butuh
+   keyboard" notice and the game code is not fetched. Browsers cannot report an
+   attached keyboard, so pressing a real key there opens the game.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
