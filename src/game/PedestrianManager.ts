@@ -45,6 +45,8 @@ export class Person {
   uniform: 'police' | 'army' | null = null;
   /** Seconds left of a patrol, after which they head off (out of sight). */
   patrolLeft = 0;
+  /** A vendor just paid: seconds left of standing still, waving thanks. */
+  thanks = 0;
   private spin = 0; // rad/s
   constructor(readonly rider = false) {}
 
@@ -359,6 +361,18 @@ export class PedestrianManager {
     return null;
   }
 
+  /** The attendant bought something: stop, turn to them, wave and thank them out loud. */
+  thank(w: Person, from: P2): void {
+    const v = w.vendor;
+    if (!v) return;
+    w.thanks = 3;
+    (w as Walker).faceTo = { x: from.x, z: from.z };
+    v.shout = 'Terima kasih sudah beli';
+    v.shoutLeft = 2.6;
+    v.shoutIn = Math.max(v.shoutIn, 5); // no hawking over the thanks
+    this.onShout?.(w);
+  }
+
   private vend(w: Walker, dt: number, player: P2): void {
     const v = w.vendor!;
     const before = { x: v.cart.x, z: v.cart.z };
@@ -477,6 +491,14 @@ export class PedestrianManager {
       w.x = p.x;
       w.z = p.z;
       if (d.t <= 0) w.dodge = null;
+      return;
+    }
+    if (depth === 0 && w.thanks > 0) {
+      // Paid: stop the cart, face the buyer and wave.
+      w.thanks -= dt;
+      const f = w.faceTo;
+      if (f) w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 6);
+      w.speed = Math.max(0, w.speed - 3 * dt);
       return;
     }
     if (depth === 0 && w.startled > 0.35) {

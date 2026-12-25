@@ -61,7 +61,7 @@ export class WorldSession {
   private humans = new Map<Person, Human>();
   private pool: Human[] = [];
   /** Sellers standing behind open food stalls, made when the player comes near. */
-  private sellers: Array<{ region: string; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number }> = [];
+  private sellers: Array<{ region: string; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
   private special = new Map<Person, { key: string; human: Human; cart: VendorCartView | null }>();
 
@@ -101,7 +101,7 @@ export class WorldSession {
       const [lx, lz] = [0.5, -0.8];
       const x = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
-      this.sellers.push({ region, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8 });
+      this.sellers.push({ region, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, bubble: { shout: '', shoutLeft: 0, type: { label: 'Penjual Bakso' } } });
     }
   }
 
@@ -109,18 +109,33 @@ export class WorldSession {
    * Food the attendant can buy within reach: from a vendor's cart, or at an
    * open stall with its seller (the street stalls all sell bakso).
    */
-  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; seller: Person | null } | null {
+  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } } | null {
+    // After a sale the seller stops and waves: thanks, said once and shown in a bubble.
     for (const w of this.people.vendors) {
       const menu = w.vendor!.type.menu;
       if (!menu) continue;
       const c = w.vendor!.cart;
-      if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) return { ...menu, seller: w };
+      if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) {
+        return { ...menu, thank: () => (this.people.thank(w, { x, z }), { x: w.x, z: w.z, voiced: true }) };
+      }
     }
     for (const s of this.sellers) {
       if (!s.human || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
-      return { name: 'Bakso', price: 15000, seller: null };
+      return {
+        name: 'Bakso', price: 15000, thank: () => {
+          s.thanks = 3;
+          s.bubble.shout = 'Terima kasih sudah beli';
+          s.bubble.shoutLeft = 2.6;
+          return { x: s.x, z: s.z, voiced: false };
+        },
+      };
     }
     return null;
+  }
+
+  /** Stall sellers saying thanks just now, for speech bubbles. */
+  get sellerBubbles(): Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> {
+    return this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble }));
   }
 
   private dropSeller(s: { human: Human | null }): void {
@@ -356,7 +371,9 @@ export class WorldSession {
         s.next = s.busy + 3 + Math.random() * 9;
       }
       s.busy -= dt;
-      s.human.pose = s.busy > 0 ? 'interact' : 'stand';
+      s.thanks -= dt;
+      s.bubble.shoutLeft -= dt;
+      s.human.pose = s.thanks > 0 ? 'wave' : s.busy > 0 ? 'interact' : 'stand';
       s.human.update(dt, 0);
     }
 
@@ -432,7 +449,7 @@ export class WorldSession {
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
-      h.pose = p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
+      h.pose = p.thanks > 0 ? 'wave' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled);
     }

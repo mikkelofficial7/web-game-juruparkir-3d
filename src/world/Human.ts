@@ -25,7 +25,7 @@ export interface HumanLook {
   scale: number;
 }
 
-export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call' | 'surprise';
+export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call' | 'surprise' | 'wave';
 
 const SKIN = [0xc68a5e, 0xb5794f, 0xd29a6e, 0x9c6541, 0xc08058];
 const TOPS = [0xf0eee6, 0x2f4d73, 0x8a2f35, 0x3f6b4f, 0xd6a53a, 0x6a6f78, 0x2a2c30, 0x9c5d7c, 0x4f8fa8, 0x5e2430, 0x7d8f4e];
@@ -368,7 +368,7 @@ export class Human {
     seed: Math.random() * 9, stride: 0.95 + Math.random() * 0.1, sway: 0.8 + Math.random() * 0.5,
     arms: 0.75 + Math.random() * 0.5, tempo: 0.8 + Math.random() * 0.4, posture: (Math.random() - 0.4) * 0.035,
   };
-  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0, surprise: 0 };
+  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0, surprise: 0, wave: 0 };
 
   constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
     const list = ORDER.map((n) => {
@@ -660,6 +660,9 @@ export class Human {
     // Startled: hands up in front of the chest, palms out, the body pulled back.
     mixTo(arm.L, [-1.15, -0.35, 0.55, -1.75], w.surprise);
     mixTo(arm.R, [-1.15, 0.35, -0.55, -1.75], w.surprise);
+    // Waving thanks: right hand up beside the head, swinging side to side.
+    const bye = Math.sin(this.clock * 7.5);
+    mixTo(arm.R, [-2.25, 0.2, -0.38 + bye * 0.3, -0.5 + bye * 0.12], w.wave);
     // Leaning: arms folded across the chest.
     mixTo(arm.L, [-0.42, -1.0, 0.14, -1.72], leanBack);
     mixTo(arm.R, [-0.36, 1.0, -0.14, -1.86], leanBack);

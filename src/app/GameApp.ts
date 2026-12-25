@@ -100,7 +100,7 @@ export class GameApp {
   /** A car stopped at a street food stall whose parking money can be collected. */
   private stallTarget: { v: Mover; fee: number; where: string; pay: () => void } | null = null;
   /** Food on sale within reach, when nothing about parking needs doing. */
-  private food: { name: string; price: number } | null = null;
+  private food: { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } } | null = null;
   private boughtAt = -10;
   private guiding: Vehicle | null = null;
   private callTimer = 0;
@@ -497,7 +497,7 @@ export class GameApp {
   }
 
   /** Food from a cart or stall (P), paid from the money collected. */
-  private buy(f: { name: string; price: number }): void {
+  private buy(f: { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } }): void {
     // Bought with the money collected so far.
     if (this.economy.revenue < f.price) {
       this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
@@ -508,6 +508,9 @@ export class GameApp {
     this.player.gesture('interact', 0.9);
     this.audio.coins();
     this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
+    // The seller stops, waves and says thanks (a vendor's voice goes through their usual call).
+    const by = f.thank();
+    if (!by.voiced) this.audio.vendorCall(by.x, by.z, 'Terima kasih sudah beli', 'none', { pitch: 0.95, female: false });
   }
 
   private interact(): void {
@@ -735,7 +738,7 @@ export class GameApp {
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);
     this.updateRemarks(dt);
-    this.hud.bubbles([...s.people.vendors, ...this.remarks], this.scene.camera, p);
+    this.hud.bubbles([...s.people.vendors, ...this.remarks, ...s.sellerBubbles], this.scene.camera, p);
     this.hud.mapNote(s.streamNote);
     this.syncHud();
     if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();

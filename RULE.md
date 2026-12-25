@@ -224,6 +224,8 @@ promptness; at stalls and other areas a random 0.5–0.8.
   little money: "Uangnya kurang: perlu Rp …, baru ada Rp …" and nothing is
   bought.
 - 1.5 s before the next purchase is offered.
+- After a sale the seller stops for 3 s, turns to the attendant, waves and
+  says "Terima kasih sudah beli" (voice and speech bubble).
 
 ---
 
