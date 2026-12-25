@@ -13,6 +13,8 @@ export class InputManager {
   onJump: (() => void) | null = null;
   onCycle: (() => void) | null = null;
   onPause: (() => void) | null = null;
+  /** Escape while fullscreen: only closes a popup, never pauses. */
+  onEscape: (() => void) | null = null;
   onRecenter: (() => void) | null = null;
   onBlur: (() => void) | null = null;
 
@@ -31,12 +33,29 @@ export class InputManager {
     window.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    // Escape releases the pointer without a keydown event; treat it as pause.
+    // Leaving fullscreen with Escape also drops the pointer; remember when.
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) this.leftFullscreenAt = performance.now();
+    });
+    // Escape releases the pointer without a keydown event; treat it as pause,
+    // except in fullscreen, where Escape never pauses.
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement || !this._enabled) return;
       this.unlockedAt = performance.now();
-      this.onPause?.();
+      if (this.fullscreen) return;
+      // The fullscreen exit may be reported just after; wait for it.
+      window.setTimeout(() => {
+        if (!this.fullscreen && performance.now() - this.leftFullscreenAt > 400) this.onPause?.();
+      }, 120);
     });
+  }
+
+  private leftFullscreenAt = -1e9;
+
+  /** Fullscreen by the page (Fullscreen API) or by the browser (F11, the green button). */
+  get fullscreen(): boolean {
+    if (document.fullscreenElement) return true;
+    return window.innerWidth >= screen.width - 1 && window.innerHeight >= screen.height - 1;
   }
 
   setEnabled(v: boolean): void {
@@ -97,7 +116,12 @@ export class InputManager {
 
     if (e.code === 'Escape') {
       if (performance.now() - this.unlockedAt < 300) return; // same key press that released the pointer
-      this.onPause?.();
+      if (this.fullscreen || performance.now() - this.leftFullscreenAt < 400) this.onEscape?.();
+      else this.onPause?.();
+      return;
+    }
+    if (e.code === 'KeyP' && !e.repeat) {
+      this.onPause?.(); // works in fullscreen too, where Escape does not pause
       return;
     }
     if (!this._enabled) return;

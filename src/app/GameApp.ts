@@ -25,6 +25,53 @@ import { createMaterials, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { WorldSession } from './WorldSession';
 
+/** Drivers at a lot left unattended, on parking for free. */
+const FREE_PARKED = [
+  'Wah, parkir gratis nih, lumayan banget!',
+  'Lho, nggak ada tukang parkir? Asik juga.',
+  'Wih, kali ini hemat uang parkir.',
+  'Tumben sepi, nggak ada yang minta duit.',
+  'Parkir sendiri aja, nggak perlu bayar.',
+  'Wah, kosong! Langsung parkir aja deh.',
+  'Rezeki banget, hari ini parkir gratis.',
+  'Mana abang parkirnya? Ah, gratis berarti.',
+  'Asik, nggak perlu siapin uang receh.',
+  'Wah, aman nih, nggak ada yang nagih.',
+  'Kebetulan banget, lagi nggak ada tukang parkir.',
+  'Lumayan, bisa hemat buat beli jajanan.',
+  'Wih, parkir gratis begini siapa yang nolak?',
+  'Langsung masuk aja, nggak ada yang jaga.',
+  'Alhamdulillah, nggak perlu bayar parkir hari ini.',
+  'Wah, parkir kosong dan gratis pula.',
+  'Enak nih, nggak perlu keluar uang tambahan.',
+  'Hoki banget, parkir tanpa bayar.',
+  'Nggak ada abang parkir, bebas deh.',
+  'Mantap, uang parkir bisa buat yang lain.'
+];
+
+const FREE_LEAVING = [
+  'Lumayan, uang parkirnya bisa disimpan.',
+  'Yuk, langsung cabut sebelum ada yang datang.',
+  'Wah, keluar juga nggak perlu bayar.',
+  'Hehe, hari ini sukses parkir gratis.',
+  'Gas pulang, dompet masih aman.',
+  'Asik, nggak keluar uang buat parkir.',
+  'Alhamdulillah, dari masuk sampai keluar gratis.',
+  'Mantap, hemat uang parkir lagi.',
+  'Yuk jalan, mumpung masih gratis.',
+  'Hehe, rezeki hari ini nggak bayar parkir.',
+  'Akhirnya bisa pulang tanpa bayar parkir.',
+  'Wih, gratis total sampai meninggalkan parkiran.',
+  'Oke, cabut! Uang receh masih utuh.',
+  'Lumayan banget, parkir gratis sampai akhir.',
+  'Gaskeun, nggak ada biaya parkir hari ini.',
+  'Wah, hoki nih, keluar tanpa ditagih.',
+  'Makasih parkirannya, dompet tetap selamat.',
+  'Cus, sebelum ada tukang parkir datang.',
+  'Beres, nggak perlu bayar sepeser pun.',
+  'Mantap, parkir gratis sampai jalan pulang.'
+];
+
 export class GameApp {
   private state: AppState = 'loading';
   private scene!: SceneManager;
@@ -55,6 +102,8 @@ export class GameApp {
   private liveTimer = 0;
   /** The attendant is at the lot; away from it the lot is free parking. */
   private onDuty = true;
+  /** What drivers say out loud at a lot with nobody minding it. */
+  private remarks: Array<{ vehicle: Vehicle; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   private clock = new THREE.Clock();
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -106,6 +155,7 @@ export class GameApp {
     this.input.onCycle = () => this.session?.interaction.cycle();
     this.input.onJump = () => this.state === 'playing' && this.player.jump() && this.audio.jump();
     this.player.onLand = (k) => this.audio.land(k);
+    this.input.onEscape = () => void this.ui.closeOpenModal();
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
       if (this.state === 'playing') this.pause();
@@ -223,6 +273,7 @@ export class GameApp {
     this.session.reset();
     this.onDuty = true;
     this.session.vehicles.attended = true;
+    this.remarks = [];
     this.hud.setDuty(true);
     this.placePlayer();
     this.input.clear();
@@ -250,6 +301,11 @@ export class GameApp {
     this.incidents = live.incidents;
     this.player.place(live.x, live.z, live.heading);
     this.cam.snapTo(this.player.position, live.heading + Math.PI);
+    // A fresh page: tidy what earlier play left in browser storage, so it stays light.
+    const old = SaveManager.pruneOld();
+    void this.session!.pruneCache(this.player.position).then((n) => {
+      if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
+    });
     this.syncHud();
     // Sound may only start after the player touches something.
     const wake = () => {
@@ -343,7 +399,13 @@ export class GameApp {
   private interact(): void {
     const t = this.target;
     const s = this.session;
-    if (this.state !== 'playing' || !t || !s) return;
+    if (this.state !== 'playing' || !s) return;
+    if (!t) {
+      // Nobody to serve: the attendant still waves traffic on with a whistle.
+      this.player.gesture('direct', 1.3);
+      this.audio.whistle(Math.random() < 0.6);
+      return;
+    }
     const v = t.vehicle;
     const at = v.position;
     if (t.kind === 'direct' && t.bay && s.vehicles.direct(v, t.bay, this.elapsed)) {
@@ -375,7 +437,12 @@ export class GameApp {
   }
 
   private onVehicleEvent(type: VehicleEvent, v: Vehicle): void {
-    if (!this.onDuty) return; // free parking: nobody to praise or blame
+    if (!this.onDuty) {
+      // Free parking: nobody to praise or blame, but drivers do remark on it.
+      if (type === 'parked' && Math.random() < 0.7) this.remark(v, FREE_PARKED);
+      else if (type === 'customerReturning' && Math.random() < 0.4) this.remark(v, FREE_LEAVING);
+      return;
+    }
     const R = CONFIG.reputation;
     switch (type) {
       case 'parked': {
@@ -514,10 +581,38 @@ export class GameApp {
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else this.hud.hidePrompt();
     this.hud.placeCallout(p, this.scene.camera);
-    this.hud.bubbles(s.people.vendors, this.scene.camera, p);
+    this.updateRemarks(dt);
+    this.hud.bubbles([...s.people.vendors, ...this.remarks], this.scene.camera, p);
     this.hud.mapNote(s.streamNote);
     this.syncHud();
     if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
+  }
+
+  /** A driver says one of `lines` out loud, with a bubble over their head. */
+  private remark(v: Vehicle, lines: readonly string[]): void {
+    if (this.remarks.some((r) => r.vehicle === v)) return;
+    const shout = lines[Math.floor(Math.random() * lines.length)];
+    const label = v.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi mobil';
+    const r = { vehicle: v, x: v.axle.x, z: v.axle.z, vendor: { shout, shoutLeft: 3.2, type: { label } } };
+    this.remarks.push(r);
+    const female = Math.random() < 0.35;
+    // Said once the driver is out of the car, just after parking.
+    window.setTimeout(() => {
+      if (this.state === 'playing') this.audio.vendorCall(r.x, r.z, shout, 'none', { pitch: 0.88 + Math.random() * 0.3, female });
+    }, 700);
+  }
+
+  /** Keep remark bubbles over the person who said them, until they fade. */
+  private updateRemarks(dt: number): void {
+    const s = this.session!;
+    for (const r of this.remarks) {
+      r.vendor.shoutLeft -= dt;
+      const c = s.people.customers.get(r.vehicle);
+      const at = c && c.person.visible && (c.person.x || c.person.z) ? c.person : r.vehicle.axle;
+      r.x = at.x;
+      r.z = at.z;
+    }
+    if (this.remarks.some((r) => r.vendor.shoutLeft <= 0)) this.remarks = this.remarks.filter((r) => r.vendor.shoutLeft > 0);
   }
 
   /** On duty within reach of the lot; walking off leaves it as free parking. */

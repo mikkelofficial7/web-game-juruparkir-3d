@@ -2,7 +2,7 @@
 // people, and their views. Rebuilt when the player picks another place.
 
 import * as THREE from 'three';
-import { loadTileExtract } from '../geo/OsmClient';
+import { loadTileExtract, pruneMapCache, tileCacheKey } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
@@ -164,6 +164,17 @@ export class WorldSession {
     } finally {
       if (this.fetching === id) this.fetching = null;
     }
+  }
+
+  /** Drop saved map tiles beyond a few tiles of the player; returns how many went. */
+  pruneCache(player: { x: number; z: number }, reach = 3): Promise<number> {
+    const wf = this.data.frame;
+    const c = wf.tileAt(player);
+    const keep = new Set<string>();
+    for (let i = c.i - reach; i <= c.i + reach; i++) {
+      for (let j = c.j - reach; j <= c.j + reach; j++) keep.add(tileCacheKey(tileId({ i, j }), wf.box({ i, j })));
+    }
+    return pruneMapCache(keep);
   }
 
   private regionReady(r: Region): void {

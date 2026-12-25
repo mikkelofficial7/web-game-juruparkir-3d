@@ -118,6 +118,25 @@ export const SaveManager = {
     }
   },
 
+  /** Remove saved keys from older versions of the game; returns how many. */
+  pruneOld(): number {
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY]);
+    let n = 0;
+    try {
+      for (const store of [localStorage, sessionStorage]) {
+        for (const k of Object.keys(store)) {
+          if (k.startsWith('pas.') && !known.has(k)) {
+            store.removeItem(k);
+            n++;
+          }
+        }
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    return n;
+  },
+
   clearLive(): void {
     try {
       sessionStorage.removeItem(LIVE_KEY);

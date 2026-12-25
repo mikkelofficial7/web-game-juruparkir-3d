@@ -76,7 +76,30 @@ export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => 
 
 /** One tile of map past the starting area, by its box; cached in the browser. */
 export async function loadTileExtract(id: string, box: { s: number; w: number; n: number; e: number }): Promise<OsmExtract> {
-  return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), `https://cache.invalid/osm-tile/${id}/${box.s.toFixed(5)},${box.w.toFixed(5)}`, undefined, 25000);
+  return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileCacheKey(id, box), undefined, 25000);
+}
+
+const TILE_PREFIX = 'https://cache.invalid/osm-tile/';
+export const tileCacheKey = (id: string, box: { s: number; w: number }): string => `${TILE_PREFIX}${id}/${box.s.toFixed(5)},${box.w.toFixed(5)}`;
+
+/**
+ * Tidy the browser's map store: tiles other than `keep` go, and so do stores
+ * left by older versions. Returns how many entries were removed.
+ */
+export async function pruneMapCache(keep: ReadonlySet<string>): Promise<number> {
+  let removed = 0;
+  try {
+    for (const name of await caches.keys()) {
+      if (name.startsWith('parkir-osm-') && name !== GEO.cacheName && (await caches.delete(name))) removed++;
+    }
+    const cache = await caches.open(GEO.cacheName);
+    for (const req of await cache.keys()) {
+      if (req.url.startsWith(TILE_PREFIX) && !keep.has(req.url) && (await cache.delete(req))) removed++;
+    }
+  } catch {
+    /* Cache API unavailable: nothing to tidy */
+  }
+  return removed;
 }
 
 /** The mirror that answered last; asked first next time. */
