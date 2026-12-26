@@ -15,7 +15,8 @@ import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { Vehicle } from '../game/Vehicle';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
-import { Human, joggerLook, policeLook, randomLook, soldierLook, vendorLook } from '../world/Human';
+import { Human, policeLook, soldierLook } from '../world/Human';
+import { joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
@@ -61,6 +62,7 @@ export class WorldSession {
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
   private pool: Human[] = [];
+  private riders = new WeakSet<Human>();
   /** Sellers standing behind open food stalls, made when the player comes near. */
   private sellers: Array<{ region: string; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
@@ -345,7 +347,7 @@ export class WorldSession {
     for (const m of movers) {
       let v = this.views.get(m);
       if (!v) {
-        this.views.set(m, (v = new VehicleView(m, this.factory, !(m instanceof Vehicle))));
+        this.views.set(m, (v = new VehicleView(m, this.factory)));
         this.scene.add(v.group);
       }
       v.update(dt, m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m));
@@ -364,7 +366,7 @@ export class WorldSession {
       }
       if (d > SEE) continue;
       if (!s.human) {
-        s.human = new Human(Math.random() < 0.5 ? vendorLook(Math.random, Math.random() < 0.3) : randomLook(Math.random), this.mats.skinned);
+        s.human = new Human(sellerLook(Math.random, Math.random() < 0.45), this.mats.skinned);
         s.human.group.position.set(s.x, this.world.collision.paveAt(s.x, s.z), s.z);
         s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
@@ -404,8 +406,9 @@ export class WorldSession {
       if (!h) {
         if (p.uniform) h = new Human(p.uniform === 'police' ? policeLook(Math.random) : soldierLook(Math.random), this.mats.skinned, this.mats.decals);
         else {
-          const i = this.pool.findIndex((x) => (x.look.head === 'helmet') === p.rider && !x.look.badge);
-          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(randomLook(Math.random, p.rider), this.mats.skinned);
+          const i = this.pool.findIndex((x) => this.riders.has(x) === p.rider);
+          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(p.rider ? riderLook(Math.random) : walkerLook(Math.random), this.mats.skinned, this.mats.decals);
+          if (p.rider) this.riders.add(h);
         }
         this.humans.set(p, h);
         this.scene.add(h.group);
@@ -441,7 +444,7 @@ export class WorldSession {
       s = undefined;
     }
     if (!s) {
-      const look = p.vendor ? vendorLook(Math.random, p.vendor.type.female) : joggerLook(Math.random);
+      const look = p.vendor ? sellerLook(Math.random, p.vendor.type.female) : joggerLook(Math.random);
       s = { key, human: new Human(look, this.mats.skinned), cart: p.vendor ? new VendorCartView(p.vendor.type) : null };
       this.scene.add(s.human.group);
       if (s.cart) this.scene.add(s.cart.group);

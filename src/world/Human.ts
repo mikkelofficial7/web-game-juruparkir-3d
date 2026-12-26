@@ -13,12 +13,12 @@ export interface HumanLook {
   bottom: number;
   shoes: number;
   hair: number;
-  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping' | 'peci' | 'pet'; // pet: peaked service cap
+  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'open' | 'peci' | 'pet'; // open: open-face helmet with a raised visor; // pet: peaked service cap
   headColor: number;
-  sleeves: 'short' | 'long';
+  sleeves: 'short' | 'long' | 'rolled';
   skirt?: boolean;
   shorts?: boolean;
-  towel?: number; // small towel over the shoulder, as street vendors wear
+  towel?: number; // small checked towel over the shoulder, as street vendors wear
   vest?: number;
   reflective?: boolean;
   camo?: boolean;
@@ -26,7 +26,42 @@ export interface HumanLook {
   uniform?: 'dushub' | 'satpum'; // buttoned service shirt: open collar, flap pockets, shoulder straps
   print?: 'fdr' | 'grid'; // club T-shirt with a big print on the back
   flag?: boolean; // red-and-white patch on the right sleeve
-  bag?: boolean;
+  /** One of the fixed cast (People.ts): no random belt, buttons or hair. */
+  plain?: boolean;
+  child?: boolean; // a larger head on a small body
+  slim?: boolean; // narrower across
+  hairdo?: 'bob' | 'shoulder' | 'ponytail' | 'curly' | 'tousled';
+  beard?: 'full' | 'goatee';
+  glasses?: boolean;
+  topFabric?: number; // FABRIC numbers from People.ts
+  bottomFabric?: number;
+  overFabric?: number;
+  scarfFabric?: number;
+  scarf?: 'draped' | 'back'; // headscarf with a point behind, and (draped) an end hanging in front
+  sleeve?: number; // sleeves in another colour (shirt under a sweater vest)
+  neck?: 'vest' | 'collar' | 'polo';
+  collar?: number;
+  tunic?: boolean; // the top reaches over the hips
+  over?: number; // open cardigan or jacket, worn over the top
+  overHem?: number; // height of its hem
+  overButtons?: boolean;
+  hood?: number;
+  jacket?: 'touring' | 'ojek';
+  wide?: boolean; // straight, wide trouser legs
+  cargo?: boolean;
+  belt?: boolean;
+  sole?: number;
+  laces?: boolean;
+  sandals?: number; // flip-flops: strap colour (`shoes` is the sole)
+  gloves?: number;
+  watch?: number;
+  sling?: number; // small bag on a strap across the body
+  pouch?: boolean;
+  cane?: boolean;
+  apron?: number;
+  apronHem?: number;
+  waistTowel?: boolean;
+  towelSide?: 1 | -1;
   badge?: DecalKey; // lettering across the back
   dad?: boolean; // a middle-aged build: round belly, soft waist and arms, full neck, moustache
   scale: number;
@@ -45,14 +80,8 @@ const OUTFITS: Array<[number, number, boolean]> = [
   [0xf4f4f1, 0x8d9299, false], [0x0055a5, 0x1d2027, false], [0x9fc0dc, 0x2a3142, true],
 ];
 
-/** App-based motorcycle taxi rider in the familiar green jacket. */
-export function ojekLook(rnd: () => number): HumanLook {
-  const grob = rnd() < 0.5;
-  const green = grob ? 0x00a84a : 0x008a12;
-  return { ...randomLook(rnd, true), top: green, bottom: 0x23262b, shoes: 0x17181a, sleeves: 'long', skirt: false, bag: false, headColor: green, badge: grob ? 'grob' : 'gojik' };
-}
-
-export function randomLook(rnd: () => number, rider = false): HumanLook {
+/** Base for officers, who then get their uniform. */
+function randomLook(rnd: () => number, rider = false): HumanLook {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   const f = rnd() < 0.48;
   const head = rider ? 'helmet' : f ? (rnd() < 0.62 ? 'hijab' : 'long') : rnd() < 0.2 ? 'cap' : 'hair';
@@ -60,39 +89,20 @@ export function randomLook(rnd: () => number, rider = false): HumanLook {
   return {
     skin: pick(SKIN), top: fit?.[0] ?? pick(TOPS), bottom: fit?.[1] ?? pick(BOTTOMS), shoes: pick([0x23262b, 0x6b4a30, 0xd8d6d0, 0x4a4f57]),
     hair: pick([0x17130f, 0x221a14, 0x2b221b]), head, headColor: pick(rider ? [0x23262b, 0xc23a34, 0xf0eee6, 0x2f6fa8] : TOPS),
-    sleeves: head === 'hijab' || (fit ? fit[2] : rnd() < 0.3) ? 'long' : 'short', skirt: f && rnd() < 0.35, bag: rnd() < 0.3, scale: (f ? 0.93 : 1) * (0.96 + rnd() * 0.08),
-  };
-}
-
-/** Morning runner in sports clothes. */
-export function joggerLook(rnd: () => number): HumanLook {
-  const l = randomLook(rnd);
-  const bright = [0xe8452c, 0x1f8fd6, 0x22a35a, 0xf2c230, 0xffffff, 0x8e44ad, 0x16181c];
-  return { ...l, top: bright[Math.floor(rnd() * bright.length)], bottom: 0x1b1d22, shoes: rnd() < 0.5 ? 0xf2f2f2 : 0x2c63c9, skirt: false, bag: false, shorts: l.head !== 'hijab', sleeves: l.head === 'hijab' ? 'long' : 'short', head: l.head === 'long' ? 'hair' : l.head };
-}
-
-/** Street vendor: worn everyday clothes, often a towel, a cap or a straw hat. */
-export function vendorLook(rnd: () => number, female = false): HumanLook {
-  const l = randomLook(rnd);
-  const r = rnd();
-  const head = female ? 'hijab' : r < 0.3 ? 'caping' : r < 0.55 ? 'cap' : 'hair';
-  const tops = [0xece8dc, 0x6a6f78, 0x8a2f35, 0x2f4d73, 0x7d8f4e, 0xc9b48a, 0x3b3f45];
-  return {
-    ...l, head, headColor: head === 'caping' ? 0xcfae6a : l.headColor, top: tops[Math.floor(rnd() * tops.length)], bottom: female ? 0x5b3a2a : l.bottom,
-    skirt: female, shorts: !female && rnd() < 0.25, sleeves: female ? 'long' : l.sleeves, bag: false, towel: !female && rnd() < 0.6 ? (rnd() < 0.5 ? 0xf1efe8 : 0xd9c27a) : undefined, scale: (female ? 0.93 : 1) * (0.95 + rnd() * 0.07),
+    sleeves: head === 'hijab' || (fit ? fit[2] : rnd() < 0.3) ? 'long' : 'short', skirt: f && rnd() < 0.35, scale: (f ? 0.93 : 1) * (0.96 + rnd() * 0.08),
   };
 }
 
 /** Police on foot: brown uniform, peaked cap, black shoes, POLISI on the back. */
 export function policeLook(rnd: () => number): HumanLook {
   const l = randomLook(rnd);
-  return { ...l, top: 0x6e5a3f, bottom: 0x4e3e2b, shoes: 0x141414, head: 'cap', headColor: 0x4e3e2b, sleeves: 'short', skirt: false, shorts: false, bag: false, towel: undefined, vest: undefined, badge: 'polisiW', scale: 1 + rnd() * 0.05 };
+  return { ...l, top: 0x6e5a3f, bottom: 0x4e3e2b, shoes: 0x141414, head: 'cap', headColor: 0x4e3e2b, sleeves: 'short', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'polisiW', scale: 1 + rnd() * 0.05 };
 }
 
 /** Soldier: olive fatigues, helmet, boots, TNI AD on the back. */
 export function soldierLook(rnd: () => number): HumanLook {
   const l = randomLook(rnd);
-  return { ...l, top: 0x4c5634, bottom: 0x434b2e, shoes: 0x1c1a16, head: 'helmet', headColor: 0x4a5432, sleeves: 'long', skirt: false, shorts: false, bag: false, towel: undefined, vest: undefined, badge: 'tni', scale: 1.01 + rnd() * 0.05 };
+  return { ...l, top: 0x4c5634, bottom: 0x434b2e, shoes: 0x1c1a16, head: 'helmet', headColor: 0x4a5432, sleeves: 'long', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'tni', scale: 1.01 + rnd() * 0.05 };
 }
 
 export const ATTENDANT: HumanLook = {
@@ -305,13 +315,13 @@ function shoulderTop(hoops: Hoop[], x: number): number {
  * down the back, lying on the cloth all the way. `cx` gives the middle of the
  * band from the front end (0) to the shoulder (1).
  */
-function overShoulder(b: MeshBatch, hoops: Hoop[], cx: (t: number) => number, half: number, yFront: number, yBack: number, out: (u: number, t: number) => number, col: RGB): void {
+function overShoulder(b: MeshBatch, hoops: Hoop[], cx: (t: number, front: boolean) => number, half: number, yFront: number, yBack: number, out: (u: number, t: number) => number, col: RGB): void {
   const N = 12, M = 6;
   const rows: Array<Array<[number, number, number]>> = [];
   for (const front of [true, false]) for (let j = 0; j <= N; j++) {
     const t = front ? j / N : 1 - j / N;
     const at = (u: number, lift: number): [number, number, number] => {
-      const x = cx(front ? t : 1) + u * half;
+      const x = cx(t, front) + u * half;
       const top = shoulderTop(hoops, x);
       const y = lerp(front ? yFront : yBack, top, Math.sin((t * Math.PI) / 2));
       const p = onBody(hoops, x, y, lift, front);
@@ -330,7 +340,7 @@ function overShoulder(b: MeshBatch, hoops: Hoop[], cx: (t: number) => number, ha
  * A soft pack on the back: its inner side takes the shape of the back (or of
  * `base`, what lies under it), its outer side is rounded at every edge.
  */
-function pack(b: MeshBatch, hoops: Hoop[], y0: number, y1: number, half: number, deep: number, base: (x: number, y: number) => number, col: RGB, N = 14): void {
+function pack(b: MeshBatch, hoops: Hoop[], y0: number, y1: number, half: number, deep: number, base: (x: number, y: number) => number, col: RGB, N = 14, cx = 0): void {
   const rows: Array<Array<[number, number, number]>> = [];
   for (let j = 0; j <= N; j++) {
     const v = -Math.cos((j / N) * Math.PI); // closer rings at the rounded ends
@@ -339,45 +349,84 @@ function pack(b: MeshBatch, hoops: Hoop[], y0: number, y1: number, half: number,
     const ring: Array<[number, number, number]> = [];
     for (let i = 0; i <= 14; i++) {
       const u = Math.cos((i / 14) * Math.PI);
-      ring.push(onBody(hoops, u * w, y, base(u * w, y) + deep * round * Math.sqrt(Math.max(0, 1 - Math.abs(u) ** 4)), false));
+      ring.push(onBody(hoops, cx + u * w, y, base(u * w, y) + deep * round * Math.sqrt(Math.max(0, 1 - Math.abs(u) ** 4)), false));
     }
-    for (let i = 0; i <= 8; i++) ring.push(onBody(hoops, (i / 4 - 1) * w * 0.98, y, base((i / 4 - 1) * w, y) - 0.003, false));
+    for (let i = 0; i <= 8; i++) ring.push(onBody(hoops, cx + (i / 4 - 1) * w * 0.98, y, base((i / 4 - 1) * w, y) - 0.003, false));
     rows.push(ring);
   }
   b.loft(rows, col);
 }
 
-/** Backpack: body, front pocket with a zip line, padded straps that run round under the arms, a grab loop. */
-function backpack(b: MeshBatch, hoops: Hoop[], col: RGB): void {
-  const dark = shade(col, 0.7), y0 = 1.0, y1 = 1.375, half = 0.128, deep = 0.1;
-  const under = () => 0.004;
-  /** How far the main pack stands off the back. */
-  const over = (x: number, y: number) => {
-    const v = clamp(((y - y0) / (y1 - y0)) * 2 - 1, -1, 1), round = Math.sqrt(1 - Math.abs(v) ** 5);
-    return 0.004 + deep * round * Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(x) / (half * (0.82 + 0.18 * round))) ** 4));
+/** Outline of a sarong or long skirt, and of anything hanging over the hips. */
+const SKIRT: Hoop[] = [
+  [0.14, 0.2, 0.165, 0], [0.24, 0.196, 0.16, 0], [0.34, 0.191, 0.155, 0], [0.43, 0.187, 0.15, 0], [0.48, 0.185, 0.147, 0], [0.53, 0.183, 0.145, 0], [0.62, 0.181, 0.14, 0], [0.75, 0.178, 0.134, 0], [0.86, 0.173, 0.126, -0.003], [0.95, 0.166, 0.12, -0.004], [1.02, 0.156, 0.112, 0],
+];
+
+/**
+ * Cloth wrapped round the body from angle `a0` to `a1` (0 = front, growing to
+ * the wearer's left and on round the back), with its edges turned in.
+ */
+function wrap(b: MeshBatch, hoops: Hoop[], a0: number, a1: number, y0: number, y1: number, out: number, col: RGB): void {
+  const n = Math.max(2, Math.ceil((a1 - a0) / 0.22));
+  const ys = [y0, ...hoops.map((h) => h[0]).filter((y) => y > y0 + 0.004 && y < y1 - 0.004), y1];
+  const row = (y: number, o: number) => {
+    let i = 0;
+    while (i < hoops.length - 2 && hoops[i + 1][0] < y) i++;
+    const k = clamp((y - hoops[i][0]) / (hoops[i + 1][0] - hoops[i][0]), 0, 1);
+    const v = (j: 1 | 2 | 3) => lerp(hoops[i][j], hoops[i + 1][j], k);
+    const at = (a: number, e: number): [number, number, number] => [Math.sin(a) * (v(1) + e), y, v(3) + Math.cos(a) * (v(2) + e)];
+    return [at(a0, -0.004), ...Array.from({ length: n + 1 }, (_, q) => at(lerp(a0, a1, q / n), o)), at(a1, -0.004)];
   };
-  pack(b, hoops, y0, y1, half, deep, under, col);
-  pack(b, hoops, 1.03, 1.19, 0.088, 0.026, over, shade(col, 0.88), 8);
-  pack(b, hoops, 1.168, 1.174, 0.07, 0.0275, over, dark, 2);
-  pack(b, hoops, 1.285, 1.292, 0.105, 0.004, over, dark, 2);
-  const loop = [-0.03, -0.018, 0.018, 0.03].map((x, i): [number, number, number] => onBody(hoops, x, i === 0 || i === 3 ? 1.365 : 1.4, 0.03, false));
-  for (let i = 0; i < 3; i++) b.tube(loop[i], loop[i + 1], 0.005, 0.005, 6, dark);
-  for (const s of [-1, 1]) {
-    overShoulder(b, hoops, (t) => s * lerp(0.14, 0.098, smoothstep(t * 1.4)), 0.021, 1.15, 1.33, (u) => 0.011 - 0.004 * u * u, dark);
-    // Webbing from the end of the strap, round the side, to the foot of the pack.
-    const rows: Array<Array<[number, number, number]>> = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12, a = lerp(0.68, -0.75, t), y = lerp(1.155, 1.05, t);
-      const at = (dy: number, out: number): [number, number, number] => {
-        const q = onBody(hoops, 0, y + dy, 0), side = onBody(hoops, 9, y + dy, 0)[0] / 0.97; // depth and half-width here
-        const mid = (q[2] + onBody(hoops, 0, y + dy, 0, false)[2]) / 2;
-        return [s * Math.cos(a) * (side + out), y + dy, mid + Math.sin(a) * (q[2] - mid + out)];
-      };
-      const row = [at(0.011, -0.003), at(0.01, 0.006), at(-0.01, 0.006), at(-0.011, -0.003)];
-      rows.push(s > 0 ? row : row.reverse());
-    }
-    b.loft(rows, dark, false);
+  b.loft([row(y0, -0.004), ...ys.map((y) => row(y, out)), row(y1, -0.004)], col, false);
+}
+
+/** Four corners, counter-clockwise seen from outside, laid on the cloth in small steps. */
+function drape(t: MeshBatch, hoops: Hoop[], q: Array<[number, number]>, out: number, c: RGB, front = true): void {
+  const n = 6;
+  const pt = (i: number, j: number) => {
+    const u = i / n, v = j / n;
+    const f = (k: 0 | 1) => lerp(lerp(q[0][k], q[1][k], u), lerp(q[3][k], q[2][k], u), v);
+    return onBody(hoops, f(0), f(1), out, front);
+  };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) t.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1), c);
+}
+
+/** Open collar: two points lying on the chest, and what shows in the opening. */
+function openCollar(t: MeshBatch, hoops: Hoop[], col: RGB, inside: RGB, out = 0.0115): void {
+  drape(t, hoops, [[-0.001, 1.374], [0.001, 1.374], [0.04, 1.456], [-0.04, 1.456]], out - 0.004, inside);
+  for (const s of [-1, 1]) for (const [k, o, c] of [[1.07, out - 0.0025, shade(col, 0.72)], [1, out, col]] as Array<[number, number, RGB]>) {
+    const p = [[0.004, 1.392], [0.066, 1.362], [0.098, 1.42], [0.044, 1.46]].map(([x, y]): [number, number] => [s * (0.053 + (x - 0.053) * k), 1.41 + (y - 1.41) * k]);
+    drape(t, hoops, s > 0 ? p : [p[1], p[0], p[3], p[2]], o, c);
   }
+}
+
+/** Open-face helmet: shell cut away round the face, black rim, clear visor pushed up. */
+function openHelmet(h: MeshBatch, col: RGB, clear: (f: () => void) => void): void {
+  const C = [0, 1.648, -0.012], R = [0.126, 0.13, 0.138];
+  const at = (a: number, y: number, k = 1): [number, number, number] => {
+    const e = Math.sqrt(Math.max(0, 1 - ((y - C[1]) / R[1]) ** 2)) * k;
+    return [Math.sin(a) * R[0] * e, y, C[2] + Math.cos(a) * R[2] * e];
+  };
+  const TOP = 1.686, GAP = 0.98, black = rgb(0x121315);
+  h.ball(0, C[1], C[2], R[0], R[1], R[2], col, 24, 8, 0, Math.acos((TOP - C[1]) / R[1]));
+  const rows = [1.548, 1.57, 1.6, 1.63, 1.66, TOP + 0.001];
+  const band = (y: number, k: number) => Array.from({ length: 25 }, (_, i) => at(lerp(GAP, Math.PI * 2 - GAP, i / 24), y, k));
+  h.loft([band(1.55, 0.8), ...rows.map((y) => band(y, 1))], col, false);
+  // Lining and rim round the opening.
+  for (const s of [-1, 1]) for (let i = 0; i < rows.length - 1; i++) h.tube(at(s * GAP, rows[i], 0.96), at(s * GAP, rows[i + 1], 0.96), 0.009, 0.009, 6, black);
+  for (let i = 0; i < 10; i++) h.tube(at(lerp(-GAP, GAP, i / 10), TOP, 0.98), at(lerp(-GAP, GAP, (i + 1) / 10), TOP, 0.98), 0.0085, 0.0085, 6, black);
+  h.tube(at(-GAP - 0.1, 1.55, 0.8), [0, 1.506, 0.055], 0.004, 0.004, 5, black);
+  h.tube([0, 1.506, 0.055], at(GAP + 0.1, 1.55, 0.8), 0.004, 0.004, 5, black);
+  for (const s of [-1, 1]) h.ball(s * 0.124, 1.668, 0.02, 0.008, 0.016, 0.016, black, 10, 6);
+  clear(() => {
+    const vis = (t: number, o: number) => Array.from({ length: 15 }, (_, i): [number, number, number] => {
+      const a = lerp(-1.3, 1.3, i / 14), f = Math.cos(a / 1.3 * (Math.PI / 2));
+      return [Math.sin(a) * (0.13 + o), 1.69 + t * 0.075 * (0.35 + 0.65 * f), -0.012 + Math.cos(a) * (0.142 + o) + t * 0.075 * f];
+    });
+    const sheet = [vis(0, 0), vis(0.5, 0.004), vis(1, 0)];
+    h.loft(sheet, rgb(0xdfe8ec), false);
+    h.loft(sheet, rgb(0xdfe8ec), false, true);
+  });
 }
 
 /** Printing that lies on the attendant's shirt or vest, relative to the chest bone. */
@@ -587,8 +636,160 @@ function bend(pos: number[], nor: number[], f: (x: number, y: number, z: number)
   }
 }
 
+type On = (n: Region) => MeshBatch;
+type As = (n: Region, kind: number, f: (b: MeshBatch) => void) => void;
+const TURN = Math.PI * 2;
+
+/** Everything the street cast wears over or instead of a plain top. */
+function dress(l: HumanLook, on: On, as: As, SHIRT: Hoop[]): void {
+  const t = on('torso'), top = rgb(l.top), skin = rgb(l.skin), topK = l.topFabric ?? 1;
+  const dot = (b: MeshBatch, x: number, y: number, out: number, c: RGB, r = 0.0062) => b.ball(...onBody(SHIRT, x, y, out), r, r, 0.0028, c, 10, 5);
+  if (l.tunic) {
+    as('skirt', topK, (b) => body(b, [[0.716, 0.18, 0.13, 0], [0.718, 0.204, 0.152, 0], [0.8, 0.196, 0.145, 0], [0.9, 0.187, 0.137, 0], [0.98, 0.176, 0.129, 0], [1.04, 0.164, 0.118, 0.002], [1.07, 0.14, 0.1, 0.002]], top, 0, 28));
+    panel(t, SHIRT, -0.009, 0.009, 1.2, 1.4, 0.003, shade(top, 0.88));
+  }
+  if (l.neck === 'collar') as('torso', topK, (b) => openCollar(b, SHIRT, rgb(l.collar ?? l.top), skin));
+  if (l.neck === 'polo') {
+    panel(t, SHIRT, -0.014, 0.014, 1.27, 1.4, 0.004, shade(top, 0.92));
+    openCollar(t, SHIRT, shade(top, 1.12), skin);
+    for (const y of [1.3, 1.345]) dot(t, 0, y, 0.005, shade(top, 0.6), 0.005);
+  }
+  if (l.neck === 'vest') {
+    // Shirt and collar in the V of a buttoned sweater vest with ribbed edges.
+    const shirt = rgb(l.sleeve!), rib = shade(top, 0.8);
+    drape(t, SHIRT, [[-0.001, 1.19], [0.001, 1.19], [0.078, 1.445], [-0.078, 1.445]], 0.005, rib);
+    drape(t, SHIRT, [[-0.001, 1.212], [0.001, 1.212], [0.066, 1.446], [-0.066, 1.446]], 0.0065, shirt);
+    openCollar(t, SHIRT, shirt, skin, 0.013);
+    panel(t, SHIRT, -0.013, 0.013, 0.985, 1.195, 0.004, rib);
+    for (const y of [1.01, 1.06, 1.11, 1.16]) dot(t, 0, y, 0.005, rgb(0x4a3a2c));
+    for (const s of [-1, 1]) panel(t, SHIRT, s * 0.09 - 0.04, s * 0.09 + 0.04, 1.075, 1.085, 0.003, rib);
+  }
+  if (l.over !== undefined) {
+    const c = rgb(l.over), rib = shade(c, 0.84), k = l.overFabric ?? 1, hem = l.overHem ?? 0.98, gap = 0.4;
+    as('torso', k, (b) => {
+      wrap(b, SHIRT, gap, TURN - gap, Math.max(0.972, hem), 1.444, 0.012, c);
+      for (const s of [-1, 1]) wrap(b, SHIRT, s > 0 ? gap - 0.03 : -gap - 0.07, s > 0 ? gap + 0.07 : -gap + 0.03, Math.max(0.972, hem), 1.43, 0.0145, rib);
+      if (hem >= 0.97) wrap(b, SHIRT, gap - 0.03, TURN - gap + 0.03, hem - 0.012, hem + 0.024, 0.016, rib);
+    });
+    if (hem < 0.97) as('skirt', k, (b) => {
+      wrap(b, SKIRT, gap, TURN - gap, hem, 1.0, 0.017, c);
+      wrap(b, SKIRT, gap - 0.03, TURN - gap + 0.03, hem - 0.004, hem + 0.03, 0.02, rib);
+      for (const s of [-1, 1]) {
+        wrap(b, SKIRT, s > 0 ? gap - 0.03 : -gap - 0.07, s > 0 ? gap + 0.07 : -gap + 0.03, hem, 1.0, 0.0195, rib);
+        const m = s * 0.9;
+        wrap(b, SKIRT, m - 0.3, m + 0.3, hem + 0.045, Math.min(0.985, hem + 0.14), 0.0205, shade(c, 0.93));
+      }
+    });
+    if (l.overButtons) for (const y of [1.0, 1.07, 1.14, 1.21, 1.28]) dot(t, 0.085, y, 0.016, shade(c, 0.6), 0.0075);
+  }
+  if (l.hood !== undefined) {
+    const c = rgb(l.hood);
+    wrap(t, [[1.395, 0.13, 0.1, -0.008], [1.42, 0.128, 0.098, -0.014], [1.45, 0.108, 0.09, -0.018], [1.485, 0.088, 0.078, -0.016]], 0.55, TURN - 0.55, 1.395, 1.485, 0.004, c);
+    t.ball(0, 1.405, -0.105, 0.105, 0.062, 0.042, c, 16, 8);
+    t.ball(0, 1.45, -0.088, 0.078, 0.032, 0.032, shade(c, 0.82), 14, 7);
+    for (const s of [-1, 1]) {
+      const line = [1.42, 1.36, 1.29, 1.22].map((y, i) => onBody(SHIRT, s * (0.066 - i * 0.003), y, 0.009));
+      for (let i = 0; i < 3; i++) t.tube(line[i], line[i + 1], 0.003, 0.003, 5, shade(c, 1.15));
+    }
+  }
+  if (l.jacket) {
+    const dark = rgb(0x1d1e22), grey = rgb(0xa9adb1);
+    if (l.jacket === 'touring') {
+      wrap(t, SHIRT, 0, TURN, 1.302, 1.446, 0.005, dark);
+      wrap(t, SHIRT, 0, TURN, 1.295, 1.303, 0.0065, grey);
+      drape(t, SHIRT, [[-0.001, 1.35], [0.001, 1.35], [0.036, 1.456], [-0.036, 1.456]], 0.0085, rgb(0xe9e8e4));
+      const pocket = [onBody(SHIRT, 0.06, 1.3, 0.004), onBody(SHIRT, 0.06, 1.22, 0.004)];
+      t.tube(pocket[0], pocket[1], 0.003, 0.003, 5, dark);
+    } else {
+      // Black below the chest in front, green all the way down behind.
+      wrap(t, SHIRT, -1.5, 1.5, 0.975, 1.13, 0.005, dark);
+      wrap(t, SHIRT, -1.5, 1.5, 1.126, 1.143, 0.007, grey);
+      for (const s of [-1, 1]) for (const front of [true, false]) {
+        const line = [[0.075, 1.436], [0.115, 1.4], [0.15, 1.34], [0.163, 1.28]].map(([x, y]) => onBody(SHIRT, s * x, y, 0.004, front));
+        for (let i = 0; i < 3; i++) t.tube(line[i], line[i + 1], 0.0055, 0.0055, 5, grey);
+      }
+      for (const [y0, y1, c] of [[1.3, 1.318, rgb(0xf2f1ec)], [1.318, 1.336, rgb(0xcf1b22)]] as Array<[number, number, RGB]>) panel(t, SHIRT, -0.115, -0.063, y0, y1, 0.004, c);
+      for (const s of [-1, 1]) t.tube(onBody(SHIRT, s * 0.1, 1.1, 0.008), onBody(SHIRT, s * 0.115, 1.02, 0.008), 0.0035, 0.0035, 5, rgb(0x49d05e));
+    }
+    wrap(t, SHIRT, 0, TURN, 0.968, 1.006, 0.008, dark);
+    wrap(t, [[1.42, 0.074, 0.068, 0.002], [1.482, 0.064, 0.064, 0]], 0.5, TURN - 0.5, 1.42, 1.482, 0.004, dark);
+    panel(t, SHIRT, -0.005, 0.005, 0.985, l.jacket === 'touring' ? 1.35 : 1.43, 0.0085, shade(grey, 0.4));
+  }
+  if (l.sling !== undefined) {
+    // From the left shoulder across to a small bag behind the right hip.
+    const c = rgb(l.sling);
+    overShoulder(t, SHIRT, (u, front) => lerp(front ? -0.155 : -0.105, 0.088, u), 0.0125, 1.02, 1.08, () => 0.0125, c);
+    pack(t, SHIRT, 0.965, 1.11, 0.062, 0.06, () => 0.012, c, 10, -0.1);
+    pack(t, SHIRT, 0.975, 1.055, 0.048, 0.012, () => 0.066, shade(c, 1.35), 6, -0.1);
+  }
+  if (l.pouch) wrap(on('skirt'), SKIRT, -1.95, -1.15, 0.83, 0.955, 0.045, rgb(0x23241f));
+  if (l.scarf) as('torso', l.scarfFabric ?? 1, (b) => {
+    const c = shade(rgb(l.headColor), 0.95);
+    drape(b, SHIRT, [[0.001, 1.2], [-0.001, 1.2], [-0.15, 1.41], [0.15, 1.41]], l.over !== undefined ? 0.022 : 0.01, c, false);
+    if (l.scarf === 'draped') {
+      drape(b, SHIRT, [[0.012, 1.1], [0.082, 1.09], [0.06, 1.39], [-0.025, 1.39]], 0.02, c);
+      drape(b, SHIRT, [[0.034, 1.095], [0.05, 1.093], [0.034, 1.39], [0.016, 1.39]], 0.0235, shade(c, 0.9));
+    }
+  });
+  if (l.apron !== undefined) {
+    const c = rgb(l.apron), dark = shade(c, 0.8), hem = l.apronHem ?? 0.6;
+    as('skirt', topK, (b) => wrap(b, SKIRT, 0, TURN, 0.895, 1.0, 0.008, top)); // the shirt hangs out behind
+    const s = on('skirt');
+    wrap(s, SKIRT, -1.5, 1.5, hem, 0.99, 0.017, c);
+    wrap(s, SKIRT, -0.75, 0.75, lerp(hem, 0.99, 0.28), lerp(hem, 0.99, 0.72), 0.0195, shade(c, 0.94));
+    wrap(s, SKIRT, -0.75, 0.75, lerp(hem, 0.99, 0.7), lerp(hem, 0.99, 0.73), 0.021, dark);
+    wrap(s, SKIRT, 0, TURN, 0.97, 0.994, 0.021, dark);
+    // Bow behind, its ends hanging.
+    for (const q of [-1, 1]) {
+      s.ball(q * 0.03, 0.984, -0.146, 0.03, 0.015, 0.009, dark, 10, 6);
+      s.tube([q * 0.006, 0.98, -0.148], [q * 0.024, 0.83, -0.16], 0.006, 0.0075, 5, dark);
+    }
+    if (l.waistTowel) as('skirt', 13, (b) => wrap(b, SKIRT, -1.0, -0.62, 0.72, 0.99, 0.027, rgb(l.towel ?? 0xe3dacb)));
+  }
+}
+
+function hairdo(h: MeshBatch, style: NonNullable<HumanLook['hairdo']>, hair: RGB): void {
+  const dark = shade(hair, 0.85);
+  if (style === 'bob' || style === 'shoulder') {
+    const low = style === 'shoulder' ? 0.075 : 0; // how much further down it falls
+    h.ball(0, 1.6 - low * 0.6, -0.034, 0.096, 0.112 + low * 0.7, 0.085, hair, 16, 10);
+    for (const s of [-1, 1]) {
+      h.ball(s * 0.079, 1.597 - low * 0.7, 0.012, 0.022, 0.09 + low * 0.7, 0.046, hair, 10, 8);
+      h.ball(s * 0.043, 1.688, 0.046, 0.044, 0.026, 0.044, hair, 12, 7); // parted in the middle
+      h.ball(s * 0.071, 1.655, 0.052, 0.016, 0.042, 0.026, hair, 9, 7);
+      for (let i = 0; i < 3; i++) h.ball(s * (0.03 + i * 0.027), 1.535 - low * 1.35, -0.075 + i * 0.03, 0.026, 0.045, 0.026, i % 2 ? dark : hair, 8, 6);
+    }
+  } else if (style === 'ponytail') {
+    for (const s of [-1, 1]) h.ball(s * 0.08, 1.585, 0.05, 0.005, 0.045, 0.006, hair, 6, 6);
+    h.ball(0, 1.662, -0.108, 0.026, 0.026, 0.018, dark, 10, 6);
+    const line: Array<[number, number, number]> = [[0, 1.664, -0.115], [0, 1.635, -0.15], [0, 1.57, -0.165], [0, 1.49, -0.158], [0, 1.425, -0.148], [0.004, 1.385, -0.146]];
+    const w = [0.02, 0.033, 0.036, 0.03, 0.02, 0.004];
+    for (let i = 0; i < 5; i++) h.tube(line[i], line[i + 1], w[i], w[i + 1], 10, hair);
+  } else {
+    const r = seededRandom(style === 'curly' ? 7 : 3), n = style === 'curly' ? 34 : 15;
+    for (let i = 0; i < n; i++) {
+      const a = r() * TURN, up = 0.15 + r() * 0.85, e = Math.sqrt(1 - up * up);
+      const z = Math.cos(a) * e;
+      if (z > 0.5 && up < 0.6) continue; // keep the face clear
+      const size = style === 'curly' ? 0.027 : 0.024;
+      h.ball(Math.sin(a) * e * 0.088, 1.628 + up * 0.098, -0.012 + z * 0.096, size, size * 0.8, size, shade(hair, 0.85 + r() * 0.3), 8, 6);
+    }
+    if (style === 'curly') for (const s of [-1, 1]) for (let i = 0; i < 4; i++) h.ball(s * 0.082, 1.665 - i * 0.026, 0.012 - i * 0.018, 0.02, 0.022, 0.024, shade(hair, 0.9 + r() * 0.2), 8, 6);
+  }
+}
+
+function glasses(h: MeshBatch): void {
+  const c = rgb(0x4a3b2e), z = 0.1125;
+  for (const s of [-1, 1]) {
+    const p = (i: number): [number, number, number] => [s * 0.031 + Math.cos((i / 12) * TURN) * 0.0205, 1.63 + Math.sin((i / 12) * TURN) * 0.0165, z - 0.004 * Math.abs(Math.cos((i / 12) * TURN))];
+    for (let i = 0; i < 12; i++) h.tube(p(i), p(i + 1), 0.0016, 0.0016, 4, c);
+    h.tube([s * 0.0515, 1.633, z - 0.004], [s * 0.082, 1.632, 0.005], 0.0016, 0.0016, 4, c);
+  }
+  h.tube([-0.0105, 1.633, z + 0.002], [0.0105, 1.633, z + 0.002], 0.0017, 0.0017, 4, c);
+}
+
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
-  const round = l.dad || l.vest || l.camo || l.army || l.uniform ? 28 : 14; // smoother under things laid on it
+  const round = l.dad || l.vest || l.camo || l.army || l.uniform || l.plain ? 28 : 14; // smoother under things laid on it
   const shirt = l.dad ? SHIRT_FINE : SHIRT, vestCut = l.dad ? VEST_FINE : VEST;
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
@@ -596,6 +797,15 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     if (!b) parts.set(n, (b = new MeshBatch()));
     return b;
   };
+  /** Build part of a region as one kind of surface (fabric pattern, hair, ...). */
+  const marks = new Map<MeshBatch, Array<[number, number, number]>>();
+  const as = (n: Region, kind: number, f: (b: MeshBatch) => void) => {
+    const b = on(n), from = b.vertexCount;
+    f(b);
+    if (!marks.has(b)) marks.set(b, []);
+    marks.get(b)!.push([from, b.vertexCount, kind]);
+  };
+  const topK = l.topFabric ?? 1, botK = l.bottomFabric ?? 1, overK = l.overFabric ?? 1;
   const skin = rgb(l.skin);
   const top = rgb(l.top);
   const pants = rgb(l.bottom);
@@ -606,7 +816,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
 
   // Pelvis, torso.
   body(on('torso'), [[0.8, 0.02, 0.02, 0], [0.81, 0.13, 0.1, 0], [0.9, 0.165, 0.118, -0.005], [1.02, 0.15, 0.105, 0], [1.08, 0.12, 0.08, 0]], pants);
-  body(on('torso'), shirt, top, 0, round);
+  if (l.plain) as('torso', topK, (b) => body(b, shirt, top, 0, round));
+  else body(on('torso'), shirt, top, 0, round);
   if (l.vest) {
     const v = on('torso');
     body(v, [[0.982, 0.158, 0.114, 0, shade(vest, 0.6)], ...vestCut.map(([y, rx, rz, z]): Hoop => [y, rx, rz, z, y > 1.0755 && y < 1.1255 ? silver : vest])], vest, 0, round);
@@ -623,20 +834,21 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   }
   // Shirt details: collar, a hem over the trousers, a belt, buttons down the front.
   const shirtRnd = seededRandom((l.top * 31 + l.bottom) >>> 0);
-  if (l.head !== 'hijab') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
-  if (!l.skirt) {
+  if (l.head !== 'hijab' && l.neck !== 'vest') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
+  if (!l.skirt && !l.tunic) {
     body(on('torso'), [[0.968, 0.163, 0.119, 0], [0.975, 0.169, 0.125, 0], [1.0, 0.166, 0.122, 0], [1.006, 0.16, 0.116, 0]], shade(top, 0.92));
-    if (!l.vest && (l.army || l.uniform === 'dushub' || (!l.uniform && shirtRnd() < 0.45))) {
+    if (!l.vest && (l.army || l.belt || l.uniform === 'dushub' || (!l.uniform && !l.plain && shirtRnd() < 0.45))) {
       body(on('torso'), [[0.94, 0.167, 0.122, 0], [0.945, 0.171, 0.126, 0], [0.965, 0.171, 0.126, 0], [0.97, 0.166, 0.121, 0]], rgb(0x2a1d14));
       panel(on('torso'), [[0.94, 0.171, 0.126, 0], [0.97, 0.171, 0.126, 0]], -0.019, 0.019, 0.942, 0.968, 0.004, rgb(0xb9b2a0));
     }
   }
-  if (!l.vest && !l.print && !l.army && !l.uniform && l.head !== 'hijab' && shirtRnd() < 0.4) {
+  if (!l.vest && !l.print && !l.army && !l.uniform && !l.plain && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink, shirt);
   if (l.uniform) serviceShirt(on('torso'), l, shirt);
   if (l.army) fatigues(on('torso'), top, top, shirt, true);
+  if (l.plain) dress(l, on, as, shirt);
   // Neck and head.
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
@@ -644,12 +856,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   h.ball(0, 1.555, 0.045, 0.05, 0.05, 0.05, skin, 10, 7);
   h.ball(0, 1.605, 0.108, 0.013, 0.022, 0.016, shade(skin, 0.94), 7, 5);
   const rnd = seededRandom((l.skin ^ (l.top << 3) ^ (l.hair << 7) ^ Math.round(l.scale * 1e4)) >>> 0);
-  // Face: nose bridge and nostrils, cheekbones, chin, lips.
+  // Face: nose bridge and nostrils, chin, lips.
   h.ball(0, 1.622, 0.1, 0.008, 0.014, 0.009, skin, 6, 5);
   for (const s of [-1, 1]) h.ball(s * 0.0075, 1.594, 0.111, 0.0042, 0.003, 0.003, shade(skin, 0.45), 5, 3);
-  for (const s of [-1, 1]) h.ball(s * 0.03, 1.603, 0.08, 0.019, 0.016, 0.018, skin, 8, 6); // kept inside the face outline
   h.ball(0, 1.537, 0.083, 0.023, 0.018, 0.017, skin, 8, 6);
-  const lips = mix(skin, rgb(0x8f4440), 0.32);
+  const lips = mix(skin, rgb(l.slim ? 0xa8433f : 0x8f4440), l.slim ? 0.5 : 0.32);
   h.ball(0, 1.5735, 0.0985, 0.021, 0.0055, 0.008, lips, 9, 4);
   h.ball(0, 1.565, 0.097, 0.018, 0.0068, 0.009, shade(lips, 1.06), 9, 4);
   for (const s of [-1, 1]) {
@@ -658,8 +869,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     h.ball(s * 0.03, 1.631, 0.0985, 0.0068, 0.0068, 0.0035, rgb(0x3b2414), 7, 4);
     h.ball(s * 0.03, 1.631, 0.1012, 0.0033, 0.0033, 0.0015, rgb(0x0b0806), 5, 3);
     h.ball(s * 0.03, 1.6375, 0.0935, 0.0145, 0.0065, 0.0098, shade(skin, 0.96), 8, 4);
-    h.box(s * 0.031, 1.652, 0.098, 0.03, 0.006, 0.008, rgb(l.hair));
-    if (l.head !== 'hijab' && l.head !== 'helmet') h.ball(s * 0.08, 1.61, 0.0, 0.012, 0.024, 0.016, skin, 6, 5);
+    h.box(s * 0.031, 1.653, 0.098, 0.028, l.slim || l.child ? 0.0032 : 0.006, 0.008, rgb(l.hair));
+    if (l.head !== 'hijab' && l.head !== 'helmet' && l.head !== 'open') h.ball(s * 0.08, 1.61, 0.0, 0.012, 0.024, 0.016, skin, 6, 5);
   }
   const hair = rgb(l.hair);
   const hc = rgb(l.headColor);
@@ -667,16 +878,33 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
     h.ball(0, 1.615, -0.03, 0.083, 0.095, 0.078, hair, 12, 8);
     // Sideburns, and (bareheaded) a fringe at the hairline and uneven volume on top.
-    for (const s of [-1, 1]) h.ball(s * 0.076, 1.615, 0.036, 0.007, 0.02, 0.01, hair, 6, 5);
+    for (const s of [-1, 1]) h.ball(s * 0.0745, 1.637, 0.03, 0.006, 0.026, 0.013, hair, 7, 6);
     if (l.head !== 'cap' && l.head !== 'peci' && l.head !== 'pet') {
-      const side = rnd() < 0.5 ? -1 : 1;
-      h.ball(side * 0.02, 1.69, 0.066, 0.068, 0.024, 0.036, hair, 10, 6);
+      const side = l.plain || rnd() < 0.5 ? -1 : 1;
+      if (!l.plain) h.ball(side * 0.02, 1.69, 0.066, 0.068, 0.024, 0.036, hair, 10, 6);
+      // Tufts brushed to one side along the hairline.
+      else if (!l.hairdo || l.hairdo === 'tousled') for (let i = 0; i < 7; i++) {
+        const a = (i / 6 - 0.5) * 1.9;
+        h.ball(Math.sin(a) * 0.068, 1.692 - 0.012 * Math.abs(a), 0.012 + Math.cos(a) * 0.062, 0.021, 0.019, 0.022, shade(hair, 0.9 + (i % 3) * 0.1), 8, 6);
+      }
       for (let i = 0; i < 5; i++) {
         const a = rnd() * Math.PI * 2;
         h.ball(Math.cos(a) * 0.04, 1.688 + rnd() * 0.008, -0.012 + Math.sin(a) * 0.045, 0.036, 0.016, 0.036, shade(hair, 0.9 + rnd() * 0.2), 8, 5);
       }
     }
   }
+  if (l.head === 'hair' && l.hairdo) as('head', 2, (b) => hairdo(b, l.hairdo!, hair));
+  if (l.head === 'open') openHelmet(h, hc, (f) => as('head', 9, f));
+  if (l.glasses) glasses(h);
+  if (l.beard) as('head', 2, (b) => {
+    const grey = shade(hair, l.beard === 'full' ? 1.12 : 0.95);
+    for (const s of [-1, 1]) b.ball(s * 0.014, 1.5835, 0.1015, 0.0165, 0.0058, 0.0065, grey, 8, 5);
+    b.ball(0, 1.54, 0.088, l.beard === 'full' ? 0.031 : 0.017, 0.019, 0.017, grey, 10, 6);
+    if (l.beard === 'full') for (const s of [-1, 1]) {
+      b.ball(s * 0.034, 1.55, 0.072, 0.022, 0.023, 0.02, grey, 9, 6);
+      b.ball(s * 0.063, 1.58, 0.036, 0.0105, 0.04, 0.026, grey, 10, 7);
+    }
+  });
   if (l.head === 'long') {
     h.ball(0, 1.53, -0.05, 0.085, 0.15, 0.06, hair, 12, 8);
     for (const s of [-1, 1]) h.ball(s * 0.08, 1.56, -0.005, 0.022, 0.085, 0.04, hair, 8, 6); // strands beside the face
@@ -687,11 +915,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     visor(h, 1.664, 0.0955, 0.1055, 0.074, 0.2, 1.05, shade(hc, 0.8));
   }
   if (l.head === 'pet') peakedCap(h, hc);
-  if (l.head === 'peci') {
+  if (l.head === 'peci') as('head', 1, () => {
     // Brimless prayer cap: a short soft cylinder with a stitched band, worn level.
     body(h, [[1.664, 0.09, 0.102, -0.006], [1.666, 0.0955, 0.1075, -0.006], [1.7, 0.0965, 0.108, -0.007], [1.738, 0.093, 0.104, -0.008], [1.752, 0.086, 0.097, -0.008], [1.759, 0.07, 0.08, -0.008], [1.763, 0.004, 0.004, -0.008]], hc, 0, 28);
     body(h, [[1.664, 0.0965, 0.1085, -0.006], [1.666, 0.0985, 0.1105, -0.006], [1.684, 0.0987, 0.1107, -0.0065], [1.686, 0.0965, 0.108, -0.0065]], shade(hc, 0.72), 0, 28);
-  }
+  });
   if (l.head === 'helmet') {
     h.ball(0, 1.64, -0.005, 0.128, 0.135, 0.14, hc, 18, 9, 0, 1.75);
     h.ball(0, 1.6, -0.03, 0.124, 0.115, 0.115, hc, 14, 9);
@@ -702,45 +930,86 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     });
     h.loft([glass(1.6, 0.97), glass(1.601, 1.045), glass(1.62, 1.05), glass(1.64, 1.05), glass(1.66, 1.045), glass(1.679, 1.035), glass(1.68, 0.97)], rgb(0x22303a), false);
   }
-  if (l.head === 'hijab') {
+  if (l.head === 'hijab' && l.plain) as('head', l.scarfFabric ?? 1, (b) => {
+    b.ball(0, 1.625, -0.012, 0.098, 0.122, 0.104, hc, 20, 10, 0, 1.45);
+    b.ball(0, 1.59, -0.03, 0.095, 0.12, 0.09, hc, 18, 9);
+    // Wound round the neck in soft folds, its lower edge on the chest.
+    const rows: Hoop[] = [[1.352, 0.13, 0.112, 0.004], [1.354, 0.145, 0.133, 0.006], [1.385, 0.15, 0.128, 0.004], [1.415, 0.142, 0.116, 0.002], [1.44, 0.122, 0.104, 0.002], [1.465, 0.1, 0.098, 0.004], [1.49, 0.085, 0.094, 0.006], [1.515, 0.074, 0.084, 0.008], [1.535, 0.06, 0.07, 0.01]];
+    b.loft(rows.map(([y, rx, rz, z]) => Array.from({ length: 32 }, (_, i): [number, number, number] => {
+      const t = (i / 32) * Math.PI * 2, f = 1 + 0.035 * Math.sin(t * 3 + y * 95);
+      return [Math.cos(t) * rx * f, y, z - Math.sin(t) * rz * f];
+    })), shade(hc, 0.95));
+  });
+  if (l.head === 'hijab' && !l.plain) {
     h.ball(0, 1.625, -0.012, 0.098, 0.122, 0.104, hc, 16, 9, 0, 1.45);
     h.ball(0, 1.59, -0.03, 0.095, 0.12, 0.09, hc, 14, 9);
     body(h, [[1.318, 0.18, 0.116, 0.004], [1.32, 0.2, 0.134, 0.005], [1.345, 0.2, 0.133, 0.004], [1.385, 0.197, 0.121, 0.001], [1.418, 0.18, 0.108, -0.002], [1.447, 0.128, 0.094, 0], [1.475, 0.09, 0.088, 0.004], [1.5, 0.075, 0.085, 0.006], [1.53, 0.06, 0.07, 0.01]], shade(hc, 0.96), 0, 24); // over the shoulders and chest
   }
-  if (l.head === 'caping') {
-    // Conical woven hat, wide and shallow.
-    h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
-    body(h, [[1.705, 0.09, 0.1, 0.008], [1.69, 0.298, 0.298, 0.012]], shade(hc, 0.75), 0, 18); // underside
-    body(h, [[1.69, 0.3, 0.3, 0.012], [1.692, 0.3, 0.3, 0.012], [1.73, 0.2, 0.2, 0.01], [1.78, 0.09, 0.09, 0.008], [1.81, 0.01, 0.01, 0.006]], hc, 0, 18);
-    body(h, [[1.665, 0.092, 0.104, 0.005], [1.695, 0.12, 0.12, 0.008]], shade(hc, 0.7), 0, 14);
-  }
   if (l.towel !== undefined) {
     // Soft folds along its length.
-    overShoulder(on('torso'), shirt, () => 0.108, 0.042, 1.17, 1.2, (u, t) => 0.009 + 0.0035 * Math.sin(u * 7 + t * 1.5), rgb(l.towel));
+    const towel = rgb(l.towel);
+    as('torso', 13, (b) => overShoulder(b, shirt, () => 0.108 * (l.towelSide ?? 1), 0.042, 1.2, 1.27, (u, t) => 0.011 + 0.0035 * Math.sin(u * 7 + t * 1.5), towel));
   }
-  if (l.bag) backpack(on('torso'), shirt, shade(hc, 0.7));
   // Limbs: each a single sleeve or trouser leg running through its joints.
   for (const [s, L] of [[1, 'L'], [-1, 'R']] as const) {
     const x = s * SHOULDER[0];
     const arm = on(`arm${L}`);
-    const long = l.sleeves === 'long';
-    const sleeve = long ? top : skin;
+    const long = l.sleeves !== 'short';
+    const cloth = l.over !== undefined ? rgb(l.over) : l.sleeve !== undefined ? rgb(l.sleeve) : top;
+    const armK = l.over !== undefined ? overK : l.sleeve !== undefined ? 1 : topK;
+    const sleeve = long ? cloth : skin;
     const k = long ? 1.14 : 1;
-    limb(arm, [
+    const hand = l.gloves !== undefined ? rgb(l.gloves) : skin;
+    const rolled = l.sleeves === 'rolled';
+    const lower: Ring[] = ([
       [0.888, 0.02, 0.026 * k, 0.029 * k], [0.94, 0.02, 0.029 * k, 0.032 * k], [1.02, 0.02, 0.036 * k, 0.038 * k], [1.08, 0.02, 0.0385 * k, 0.04 * k], [1.11, 0.02, 0.038 * k, 0.039 * k],
       [1.14, 0.019, 0.038 * k, 0.039 * k], [1.17, 0.017, 0.039 * k, 0.041 * k], [1.21, 0.014, 0.042 * k, 0.044 * k], [1.244, 0.012, 0.044 * k, 0.046 * k],
     ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, sleeve] as Ring));
-    limb(arm, [
+    const upper: Ring[] = ([
       [1.238, 0.012, 0.045, 0.047], [1.24, 0.012, 0.055, 0.059], [1.29, 0.007, 0.052, 0.057], [1.34, -0.002, 0.051, 0.057], [1.38, -0.012, 0.049, 0.056], [1.41, -0.028, 0.044, 0.052], [1.434, -0.05, 0.034, 0.043], [1.45, -0.075, 0.018, 0.026], [1.455, -0.085, 0.003, 0.005],
-    ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, top] as Ring));
+    ].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, l.jacket === 'ojek' ? rgb(0x1d1e22) : cloth] as Ring));
+    if (!l.plain) {
+      limb(arm, lower);
+      limb(arm, upper);
+    } else if (rolled) {
+      // Pushed up over the forearm, a cuff at the end.
+      limb(arm, lower.filter((q) => q[0] < 1.03).map(([y, cx, z, rx, rz]) => [y, cx, z, rx / k, rz / k, skin] as Ring));
+      as(`arm${L}`, armK, (b) => {
+        limb(b, [[0.998, x + s * 0.02, 0, 0.03, 0.032, cloth], [1, x + s * 0.02, 0, 0.044, 0.047, cloth], ...lower.filter((q) => q[0] > 1.03)]);
+        limb(b, [[0.99, x + s * 0.02, 0, 0.034, 0.036, shade(cloth, 0.8)], [0.991, x + s * 0.02, 0, 0.0455, 0.0485, shade(cloth, 0.8)], [1.02, x + s * 0.02, 0, 0.0455, 0.0485, shade(cloth, 0.8)], [1.021, x + s * 0.02, 0, 0.04, 0.042, shade(cloth, 0.8)]]);
+        limb(b, upper);
+      });
+    } else {
+      as(`arm${L}`, long ? armK : 0, (b) => limb(b, lower));
+      as(`arm${L}`, armK, (b) => limb(b, upper));
+      if (long && !l.jacket) as(`arm${L}`, armK, (b) => limb(b, [[0.886, x + s * 0.0205, 0, 0.026, 0.029, shade(cloth, 0.86)], [0.888, x + s * 0.0205, 0, 0.0315, 0.0348, shade(cloth, 0.86)], [0.925, x + s * 0.0205, 0, 0.0342, 0.0378, shade(cloth, 0.86)], [0.926, x + s * 0.0205, 0, 0.03, 0.033, shade(cloth, 0.86)]]));
+    }
+    if (l.jacket) as(`arm${L}`, 1, (b) => {
+      const dark = rgb(0x1d1e22), grey = rgb(0xa9adb1);
+      const ring = (y0: number, y1: number, rx: number, rz: number, d: number, c: RGB) => limb(b, [[y0, x + s * d, 0, rx - 0.008, rz - 0.008, c], [y0 + 0.001, x + s * d, 0, rx, rz, c], [y1 - 0.001, x + s * d, 0, rx, rz, c], [y1, x + s * d, 0, rx - 0.008, rz - 0.008, c]]);
+      ring(0.886, 0.92, 0.0335, 0.037, 0.0205, dark);
+      if (l.jacket === 'touring') {
+        limb(b, [[1.305, x, 0, 0.045, 0.05, dark], ...upper.filter((q) => q[0] > 1.3).map(([y, cx, z, rx, rz]) => [y, cx, z, rx + 0.003, rz + 0.003, dark] as Ring)]);
+        ring(1.297, 1.307, 0.0565, 0.0615, 0.005, grey);
+      } else {
+        ring(1.232, 1.241, 0.0575, 0.0615, 0.0125, grey);
+        ring(1.0, 1.018, 0.0425, 0.045, 0.02, grey);
+      }
+    });
+    if (l.gloves !== undefined) limb(arm, [[0.872, x + s * 0.02, 0, 0.024, 0.027, hand], [0.874, x + s * 0.02, 0, 0.0325, 0.036, hand], [0.915, x + s * 0.02, 0, 0.0355, 0.039, hand], [0.917, x + s * 0.02, 0, 0.028, 0.031, hand]]);
+    if (l.watch !== undefined && s > 0) {
+      const y = l.gloves !== undefined ? 0.932 : 0.905, c = rgb(l.watch);
+      limb(arm, [[y - 0.01, x + s * 0.02, 0, 0.026, 0.029, c], [y - 0.009, x + s * 0.02, 0, 0.0305, 0.0335, c], [y + 0.009, x + s * 0.02, 0, 0.0315, 0.0345, c], [y + 0.01, x + s * 0.02, 0, 0.026, 0.029, c]]);
+      arm.ball(x + s * 0.052, y, 0, 0.005, 0.017, 0.017, shade(c, 0.6), 12, 6);
+    }
     // Hand: palm, four fingers curling in toward the thigh, and a thumb.
-    arm.ball(x + s * 0.019, 0.868, 0.006, 0.019, 0.036, 0.033, skin, 9, 7);
+    arm.ball(x + s * 0.019, 0.868, 0.006, 0.019, 0.036, 0.033, hand, 9, 7);
     for (const zf of [-0.02, -0.007, 0.006, 0.019]) {
       const len = zf === -0.02 ? 0.85 : zf === 0.006 ? 1.06 : 1;
-      arm.tube([x + s * 0.02, 0.845, zf], [x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], 0.0085, 0.0075, 6, skin);
-      arm.tube([x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], [x + s * 0.005, 0.845 - 0.058 * len, zf + 0.006], 0.0075, 0.006, 6, skin);
+      arm.tube([x + s * 0.02, 0.845, zf], [x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], 0.0085, 0.0075, 6, hand);
+      arm.tube([x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], [x + s * 0.005, 0.845 - 0.058 * len, zf + 0.006], 0.0075, 0.006, 6, hand);
     }
-    arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, skin);
+    arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, hand);
     if (l.flag && s < 0) {
       const at = (y: number): [number, number, number] => [y, 0.0525, 0.0575];
       limbPanel(arm, x + s * 0.004, s, 0.52, [at(1.3), at(1.3225)], 0.004, rgb(0xf4f3ee));
@@ -778,29 +1047,47 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
 
     const hx = s * HIP_X;
     if (!l.skirt) {
-      limb(on(`leg${L}`), [
+      as(`leg${L}`, l.plain ? botK : -1, (b) => limb(b, [
         [0.088, 0.012, 0.012, 0], [0.09, 0.05, 0.054, -0.002], [0.18, 0.05, 0.053, -0.004], [0.28, 0.054, 0.058, -0.009], [0.36, 0.056, 0.06, -0.008], [0.42, 0.055, 0.057, -0.001], [0.455, 0.056, 0.057, 0.004],
         [0.49, 0.057, 0.059, 0.005], [0.525, 0.06, 0.062, 0.004], [0.6, 0.067, 0.071, 0.003], [0.7, 0.076, 0.082, 0.001], [0.8, 0.083, 0.092, 0], [0.88, 0.082, 0.097, -0.003], [0.95, 0.066, 0.088, -0.004],
-      ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring));
+      ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring).map(([y, cx, z, rx, rz, c]): Ring => (l.wide && y < 0.62 ? [y < 0.1 ? y - 0.03 : y, cx, z, y < 0.0885 ? rx : Math.max(rx, 0.069), y < 0.0885 ? rz : Math.max(rz, 0.074), c] : [y, cx, z, rx, rz, c]))));
     } else limb(on(`leg${L}`), [[0.088, 0.036, 0.04], [0.16, 0.036, 0.04], [0.3, 0.045, 0.05]].map(([y, rx, rz]) => [y, hx, 0, rx, rz, skin] as Ring));
-    if ((l.camo || l.army) && !l.skirt) {
+    if ((l.camo || l.army || l.cargo) && !l.skirt) {
       // Cargo pocket with its flap, on the outside of the thigh.
       const lg = on(`leg${L}`);
-      limbPanel(lg, hx, s, 0.72, [[0.55, 0.0625, 0.066], [0.6, 0.067, 0.071], [0.68, 0.0745, 0.08]], 0.009, top);
-      limbPanel(lg, hx, s, 0.78, [[0.665, 0.073, 0.0785], [0.7, 0.076, 0.082]], 0.013, top);
+      limbPanel(lg, hx, s, 0.72, [[0.55, 0.0625, 0.066], [0.6, 0.067, 0.071], [0.68, 0.0745, 0.08]], 0.009, l.cargo ? shade(pants, 1.08) : top);
+      limbPanel(lg, hx, s, 0.78, [[0.665, 0.073, 0.0785], [0.7, 0.076, 0.082]], 0.013, l.cargo ? shade(pants, 1.08) : top);
     }
 
     const foot = on(`foot${L}`);
-    foot.tube([hx, 0.05, -0.015], [hx, 0.12, 0], 0.045, 0.042, 9, shoes);
-    foot.ball(hx, 0.042, 0.052, 0.045, 0.043, 0.115, shoes, 14, 8);
-    foot.box(hx, 0.012, 0.004, 0.08, 0.024, 0.132, shade(shoes, 0.45));
-    foot.box(hx, 0.013, 0.098, 0.066, 0.022, 0.056, shade(shoes, 0.45));
+    if (l.sandals !== undefined) {
+      // Bare foot with toes on a flip-flop.
+      foot.tube([hx, 0.05, -0.015], [hx, 0.13, 0], 0.04, 0.036, 9, skin);
+      foot.ball(hx, 0.04, 0.04, 0.038, 0.034, 0.098, skin, 14, 8);
+      for (let i = 0; i < 5; i++) foot.ball(hx - s * (0.026 - i * 0.0125), 0.03, 0.143 - i * 0.0065 - (i === 0 ? 0.004 : 0), i ? 0.0075 : 0.011, 0.0085, 0.014, skin, 7, 5);
+      for (const [y0, y1, c] of [[0.003, 0.012, shoes], [0.012, 0.02, mix(shoes, rgb(0xf0efe9), 0.75)]] as Array<[number, number, RGB]>) body(foot, [[y0, 0.03, 0.09, 0.032], [y0 + 0.0005, 0.046, 0.128, 0.032], [y1 - 0.0005, 0.046, 0.128, 0.032], [y1, 0.02, 0.06, 0.032]], c, hx, 18);
+      for (const q of [-1, 1]) {
+        foot.tube([hx - s * 0.012, 0.045, 0.118], [hx + q * 0.028, 0.066, 0.075], 0.0055, 0.0065, 6, rgb(l.sandals));
+        foot.tube([hx + q * 0.028, 0.066, 0.075], [hx + q * 0.041, 0.022, 0.03], 0.0065, 0.006, 6, rgb(l.sandals));
+      }
+    } else {
+      foot.tube([hx, 0.05, -0.015], [hx, 0.12, 0], 0.045, 0.042, 9, shoes);
+      foot.ball(hx, 0.042, 0.052, 0.045, 0.043, 0.115, shoes, 14, 8);
+      if (l.plain) {
+        // Rounded sole; laces over the instep.
+        const c = l.sole !== undefined ? rgb(l.sole) : shade(shoes, 0.45);
+        body(foot, [[0.001, 0.03, 0.09, 0.05], [0.0015, 0.045, 0.117, 0.05], [0.024, 0.0475, 0.12, 0.05], [0.0265, 0.043, 0.112, 0.05]], c, hx, 20);
+        if (l.laces) for (let i = 0; i < 4; i++) {
+          const z = 0.058 + i * 0.017, y = 0.042 + 0.0435 * Math.sqrt(1 - ((z - 0.052) / 0.115) ** 2);
+          for (const q of [-1, 1]) foot.tube([hx - q * 0.017, y - 0.003, z - 0.005], [hx + q * 0.017, y - 0.003, z + 0.005], 0.0024, 0.0024, 4, l.sole !== undefined ? rgb(0xe9e7e0) : shade(shoes, 1.7));
+        }
+      } else {
+        foot.box(hx, 0.012, 0.004, 0.08, 0.024, 0.132, shade(shoes, 0.45));
+        foot.box(hx, 0.013, 0.098, 0.066, 0.022, 0.056, shade(shoes, 0.45));
+      }
+    }
   }
-  if (l.skirt) {
-    body(on('skirt'), [
-      [0.14, 0.2, 0.165, 0], [0.24, 0.196, 0.16, 0], [0.34, 0.191, 0.155, 0], [0.43, 0.187, 0.15, 0], [0.48, 0.185, 0.147, 0], [0.53, 0.183, 0.145, 0], [0.62, 0.181, 0.14, 0], [0.75, 0.178, 0.134, 0], [0.86, 0.173, 0.126, -0.003], [0.95, 0.166, 0.12, -0.004], [1.02, 0.156, 0.112, 0],
-    ], pants, 0, 20);
-  }
+  if (l.skirt) as('skirt', l.plain ? botK : -1, (b) => body(b, SKIRT, pants, 0, 28));
 
   if (l.dad) {
     // Moustache with a little grey, and a soft second chin.
@@ -819,6 +1106,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   for (const [name, b] of parts) {
     const g = b.raw();
     const base = pos.length / 3;
+    const marked = marks.get(b) ?? [];
     if (l.dad) bend(g.pos, g.nor, (x, y, z) => dadBod(name, x, y, z));
     for (const v of g.pos) pos.push(v);
     for (const v of g.nor) nor.push(v);
@@ -829,7 +1117,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       // Patterned cloth is every panel in the shirt colour; the shader paints the pattern (4 flames, 5 army blotches).
       const cloth = (l.camo || l.army) && Math.abs(c[0] - top[0]) < 0.3 * top[0] && Math.abs(c[1] / c[0] - top[1] / top[0]) < 0.01;
       const petCloth = head && l.head === 'pet' && g.pos[i * 3 + 1] > 1.654; // the visor below it keeps its shine
-      kind.push(petCloth ? 1 : cloth ? (l.army ? 5 : 4) : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
+      const set = marked.find(([from, to]) => i >= from && i < to)?.[2] ?? -1;
+      kind.push(set >= 0 ? set : petCloth ? 1 : cloth ? (l.army ? 5 : 4) : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
       const w = weigh(name, g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]);
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);
@@ -846,6 +1135,20 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
   g.setIndex(idx);
+  return g;
+}
+
+/** Wooden stick with a crook handle and a rubber tip: 0.8 m, hanging from the origin. */
+function caneGeometry(): THREE.BufferGeometry {
+  const b = new MeshBatch(), wood = rgb(0x6b3d20);
+  b.tube([0, -0.79, 0], [0, 0, 0], 0.0095, 0.0115, 8, wood);
+  b.tube([0, 0, -0.045], [0, 0.006, 0.05], 0.013, 0.013, 8, shade(wood, 1.15));
+  b.ball(0, 0.003, 0.052, 0.014, 0.016, 0.014, shade(wood, 1.15), 8, 6);
+  b.ball(0, 0, -0.046, 0.013, 0.013, 0.013, shade(wood, 1.15), 8, 6);
+  b.tube([0, -0.055, 0], [0, -0.04, 0], 0.0135, 0.0135, 8, rgb(0xb08d3f));
+  b.tube([0, -0.8, 0], [0, -0.765, 0], 0.0145, 0.0135, 8, rgb(0x1b1b1c));
+  const g = b.build();
+  g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Array(b.vertexCount).fill(3), 1));
   return g;
 }
 
@@ -890,6 +1193,7 @@ export class Human {
   private bones = {} as Record<BoneName, THREE.Bone>;
   private mesh: THREE.SkinnedMesh;
   private badge: THREE.Mesh | null = null;
+  private cane: THREE.Mesh | null = null;
   private phase = Math.random();
   private clock = Math.random() * 10;
   private gait = 0; // 0 standing .. 1 moving
@@ -937,7 +1241,15 @@ export class Human {
       this.badge = new THREE.Mesh(g, lettering);
       this.bones.chest.add(this.badge);
     }
-    this.group.scale.setScalar(look.scale);
+    this.group.scale.set(look.scale * (look.slim ? 0.94 : 1), look.scale, look.scale * (look.slim ? 0.96 : 1));
+    if (look.child) this.bones.head.scale.setScalar(1.17);
+    if (look.cane) {
+      this.cane = new THREE.Mesh(caneGeometry(), material);
+      this.cane.castShadow = true;
+      this.group.add(this.cane);
+      this.manner.posture += 0.05;
+      this.manner.stride *= 0.86;
+    }
     this.group.add(this.mesh);
   }
 
@@ -969,6 +1281,7 @@ export class Human {
   dispose(): void {
     this.mesh.geometry.dispose();
     this.badge?.geometry.dispose();
+    this.cane?.geometry.dispose();
     this.mesh.skeleton.dispose();
   }
 
@@ -1228,9 +1541,19 @@ export class Human {
       arm.L[0] -= 0.1 * leanBack;
       arm.R[0] -= 0.1 * leanBack;
     }
+    // Hand on the walking stick, moving little.
+    if (this.cane) mixTo(arm.R, [-0.34 + arm.R[0] * 0.35, 0, -0.1, -0.42], 0.92 * (1 - w.surprise) * (1 - sit * 0.5));
     for (const s of ['L', 'R'] as const) {
       B[`arm${s}`].rotation.set(arm[s][0], arm[s][1], arm[s][2]);
       B[`fore${s}`].rotation.set(arm[s][3], 0, 0);
+    }
+    if (this.cane) {
+      // From the palm straight down to the ground, tip a little ahead.
+      B.foreR.updateWorldMatrix(true, false);
+      const hand = this.group.worldToLocal(B.foreR.localToWorld(tmp.set(-0.004, 0.842 - 1.13, 0.012)));
+      this.cane.position.copy(hand);
+      this.cane.rotation.x = -0.07;
+      this.cane.scale.y = Math.max(0.2, hand.y / 0.8);
     }
   }
 

@@ -491,10 +491,18 @@ and corner posts.
   pockets, patches, name tapes and the lettering on the back are shaped to the
   torso, sleeve or leg (`panel`, `limbPanel`, `printOn`) a few millimetres off
   the cloth, and move with it. Never add clothing as a flat plate.
-  The same goes for every passer-by, vendor, rider and officer: backpack
-  (`backpack`, its inner side takes the shape of the back), towel and straps
-  (`overShoulder`), headscarf, cap peak, helmet visor and the lettering on the
-  back.
+  The same goes for every passer-by, vendor, rider and officer: towel and bag
+  straps (`overShoulder`), bags (`pack`), cardigans, jackets and aprons (`wrap`),
+  headscarf, cap peak, helmet visor and the lettering on the back.
+- **Street cast** (`src/world/People.ts`): everyone is one of fifteen fixed
+  characters modelled on the owner's reference pictures. Ten walkers (woman in
+  headscarf and navy tunic, girl, boy, grandfather and two grandmothers with a
+  walking stick, woman in sweater, woman in T-shirt, young man in open jacket,
+  man in polo), three riders (touring jacket, peci and T-shirt, green Gojik
+  jacket), two sellers with sarong and apron, for carts and food stalls. Police
+  and soldiers keep their uniforms. Do not go back to random clothes. Fabrics
+  (batik, plaid, floral, denim, knit, checks) are drawn in `personSkin`; clothes
+  are sewn in `dress` in `Human.ts`. Real brands' names and logos stay out.
 
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise
