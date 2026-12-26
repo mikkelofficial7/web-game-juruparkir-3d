@@ -15,6 +15,9 @@ import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
 import { buildWorldData } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
+import { cartLines, STEP } from '../src/sim/CartRoute';
+import { CollisionWorld } from '../src/sim/CollisionWorld';
+import { PedestrianManager } from '../src/game/PedestrianManager';
 import { DynamicWorld } from '../src/sim/Mover';
 import { corners, obbOverlap, type OBB } from '../src/sim/obb';
 import { validateParking } from '../src/sim/ParkingValidator';
@@ -163,4 +166,33 @@ test('the window must be at least as wide as it is high', () => {
   assert.equal(fitOf(800, 800), 'ok');
   assert.equal(fitOf(799, 800), 'tall');
   assert.equal(fitOf(639, 480), 'small');
+});
+
+test('street carts pass obstacles on a smooth line and never roll back', () => {
+  const c = new CollisionWorld();
+  for (const x of [12, 25, 38, 51]) c.addPost(x, 20 + (x % 2 ? 0.2 : -0.2), 0.15);
+  const raw: P2[] = [{ x: 0, z: 20 }, { x: 64, z: 20 }];
+  const [line, ...more] = cartLines(raw, c, () => false);
+  assert.ok(line.length * STEP > 55 && !more.length, 'one line past all four poles');
+  for (const p of line) assert.ok(!c.blocked(p.x, p.z, 0.48), 'room for the cart');
+
+  const people = new PedestrianManager([raw], worlds[0].lot, c, new DynamicWorld(), seededRandom(7));
+  people.populate();
+  const v = people.vendors[0];
+  people.walkers = [v];
+  let turns = 0, far = 0;
+  for (let i = 0; i < 60 * 240; i++) {
+    const was = { ...v.vendor!.cart }, turning = !!v.vendor!.turn;
+    people.update(1 / 60, { x: 0, z: 90 });
+    const now = v.vendor!.cart;
+    if (turning || v.vendor!.turn) {
+      if (!turning) turns++;
+      continue;
+    }
+    const on = (now.x - was.x) * Math.sin(now.h) + (now.z - was.z) * Math.cos(now.h);
+    assert.ok(on > -1e-4, 'only forward');
+    far += on;
+    assert.ok(Math.abs(Math.atan2(Math.sin(now.h - was.h), Math.cos(now.h - was.h))) < 1 / 60, 'no swinging');
+  }
+  assert.ok(far > 80 && turns >= 1, `went ${far.toFixed(0)} m, turned ${turns}x`);
 });

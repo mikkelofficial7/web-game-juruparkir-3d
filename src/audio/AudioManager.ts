@@ -29,7 +29,8 @@ const VOWEL: Record<string, [number, number]> = { a: [800, 1250], i: [320, 2300]
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
-  private world!: GainNode; // muted while paused; UI sounds keep playing
+  private bed!: GainNode; // city hum and engines, only heard in play
+  private world!: GainNode; // shouts, horns and other calls; replaced when play stops, so none is left over
   private noise!: AudioBuffer;
   private voices: Voice[] = [];
   private volume = 0.8;
@@ -46,8 +47,9 @@ export class AudioManager {
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock(): void {
+    if (this.frozen) return; // Jeda: no click may wake the sound
     if (this.ctx) {
-      if (!this.frozen) void this.ctx.resume();
+      void this.ctx.resume();
       return;
     }
     try {
@@ -66,6 +68,9 @@ export class AudioManager {
     this.master.gain.value = this.volume;
     const limiter = c.createDynamicsCompressor();
     this.master.connect(limiter).connect(c.destination);
+    this.bed = c.createGain();
+    this.bed.gain.value = this.active ? 1 : 0;
+    this.bed.connect(this.master);
     this.world = c.createGain();
     this.world.gain.value = this.active ? 1 : 0;
     this.world.connect(this.master);
@@ -88,7 +93,7 @@ export class AudioManager {
       depth.gain.value = gain * 0.35;
       lfo.connect(depth).connect(g.gain);
       lfo.start();
-      n.connect(f).connect(g).connect(this.world);
+      n.connect(f).connect(g).connect(this.bed);
     }
     for (let i = 0; i < VOICES; i++) {
       const gain = c.createGain();
@@ -104,7 +109,7 @@ export class AudioManager {
         o.connect(filter);
         o.start();
       });
-      filter.connect(gain).connect(pan).connect(this.world);
+      filter.connect(gain).connect(pan).connect(this.bed);
       this.voices.push({ mover: null, gain, pan, osc, filter });
     }
   }
@@ -114,29 +119,43 @@ export class AudioManager {
     if (this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
   }
 
-  /**
-   * Jeda: freeze every sound where it is (the whole audio engine stops) and
-   * cut any speech; unfreezing carries on from the same moment.
-   */
+  /** Jeda: the whole audio engine stops, until unfrozen. */
   freeze(on: boolean): void {
+    if (on) this.setActive(false);
     this.frozen = on;
-    if (on && 'speechSynthesis' in window) speechSynthesis.cancel();
+    if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume());
+  }
+
+  /** The street is only heard while a shift is being played. Off is at once and for good: no call goes on later. */
+  setActive(on: boolean): void {
+    if (this.frozen) on = false;
+    if (on === this.active) return;
+    this.active = on;
+    if (!on) this.hush();
     const c = this.ctx;
     if (!c) return;
     if (on) {
-      // Silence the world at once: a fade would be cut short by the suspend
-      // and finish only after the next resume, letting shouts through.
-      this.world.gain.cancelScheduledValues(c.currentTime);
-      this.world.gain.setValueAtTime(0, c.currentTime);
-      void c.suspend();
-    } else void c.resume();
+      for (const g of [this.bed, this.world]) {
+        g.gain.cancelScheduledValues(c.currentTime);
+        g.gain.setTargetAtTime(1, c.currentTime, 0.12);
+      }
+      return;
+    }
+    this.bed.gain.cancelScheduledValues(c.currentTime);
+    this.bed.gain.setValueAtTime(0, c.currentTime);
+    this.world.disconnect();
+    this.world = c.createGain();
+    this.world.gain.value = 0;
+    this.world.connect(this.master);
   }
 
-  setActive(on: boolean): void {
-    if (this.frozen) on = false;
-    this.active = on;
-    if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();
-    if (this.ctx) this.world.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.12);
+  private talk = 0;
+
+  /** Cut whoever is speaking, and the phrases still to come. */
+  hush(): void {
+    this.talk++;
+    this.speaking = false;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
   }
 
   private loop(): AudioBufferSourceNode {
@@ -219,7 +238,7 @@ export class AudioManager {
 
   private tone(f0: number, f1: number, dur: number, vol: number, type: OscillatorType, delay = 0, pan = 0, out: AudioNode = this.master): void {
     const c = this.ctx;
-    if (!c) return;
+    if (!c || this.frozen) return;
     const t = c.currentTime + delay;
     const o = c.createOscillator();
     const g = c.createGain();
@@ -293,12 +312,14 @@ export class AudioManager {
     const register = voice.female ? 0.95 : sv === this.speech.male && this.speech.maleReal ? 0.72 : 0.5;
     const volume = clamp(g * this.volume * 1.35, 0, 1);
     this.speaking = true;
+    const talk = ++this.talk;
+    const done = () => {
+      if (talk === this.talk) this.speaking = false;
+    };
     let i = 0;
     const next = () => {
-      if (!this.active || i >= phrases.length) {
-        this.speaking = false;
-        return;
-      }
+      if (talk !== this.talk) return;
+      if (i >= phrases.length) return done();
       const last = i === phrases.length - 1;
       const u = new SpeechSynthesisUtterance(phrases[i++]);
       u.voice = sv;
@@ -308,13 +329,13 @@ export class AudioManager {
       u.rate = (last ? 0.8 : 0.9) + (Math.random() - 0.5) * 0.08;
       const after = () => window.setTimeout(next, 220 + Math.random() * 380);
       u.onend = after;
-      u.onerror = () => (this.speaking = false);
+      u.onerror = done;
       this.breath(g, pan);
-      window.setTimeout(() => (this.active ? synth.speak(u) : (this.speaking = false)), 160);
+      window.setTimeout(() => talk === this.talk && synth.speak(u), 160);
     };
     window.setTimeout(next, lead * 1000);
     // Never stay locked if the engine drops an utterance silently.
-    window.setTimeout(() => (this.speaking = false), lead * 1000 + phrases.length * 2600 + 1500);
+    window.setTimeout(done, lead * 1000 + phrases.length * 2600 + 1500);
   }
 
   /** A short intake of breath before a phrase. */

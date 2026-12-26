@@ -403,10 +403,14 @@ else 1; a raid gives 1.
 - Carts: painted wooden cabinet, aluminium checker-plate counter, hand-painted
   sign, green 3 kg LPG tank and bucket underneath, bicycle-type wheels.
 
-Cart vendors steer round everything the cart would hit: poles, trees, bins
-and other low objects seen from the front of the cart (3.4 m ahead), and
-walls, fences, counters and parked cars felt with two probes ahead. The cart's
-middle, front and back are all solid.
+Cart vendors follow lines worked out beforehand (`src/sim/CartRoute.ts`), which
+pass every pole, tree, bin, wall and fence with room for the cart, corners
+rounded off. On the line they only go forward or stand still: never add steering
+forces or push a cart out of things, that is what made them stutter. They wait
+for the attendant, cars and other carts in front (at least 0.8 s, no quick
+stop-and-go), slow down for passers-by, and stop for buyers every 45–115 m. At a
+dead end, or after 5 s behind something that stays, the vendor walks round and
+turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 
 ### Food stalls
 - 60% of street stalls are open with a seller; the rest show a **TUTUP**
@@ -571,6 +575,10 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 ## 11. Audio and voices
 
 - Engine, horn, whistle, coins, parked chime, bin bang, ambient street.
+- Voices and street sounds are heard only while a shift is being played: not in
+  the menu, on the loading screen, in Jeda, on the result, in another tab, or
+  after leaving the page. They stop at once and nothing is finished later
+  (`setActive`, `hush` in `AudioManager`; checked every frame in `GameApp`).
 - Vendors shout their lines with the speech synthesiser, pitched low and
   rough like a real hawker.
 - Everything stops instantly on pause and resumes after.

@@ -186,6 +186,9 @@ export class GameApp {
     this.input.onRecenter = () => this.cam.recenter(this.player.heading);
     this.input.onBlur = () => this.pause();
     document.addEventListener('visibilitychange', () => document.hidden && this.pause());
+    // The browser's speech outlives a page: cut it on leaving, and what an earlier page left.
+    window.addEventListener('pagehide', () => this.audio.hush());
+    this.audio.hush();
     window.addEventListener('resize', () => this.checkViewport());
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -456,8 +459,7 @@ export class GameApp {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     this.input.setEnabled(false);
-    this.audio.setActive(false);
-    this.audio.freeze(true); // every sound stops where it is, speech is cut
+    this.audio.freeze(true); // every sound stops, speech is cut
     this.ui.showScreen('pause');
   }
 
@@ -467,6 +469,7 @@ export class GameApp {
     this.ui.showScreen(null);
     this.input.setEnabled(true);
     this.audio.freeze(false);
+    this.audio.unlock(); // not started yet when Jeda came first
     this.audio.setActive(true);
   }
 
@@ -742,6 +745,8 @@ export class GameApp {
       return;
     }
 
+    // Whatever led here: the street is silent unless a shift is being played.
+    this.audio.setActive(this.state === 'playing');
     // The cover hides the street behind the menu: draw a moment of it, so all
     // is compiled before the shift starts, then rest.
     if (this.state === 'loading' || (this.state === 'main-menu' && this.warm > 1.5)) return;
