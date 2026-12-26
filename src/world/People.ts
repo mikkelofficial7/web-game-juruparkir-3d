@@ -59,9 +59,11 @@ function dealer(cast: Record<string, HumanLook>): (rnd: () => number) => HumanLo
   };
 }
 const dealWalker = dealer(WALKERS), dealRider = dealer(RIDERS);
+const dealDriver = dealer(Object.fromEntries(Object.entries(WALKERS).filter(([, l]) => !l.child)));
 
-export function walkerLook(rnd: () => number): HumanLook {
-  return vary(dealWalker(rnd), rnd);
+/** Anyone on foot (`adult`: whoever drove here is no child). */
+export function walkerLook(rnd: () => number, adult = false): HumanLook {
+  return vary((adult ? dealDriver : dealWalker)(rnd), rnd);
 }
 
 /** Someone fit enough to go running. */

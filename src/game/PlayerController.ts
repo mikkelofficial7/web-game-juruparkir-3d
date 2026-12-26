@@ -22,9 +22,9 @@ export interface MoveInput {
 /** The hand flag of the special costumes, in metres: about as long as the lightstick. */
 const FLAG_W = 0.2;
 const FLAG_H = 0.135;
-const FLAG_TILT = new THREE.Quaternion();
-const FLAG_E = new THREE.Euler();
-const FLAG_Q = new THREE.Quaternion();
+const HELD_TILT = new THREE.Quaternion();
+const HELD_E = new THREE.Euler();
+const HELD_Q = new THREE.Quaternion();
 
 const firstName = (name: string): string => name.trim().split(/\s+/)[0].toUpperCase().slice(0, 12) || 'JUKIR';
 
@@ -218,18 +218,19 @@ export class PlayerController {
     }), 0, 1.4, 0.07, 0.048, 'right');
   }
 
-  /** The flag in hand, if this outfit carries one, and how long it has been blowing. */
-  private flag: { pole: THREE.Group; cloth: THREE.Mesh; t: number } | null = null;
+  /** What the right hand holds, how far it tips (radians), and the flag's cloth and how long it has been blowing. */
+  private held: { prop: THREE.Group; forward: number; side: number; cloth: THREE.Mesh | null; t: number } | null = null;
 
-  /** Move the body, then hold the flag upright whatever the arm does and let its cloth blow. */
+  /** Move the body, then keep the stick, baton or flag pointing up whatever the arm does. */
   private animate(dt: number, speed: number, turn: number): void {
     this.human.update(dt, speed, turn);
-    const f = this.flag;
-    if (!f?.pole.parent) return;
-    f.pole.parent.getWorldQuaternion(FLAG_Q).invert();
+    const f = this.held;
+    if (!f?.prop.parent) return;
+    f.prop.parent.getWorldQuaternion(HELD_Q).invert();
     // Leaning back with folded arms, it tips further forward, clear of the face.
-    FLAG_TILT.setFromEuler(FLAG_E.set(0.35 + 0.35 * (this.leanSpot?.t ?? 0), 0, 0.2));
-    this.human.group.getWorldQuaternion(f.pole.quaternion).multiply(FLAG_TILT).premultiply(FLAG_Q);
+    HELD_TILT.setFromEuler(HELD_E.set(f.forward + 0.35 * (this.leanSpot?.t ?? 0), 0, f.side));
+    this.human.group.getWorldQuaternion(f.prop.quaternion).multiply(HELD_TILT).premultiply(HELD_Q);
+    if (!f.cloth) return;
     f.t += dt * (5 + Math.min(speed, 5) * 1.4);
     const pos = f.cloth.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
@@ -266,20 +267,19 @@ export class PlayerController {
     cloth.frustumCulled = false; // its shape changes every frame
     for (const m of [pole, cloth]) m.castShadow = true;
     g.add(pole, knob, cloth);
-    this.flag = { pole: g, cloth, t: 0 };
+    this.held = { prop: g, forward: 0.35, side: 0.2, cloth, t: 0 };
     return g;
   }
 
   /** Held firmly in the right hand: a glowing parking lightstick, a security baton or a flag. */
   private buildProp(attribute: OutfitAttribute, palm: number): THREE.Group {
-    this.flag = null;
     if (attribute === 'flag') return this.buildFlag(palm);
     const g = new THREE.Group();
     g.position.set(0, -palm, 0.02);
-    g.rotation.x = 0.55;
+    this.held = { prop: g, forward: 0.4, side: 0.1, cloth: null, t: 0 };
     const tube = (r: number, h: number, y: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), mat);
-      m.position.y = y;
+      m.position.y = y - 0.045; // the fist closes round the middle of the grip
       g.add(m);
     };
     if (attribute === 'lightstick') {

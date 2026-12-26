@@ -385,7 +385,11 @@ export class WorldSession {
     }
 
     const people = new Set<Person>(this.people.walkers);
-    for (const c of this.people.customers.values()) people.add(c.person);
+    const drivers = new Set<Person>();
+    for (const c of this.people.customers.values()) {
+      people.add(c.person);
+      drivers.add(c.person);
+    }
     for (const p of this.stops.people) people.add(p);
     for (const p of this.areas.people) people.add(p);
     // Wet feet: anyone near enough to see who walks through a ditch or pond.
@@ -404,8 +408,8 @@ export class WorldSession {
       if (!h) {
         if (p.uniform) h = new Human(p.uniform === 'police' ? policeLook(Math.random) : soldierLook(Math.random), this.mats.skinned, this.mats.decals);
         else {
-          const i = this.pool.findIndex((x) => this.riders.has(x) === p.rider);
-          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(p.rider ? riderLook(Math.random) : walkerLook(Math.random), this.mats.skinned, this.mats.decals);
+          const i = this.pool.findIndex((x) => this.riders.has(x) === p.rider && !(x.look.child && drivers.has(p)));
+          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(p.rider ? riderLook(Math.random) : walkerLook(Math.random, drivers.has(p)), this.mats.skinned, this.mats.decals);
           if (p.rider) this.riders.add(h);
         }
         this.humans.set(p, h);

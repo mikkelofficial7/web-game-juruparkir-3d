@@ -471,8 +471,8 @@ and corner posts.
 ### How people look
 - **Everyone is a modelled character** (`public/cast/*.glb`, loaded by
   `src/world/Cast.ts`): 18 people of 210-285 KB with a 1024 px texture, and the
-  attendant, one file of 250-345 KB per outfit with a 2048 px texture. Each has about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes,
-  hair and shoes are separate parts of one skinned mesh with the driver's 15
+  attendant, one file of 250-345 KB per outfit with a 2048 px texture. Each has
+  about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes, hair and shoes are separate parts of one skinned mesh with the driver's 15
   bones plus 10 half-turn helper bones (`*_h`). All movement still comes from
   `Human.ts`; a file that does not load falls back to the figure built in code.
 - Adding or changing a person: work from a front, side and back reference, look
@@ -484,6 +484,8 @@ and corner posts.
 - Tags, name tapes, badges, prints and sleeve patches are not in the model:
   `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
   they bend with the body. Keep them clear of pockets and silver strips.
+- Lightstick, baton and flag always **point up** in the right hand, whatever the
+  arm does (`animate()` in `PlayerController.ts`).
 - Riders hold the grips (`holdBars`, grip position from `BikeModel.ts`).
 - The fallback figure is built in code (`src/world/Human.ts`), one skinned mesh: face with
   eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
@@ -532,6 +534,7 @@ and corner posts.
   in the look names the file. Do not go back to random clothes. Real brands' names and logos stay out.
 
 ### Player body
+- Whoever drove a car in and pays for it is always an adult; children only walk.
 - The attendant is solid to people and vehicles. Bumping a person: a surprise
   gesture and a quick step aside. Bumping a moving vehicle: it stops and honks
   (again every 2.5–4 s) until the attendant moves 0.7 m away.
