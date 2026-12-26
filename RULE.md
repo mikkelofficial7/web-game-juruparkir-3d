@@ -136,12 +136,12 @@ Rules:
    hand flag the size of the lightstick, split diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
    dark outfits.
    The attendant is one man in every outfit, modelled on the owner's reference
-   picture (`dad` in `HumanLook`): broad, round belly, thick neck, arms and
-   calves, short brown hair, stubble, grey-blue eyes. **Versi Rompi** goes over
-   a grey T-shirt with khaki cargo shorts and sneakers (`CASUAL`); **Versi Resmi**
-   and **Versi Kostum Spesial** always have long trousers. One bend
-   (`dadBod` in `Human.ts`) shapes body, vest, pockets and lettering together,
-   so nothing comes off the cloth. Passers-by keep the slim build.
+   picture: heavy-set with a belly, short dark hair, light stubble.
+   **Versi Rompi** goes over a grey T-shirt with khaki cargo shorts and
+   sneakers (`CASUAL`); **Versi Resmi** and **Versi Kostum Spesial** always
+   have long trousers. Each outfit is its own model (`public/cast/mc-<outfit
+   id>.glb`); the choice on this form decides which one is worn. Passers-by
+   have their own builds.
    Mulai Jaga first shows a black screen with a progress bar for 3 s
    (`OPENING_MS`); the shift, its timer and all sound start after it. Main
    Ulang, Main Lagi and a refresh go straight in.
@@ -469,17 +469,23 @@ tariff card, stickers, chipped paint, rust at the foot), a galvanised ledge
 and corner posts.
 
 ### How people look
-- **Everyone but the attendant is a modelled character** (`public/cast/*.glb`,
-  loaded by `src/world/Cast.ts`): 18 files of 210-285 KB, one 1024 px texture
-  each, about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes,
+- **Everyone is a modelled character** (`public/cast/*.glb`, loaded by
+  `src/world/Cast.ts`): 18 people of 210-285 KB with a 1024 px texture, and the
+  attendant, one file of 250-345 KB per outfit with a 2048 px texture. Each has about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes,
   hair and shoes are separate parts of one skinned mesh with the driver's 15
   bones plus 10 half-turn helper bones (`*_h`). All movement still comes from
   `Human.ts`; a file that does not load falls back to the figure built in code.
 - Adding or changing a person: work from a front, side and back reference, look
   at the result from the front, side, back and three-quarter, then in every pose
   (walk, run, sit, ride, push, lean) and on the street before calling it done.
+- Only the attendant's chosen outfit is fetched, when it is picked; they keep
+  what they wear until it has arrived. **A new outfit** needs a row in
+  `Character.ts` and a model `mc-<id>.glb`; without the file it is drawn in code.
+- Tags, name tapes, badges, prints and sleeve patches are not in the model:
+  `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
+  they bend with the body. Keep them clear of pockets and silver strips.
 - Riders hold the grips (`holdBars`, grip position from `BikeModel.ts`).
-- The attendant, and the fallback, is built in code (`src/world/Human.ts`), one skinned mesh: face with
+- The fallback figure is built in code (`src/world/Human.ts`), one skinned mesh: face with
   eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
   uneven volume (long hair falls beside the face); hands with four fingers and
   a thumb; shirt collar, hem, sometimes a belt and buttons.
@@ -541,8 +547,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 **Textures**
 - Paint textures on a canvas at startup (`src/world/Textures.ts`, `make()`).
   Never download image files for textures, models or sprites. The only
-  exception is the street cast (`public/cast`): at most 300 KB a person and
-  5 MB in all, fetched together with the map.
+  exception is the cast (`public/cast`): at most 300 KB a person and 5 MB in
+  all for the street, fetched together with the map, and at most 350 KB per
+  outfit of the attendant, fetched one at a time.
 - Keep a texture within 512×512 pixels in all (a tall strip such as 256×1024
   for a pole is fine). Only atlases (signs, decals, shelves) may be larger,
   never more than 4096×2048.

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
 import { decalUV, type DecalKey } from './Brands';
 import { castModel, type CastModel } from './Cast';
+import { type DecalSide, layOn, restInverses } from './Decal';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import { seededRandom } from '../geo/geometry2d';
 
@@ -1309,6 +1310,27 @@ export class Human {
     return mesh;
   }
 
+  /** Skeleton that carries the pieces laid on a finished model. */
+  private laid: THREE.Skeleton | null = null;
+  readonly pieces: THREE.Mesh[] = [];
+
+  /** True when this figure is a finished model rather than the drawn one. */
+  get modelled(): boolean {
+    return !!this.model;
+  }
+
+  /** Lettering or a badge on the cloth of a finished model, `w` x `h` around (`u`, `y`) on that side. */
+  lay(material: THREE.Material, u: number, y: number, w: number, h: number, side: DecalSide, out = 0.003): void {
+    if (!this.model) return;
+    const m = new THREE.SkinnedMesh(layOn(this.model, u, y, w, h, side, out), material);
+    this.laid ??= new THREE.Skeleton(this.mesh.skeleton.bones, restInverses(this.model));
+    m.bind(this.laid, new THREE.Matrix4());
+    m.receiveShadow = true;
+    m.frustumCulled = false; // it goes wherever the bones go
+    this.pieces.push(m);
+    this.group.add(m);
+  }
+
   takeOff(): void {
     this.crouch = Math.max(this.crouch, 0.55);
   }
@@ -1334,11 +1356,17 @@ export class Human {
     return this.bones.foreR;
   }
 
+  /** From the elbow down to the middle of the palm. */
+  get palm(): number {
+    return this.model?.palm ?? 0.28;
+  }
+
   dispose(): void {
     if (!this.model) this.mesh.geometry.dispose(); // models are shared
     this.badge?.geometry.dispose();
     this.cane?.geometry.dispose();
     this.mesh.skeleton.dispose();
+    this.laid?.dispose();
   }
 
   /**

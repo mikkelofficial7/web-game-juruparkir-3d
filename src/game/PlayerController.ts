@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
+import { castModel, loadModel, restModel } from '../world/Cast';
+import type { DecalSide } from '../world/Decal';
 import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
 import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
@@ -23,6 +25,81 @@ const FLAG_H = 0.135;
 const FLAG_TILT = new THREE.Quaternion();
 const FLAG_E = new THREE.Euler();
 const FLAG_Q = new THREE.Quaternion();
+
+const firstName = (name: string): string => name.trim().split(/\s+/)[0].toUpperCase().slice(0, 12) || 'JUKIR';
+
+/** A tag in print or as a sewn name tape, on a cloth of `w` x `h` metres. */
+function lettering(look: HumanLook, text: string, w: number, h: number, tape: boolean): THREE.Texture {
+  // The tag sits on the vest (or the shirt without one): light ink on dark cloth.
+  const ink = inkFor(look.vest ?? look.top);
+  // Name tapes: edge, cloth, thread.
+  const [edge, cloth, thread] = look.army ? ['#8d9a80', '#0a1d0d', '#dfe5d2']
+    : look.uniform === 'dushub' ? ['#e3ac34', '#1c2c6b', '#efbd48']
+    : look.uniform === 'satpum' ? ['#15161a', '#f6f4ee', '#15161a']
+    : ['#d9a92c', '#1b0f12', '#eebf45'];
+  const W = Math.round((96 * w) / h);
+  return labelTexture(W, 96, (c) => {
+    if (tape) {
+      c.fillStyle = edge;
+      c.fillRect(0, 0, W, 96);
+      c.fillStyle = cloth;
+      c.fillRect(7, 8, W - 14, 80);
+    }
+    c.fillStyle = tape ? thread : look.print ? '#e02a22' : ink;
+    c.font = `900 ${text.length > 6 && W < 300 ? 48 : 60}px Arial`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, W / 2, 50, W - 24);
+  });
+}
+
+/** Pemudi Oranye's chest patch: a gold star on a crossed black cloth. */
+function emblem(c: CanvasRenderingContext2D, w: number, h: number): void {
+  c.fillStyle = '#d9a92c';
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = '#1b0f12';
+  c.fillRect(8, 8, w - 16, h - 16);
+  c.strokeStyle = c.fillStyle = '#d9a92c';
+  c.lineWidth = 7;
+  c.beginPath();
+  for (const m of [-1, 1]) {
+    c.moveTo(w / 2 - m * w * 0.31, h * 0.17);
+    c.lineTo(w / 2 + m * w * 0.31, h * 0.83);
+  }
+  c.stroke();
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = h * (i % 2 ? 0.12 : 0.29), a = (i * Math.PI) / 5;
+    c.lineTo(w / 2 + Math.sin(a) * r, h / 2 - Math.cos(a) * r);
+  }
+  c.fill();
+}
+
+/** The shield on its left pocket. */
+function shield(c: CanvasRenderingContext2D, w: number, h: number): void {
+  const shape = (inset: number): void => {
+    c.beginPath();
+    c.moveTo(inset, inset);
+    c.lineTo(w - inset, inset);
+    c.lineTo(w - inset, h * 0.6);
+    c.lineTo(w / 2, h - inset * 1.3);
+    c.lineTo(inset, h * 0.6);
+    c.closePath();
+  };
+  shape(1);
+  c.fillStyle = '#e9e6da';
+  c.fill();
+  shape(7);
+  c.save();
+  c.clip();
+  c.fillStyle = '#b3171d';
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = '#f0efe8';
+  c.fillRect(w / 2, 0, w / 2, h * 0.45);
+  c.fillStyle = '#d9a92c';
+  c.fillRect(0, h * 0.45, w / 2, h * 0.12);
+  c.restore();
+}
 
 export class PlayerController {
   human: Human;
@@ -45,33 +122,18 @@ export class PlayerController {
     const outfit = outfitById(outfitId ?? '');
     this.human = this.buildHuman(outfit.look, outfit.tag, outfit.attribute, name);
     scene.add(this.human.group);
+    this.setLook(outfit.look, outfit.tag, outfit.attribute, name);
   }
 
   private buildHuman(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): Human {
     const human = new Human(look, this.material);
-    // The tag sits on the vest (or the shirt without one): light ink on dark cloth.
-    const ink = inkFor(look.vest ?? look.top);
-    // Laid on the curve of the cloth, so it never stands off the body.
-    // Name tapes: edge, cloth, thread.
-    const [edge, cloth, thread] = look.army ? ['#8d9a80', '#0a1d0d', '#dfe5d2']
-      : look.uniform === 'dushub' ? ['#e3ac34', '#1c2c6b', '#efbd48']
-      : look.uniform === 'satpum' ? ['#15161a', '#f6f4ee', '#15161a']
-      : ['#d9a92c', '#1b0f12', '#eebf45'];
+    if (human.modelled) {
+      this.dress(human, look, tag, name);
+      human.rightHand.add(this.buildProp(attribute, human.palm));
+      return human;
+    }
     const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean, text = tag): THREE.Mesh => {
-      const W = Math.round((96 * w) / h);
-      const tex = labelTexture(W, 96, (c) => {
-        if (tape) {
-          c.fillStyle = edge;
-          c.fillRect(0, 0, W, 96);
-          c.fillStyle = cloth;
-          c.fillRect(7, 8, W - 14, 80);
-        }
-        c.fillStyle = tape ? thread : look.print ? '#e02a22' : ink;
-        c.font = `900 ${text.length > 6 && W < 300 ? 48 : 60}px Arial`;
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.fillText(text, W / 2, 50, W - 24);
-      });
+      const tex = lettering(look, text, w, h, tape);
       return new THREE.Mesh(printOn(look, x, y, w, h, front), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
     };
     const patch = (geometry: THREE.BufferGeometry, kind: PatchKind): THREE.Mesh =>
@@ -93,7 +155,7 @@ export class PlayerController {
       human.chest.add(print(0.087, 1.306, 0.098, 0.024, true, true));
       if (look.uniform === 'dushub') {
         // The player's own first name on the other side.
-        human.chest.add(print(-0.087, 1.306, 0.098, 0.024, true, true, name.trim().split(/\s+/)[0].toUpperCase().slice(0, 12) || 'JUKIR'));
+        human.chest.add(print(-0.087, 1.306, 0.098, 0.024, true, true, firstName(name)));
         human.upperArm(-1).add(patch(sleevePatch(look, -1), 'dushubR'));
         human.upperArm(1).add(patch(sleevePatch(look, 1), 'dushubL'));
       } else {
@@ -101,8 +163,59 @@ export class PlayerController {
         human.upperArm(-1).add(patch(sleevePatch(look, -1), 'satpum'));
       }
     }
-    human.rightHand.add(this.buildProp(attribute));
+    human.rightHand.add(this.buildProp(attribute, human.palm));
     return human;
+  }
+
+  /** The same lettering, badges and patches on the finished model, laid on its own cloth. */
+  private dress(human: Human, look: HumanLook, tag: string, name: string): void {
+    const put = (map: THREE.Texture, x: number, y: number, w: number, h: number, side: DecalSide, out?: number, transparent = true): void => {
+      human.lay(new THREE.MeshStandardMaterial({ map, transparent, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), x, y, w, h, side, out);
+    };
+    const words = (text: string, x: number, y: number, w: number, h: number, side: DecalSide, tape: boolean): void =>
+      put(lettering(look, text, w, h, tape), x, y, w, h, side, tape ? 0.004 : 0.003, !tape);
+    const patch = (kind: PatchKind, x: number, y: number, w: number, h: number, side: DecalSide): void =>
+      put(labelTexture(256, 324, (c) => patchArt(c, kind)), x, y, w, h, side, 0.004);
+    const sleeve = (kind: PatchKind, side: 'left' | 'right'): void => patch(kind, 0, 1.415, 0.092, 0.116, side);
+    if (look.print) {
+      const art = look.print === 'fdr' ? fdrPrint : gridPrint;
+      const logo = (y: number, size: number, side: DecalSide): void => put(labelTexture(512, 512, (c, w) => art(c, w)), 0, y, size, size, side);
+      logo(1.345, 0.37, 'back');
+      if (look.print === 'fdr') words(tag, 0.1, 1.42, 0.12, 0.044, 'front', false);
+      else logo(1.375, 0.25, 'front');
+    } else if (look.vest) words(tag, 0, 1.4, 0.21, 0.078, 'back', false); // between the silver strips
+    else words(tag, 0, 1.4, 0.3, 0.111, 'back', !!look.camo || !!look.army || !!look.uniform);
+    if (look.camo || look.army || look.uniform) words(tag, 0.1, 1.408, 0.115, 0.028, 'front', true);
+    if (look.uniform === 'dushub') {
+      // The player's own first name on the other side.
+      words(firstName(name), -0.1, 1.408, 0.115, 0.028, 'front', true);
+      sleeve('dushubR', 'right');
+      sleeve('dushubL', 'left');
+    } else if (look.uniform) {
+      patch('satpumBadge', 0.1, 1.335, 0.05, 0.063, 'front');
+      sleeve('satpum', 'right');
+    }
+    if (look.camo) {
+      for (const x of [-0.1, 0.1]) put(labelTexture(180, 132, emblem), x, 1.463, 0.096, 0.07, 'front', 0.004);
+      put(labelTexture(96, 128, shield), 0.1, 1.335, 0.049, 0.065, 'front', 0.004);
+    }
+    if (look.camo) for (const side of ['left', 'right'] as const) put(labelTexture(96, 110, (c, w, h) => {
+      // Black shoulder patch with a gold edge and cross.
+      const bar = (color: string, x: number, y: number): void => {
+        c.fillStyle = color;
+        c.fillRect(w / 2 - x / 2, h * 0.5 - y / 2, x, y);
+      };
+      bar('#d9a92c', w, h);
+      bar('#1b0f12', w - 14, h - 14);
+      bar('#d9a92c', 14, 54);
+      bar('#d9a92c', 48, 15);
+    }), 0, 1.415, 0.068, 0.078, side);
+    if (look.flag) put(labelTexture(96, 64, (c, w, h) => {
+      c.fillStyle = '#cf1b22';
+      c.fillRect(0, 0, w, h / 2);
+      c.fillStyle = '#f4f3ee';
+      c.fillRect(0, h / 2, w, h / 2);
+    }), 0, 1.4, 0.07, 0.048, 'right');
   }
 
   /** The flag in hand, if this outfit carries one, and how long it has been blowing. */
@@ -129,9 +242,9 @@ export class PlayerController {
   }
 
   /** A pole with a cloth split along the diagonal, red above and orange below. */
-  private buildFlag(): THREE.Group {
+  private buildFlag(palm: number): THREE.Group {
     const g = new THREE.Group();
-    g.position.set(0, -0.28, 0.02);
+    g.position.set(0, -palm, 0.02);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0085, 0.41, 10), new THREE.MeshStandardMaterial({ color: 0xb98d55, roughness: 0.75 }));
     pole.position.y = 0.165;
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe3ac34, roughness: 0.35, metalness: 0.6 }));
@@ -158,11 +271,11 @@ export class PlayerController {
   }
 
   /** Held firmly in the right hand: a glowing parking lightstick, a security baton or a flag. */
-  private buildProp(attribute: OutfitAttribute): THREE.Group {
+  private buildProp(attribute: OutfitAttribute, palm: number): THREE.Group {
     this.flag = null;
-    if (attribute === 'flag') return this.buildFlag();
+    if (attribute === 'flag') return this.buildFlag(palm);
     const g = new THREE.Group();
-    g.position.set(0, -0.28, 0.02);
+    g.position.set(0, -palm, 0.02);
     g.rotation.x = 0.55;
     const tube = (r: number, h: number, y: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), mat);
@@ -197,12 +310,25 @@ export class PlayerController {
       mat.dispose();
       o.geometry.dispose();
     };
+    human.pieces.forEach(disposeMesh);
     human.chest.traverse(disposeMesh);
     human.rightHand.traverse(disposeMesh);
   }
 
-  /** Swaps the attendant's uniform without disturbing its placement in the world. */
+  private asked = 0;
+
+  /** Change into an outfit; until its model has arrived, the attendant stays as they are. */
   setLook(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): void {
+    const ask = ++this.asked;
+    const swap = (): void => {
+      if (ask === this.asked) this.wear(look, tag, attribute, name);
+    };
+    if (!look.model || castModel(look.model)) swap();
+    else void loadModel(look.model).then(swap);
+  }
+
+  /** Swaps the attendant's uniform without disturbing its placement in the world. */
+  private wear(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): void {
     const prev = this.human;
     const next = this.buildHuman(look, tag, attribute, name);
     next.group.position.copy(prev.group.position);
@@ -215,6 +341,7 @@ export class PlayerController {
     prev.group.removeFromParent();
     this.disposeExtras(prev);
     prev.dispose();
+    if (prev.look.model !== look.model) restModel(prev.look.model);
     this.human = next;
   }
 

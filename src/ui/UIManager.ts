@@ -2,10 +2,11 @@
 
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
-import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, type CharacterData } from '../game/Character';
+import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
 import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
+import { loadModel } from '../world/Cast';
 
 export interface SummaryData {
   title: string;
@@ -214,6 +215,7 @@ export class UIManager {
 
     const select = (id: string) => {
       this.character = { ...this.character, outfit: id };
+      void loadModel(outfitById(id).look.model!); // ready by the time the shift starts
       for (const b of list.querySelectorAll<HTMLButtonElement>('.outfit-btn')) {
         const on = b.dataset.outfit === id;
         b.classList.toggle('selected', on);

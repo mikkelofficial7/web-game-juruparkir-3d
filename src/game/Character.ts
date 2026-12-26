@@ -62,6 +62,7 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
 
 export const OUTFITS: Outfit[] = RAW_OUTFITS.map((o) => ({
   ...o,
+  look: { ...o.look, model: `mc-${o.id}` }, // the same man, dressed in this outfit
   attribute: o.group === 0 ? 'lightstick' : o.group === 1 ? 'baton' : 'flag',
 }));
 
