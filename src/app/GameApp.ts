@@ -84,6 +84,8 @@ const OPENING_MS = 3000;
 
 export class GameApp {
   private state: AppState = 'loading';
+  /** Jeda opened from the main menu (first page), not from an actual playing session. */
+  private menuJedaOpen = false;
   private scene!: SceneManager;
   private mats!: Materials;
   private factory!: VehicleFactory;
@@ -181,8 +183,10 @@ export class GameApp {
     this.player.onLand = (k) => this.audio.land(k);
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
-      if (this.state === 'playing') this.pause();
+      if (this.menuJedaOpen) this.resume(); // toggle Jeda closed again from the main menu
+      else if (this.state === 'playing') this.pause();
       else if (this.state === 'paused') this.resume();
+      else if (this.state === 'main-menu') this.pauseFromMenu();
     };
     this.input.onRecenter = () => this.cam.recenter(this.player.heading);
     this.input.onBlur = () => this.pause();
@@ -465,6 +469,12 @@ export class GameApp {
   }
 
   private resume(): void {
+    if (this.menuJedaOpen) {
+      this.menuJedaOpen = false;
+      this.ui.showScreen('menu');
+      this.audio.freeze(false); // the menu has its own ambient sound
+      return;
+    }
     if (this.state !== 'paused') return;
     this.state = 'playing';
     this.ui.showScreen(null);
@@ -474,8 +484,17 @@ export class GameApp {
     this.audio.setActive(true);
   }
 
+  /** Escape on the main menu (first page): show the same Jeda popup, muted, over the menu. */
+  private pauseFromMenu(): void {
+    if (this.state !== 'main-menu' || this.menuJedaOpen) return;
+    this.menuJedaOpen = true;
+    this.audio.freeze(true); // every sound stops, same as pausing a live session
+    this.ui.showScreen('pause');
+  }
+
   private toMenu(): void {
     SaveManager.clearLive();
+    this.menuJedaOpen = false;
     this.audio.freeze(false); // the menu has its own sounds
     this.state = 'main-menu';
     this.input.setEnabled(false);

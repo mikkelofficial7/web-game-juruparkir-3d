@@ -282,15 +282,32 @@ export class UIManager {
     });
   }
 
+  /** Same pin glyph as the "Main di:" label beside the menu, reused for each row in the list. */
+  private static locationPin(): SVGSVGElement {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'pin');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('fill-rule', 'evenodd');
+    path.setAttribute('d', 'M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z');
+    svg.append(path);
+    return svg;
+  }
+
   private listPlaces(places: GeoLocation[], into: HTMLElement): void {
     into.replaceChildren(
       ...places.map((l) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'loc-item';
+        const row = document.createElement('span');
+        row.className = 'loc-item-row';
         const name = document.createElement('strong');
         name.textContent = l.label;
-        b.append(name);
+        row.append(UIManager.locationPin(), name);
+        b.append(row);
         b.addEventListener('click', () => {
           this.closeModal('modal-location');
           this.cb.onLocation(l);

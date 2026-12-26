@@ -37,6 +37,8 @@
 .loc-list { display: flex; flex-direction: column; gap: 8px; }
 .loc-item { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: var(--text); background: rgba(255, 255, 255, 0.07); border: 0; border-radius: 9px; padding: 12px 14px; cursor: pointer; }
 .loc-item:hover { background: rgba(255, 255, 255, 0.13); }
+.loc-item-row { display: flex; align-items: center; gap: 8px; }
+.loc-item-row .pin { width: 17px; height: 17px; flex: none; color: var(--accent); }
 .setting-row select { font: inherit; color: var(--text); appearance: none; -webkit-appearance: none; background: #28303c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 6px 28px 6px 10px; }
 .credits-text a { color: #8ec5ff; }
 
@@ -85,9 +87,11 @@
 /* At rest every button is the game's orange, 25% darker; under the pointer it lights up to the full orange. */
 .btn.primary, .btn.ghost { background: var(--accent-dark); color: #fff; }
 .btn:hover:not(:disabled), #screen-menu .btn:focus-visible { background: var(--accent); color: #1a1203; }
-/* Pause menu: icons in one column, labels lined up after them. */
-#screen-pause .menu-buttons .btn { display: grid; grid-template-columns: 24px 6.2em; justify-content: center; align-items: center; gap: 12px; text-align: left; }
-#screen-pause .menu-buttons .ico { width: 24px; height: 24px; }
+/* Pause menu: Lanjut/Ke Menu stay full-width (icon in one column, label after it); the
+   middle actions sit in a .menu-tiles grid instead (see the tile rules below), so this only
+   targets menu-buttons' direct-child buttons, not the ones nested inside .menu-tiles. */
+#screen-pause .menu-buttons > .btn { display: grid; grid-template-columns: 24px 6.2em; justify-content: center; align-items: center; gap: 12px; text-align: left; }
+#screen-pause .menu-buttons > .btn .ico { width: 24px; height: 24px; }
 /* Cancel steps back beside the orange button. */
 .btn.cancel { background: #4b5361; }
 .btn.cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }

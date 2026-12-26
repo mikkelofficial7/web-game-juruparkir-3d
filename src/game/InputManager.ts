@@ -126,12 +126,10 @@ export class InputManager {
 
   private onMouseDown = (e: MouseEvent): void => {
     if (!this._enabled) return;
+    // Click-and-drag looks around via `looking` + mousemove deltas only — no pointer lock, so
+    // dragging never pulls the browser into its fullscreen-like locked-cursor mode.
     if (e.button === 2 || e.button === 0) {
       this.looking = true;
-      if (e.button === 0 && !document.pointerLockElement) {
-        // Unavailable in some embeds; dragging still works there.
-        void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {});
-      }
     }
   };
 
