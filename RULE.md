@@ -489,6 +489,10 @@ and corner posts.
   pockets, patches, name tapes and the lettering on the back are shaped to the
   torso, sleeve or leg (`panel`, `limbPanel`, `printOn`) a few millimetres off
   the cloth, and move with it. Never add clothing as a flat plate.
+  The same goes for every passer-by, vendor, rider and officer: backpack
+  (`backpack`, its inner side takes the shape of the back), towel and straps
+  (`overShoulder`), headscarf, cap peak, helmet visor and the lettering on the
+  back.
 
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise

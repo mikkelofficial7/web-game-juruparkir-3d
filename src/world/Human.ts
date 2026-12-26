@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
-import { decal, REAR, type DecalKey } from './Brands';
+import { decalUV, type DecalKey } from './Brands';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import { seededRandom } from '../geo/geometry2d';
 
@@ -271,6 +271,115 @@ function limbPanel(b: MeshBatch, cx: number, s: number, half: number, rings: Arr
   b.loft([row(rings[0], -0.003), ...rings.map((q) => row(q, out)), row(rings[rings.length - 1], -0.003)], col, false);
 }
 
+/** Outline of the shoulder cap: [y, offset from the shoulder joint, rx, rz], as built for the sleeves. */
+const SHOULDER_CAP: Array<[number, number, number, number]> = [
+  [1.24, 0.012, 0.055, 0.059], [1.29, 0.007, 0.052, 0.057], [1.34, -0.002, 0.051, 0.057], [1.38, -0.012, 0.049, 0.056], [1.41, -0.028, 0.044, 0.052], [1.434, -0.05, 0.034, 0.043], [1.45, -0.075, 0.018, 0.026], [1.455, -0.085, 0.003, 0.005],
+];
+
+/** Half-depth of the shoulder at (x, y), or 0 outside it. */
+function shoulderDepth(x: number, y: number): number {
+  const c = SHOULDER_CAP;
+  if (y < c[0][0] || y > c[c.length - 1][0]) return 0;
+  let i = 0;
+  while (i < c.length - 2 && c[i + 1][0] < y) i++;
+  const k = (y - c[i][0]) / (c[i + 1][0] - c[i][0]);
+  const at = (j: 1 | 2 | 3) => lerp(c[i][j], c[i + 1][j], k);
+  const u = (Math.abs(x) - SHOULDER[0] - at(1)) / at(2);
+  return Math.abs(u) < 1 ? at(3) * Math.sqrt(1 - u * u) : 0;
+}
+
+/** Height of the shoulder line at x. */
+function shoulderTop(hoops: Hoop[], x: number): number {
+  let y = 1.47;
+  for (; y > 1.36; y -= 0.002) {
+    let i = 0;
+    while (i < hoops.length - 2 && hoops[i + 1][0] < y) i++;
+    const k = clamp((y - hoops[i][0]) / (hoops[i + 1][0] - hoops[i][0]), 0, 1);
+    if (Math.abs(x) < 0.97 * lerp(hoops[i][1], hoops[i + 1][1], k) || shoulderDepth(x, y) > 0) break;
+  }
+  return y;
+}
+
+/**
+ * A band over the shoulder (towel, bag strap): up the chest, over the top and
+ * down the back, lying on the cloth all the way. `cx` gives the middle of the
+ * band from the front end (0) to the shoulder (1).
+ */
+function overShoulder(b: MeshBatch, hoops: Hoop[], cx: (t: number) => number, half: number, yFront: number, yBack: number, out: (u: number, t: number) => number, col: RGB): void {
+  const N = 12, M = 6;
+  const rows: Array<Array<[number, number, number]>> = [];
+  for (const front of [true, false]) for (let j = 0; j <= N; j++) {
+    const t = front ? j / N : 1 - j / N;
+    const at = (u: number, lift: number): [number, number, number] => {
+      const x = cx(front ? t : 1) + u * half;
+      const top = shoulderTop(hoops, x);
+      const y = lerp(front ? yFront : yBack, top, Math.sin((t * Math.PI) / 2));
+      const p = onBody(hoops, x, y, lift, front);
+      const z = shoulderDepth(x, y) + lift;
+      return [x, y + lift * smoothstep((y - top + 0.03) / 0.03), front ? Math.max(p[2], z) : Math.min(p[2], -z)];
+    };
+    const row = [at(-1, -0.003)];
+    for (let i = 0; i <= M; i++) row.push(at((i / M) * 2 - 1, out((i / M) * 2 - 1, front ? t : 2 - t)));
+    row.push(at(1, -0.003));
+    rows.push(row);
+  }
+  b.loft(rows, col, false);
+}
+
+/**
+ * A soft pack on the back: its inner side takes the shape of the back (or of
+ * `base`, what lies under it), its outer side is rounded at every edge.
+ */
+function pack(b: MeshBatch, hoops: Hoop[], y0: number, y1: number, half: number, deep: number, base: (x: number, y: number) => number, col: RGB, N = 14): void {
+  const rows: Array<Array<[number, number, number]>> = [];
+  for (let j = 0; j <= N; j++) {
+    const v = -Math.cos((j / N) * Math.PI); // closer rings at the rounded ends
+    const y = lerp(y0, y1, (v + 1) / 2), round = Math.sqrt(Math.max(0, 1 - Math.abs(v) ** 5));
+    const w = half * (0.82 + 0.18 * round);
+    const ring: Array<[number, number, number]> = [];
+    for (let i = 0; i <= 14; i++) {
+      const u = Math.cos((i / 14) * Math.PI);
+      ring.push(onBody(hoops, u * w, y, base(u * w, y) + deep * round * Math.sqrt(Math.max(0, 1 - Math.abs(u) ** 4)), false));
+    }
+    for (let i = 0; i <= 8; i++) ring.push(onBody(hoops, (i / 4 - 1) * w * 0.98, y, base((i / 4 - 1) * w, y) - 0.003, false));
+    rows.push(ring);
+  }
+  b.loft(rows, col);
+}
+
+/** Backpack: body, front pocket with a zip line, padded straps that run round under the arms, a grab loop. */
+function backpack(b: MeshBatch, hoops: Hoop[], col: RGB): void {
+  const dark = shade(col, 0.7), y0 = 1.0, y1 = 1.375, half = 0.128, deep = 0.1;
+  const under = () => 0.004;
+  /** How far the main pack stands off the back. */
+  const over = (x: number, y: number) => {
+    const v = clamp(((y - y0) / (y1 - y0)) * 2 - 1, -1, 1), round = Math.sqrt(1 - Math.abs(v) ** 5);
+    return 0.004 + deep * round * Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(x) / (half * (0.82 + 0.18 * round))) ** 4));
+  };
+  pack(b, hoops, y0, y1, half, deep, under, col);
+  pack(b, hoops, 1.03, 1.19, 0.088, 0.026, over, shade(col, 0.88), 8);
+  pack(b, hoops, 1.168, 1.174, 0.07, 0.0275, over, dark, 2);
+  pack(b, hoops, 1.285, 1.292, 0.105, 0.004, over, dark, 2);
+  const loop = [-0.03, -0.018, 0.018, 0.03].map((x, i): [number, number, number] => onBody(hoops, x, i === 0 || i === 3 ? 1.365 : 1.4, 0.03, false));
+  for (let i = 0; i < 3; i++) b.tube(loop[i], loop[i + 1], 0.005, 0.005, 6, dark);
+  for (const s of [-1, 1]) {
+    overShoulder(b, hoops, (t) => s * lerp(0.14, 0.098, smoothstep(t * 1.4)), 0.021, 1.15, 1.33, (u) => 0.011 - 0.004 * u * u, dark);
+    // Webbing from the end of the strap, round the side, to the foot of the pack.
+    const rows: Array<Array<[number, number, number]>> = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12, a = lerp(0.68, -0.75, t), y = lerp(1.155, 1.05, t);
+      const at = (dy: number, out: number): [number, number, number] => {
+        const q = onBody(hoops, 0, y + dy, 0), side = onBody(hoops, 9, y + dy, 0)[0] / 0.97; // depth and half-width here
+        const mid = (q[2] + onBody(hoops, 0, y + dy, 0, false)[2]) / 2;
+        return [s * Math.cos(a) * (side + out), y + dy, mid + Math.sin(a) * (q[2] - mid + out)];
+      };
+      const row = [at(0.011, -0.003), at(0.01, 0.006), at(-0.01, 0.006), at(-0.011, -0.003)];
+      rows.push(s > 0 ? row : row.reverse());
+    }
+    b.loft(rows, dark, false);
+  }
+}
+
 /** Printing that lies on the attendant's shirt or vest, relative to the chest bone. */
 export function printOn(look: HumanLook, x: number, y: number, w: number, h: number, front: boolean, out = 0.0075): THREE.BufferGeometry {
   const hoops = look.dad ? (look.vest ? VEST_FINE : SHIRT_FINE) : look.vest ? VEST : SHIRT;
@@ -338,6 +447,25 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[], plain = false
   }
 }
 
+/** Peak of a cap: a crescent round the brow, `reach` long in the middle and sloping down by `slope`. */
+function visor(h: MeshBatch, y: number, rx: number, rz: number, reach: number, slope: number, half: number, col: RGB): void {
+  const N = 16;
+  const row = (k: number, drop: number) => Array.from({ length: N + 1 }, (_, i): [number, number, number] => {
+    const a = (i / N) * 2 * half - half;
+    const out = reach * k * Math.pow(Math.max(0, Math.cos((a / half) * (Math.PI / 2))), 0.75);
+    return [Math.sin(a) * (rx + out * 0.6), y - out * slope - drop, Math.cos(a) * rz + out];
+  });
+  const sheet = (a: Array<[number, number, number]>, b: Array<[number, number, number]>) => {
+    for (let i = 0; i < N; i++) h.quad(a[i], a[i + 1], b[i + 1], b[i], col);
+  };
+  const inner = row(0, 0), mid = row(0.55, -0.003), edge = row(1, 0);
+  const edgeU = row(1, 0.004);
+  sheet(mid, inner);
+  sheet(edge, mid);
+  sheet(edgeU, edge);
+  sheet(row(0, 0.004), edgeU);
+}
+
 /**
  * Peaked service cap (topi pet PDH): a stiff band, a wide flat crown standing
  * higher in front, a glossy visor, a gold chin strap and a round badge with a
@@ -353,22 +481,7 @@ function peakedCap(h: MeshBatch, col: RGB): void {
   hoops([[1.656, 0.05, 0.06, 0], [1.655, 0.092, 0.102, 0], [1.6555, 0.0995, 0.1095, 0], [1.692, 0.1, 0.11, 0.002], [1.6925, 0.094, 0.104, 0.002]], shade(col, 0.55));
   hoops([[1.69, 0.096, 0.106, 0.002], [1.697, 0.102, 0.112, 0.004], [1.72, 0.121, 0.131, 0.013], [1.739, 0.137, 0.147, 0.019], [1.746, 0.1405, 0.1505, 0.021], [1.752, 0.139, 0.149, 0.021], [1.757, 0.13, 0.14, 0.019], [1.761, 0.09, 0.1, 0.012], [1.762, 0.003, 0.003, 0]], col);
   hoops([[1.744, 0.139, 0.149, 0.0208], [1.7455, 0.1422, 0.1522, 0.021], [1.7475, 0.1422, 0.1522, 0.021], [1.749, 0.139, 0.149, 0.021]], shade(col, 0.6)); // piping
-  // Visor: a crescent sloping down over the brow.
-  const black = rgb(0x0b0c0e), N = 16, HALF = 1.22;
-  const row = (k: number, drop: number) => Array.from({ length: N + 1 }, (_, i): [number, number, number] => {
-    const a = (i / N) * 2 * HALF - HALF;
-    const out = 0.066 * k * Math.pow(Math.cos((a / HALF) * (Math.PI / 2)), 0.75);
-    return [Math.sin(a) * (0.099 + out * 0.6), 1.653 - out * 0.52 - drop, Math.cos(a) * 0.109 + out];
-  });
-  const sheet = (a: Array<[number, number, number]>, b: Array<[number, number, number]>, c: RGB) => {
-    for (let i = 0; i < N; i++) h.quad(a[i], a[i + 1], b[i + 1], b[i], c);
-  };
-  const inner = row(0, 0), mid = row(0.55, -0.003), edge = row(1, 0);
-  const innerU = row(0, 0.004), edgeU = row(1, 0.004);
-  sheet(mid, inner, black);
-  sheet(edge, mid, black);
-  sheet(edgeU, edge, black);
-  sheet(innerU, edgeU, black);
+  visor(h, 1.653, 0.099, 0.109, 0.066, 0.52, 1.22, rgb(0x0b0c0e));
   // Chin strap across the front, a button at each end.
   const strap = Array.from({ length: 15 }, (_, i): [number, number, number] => {
     const a = (i / 14) * 2 * 1.3 - 1.3;
@@ -515,7 +628,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     body(on('torso'), [[0.968, 0.163, 0.119, 0], [0.975, 0.169, 0.125, 0], [1.0, 0.166, 0.122, 0], [1.006, 0.16, 0.116, 0]], shade(top, 0.92));
     if (!l.vest && (l.army || l.uniform === 'dushub' || (!l.uniform && shirtRnd() < 0.45))) {
       body(on('torso'), [[0.94, 0.167, 0.122, 0], [0.945, 0.171, 0.126, 0], [0.965, 0.171, 0.126, 0], [0.97, 0.166, 0.121, 0]], rgb(0x2a1d14));
-      on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
+      panel(on('torso'), [[0.94, 0.171, 0.126, 0], [0.97, 0.171, 0.126, 0]], -0.019, 0.019, 0.942, 0.968, 0.004, rgb(0xb9b2a0));
     }
   }
   if (!l.vest && !l.print && !l.army && !l.uniform && l.head !== 'hijab' && shirtRnd() < 0.4) {
@@ -571,7 +684,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.head === 'cap') {
     h.ball(0, 1.655, 0, 0.096, 0.09, 0.106, hc, 16, 6, 0, Math.PI / 2);
     body(h, [[1.652, 0.097, 0.107, 0], [1.668, 0.097, 0.107, 0]], shade(hc, 0.75));
-    h.box(0, 1.662, 0.135, 0.13, 0.012, 0.09, shade(hc, 0.8), 0, { bottom: true });
+    visor(h, 1.664, 0.0955, 0.1055, 0.074, 0.2, 1.05, shade(hc, 0.8));
   }
   if (l.head === 'pet') peakedCap(h, hc);
   if (l.head === 'peci') {
@@ -582,31 +695,30 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.head === 'helmet') {
     h.ball(0, 1.64, -0.005, 0.128, 0.135, 0.14, hc, 18, 9, 0, 1.75);
     h.ball(0, 1.6, -0.03, 0.124, 0.115, 0.115, hc, 14, 9);
-    h.box(0, 1.64, 0.128, 0.17, 0.075, 0.012, rgb(0x22303a));
+    // Visor glass, curved round the shell.
+    const glass = (y: number, k: number) => Array.from({ length: 13 }, (_, i): [number, number, number] => {
+      const a = (i / 12 - 0.5) * 2.1, e = Math.sqrt(1 - ((y - 1.64) / 0.135) ** 2) * k;
+      return [Math.sin(a) * 0.128 * e, y, -0.005 + Math.cos(a) * 0.14 * e];
+    });
+    h.loft([glass(1.6, 0.97), glass(1.601, 1.045), glass(1.62, 1.05), glass(1.64, 1.05), glass(1.66, 1.045), glass(1.679, 1.035), glass(1.68, 0.97)], rgb(0x22303a), false);
   }
   if (l.head === 'hijab') {
     h.ball(0, 1.625, -0.012, 0.098, 0.122, 0.104, hc, 16, 9, 0, 1.45);
     h.ball(0, 1.59, -0.03, 0.095, 0.12, 0.09, hc, 14, 9);
-    body(h, [[1.33, 0.15, 0.142, 0.005], [1.42, 0.125, 0.125, 0.004], [1.5, 0.075, 0.085, 0.006], [1.53, 0.06, 0.07, 0.01]], shade(hc, 0.96));
+    body(h, [[1.318, 0.18, 0.116, 0.004], [1.32, 0.2, 0.134, 0.005], [1.345, 0.2, 0.133, 0.004], [1.385, 0.197, 0.121, 0.001], [1.418, 0.18, 0.108, -0.002], [1.447, 0.128, 0.094, 0], [1.475, 0.09, 0.088, 0.004], [1.5, 0.075, 0.085, 0.006], [1.53, 0.06, 0.07, 0.01]], shade(hc, 0.96), 0, 24); // over the shoulders and chest
   }
   if (l.head === 'caping') {
     // Conical woven hat, wide and shallow.
     h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
+    body(h, [[1.705, 0.09, 0.1, 0.008], [1.69, 0.298, 0.298, 0.012]], shade(hc, 0.75), 0, 18); // underside
     body(h, [[1.69, 0.3, 0.3, 0.012], [1.692, 0.3, 0.3, 0.012], [1.73, 0.2, 0.2, 0.01], [1.78, 0.09, 0.09, 0.008], [1.81, 0.01, 0.01, 0.006]], hc, 0, 18);
     body(h, [[1.665, 0.092, 0.104, 0.005], [1.695, 0.12, 0.12, 0.008]], shade(hc, 0.7), 0, 14);
   }
   if (l.towel !== undefined) {
-    const t = rgb(l.towel);
-    const v = on('torso');
-    v.box(0.13, 1.43, 0, 0.1, 0.03, 0.26, t);
-    v.box(0.15, 1.3, 0.12, 0.09, 0.26, 0.02, t);
-    v.box(0.15, 1.3, -0.12, 0.09, 0.26, 0.02, t);
+    // Soft folds along its length.
+    overShoulder(on('torso'), shirt, () => 0.108, 0.042, 1.17, 1.2, (u, t) => 0.009 + 0.0035 * Math.sin(u * 7 + t * 1.5), rgb(l.towel));
   }
-  if (l.bag) {
-    const b = on('torso');
-    b.box(-0.02, 1.2, -0.17, 0.25, 0.34, 0.12, shade(hc, 0.7), 0, { bottom: true });
-    for (const x of [-0.1, 0.1]) b.box(x, 1.3, 0.122, 0.03, 0.26, 0.015, shade(hc, 0.55));
-  }
+  if (l.bag) backpack(on('torso'), shirt, shade(hc, 0.7));
   // Limbs: each a single sleeve or trouser leg running through its joints.
   for (const [s, L] of [[1, 'L'], [-1, 'R']] as const) {
     const x = s * SHOULDER[0];
@@ -817,9 +929,12 @@ export class Human {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     if (look.badge && lettering) {
-      const b = new MeshBatch();
-      decal(b, look.badge, [0, 1.27 - REST.chest.at[1], -0.13], REAR, 0.3, 0.1);
-      this.badge = new THREE.Mesh(b.build(), lettering);
+      // Printed on the curve of the back, cut from the shared sheet of lettering.
+      const g = printOn(look, 0, 1.27, 0.29, 0.097, false, 0.006);
+      const uv = g.attributes.uv as THREE.BufferAttribute, q = decalUV(look.badge);
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, lerp(q[0], q[2], uv.getX(i)), lerp(q[1], q[5], uv.getY(i)));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(uv.count * 3).fill(1), 3));
+      this.badge = new THREE.Mesh(g, lettering);
       this.bones.chest.add(this.badge);
     }
     this.group.scale.setScalar(look.scale);
