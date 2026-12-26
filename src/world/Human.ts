@@ -13,7 +13,7 @@ export interface HumanLook {
   bottom: number;
   shoes: number;
   hair: number;
-  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping' | 'peci';
+  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping' | 'peci' | 'pet'; // pet: peaked service cap
   headColor: number;
   sleeves: 'short' | 'long';
   skirt?: boolean;
@@ -338,6 +338,61 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[], plain = false
   }
 }
 
+/**
+ * Peaked service cap (topi pet PDH): a stiff band, a wide flat crown standing
+ * higher in front, a glossy visor, a gold chin strap and a round badge with a
+ * star (our own, no real emblem).
+ */
+function peakedCap(h: MeshBatch, col: RGB): void {
+  const SEG = 32;
+  // [y, rx, rz, how much higher the front is than the back]
+  const hoops = (rows: Array<[number, number, number, number]>, c: RGB) => h.loft(rows.map(([y, rx, rz, up]) => Array.from({ length: SEG }, (_, i) => {
+    const t = (i / SEG) * Math.PI * 2;
+    return [Math.cos(t) * rx, y - Math.sin(t) * up, -Math.sin(t) * rz] as [number, number, number];
+  })), () => c);
+  hoops([[1.656, 0.05, 0.06, 0], [1.655, 0.092, 0.102, 0], [1.6555, 0.0995, 0.1095, 0], [1.692, 0.1, 0.11, 0.002], [1.6925, 0.094, 0.104, 0.002]], shade(col, 0.55));
+  hoops([[1.69, 0.096, 0.106, 0.002], [1.697, 0.102, 0.112, 0.004], [1.72, 0.121, 0.131, 0.013], [1.739, 0.137, 0.147, 0.019], [1.746, 0.1405, 0.1505, 0.021], [1.752, 0.139, 0.149, 0.021], [1.757, 0.13, 0.14, 0.019], [1.761, 0.09, 0.1, 0.012], [1.762, 0.003, 0.003, 0]], col);
+  hoops([[1.744, 0.139, 0.149, 0.0208], [1.7455, 0.1422, 0.1522, 0.021], [1.7475, 0.1422, 0.1522, 0.021], [1.749, 0.139, 0.149, 0.021]], shade(col, 0.6)); // piping
+  // Visor: a crescent sloping down over the brow.
+  const black = rgb(0x0b0c0e), N = 16, HALF = 1.22;
+  const row = (k: number, drop: number) => Array.from({ length: N + 1 }, (_, i): [number, number, number] => {
+    const a = (i / N) * 2 * HALF - HALF;
+    const out = 0.066 * k * Math.pow(Math.cos((a / HALF) * (Math.PI / 2)), 0.75);
+    return [Math.sin(a) * (0.099 + out * 0.6), 1.653 - out * 0.52 - drop, Math.cos(a) * 0.109 + out];
+  });
+  const sheet = (a: Array<[number, number, number]>, b: Array<[number, number, number]>, c: RGB) => {
+    for (let i = 0; i < N; i++) h.quad(a[i], a[i + 1], b[i + 1], b[i], c);
+  };
+  const inner = row(0, 0), mid = row(0.55, -0.003), edge = row(1, 0);
+  const innerU = row(0, 0.004), edgeU = row(1, 0.004);
+  sheet(mid, inner, black);
+  sheet(edge, mid, black);
+  sheet(edgeU, edge, black);
+  sheet(innerU, edgeU, black);
+  // Chin strap across the front, a button at each end.
+  const strap = Array.from({ length: 15 }, (_, i): [number, number, number] => {
+    const a = (i / 14) * 2 * 1.3 - 1.3;
+    return [Math.sin(a) * 0.102, 1.663 + 0.004 * (a / 1.3) ** 2, Math.cos(a) * 0.112];
+  });
+  for (let i = 0; i < 14; i++) h.tube(strap[i], strap[i + 1], 0.0042, 0.0042, 6, GOLD);
+  for (const s of [-1, 1]) h.ball(s * 0.1, 1.667, 0.03, 0.005, 0.0075, 0.0075, GOLD, 8, 5);
+  // Badge, lying on the slope of the crown.
+  const at = (x: number, v: number, out: number): [number, number, number] => [x, 1.7175 + v * 0.8 - out * 0.6, 0.1305 + v * 0.6 + out * 0.8];
+  const disc = (rad: number, out: number, c: RGB) => {
+    for (let i = 0; i < 16; i++) {
+      const q = (k: number) => at(Math.cos((k / 16) * Math.PI * 2) * rad, Math.sin((k / 16) * Math.PI * 2) * rad, out);
+      h.triangle(at(0, 0, out), q(i), q(i + 1), c);
+    }
+  };
+  disc(0.0215, 0.005, GOLD);
+  disc(0.017, 0.0062, rgb(0x7c1518));
+  for (let i = 0; i < 5; i++) {
+    const q = (k: number, rad: number) => at(Math.sin((k * Math.PI) / 5) * rad, Math.cos((k * Math.PI) / 5) * rad, 0.0074);
+    h.triangle(at(0, 0, 0.0074), q(i * 2 + 1, 0.0058), q(i * 2, 0.014), GOLD);
+    h.triangle(at(0, 0, 0.0074), q(i * 2, 0.014), q(i * 2 - 1, 0.0058), GOLD);
+  }
+}
+
 /** Service shirt: button strip, open collar over the neck, two flapped pockets with a button each. */
 function serviceShirt(t: MeshBatch, l: HumanLook, SHIRT: Hoop[]): void {
   const top = rgb(l.top), seam = shade(top, 0.72), button = shade(top, 0.74);
@@ -495,12 +550,12 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   }
   const hair = rgb(l.hair);
   const hc = rgb(l.headColor);
-  if (l.head === 'hair' || l.head === 'cap' || l.head === 'long' || l.head === 'peci') {
+  if (l.head === 'hair' || l.head === 'cap' || l.head === 'long' || l.head === 'peci' || l.head === 'pet') {
     h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
     h.ball(0, 1.615, -0.03, 0.083, 0.095, 0.078, hair, 12, 8);
     // Sideburns, and (bareheaded) a fringe at the hairline and uneven volume on top.
     for (const s of [-1, 1]) h.ball(s * 0.076, 1.615, 0.036, 0.007, 0.02, 0.01, hair, 6, 5);
-    if (l.head !== 'cap' && l.head !== 'peci') {
+    if (l.head !== 'cap' && l.head !== 'peci' && l.head !== 'pet') {
       const side = rnd() < 0.5 ? -1 : 1;
       h.ball(side * 0.02, 1.69, 0.066, 0.068, 0.024, 0.036, hair, 10, 6);
       for (let i = 0; i < 5; i++) {
@@ -518,6 +573,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     body(h, [[1.652, 0.097, 0.107, 0], [1.668, 0.097, 0.107, 0]], shade(hc, 0.75));
     h.box(0, 1.662, 0.135, 0.13, 0.012, 0.09, shade(hc, 0.8), 0, { bottom: true });
   }
+  if (l.head === 'pet') peakedCap(h, hc);
   if (l.head === 'peci') {
     // Brimless prayer cap: a short soft cylinder with a stitched band, worn level.
     body(h, [[1.664, 0.09, 0.102, -0.006], [1.666, 0.0955, 0.1075, -0.006], [1.7, 0.0965, 0.108, -0.007], [1.738, 0.093, 0.104, -0.008], [1.752, 0.086, 0.097, -0.008], [1.759, 0.07, 0.08, -0.008], [1.763, 0.004, 0.004, -0.008]], hc, 0, 28);
@@ -660,7 +716,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       const head = name === 'head';
       // Patterned cloth is every panel in the shirt colour; the shader paints the pattern (4 flames, 5 army blotches).
       const cloth = (l.camo || l.army) && Math.abs(c[0] - top[0]) < 0.3 * top[0] && Math.abs(c[1] / c[0] - top[1] / top[0]) < 0.01;
-      kind.push(cloth ? (l.army ? 5 : 4) : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
+      const petCloth = head && l.head === 'pet' && g.pos[i * 3 + 1] > 1.654; // the visor below it keeps its shine
+      kind.push(petCloth ? 1 : cloth ? (l.army ? 5 : 4) : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
       const w = weigh(name, g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]);
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);

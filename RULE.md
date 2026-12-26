@@ -125,8 +125,8 @@ Rules:
 4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
    (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
    Satpum, Dinas Berhubungan, Tantara; baton) and **Versi Kostum
-   Spesial** (Pemudi Oranye, FDR, GRID JAYA; a flag split
-   diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
+   Spesial** (Pemudi Oranye, FDR, GRID JAYA; a small
+   hand flag the size of the lightstick, split diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
    dark outfits.
    The attendant has a **dad bod** in every outfit (`dad` in `HumanLook`): round
    belly over the belt, soft waist, arms and neck, moustache. One bend
@@ -471,7 +471,10 @@ and corner posts.
   **Satpum** (cream short-sleeved shirt, white name tape, gold pocket badge,
   one sleeve patch) share `serviceShirt` in `Human.ts`; the patches are drawn
   in `patchArt` (`src/world/ShirtArt.ts`) with our own words and emblems.
-- The **Tantara** outfit is an army-style uniform and cap in two-green
+- Every **Versi Resmi** outfit wears a topi pet, the peaked cap of a service
+  uniform (`peakedCap`): glossy visor, gold chin strap, round star badge of our
+  own.
+- The **Tantara** outfit is an army-style uniform in two-green
   camouflage (#04360E on #3B4D3C, drawn in the shader) with a name tape and no
   emblem of any kind.
 - The **GRID JAYA** outfit ("Gerakan Rapi Isi Deretan", our own made-up club)

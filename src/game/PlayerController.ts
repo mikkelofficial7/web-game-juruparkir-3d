@@ -17,9 +17,9 @@ export interface MoveInput {
   sprint: boolean;
 }
 
-/** The flag of the special costumes, in metres; carried leaning a little forward and out. */
-const FLAG_W = 0.66;
-const FLAG_H = 0.44;
+/** The hand flag of the special costumes, in metres: about as long as the lightstick. */
+const FLAG_W = 0.2;
+const FLAG_H = 0.135;
 const FLAG_TILT = new THREE.Quaternion();
 const FLAG_E = new THREE.Euler();
 const FLAG_Q = new THREE.Quaternion();
@@ -114,15 +114,15 @@ export class PlayerController {
     const f = this.flag;
     if (!f?.pole.parent) return;
     f.pole.parent.getWorldQuaternion(FLAG_Q).invert();
-    // Leaning back with folded arms, it tips forward: clear of the belly and of the roof behind.
-    FLAG_TILT.setFromEuler(FLAG_E.set(0.13 + 0.4 * (this.leanSpot?.t ?? 0), 0, 0.1));
+    // Leaning back with folded arms, it tips further forward, clear of the face.
+    FLAG_TILT.setFromEuler(FLAG_E.set(0.35 + 0.35 * (this.leanSpot?.t ?? 0), 0, 0.2));
     this.human.group.getWorldQuaternion(f.pole.quaternion).multiply(FLAG_TILT).premultiply(FLAG_Q);
     f.t += dt * (5 + Math.min(speed, 5) * 1.4);
     const pos = f.cloth.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const u = -pos.getX(i) / FLAG_W; // 0 at the pole, 1 at the free end
       const v = pos.getY(i);
-      pos.setZ(i, u * (0.055 * Math.sin(u * 7.5 - f.t + v * 3) - 0.1 * u * Math.min(speed / 4, 1)));
+      pos.setZ(i, u * (0.018 * Math.sin(u * 7.5 - f.t + v * 10) - 0.04 * u * Math.min(speed / 4, 1)));
     }
     pos.needsUpdate = true;
     f.cloth.geometry.computeVertexNormals();
@@ -131,11 +131,11 @@ export class PlayerController {
   /** A pole with a cloth split along the diagonal, red above and orange below. */
   private buildFlag(): THREE.Group {
     const g = new THREE.Group();
-    g.position.set(0, -0.3, 0.02);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.013, 1.55, 10), new THREE.MeshStandardMaterial({ color: 0xb98d55, roughness: 0.75 }));
-    pole.position.y = 0.425;
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe3ac34, roughness: 0.35, metalness: 0.6 }));
-    knob.position.y = 1.21;
+    g.position.set(0, -0.28, 0.02);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0085, 0.41, 10), new THREE.MeshStandardMaterial({ color: 0xb98d55, roughness: 0.75 }));
+    pole.position.y = 0.165;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe3ac34, roughness: 0.35, metalness: 0.6 }));
+    knob.position.y = 0.375;
     const map = labelTexture(192, 128, (c, w, h) => {
       c.fillStyle = '#cf1f1b';
       c.fillRect(0, 0, w, h);
@@ -149,7 +149,7 @@ export class PlayerController {
     });
     const geo = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 14, 6).translate(-FLAG_W / 2, 0, 0);
     const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }));
-    cloth.position.set(-0.008, 1.19 - FLAG_H / 2, 0);
+    cloth.position.set(-0.006, 0.362 - FLAG_H / 2, 0);
     cloth.frustumCulled = false; // its shape changes every frame
     for (const m of [pole, cloth]) m.castShadow = true;
     g.add(pole, knob, cloth);
