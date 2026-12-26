@@ -28,6 +28,26 @@
   [headers.values]
     Cache-Control = "public, max-age=86400"
 
+[[redirects]]
+  from = "/game-simulator-parkir"
+  to = "/about-game?lang=id"
+  status = 301
+
+[[redirects]]
+  from = "/game-simulator-parkir.html"
+  to = "/about-game?lang=id"
+  status = 301
+
+[[redirects]]
+  from = "/parking-simulator-game"
+  to = "/about-game?lang=en"
+  status = 301
+
+[[redirects]]
+  from = "/parking-simulator-game.html"
+  to = "/about-game?lang=en"
+  status = 301
+
 # Real files win over this rule; any unknown address leads back to the game.
 [[redirects]]
   from = "/*"

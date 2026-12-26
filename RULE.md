@@ -550,8 +550,10 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 ## 12b. Search (SEO and ads)
 
 - Titles, descriptions, share tags and JSON-LD sit in the head of `index.html`
-  and the two landing pages, `game-simulator-parkir.html` (Indonesian) and
-  `parking-simulator-game.html` (English). Keep all three in step with the game.
+  and of the landing page `about-game.html` (`/about-game`), which holds both
+  languages with an ID/EN switch (`?lang=id`, `?lang=en`; else the last choice,
+  else the browser's language). Change both languages together. The two former
+  page addresses redirect to it (`netlify.toml`).
 - Full addresses come from `%SITE%` (`vite.config.ts`): `SITE_URL`, else the
   `URL` Netlify sets. The build then also writes `sitemap.xml` and `robots.txt`.
 - Only true claims, in text people can see: no hidden keywords, invented

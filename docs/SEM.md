@@ -4,7 +4,7 @@ Ready to paste into Google Ads as Search campaigns. Headlines fit the 30
 character limit and descriptions the 90. Keywords are suggestions from what the
 game is: check volume and price in Keyword Planner before spending.
 
-- Final URL: your site address + the landing page + `?utm_source=google&utm_medium=cpc&utm_campaign=<group>`
+- Final URL: your site address + the landing page + `&utm_source=google&utm_medium=cpc&utm_campaign=<group>`
 - Devices: **computers only**; the game needs a keyboard and a mouse.
 - Languages and places: ID groups in Indonesia; EN groups where you want players.
 - Match type: start with phrase match, and add search terms that waste money to the negatives.
@@ -14,7 +14,7 @@ game is: check volume and price in Keyword Planner before spending.
 
 ## Parking simulator (EN)
 
-Landing page: `/parking-simulator-game.html`
+Landing page: `/about-game?lang=en`
 
 **Keywords:** `"parking simulator"`, `"parking simulator game"`, `"car parking game online"`, `"3d parking game"`, `"free parking simulator"`, `"parking attendant game"`
 
@@ -34,7 +34,7 @@ Landing page: `/parking-simulator-game.html`
 
 ## Web based game (EN)
 
-Landing page: `/parking-simulator-game.html`
+Landing page: `/about-game?lang=en`
 
 **Keywords:** `"browser game 3d"`, `"web based game"`, `"free browser simulator game"`, `"no download game"`, `"play 3d game in browser"`
 
@@ -53,7 +53,7 @@ Landing page: `/parking-simulator-game.html`
 
 ## Open world game (EN)
 
-Landing page: `/parking-simulator-game.html`
+Landing page: `/about-game?lang=en`
 
 **Keywords:** `"open world browser game"`, `"open world simulator online"`, `"free open world web game"`, `"city simulator browser game"`
 
@@ -72,7 +72,7 @@ Landing page: `/parking-simulator-game.html`
 
 ## Game parkir (ID)
 
-Landing page: `/game-simulator-parkir.html`
+Landing page: `/about-game?lang=id`
 
 **Keywords:** `"game parkir"`, `"game simulator parkir"`, `"game parkir mobil"`, `"game juru parkir"`, `"game tukang parkir"`, `"simulator parkir online"`
 
@@ -91,7 +91,7 @@ Landing page: `/game-simulator-parkir.html`
 
 ## Game web dan open world (ID)
 
-Landing page: `/game-simulator-parkir.html`
+Landing page: `/about-game?lang=id`
 
 **Keywords:** `"game browser 3d"`, `"game web gratis"`, `"game tanpa download"`, `"game open world browser"`, `"game open world indonesia"`, `"game simulator indonesia"`
 

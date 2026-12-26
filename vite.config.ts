@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 
-const PAGES = ['index.html', 'game-simulator-parkir.html', 'parking-simulator-game.html'];
+const PAGES = ['index.html', 'about-game.html'];
 
 /**
  * Search engines want full addresses. SITE_URL, or the URL that Netlify sets by
@@ -23,7 +23,7 @@ function seo(): Plugin {
       const robots = `User-agent: *\nAllow: /\n${site ? `\nSitemap: ${site}/sitemap.xml\n` : ''}`;
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robots });
       if (!site) return;
-      const urls = PAGES.map((p) => `  <url><loc>${site}/${p === 'index.html' ? '' : p}</loc></url>`).join('\n');
+      const urls = PAGES.map((p) => `  <url><loc>${site}/${p === 'index.html' ? '' : p.replace('.html', '')}</loc></url>`).join('\n');
       this.emitFile({
         type: 'asset',
         fileName: 'sitemap.xml',
