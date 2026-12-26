@@ -8,6 +8,8 @@ import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
 import { TrafficManager } from '../src/game/TrafficManager';
+import { BikeRide } from '../src/game/BikeRide';
+import { ParkedVehicle } from '../src/game/AreaParking';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
 import { LOCATIONS } from '../src/geo/GeoConfig';
@@ -16,6 +18,7 @@ import { Projection } from '../src/geo/Projection';
 import { buildWorldData } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
 import { cartLines, STEP } from '../src/sim/CartRoute';
+import { STALL_TYPES, stallTrades, VENDOR_TYPES } from '../src/game/VendorTypes';
 import { CollisionWorld } from '../src/sim/CollisionWorld';
 import { PedestrianManager } from '../src/game/PedestrianManager';
 import { DynamicWorld } from '../src/sim/Mover';
@@ -195,4 +198,57 @@ test('street carts pass obstacles on a smooth line and never roll back', () => {
     assert.ok(Math.abs(Math.atan2(Math.sin(now.h - was.h), Math.cos(now.h - was.h))) < 1 / 60, 'no swinging');
   }
   assert.ok(far > 80 && turns >= 1, `went ${far.toFixed(0)} m, turned ${turns}x`);
+});
+
+test('a borrowed bike steers, never enters walls or cars, and goes back to its place', () => {
+  const world = new CollisionWorld();
+  world.addRect(-20, 30, 20, 31, 4);
+  const bike = new ParkedVehicle('scooter', VEHICLE_DEFS.scooter);
+  const car = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv);
+  car.axle = { x: 12, z: 0, h: 0 };
+  const movers = [bike, car];
+  assert.equal(BikeRide.near(0.8, 0.5, movers), bike);
+  assert.equal(BikeRide.near(12, -1.2, movers), null, 'cars are not ridden');
+  const ride = new BikeRide();
+  const go = (seconds: number, throttle: number, turn: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      ride.update(1 / 60, throttle, turn, true, world, movers, [], []);
+      assert.ok(!obbOverlap(bike.body(-0.08), car.body()), 'inside the car');
+      for (const c of corners(bike.body(-0.08))) assert.ok(c.z < 30 || Math.abs(c.x) > 20, 'inside the wall');
+    }
+  };
+  ride.mount(bike);
+  go(6, 1, 0);
+  assert.ok(bike.axle.z > 27 && Math.abs(bike.v) < 1, 'stopped by the wall');
+  go(2, -1, 0);
+  assert.ok(bike.v < 0, 'backs up');
+  const h = bike.axle.h;
+  bike.v = 3;
+  go(0.5, 0, 1);
+  assert.ok(Math.sin(bike.axle.h - h) < 0, 'D turns right');
+  bike.axle = { x: 5, z: 1, h: Math.PI / 2 };
+  bike.v = 0;
+  go(3, 1, 0);
+  // Left elsewhere: home once it is out of sight, not before.
+  ride.dismount();
+  for (let t = 0; t < 30; t += 0.1) ride.updateLoans(0.1, () => false);
+  assert.ok(bike.borrowed);
+  ride.updateLoans(0.1, () => true);
+  assert.ok(!bike.borrowed && Math.hypot(bike.axle.x, bike.axle.z) < 1e-6);
+  // Beside its place: rolls back in.
+  ride.mount(bike);
+  bike.axle = { x: 1, z: 1, h: 0.4 };
+  assert.ok(ride.atHome);
+  ride.dismount();
+  for (let t = 0; t < 1; t += 0.1) ride.updateLoans(0.1, () => false);
+  assert.ok(!bike.borrowed && Math.hypot(bike.axle.x, bike.axle.z) < 1e-6);
+});
+
+test('standing stalls mix the walking vendors\' trades, all with something to eat', () => {
+  assert.ok(STALL_TYPES.length >= 20 && STALL_TYPES.every((t) => VENDOR_TYPES.includes(t) && t.menu));
+  for (const seed of [1, 7, 99]) {
+    const deal = stallTrades(seededRandom(seed));
+    const got = Array.from({ length: STALL_TYPES.length }, () => deal().id);
+    assert.equal(new Set(got).size, got.length);
+  }
 });

@@ -369,6 +369,39 @@ export class PlayerController {
     this.human.sitAt = seat.y;
   }
 
+  /** Riding a borrowed bike: seated on it, hands on the bars. */
+  riding = false;
+
+  /** Sit where the bike's saddle is this frame; `saddle` places the body and tells how to sit. */
+  rideOn(saddle: (at: THREE.Object3D) => Human['mount'] | null, heading: number): void {
+    if (!this.riding) {
+      this.stopLeaning();
+      if (this.seat) this.standUp();
+      this.riding = true;
+      this.vel.set(0, 0);
+      this.y = this.vy = this.floor = 0;
+      this.poseHold = 0;
+      this.facing = null;
+      this.human.air = false;
+    }
+    const mount = saddle(this.human.group);
+    if (mount) this.human.mount = mount;
+    this.human.pose = 'ride';
+    this.heading = heading;
+    // Both hands are on the bars: the stick, baton or flag is put away.
+    if (this.held) this.held.prop.visible = false;
+    this.human.update(0, 0);
+  }
+
+  /** Off the bike, standing at (x, z). */
+  getOff(x: number, z: number): void {
+    this.riding = false;
+    if (this.held) this.held.prop.visible = true;
+    this.human.pose = 'stand';
+    this.human.group.rotation.set(0, 0, 0);
+    this.place(x, z, this.heading);
+  }
+
   /** Leaning against a tree or wall: where, and facing away from it. */
   leanSpot: { x: number; z: number; heading: number; fromX: number; fromZ: number; fromH: number; t: number } | null = null;
 
@@ -438,6 +471,10 @@ export class PlayerController {
   }
 
   place(x: number, z: number, heading: number): void {
+    if (this.riding) {
+      this.heading = heading;
+      return this.getOff(x, z);
+    }
     this.stopLeaning();
     if (this.seat) this.seat.by = null;
     this.seat = null;

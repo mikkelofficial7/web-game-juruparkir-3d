@@ -54,6 +54,7 @@ export class VehicleManager implements VehicleContext {
     if (!this.attended) for (const v of this.vehicles) this.selfService(v);
 
     for (const v of this.vehicles) {
+      if (v.borrowed) continue; // the owner waits until it is back
       const wasDeparting = v.status === 'departing';
       const event = v.update(dt, this);
       if (event === 'parked' && v.bay) this.parking.occupy(v.bay, v.id);

@@ -499,6 +499,16 @@ export class PedestrianManager {
     w.speed = 0;
   }
 
+  /** A flashlight in the face: they stop, turn to whoever holds it and put their hands up; no stepping aside. */
+  dazzle(p: Person, from: P2, line: string): void {
+    p.startled = Math.max(p.startled, 1.8);
+    (p as Walker).faceTo = { x: from.x, z: from.z };
+    if (!p.vendor) return;
+    p.vendor.shout = line;
+    p.vendor.shoutLeft = 2.8;
+    p.vendor.shoutIn = Math.max(p.vendor.shoutIn, 4);
+  }
+
   /** Seconds until the next foot patrol: irregular, sometimes soon, sometimes long. */
   private patrolIn = 45 + Math.random() * 120;
 

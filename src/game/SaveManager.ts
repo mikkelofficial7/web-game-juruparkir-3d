@@ -28,6 +28,7 @@ export interface LiveShift {
   reputation: number;
   risk: number;
   incidents: number;
+  flashlight?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

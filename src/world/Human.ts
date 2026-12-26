@@ -1203,6 +1203,11 @@ export class Human {
     this.leanW = 1;
   }
 
+  /** 1 while the left hand holds a flashlight out; `torchYaw` is how far aside it points. */
+  torch = 0;
+  torchYaw = 0;
+  private torchW = 0;
+
   private kickT = 0;
   private static readonly KICK = 0.55;
 
@@ -1354,6 +1359,10 @@ export class Human {
 
   get rightHand(): THREE.Object3D {
     return this.bones.foreR;
+  }
+
+  get leftHand(): THREE.Object3D {
+    return this.bones.foreL;
   }
 
   /** From the elbow down to the middle of the palm. */
@@ -1635,6 +1644,9 @@ export class Human {
       arm.L[2] += hang;
       arm.R[2] -= hang;
     }
+    // Flashlight: elbow by the ribs, forearm level and turned the way it shines.
+    this.torchW = damp(this.torchW, this.torch, 12, dt);
+    if (this.torchW > 0.001) mixTo(arm.L, [-0.42 - lean, this.torchYaw - yawChest, 0.12, -1.05], this.torchW * (1 - w.direct));
     // Hand on the walking stick, moving little.
     if (this.cane) mixTo(arm.R, [-0.34 + arm.R[0] * 0.35, 0, -0.1, -0.42], 0.92 * (1 - w.surprise) * (1 - sit * 0.5));
     for (const s of ['L', 'R'] as const) {

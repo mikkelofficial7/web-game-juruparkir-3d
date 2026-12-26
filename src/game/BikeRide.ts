@@ -1,0 +1,186 @@
+// The attendant on a borrowed two-wheeler: which one can be taken, how it
+// drives, and how it gets back to its owner. Pure simulation; drawing is in
+// world/VehicleView.ts and the rider's pose in PlayerController.
+
+import type { CollisionWorld } from '../sim/CollisionWorld';
+import type { Mover } from '../sim/Mover';
+import { circleVsObb, wrapAngle, type OBB, type Pose } from '../sim/obb';
+import { CONFIG } from './GameConfig';
+
+type Round = { x: number; z: number; r: number };
+
+interface Loan {
+  /** Where the owner parked it. */
+  home: Pose;
+  /** For a bike taken from the scenery: puts it back there. */
+  restore?: () => void;
+  /** Seconds it has stood somewhere else with nobody on it. */
+  idle: number;
+  /** Rolling the last bit back into its own place, from here. */
+  settle: { from: Pose; t: number } | null;
+}
+
+export class BikeRide {
+  /** The bike being ridden now, if any. */
+  bike: Mover | null = null;
+  /** P was pressed at speed: braking to a stop first. */
+  stopping = false;
+  /** People ridden up against this frame (to startle). */
+  readonly bumped: Round[] = [];
+  /** Bikes away from their place, ridden or left standing. */
+  readonly loans = new Map<Mover, Loan>();
+
+  /** The nearest parked two-wheeler whose owner is away, within reach of a point. */
+  static near(x: number, z: number, bikes: readonly Mover[]): Mover | null {
+    let best: Mover | null = null;
+    let bd = CONFIG.ride.reach;
+    for (const m of bikes) {
+      if (m.def.type !== 'motorcycle') continue;
+      const push = circleVsObb(x, z, CONFIG.ride.reach, m.body());
+      if (!push) continue;
+      const d = CONFIG.ride.reach - Math.hypot(push.x, push.z);
+      if (d < bd) [best, bd] = [m, d];
+    }
+    return best;
+  }
+
+  mount(m: Mover, restore?: () => void): void {
+    const loan: Loan = this.loans.get(m) ?? { home: { ...m.axle }, restore, idle: 0, settle: null };
+    loan.idle = 0;
+    loan.settle = null;
+    this.loans.set(m, loan);
+    m.borrowed = m.ridden = true;
+    m.v = m.steer = 0;
+    this.bike = m;
+    this.stopping = false;
+  }
+
+  /** Whether the bike under the attendant is back beside its own place. */
+  get atHome(): boolean {
+    const m = this.bike;
+    const home = m && this.loans.get(m)?.home;
+    return !!home && Math.hypot(home.x - m.axle.x, home.z - m.axle.z) < CONFIG.ride.homeReach;
+  }
+
+  /** Step off. Beside its own place, the bike rolls back into it. */
+  dismount(): Mover | null {
+    const m = this.bike;
+    if (!m) return null;
+    const loan = this.loans.get(m)!;
+    if (this.atHome) loan.settle = { from: { ...m.axle }, t: 0 };
+    loan.idle = 0;
+    m.ridden = m.braking = false;
+    m.v = 0;
+    this.bike = null;
+    this.stopping = false;
+    return m;
+  }
+
+  /** A place to stand beside the bike: left first, as riders do, then right, then behind. */
+  stepOff(m: Mover, world: CollisionWorld, others: readonly Mover[]): { x: number; z: number } {
+    const b = m.body();
+    const r = CONFIG.player.radius;
+    const side = b.hw + r + 0.08, back = b.hl + r + 0.08;
+    const at = (u: number, v: number) => ({ x: b.x + Math.cos(b.h) * u + Math.sin(b.h) * v, z: b.z - Math.sin(b.h) * u + Math.cos(b.h) * v });
+    const spots = [at(side, -0.2), at(-side, -0.2), at(0, -back), at(0, back)];
+    return spots.find((p) => !world.blocked(p.x, p.z, r) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+  }
+
+  reset(): void {
+    this.bike = null;
+    this.stopping = false;
+    for (const l of this.loans.values()) l.restore?.();
+    this.loans.clear();
+  }
+
+  /** Bikes left standing go back to their owners: beside their place at once, otherwise once nobody can see. */
+  updateLoans(dt: number, canVanish: (x: number, z: number) => boolean): void {
+    for (const [m, l] of this.loans) {
+      if (m.ridden) continue;
+      if (l.settle) {
+        l.settle.t = Math.min(1, l.settle.t + dt / 0.7);
+        const k = l.settle.t * l.settle.t * (3 - 2 * l.settle.t);
+        const f = l.settle.from;
+        m.axle = { x: f.x + (l.home.x - f.x) * k, z: f.z + (l.home.z - f.z) * k, h: f.h + wrapAngle(l.home.h - f.h) * k };
+        m.lift *= 1 - k;
+        if (l.settle.t < 1) continue;
+      } else {
+        l.idle += dt;
+        if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || !canVanish(l.home.x, l.home.z)) continue;
+        m.axle = { ...l.home };
+      }
+      m.lift = m.steer = 0;
+      m.borrowed = false;
+      l.restore?.();
+      this.loans.delete(m);
+    }
+  }
+
+  /**
+   * Drive one step. `throttle` 1 forward, -1 brake and then back up; `turn` 1
+   * right, -1 left. The bike is three circles along its length against walls,
+   * vehicles, carts and people, so it never passes through any of them.
+   */
+  update(dt: number, throttle: number, turn: number, fast: boolean, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
+    this.bumped.length = 0;
+    const m = this.bike;
+    if (!m || dt <= 0) return;
+    const c = CONFIG.ride;
+    const pedal = !!m.def.pedal;
+    if (this.stopping) throttle = 0;
+    const top = (fast ? c.fast : c.speed) * (pedal ? c.pedal : 1);
+    let v = m.v;
+    const toward = (goal: number, rate: number) => (v = v < goal ? Math.min(goal, v + rate * dt) : Math.max(goal, v - rate * dt));
+    if (throttle > 0) toward(top, v < 0 ? c.brake : v > top ? c.coast : c.accel * (pedal ? 0.6 : 1));
+    else if (throttle < 0) toward(v > 0 ? 0 : -c.reverse, v > 0 ? c.brake : c.accel);
+    else toward(0, this.stopping ? c.brake : c.coast);
+    m.braking = v > 0.1 && (throttle < 0 || this.stopping);
+
+    // The faster, the less the bars turn: a bike leans through a wide curve.
+    const L = m.def.wheelbase;
+    const most = Math.min(c.maxSteer, Math.atan((c.grip * L) / Math.max(v * v, 0.01)));
+    m.steer += (-turn * most - m.steer) * (1 - Math.exp(-7 * dt));
+
+    const from = m.axle;
+    const h = wrapAngle(from.h + (v / L) * Math.tan(m.steer) * dt);
+    const p = { x: from.x + Math.sin(h) * v * dt, z: from.z + Math.cos(h) * v * dt, h };
+    const r = c.radius;
+    const offs = [r - m.def.rearOverhang, m.def.length / 2 - m.def.rearOverhang, m.frontLen - r];
+    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + 3).map((o) => o.body());
+    for (let pass = 0; pass < 3; pass++) {
+      let hit = false;
+      for (const d of offs) {
+        const at = { x: p.x + Math.sin(h) * d, z: p.z + Math.cos(h) * d };
+        const q = { ...at };
+        for (const b of [...near, ...carts]) {
+          const push = circleVsObb(q.x, q.z, r, b);
+          if (push) {
+            q.x += push.x;
+            q.z += push.z;
+          }
+        }
+        // Someone walking into a standing bike does not shove it along.
+        if (Math.abs(v) > 0.05) for (const o of people) {
+          const dx = q.x - o.x, dz = q.z - o.z;
+          const gap = Math.hypot(dx, dz), min = r + o.r;
+          if (gap >= min || gap < 1e-4) continue;
+          q.x += (dx / gap) * (min - gap);
+          q.z += (dz / gap) * (min - gap);
+          if (!this.bumped.includes(o)) this.bumped.push(o);
+        }
+        world.resolve(q, r);
+        if (Math.hypot(q.x - at.x, q.z - at.z) < 1e-4) continue;
+        p.x += q.x - at.x;
+        p.z += q.z - at.z;
+        hit = true;
+      }
+      if (!hit) break;
+    }
+    // Whatever stopped it takes the speed too: no engine racing against a wall.
+    const real = ((p.x - from.x) * Math.sin(h) + (p.z - from.z) * Math.cos(h)) / dt;
+    if (Math.abs(real) < Math.abs(v)) v = Math.sign(real) === Math.sign(v) ? real : 0;
+    m.v = Math.abs(v) < 0.02 && !throttle ? 0 : v;
+    m.axle = p;
+    m.lift += (world.paveAt(p.x + Math.sin(h) * (L / 2), p.z + Math.cos(h) * (L / 2)) - m.lift) * (1 - Math.exp(-14 * dt));
+  }
+}

@@ -8,8 +8,7 @@ import { carModel } from './CarModel';
 import { FLEET_SHAPES } from './FleetShapes';
 import { MeshBatch, rgb, type RGB } from './MeshBatch';
 import type { Materials } from './Materials';
-import { tintGlow } from './SurfaceSkin';
-import { skin } from './VehicleSkin';
+import { glassMaterial, lampMaterial, paintMaterial, tailMaterial, trimMaterial } from './MotorSkin';
 
 type V3 = [number, number, number];
 export interface VehicleParts {
@@ -34,12 +33,12 @@ export interface VehicleParts {
 const W: RGB = [1, 1, 1];
 
 /** A parked motorbike as one prop: painted body and everything else. */
-export function parkedBike(def: VehicleDef, color: number, body: MeshBatch, rest: MeshBatch, decals: MeshBatch): void {
+export function parkedBike(def: VehicleDef, color: number, body: MeshBatch, rest: MeshBatch, lens: MeshBatch, decals: MeshBatch): void {
   const p = bikeBatches(def);
   body.append(p.paint, [0, 0, 0], rgb(color));
   rest.append(p.trim);
   rest.append(p.tail, [0, 0, 0], rgb(0x9a1a16));
-  rest.append(p.lamp);
+  lens.append(p.lamp);
   decals.append(p.decals);
   p.wheels.forEach((w, i) => rest.append(i ? p.wheelRear : p.wheel, w));
 }
@@ -53,17 +52,17 @@ export class VehicleFactory {
   private parts = new Map<string, VehicleParts>();
   private paints = new Map<number, THREE.MeshStandardMaterial>();
   private plates: THREE.BufferGeometry[] = [];
-  readonly tailOff = new THREE.MeshStandardMaterial({ color: 0x8c1512, roughness: 0.3, emissive: 0x300402 });
+  readonly tailOff = tailMaterial(0x9c1613, 0x300402, 1);
   readonly beaconOff = new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.2, transparent: true, opacity: 0.85 });
   readonly beaconRed = new THREE.MeshStandardMaterial({ color: 0xff2a20, emissive: 0xff1a10, emissiveIntensity: 3 });
   readonly beaconBlue = new THREE.MeshStandardMaterial({ color: 0x2a6bff, emissive: 0x1050ff, emissiveIntensity: 3 });
-  readonly tailOn = new THREE.MeshStandardMaterial({ color: 0xff3b2a, roughness: 0.3, emissive: 0xff2414, emissiveIntensity: 1.8 });
-  readonly trim = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.8 }), 'trim', 0.6);
-  readonly glass = skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.55, envMapIntensity: 1.6 }), 'glass', 0.5);
-  readonly lamp = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.2, envMapIntensity: 1.2 });
+  readonly tailOn = tailMaterial(0xff3b2a, 0xff2414, 1.8);
+  readonly trim = trimMaterial();
+  readonly glass = glassMaterial();
+  readonly lamp = lampMaterial(false);
   /** Headlights and tail lights switched on after dark, and the beam on the road ahead. */
-  readonly lampOn = tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, emissive: 0xffffff, emissiveIntensity: 2.6 }));
-  readonly tailNight = new THREE.MeshStandardMaterial({ color: 0xa01a15, roughness: 0.3, emissive: 0xff1a10, emissiveIntensity: 0.32 });
+  readonly lampOn = lampMaterial(true);
+  readonly tailNight = tailMaterial(0xa01a15, 0xff1a10, 0.34);
   readonly beam = (() => {
     const b = new MeshBatch();
     b.quad([-0.5, 0, 1], [0.5, 0, 1], [0.5, 0, 0], [-0.5, 0, 0], [0.62, 0.58, 0.48]);
@@ -89,7 +88,7 @@ export class VehicleFactory {
   paint(color: number, grime = 1): THREE.MeshStandardMaterial {
     const key = color * 4 + grime;
     let m = this.paints.get(key);
-    if (!m) this.paints.set(key, (m = skin(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.17, metalness: 0.3, envMapIntensity: 1.15 }), 'paint', [0.45, 0.8, 1.15][grime])));
+    if (!m) this.paints.set(key, (m = paintMaterial(color, [0.45, 0.8, 1.15][grime])));
     return m;
   }
 

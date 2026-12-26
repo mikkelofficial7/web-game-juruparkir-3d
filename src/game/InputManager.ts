@@ -12,6 +12,8 @@ export class InputManager {
   onInteract: (() => void) | null = null;
   /** P: anything that is not parking work, such as sitting down. */
   onAction: (() => void) | null = null;
+  /** O: flashlight on or off. */
+  onLight: (() => void) | null = null;
   onJump: (() => void) | null = null;
   onCycle: (() => void) | null = null;
   onPause: (() => void) | null = null;
@@ -108,6 +110,7 @@ export class InputManager {
 
     if (e.code === 'KeyE' && !this.keys.has(e.code)) this.onInteract?.();
     if (e.code === 'KeyP' && !this.keys.has(e.code)) this.onAction?.();
+    if (e.code === 'KeyO' && !e.repeat) this.onLight?.();
     if (e.code === 'Space' && !e.repeat) this.onJump?.();
     if (e.code === 'KeyQ' && !e.repeat) this.onCycle?.();
     if (e.code === 'KeyR' && !e.repeat) this.onRecenter?.();

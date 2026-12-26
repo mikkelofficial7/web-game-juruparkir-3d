@@ -46,6 +46,8 @@ interface Area {
   ring: P2[];
   c: P2;
   bays: Bay[] | null;
+  /** Places for a P on the map, worked out from the bays. */
+  signs?: P2[];
   next: number;
 }
 
@@ -96,6 +98,11 @@ export class AreaParking {
     return out;
   }
 
+  /** Vehicles whose drivers are away. */
+  get unattended(): ParkedVehicle[] {
+    return this.cars.filter((c) => c.phase === 'parked').map((c) => c.v);
+  }
+
   aboard(v: Mover): boolean {
     return this.cars.some((c) => c.v === v && c.phase === 'aboard');
   }
@@ -103,6 +110,34 @@ export class AreaParking {
   /** Cars stand in these; anything else should keep out. */
   owns(v: Mover): boolean {
     return v instanceof ParkedVehicle;
+  }
+
+  /**
+   * Where the map shows a P: at the bays of every parking area near enough to be
+   * laid out, or of all of them. A long area, or one cut in two by a road, gets one for each part.
+   */
+  places(all = false): P2[] {
+    return this.areas.flatMap((a) => {
+      if (all) a.bays ??= this.layout(a);
+      if (!a.bays) return [];
+      if (!a.signs) {
+        a.signs = [];
+        let left = a.bays;
+        while (left.length) {
+          // The bay nearest the middle of those not yet near a sign.
+          const m = { x: left.reduce((n, b) => n + b.x, 0) / left.length, z: left.reduce((n, b) => n + b.z, 0) / left.length };
+          const at = left.reduce((p, b) => (Math.hypot(b.x - m.x, b.z - m.z) < Math.hypot(p.x - m.x, p.z - m.z) ? b : p));
+          a.signs.push({ x: at.x, z: at.z });
+          left = left.filter((b) => Math.hypot(b.x - at.x, b.z - at.z) > 40);
+        }
+      }
+      return a.signs;
+    });
+  }
+
+  /** Every driver back for their vehicle who has not paid. */
+  get unpaid(): AreaCar[] {
+    return this.cars.filter((c) => !c.paid && c.phase !== 'parked');
   }
 
   /** A driver back at (or walking to) their vehicle, who can be asked to pay. */
@@ -214,6 +249,7 @@ export class AreaParking {
   }
 
   private step(c: AreaCar, dt: number, player: P2): void {
+    if (c.v.borrowed) return; // the owner waits until it is back
     c.t += dt;
     if (c.phase === 'parked') {
       c.left -= dt;

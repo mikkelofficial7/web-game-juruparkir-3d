@@ -28,6 +28,8 @@ const UV01 = [0, 0, 1, 0, 1, 1, 0, 1];
 export class MeshBatch {
   /** Below 1 while building distant versions: rounder shapes get fewer sides, specks are left out. */
   static lod = 1;
+  /** Mark given to everything added from here on, for a shader with several surfaces in one mesh. */
+  tag = 1;
   private pos: number[] = [];
   private nor: number[] = [];
   private uv: number[] = [];
@@ -43,7 +45,7 @@ export class MeshBatch {
     return this.pos.length / 3;
   }
 
-  vertex(p: V3, n: V3, u: number, v: number, c: RGB, mark = 1): number {
+  vertex(p: V3, n: V3, u: number, v: number, c: RGB, mark = this.tag): number {
     this.pos.push(p[0], p[1], p[2]);
     this.nor.push(n[0], n[1], n[2]);
     this.uv.push(u, v);
@@ -56,7 +58,7 @@ export class MeshBatch {
   }
 
   /** Counter-clockwise quad; colours may differ between the bottom (a,b) and top (c,d). */
-  quad(a: V3, b: V3, c: V3, d: V3, col: RGB, uv: number[] = UV01, top: RGB = col, mark = 1, markTop = mark): void {
+  quad(a: V3, b: V3, c: V3, d: V3, col: RGB, uv: number[] = UV01, top: RGB = col, mark = this.tag, markTop = mark): void {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;

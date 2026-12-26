@@ -28,7 +28,7 @@ let serial = 0;
 export abstract class Mover {
   readonly id = `veh-${++serial}`;
   readonly order = serial;
-  readonly color: number;
+  color: number;
   readonly plate: string;
   axle: Pose = { x: 0, z: 0, h: 0 };
   v = 0; // signed speed along the body's forward axis
@@ -37,6 +37,12 @@ export abstract class Mover {
   blockedFor = 0;
   /** Bumped by the attendant: stands still until they move off. */
   held = false;
+  /** Taken from its place by the attendant; whoever runs it leaves it alone until it is back. */
+  borrowed = false;
+  /** The attendant is on it now. */
+  ridden = false;
+  /** Height of the ground under it (a pavement), when ridden there. */
+  lift = 0;
   private tie: { with: Mover; left: number } | null = null;
   /** True while this vehicle is something others should not expect to move. */
   abstract readonly parkedLike: boolean;

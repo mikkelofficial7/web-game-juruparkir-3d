@@ -4,11 +4,11 @@
 
 Served in [https://juru-parkir-game.netlify.app/](https://juru-parkir-game.netlify.app/)
 
-A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. No minimap, no tutorial, no hint panel — you just figure it out.
+A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. A round radar shows the streets around you. No tutorial, no hint panel — you just figure it out.
 
 Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Streets, vehicles, textures and sounds are generated in code; only the people are model files (`public/cast`: about 4 MB for the street, plus one 0.3 MB file for the attendant's chosen outfit).
 
-The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to tipper trucks and coaches, all with altered names.
+The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to tipper trucks and coaches, all with altered names. Each type has its own details and surfaces: tread and spokes, headlamps, grilles, wooden or steel truck beds, painted tailgates, tarpaulins. Orange cones stand around the parking lot and the other parking areas.
 
 ## Run
 
@@ -34,7 +34,8 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | `E` | Assign a bay, collect payment (also from cars at food stalls and in other parking areas), tell a car to re-park |
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
-| `P` | Buy food at a cart or stall (paid from the money collected), sit on a bench or stool, lean on a tree or wall, kick a rubbish bin (again to stop) |
+| `P` | Ride a parked motorbike or bicycle (`W`/`S` go and brake, `A`/`D` steer, `Shift` faster, `P` to get off), buy food at a cart or stall (paid from the money collected), sit on a bench or stool, lean on a tree or wall, kick a rubbish bin or a traffic cone (again to stop) |
+| `O` | Flashlight on / off (points where you look) |
 | `R` | Snap camera behind you |
 | `Esc` | Pause |
 
@@ -51,8 +52,12 @@ call out what they sell every 2 to 6 seconds, with a speech bubble and their
 trade's sound (a spoon on a bowl, a bamboo block, a jingle…). Six are out at a
 time; one that wanders off comes back as another trade. The calls are text only:
 nobody in the game has a spoken voice. The trades are listed in `src/game/VendorTypes.ts` and
-their carts are built in `src/world/VendorCart.ts`. Joggers run the pavements
+their carts are built in `src/world/VendorCart.ts`, one design per trade, with
+surfaces from `CartSkin.ts` and painted panels from `CartArt.ts`. Joggers run the pavements
 too, and pedestrians hurry or run across the street when a car comes.
+The standing food stalls sell a mix of the same trades (22 of them), each with
+that trade's cart, sign, item and price; closed ones are covered with a TUTUP
+board.
 ## Fake brands
 
 Signs, cars, products and uniforms borrow the colours and layout of familiar Indonesian brands with the names tweaked (Indomerat, Toyoda Avanca, gojik). They're all in `src/world/Brands.ts`. When OSM has a real branch at a spot, the tweaked sign goes there; otherwise signs are picked at random. Nothing uses original logo files. They're still close to registered trademarks, so get legal advice before releasing this commercially.

@@ -3,7 +3,10 @@
 
 import * as THREE from 'three';
 import type { Building } from '../geo/types';
-import type { Bay, LotLayout } from '../sim/LotLayout';
+import { planManoeuvre, type Bay, type LotLayout } from '../sim/LotLayout';
+import type { PathTrack } from '../sim/PathTrack';
+import { VEHICLE_DEFS } from '../game/Fleet';
+import { seededRandom } from '../geo/geometry2d';
 import { corners } from '../sim/obb';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import { decal, paintIndomerat } from './Brands';
@@ -105,6 +108,7 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   world.addRect(isl.x0, -0.12, isl.x1, 0.16, 0.6);
   post('cone', lot.mouthIn.x0 + 0.1, -0.7, 0.18);
   post('cone', lot.mouthOut.x1 - 0.1, -0.7, 0.18);
+  for (const p of lotCones(lot, (x, z) => !world.blocked(x, z, 0.3))) post('cone', p.x, p.z, 0.18, { yaw: p.yaw });
 
   // Corner by the entrance: tree shade, food cart, plastic stools.
   const cx = (-half + lot.backRow.x0) / 2 - 0.6;
@@ -125,6 +129,40 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
 
   booth(lot, out, world);
   return g;
+}
+
+/**
+ * A handful of loose traffic cones, set down where attendants leave them: along
+ * the side walls, at the ends of the bay rows and of the island. Never where a
+ * vehicle passes on its way through the lot or into any bay.
+ */
+export function lotCones(lot: LotLayout, open: (x: number, z: number) => boolean): Array<{ x: number; z: number; yaw: number }> {
+  const rnd = seededRandom(Math.round(lot.width * 97 + lot.depth * 31));
+  const half = lot.width / 2;
+  const swept: Array<{ x: number; z: number }> = [];
+  const sweep = (t: PathTrack) => {
+    // Middle of the rear axle, and the nose some 3 m ahead of it.
+    for (let s = 0; s <= t.length; s += 0.4) {
+      const p = t.at(s);
+      if (Math.abs(p.x) < half + 2 && p.z < 2) for (const d of [-0.8, 0, 1.5, 3.2]) swept.push({ x: p.x + Math.sin(p.h) * d, z: p.z + Math.cos(p.h) * d });
+    }
+  };
+  sweep(lot.main);
+  for (const bay of lot.bays) sweep(planManoeuvre(lot, bay, VEHICLE_DEFS[bay.accepts === 'car' ? 'mpv' : 'scooter']).track);
+  const spots: Array<{ x: number; z: number }> = [];
+  for (let z = -1.2; z > -14.9; z -= 0.7) for (const x of [-half + 0.45, half - 0.45, -half + 0.65, half - 0.65, lot.backRow.x0 - 0.45, lot.backRow.x1 + 0.45]) spots.push({ x: x + (rnd() - 0.5) * 0.2, z: z + (rnd() - 0.5) * 0.4 });
+  for (const z of [-0.6, -1.3, -2]) for (const x of [lot.island.x0 - 0.75, lot.island.x1 + 0.75]) spots.push({ x, z });
+  // On the lines between the back bays, up by the shop front.
+  for (const bay of lot.bays) if (bay.kind === 'perpendicular') spots.push({ x: bay.box.x + bay.box.hw, z: lot.backRow.z0 + 0.15 });
+  const out: Array<{ x: number; z: number; yaw: number }> = [];
+  const want = 8 + Math.floor(rnd() * 4);
+  while (spots.length && out.length < want) {
+    const p = spots.splice(Math.floor(rnd() * spots.length), 1)[0];
+    if (!open(p.x, p.z) || Math.hypot(p.x - lot.storeDoor.x, p.z - lot.storeDoor.z) < 3) continue;
+    if (swept.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.2) || out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1)) continue;
+    out.push({ ...p, yaw: rnd() * 6 });
+  }
+  return out;
 }
 
 /** The minimarket's roadside sign, readable from both directions. */

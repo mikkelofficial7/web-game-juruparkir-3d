@@ -5,6 +5,8 @@
 // detail is hidden for distant chunks.
 
 import * as THREE from 'three';
+import { stallTrades, type VendorType } from '../game/VendorTypes';
+import { VendorCartView } from './VendorCart';
 import { centroid, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Building, MapData } from '../geo/types';
@@ -16,7 +18,7 @@ import { buildBuilding } from './BuildingBuilder';
 import { buildLot } from './LotBuilder';
 import type { MaterialKey, Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
-import { PropRenderer } from './PropRenderer';
+import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
 import { buildRoads, StreetIndex, type RoadMeshes } from './RoadBuilder';
 import { NIGHT, WIND } from './SurfaceSkin';
@@ -39,6 +41,8 @@ export interface Stall {
   x: number;
   z: number;
   yaw: number;
+  /** What is sold here: one of the walking vendors' trades. */
+  trade: VendorType;
   /** At the side of a street (not inside a lot): cars may stop by it. */
   street?: boolean;
   /** Middle of its dine-in table, if it has one. */
@@ -66,7 +70,11 @@ export interface Region {
   walkways: P2[][];
   props: PropField;
   stalls: Stall[];
+  /** Filling stations standing here. */
+  fuel: P2[];
   closedStalls: Stall[];
+  /** The stalls' carts as drawn. */
+  carts: Array<{ x: number; z: number; view: VendorCartView }>;
   /** Food carts set out by a street (open or showing TUTUP), and the dine-in tables beside some open ones. */
   streetCarts: Array<P2 & { open: boolean }>;
   tables: P2[];
@@ -80,6 +88,8 @@ export interface Region {
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
 const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'shelves', 'door', 'shutter', 'warung']);
+
+type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
 export class World {
   readonly group = new THREE.Group();
@@ -130,6 +140,20 @@ export class World {
   get progress(): number {
     const r = this.start;
     return 1 - r.pending.length / Math.max(1, r.chunks.length);
+  }
+
+  /** Every stretch of map in the world now, the starting area first. */
+  get maps(): MapData[] {
+    return [this.start.map, ...[...this.tiles.values()].map((r) => r.map)];
+  }
+  /** Food stalls open for business, everywhere loaded. */
+  get openStalls(): Stall[] {
+    return [this.start, ...this.tiles.values()].flatMap((r) => r.stalls);
+  }
+
+  /** Filling stations, everywhere loaded. */
+  get fuel(): P2[] {
+    return [this.start, ...this.tiles.values()].flatMap((r) => r.fuel);
   }
 
   /** Tiles that are loaded or loading. */
@@ -183,6 +207,7 @@ export class World {
     if (!r) return null;
     this.tiles.delete(id);
     r.group.removeFromParent();
+    for (const c of r.carts) c.view.dispose();
     r.group.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose(); // shared prop geometry stays
       else if (o instanceof THREE.Mesh) o.geometry.dispose();
@@ -235,7 +260,35 @@ export class World {
     if (this.lodTimer > 0) return;
     this.lodTimer = 0.4;
     for (const r of all) for (const c of r.chunks) if (c.detail) c.detail.visible = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) < WORLD.detailDistance;
+    for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z));
     this.lightLamps(viewer, all);
+  }
+
+  /** Take one prop out of the scenery, to be moved about; `restore` puts it back. */
+  takeProp(kind: PropKey, x: number, z: number): { yaw: number; tint: number; color: number; restore: () => void } | null {
+    for (const r of [this.start, ...this.tiles.values()]) {
+      const i = r.props.placements(kind).findIndex((p) => Math.hypot(p.x - x, p.z - z) < 0.01);
+      if (i < 0) continue;
+      const l = r.props.list(kind)!;
+      const m = l.packed();
+      const y = m[i * 16 + 13];
+      const post = this.collision.lift(x, z, kind);
+      const show = (at: number) => {
+        l.packed()[i * 16 + 13] = at;
+        this.drawn.touch();
+      };
+      show(-100); // far under the ground
+      return {
+        yaw: r.props.placements(kind)[i].yaw,
+        tint: l.tint[i],
+        color: bikeColor(m[i * 16 + 12], m[i * 16 + 14]).getHex(),
+        restore: () => {
+          post();
+          show(y);
+        },
+      };
+    }
+    return null;
   }
 
   /** Move the few real lights to the lamps closest to the viewer, fading in and out at the change-over. */
@@ -278,7 +331,7 @@ export class World {
     const batches = this.batches();
     const props = new PropField();
     const r: Region & { batches: ReturnType<World['batches']> } = {
-      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], closedStalls: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
+      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
       for (const b of map.buildings) this.collision.addPolygon(b.ring, b.height);
@@ -299,15 +352,22 @@ export class World {
         this.streetFurniture(r, roads, props, get('trim'), get('decals'));
       });
       // Food stalls: some are open with their seller, the rest closed for now.
-      for (const c of props.placements('cart')) {
+      // Each sells something else, and a place keeps its trade.
+      const places = props.placements('cart');
+      const deal = stallTrades(seededRandom(places.length ? Math.abs(Math.round(places[0].x * 31 + places[0].z * 17)) + places.length * 101 : 1));
+      for (const c of places) {
         const kerb = r.streetCarts.find((p) => Math.hypot(p.x - c.x, p.z - c.z) < 0.05);
-        const s: Stall = { ...c, street: !!kerb, table: kerb?.open ? r.tables.find((t) => Math.hypot(t.x - c.x, t.z - c.z) < 3.6) : undefined };
+        const s: Stall = { ...c, trade: deal(), street: !!kerb, table: kerb?.open ? r.tables.find((t) => Math.hypot(t.x - c.x, t.z - c.z) < 3.6) : undefined };
         // Street stalls were opened or closed when laid out (tables go only by open ones); the lot's own stall is always open.
-        if (kerb ? kerb.open : true) r.stalls.push(s);
-        else {
-          props.add('tutup', s.x, s.z, { yaw: s.yaw });
-          r.closedStalls.push(s);
-        }
+        const open = kerb ? kerb.open : true;
+        (open ? r.stalls : r.closedStalls).push(s);
+        const view = new VendorCartView(s.trade, open ? 'open' : 'closed');
+        // Half on a pavement: level with it, so no wheel sinks in.
+        const cx = Math.cos(s.yaw), sz = Math.sin(s.yaw);
+        const y = Math.max(...[[0, 0], [-0.35, 0.5], [-0.35, -0.5], [0.7, 0.4]].map(([a, b]) => this.collision.paveAt(s.x + a * cx + b * sz, s.z - a * sz + b * cx)));
+        view.place(s.x, s.z, s.yaw, y);
+        this.group.add(view.group);
+        r.carts.push({ x: s.x, z: s.z, view });
       }
       flush(group, false, true);
       this.drawn.touch();
@@ -562,12 +622,15 @@ export class World {
       }
     }
 
+    this.areaCones(reg, put, (x, z) => !nearLot(x, z) && index.isOpen(x, z, 0.22) && free(x, z, 0.8) && !this.collision.blocked(x, z, 0.25));
+
     // Mapped trees and signals, then greenery on open land and in parks.
     for (const p of map.pois) {
       if (p.kind === 'tree' && !nearLot(p.at.x, p.at.z) && index.isOpen(p.at.x, p.at.z, 0.2)) put('treeRound', p.at.x, p.at.z, 0.22, { yaw: rnd() * 6, scale: 0.9 + rnd() * 0.5 });
-      if (/pertamina/i.test(p.name) && reg.contains(p.at) && !nearLot(p.at.x, p.at.z) && !map.buildings.some((b) => b.tenants?.includes(p.name))) {
-        this.fuelStation(reg, p.at, trim, decals);
-        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) take(p.at.x + i * 3.2, p.at.z + j * 3.2);
+      if (p.kind === 'fuel' && reg.contains(p.at) && !nearLot(p.at.x, p.at.z) && !map.buildings.some((b) => pointInPolygon(p.at, b.ring) || (b.tenants?.includes(p.name) && Math.hypot(b.ring[0].x - p.at.x, b.ring[0].z - p.at.z) < 60))) {
+        const c = this.fuelStation(reg, p.at, trim, decals, (x, z) => free(x, z, 1) && !this.collision.blocked(x, z, 0.4));
+        reg.fuel.push(c);
+        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) take(c.x + i * 3.2, c.z + j * 3.2);
       }
       if (p.kind === 'signals') {
         const r = index.nearestRoad(p.at.x, p.at.z, 2);
@@ -593,8 +656,38 @@ export class World {
     }
   }
 
-  /** Canopy, pumps and price pole over a mapped filling station forecourt. */
-  private fuelStation(reg: Region, at: P2, t: MeshBatch, decals: MeshBatch): void {
+  /** Mapped parking areas: a pair of cones at the way in and a few more along the edge, just outside the bays. */
+  private areaCones(reg: Region, put: Put, open: (x: number, z: number) => boolean): void {
+    for (const a of reg.map.areas) {
+      if (a.kind !== 'parking' || a.ring.length < 3) continue;
+      const rnd = seededRandom(Math.abs(Math.round(a.ring[0].x * 13 + a.ring[0].z * 7)) + a.ring.length);
+      const edge: Array<P2 & { road: number }> = [];
+      a.ring.forEach((p, i) => {
+        const q = a.ring[(i + 1) % a.ring.length], l = Math.hypot(q.x - p.x, q.z - p.z);
+        if (l < 0.5) return;
+        const nx = (q.z - p.z) / l, nz = -(q.x - p.x) / l;
+        const s = pointInPolygon({ x: (p.x + q.x) / 2 + nx * 0.1, z: (p.z + q.z) / 2 + nz * 0.1 }, a.ring) ? -1 : 1;
+        for (let d = 0.6; d < l - 0.3; d += 1.1) {
+          const c = { x: p.x + ((q.x - p.x) * d) / l + nx * 0.3 * s, z: p.z + ((q.z - p.z) * d) / l + nz * 0.3 * s };
+          if (open(c.x, c.z)) edge.push({ ...c, road: reg.index.nearestRoad(c.x, c.z, 30)?.edge ?? 99 });
+        }
+      });
+      if (!edge.length) continue;
+      const set = (c: P2) => open(c.x, c.z) && put('cone', c.x, c.z, 0.18, { y: this.collision.paveAt(c.x, c.z), yaw: rnd() * 6, tint: 0.82 + rnd() * 0.18 });
+      const gate = edge.reduce((m, c) => (c.road < m.road ? c : m));
+      set(gate);
+      const other = edge.filter((c) => { const d = Math.hypot(c.x - gate.x, c.z - gate.z); return d > 3.2 && d < 5.5; })[0];
+      if (other) set(other);
+      for (let i = 2 + Math.floor(rnd() * 4); i > 0; i--) set(edge[Math.floor(rnd() * edge.length)]);
+    }
+  }
+
+  /**
+   * Canopy and pumps over a mapped filling station forecourt; returns its middle,
+   * moved a little when a street runs where the pumps would stand.
+   */
+  private fuelStation(reg: Region, mapped: P2, t: MeshBatch, decals: MeshBatch, clear: (x: number, z: number) => boolean): P2 {
+    let at = mapped;
     const near = reg.index.nearestRoad(at.x, at.z, 60, (r) => r.cls === 'primary' || r.cls === 'secondary' || r.cls === 'tertiary');
     const pts = near?.road.pts ?? [at, { x: at.x + 1, z: at.z }];
     let [ux, uz, best] = [1, 0, 1e9];
@@ -605,6 +698,13 @@ export class World {
     }
     const yaw = Math.atan2(-uz, ux);
     const W = 12, D = 7;
+    // The most pumps and pillars that fit, as near the mapped place as possible.
+    let most = -1;
+    for (let k = 0; k <= 7; k++) for (const [du, dv] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const c = { x: mapped.x + (ux * du - uz * dv) * k * 2, z: mapped.z + (uz * du + ux * dv) * k * 2 };
+      const n = [-4.7, -3.6, -2.5, 2.5, 3.6, 4.7].filter((u) => reg.index.isOpen(c.x + ux * u, c.z + uz * u, 0.5) && clear(c.x + ux * u, c.z + uz * u)).length;
+      if (n > most) [most, at] = [n, c];
+    }
     const P = (u: number, v: number, y: number): [number, number, number] => [at.x + ux * u - uz * v, y, at.z + uz * u + ux * v];
     const box = (u: number, v: number, y: number, w: number, h: number, d: number, c: number) => t.box(...P(u, v, y), w, h, d, rgb(c), yaw, { bottom: true });
     t.quad(P(-W / 2 - 1.5, D / 2 + 1.5, 0.012), P(W / 2 + 1.5, D / 2 + 1.5, 0.012), P(W / 2 + 1.5, -D / 2 - 1.5, 0.012), P(-W / 2 - 1.5, -D / 2 - 1.5, 0.012), rgb(0xa9a7a1));
@@ -624,6 +724,7 @@ export class World {
       }
     }
     for (const s of [1, -1]) decal(decals, 'pertamana', P(0, s * (D / 2 + 0.02), 5.12), [ux * s, 0, uz * s], 4.4, 0.6);
+    return at;
   }
 
   /** Two slack wires from a pole to the house behind it. */

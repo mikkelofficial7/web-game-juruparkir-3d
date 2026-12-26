@@ -1,0 +1,182 @@
+// What the round map and the full map are drawn with: the ground (streets,
+// buildings, parks, water, parking) and the marks on it.
+
+import type { P2 } from '../geo/geometry2d';
+import type { MapData, RoadClass } from '../geo/types';
+import type { LotLayout } from '../sim/LotLayout';
+
+export type BlipKind = 'direct' | 'pay' | 'fix' | 'food';
+export interface Blip extends P2 {
+  kind: BlipKind;
+  /** Kept on the rim when it is further than the round map reaches. */
+  far?: boolean;
+}
+
+/** Everything a map shows. */
+export interface MapState {
+  at: P2;
+  /** Player's heading: forward = (sin h, cos h). */
+  heading: number;
+  /** Unit vector pointing north. */
+  north: P2;
+  maps: readonly MapData[];
+  lot: LotLayout;
+  blips: readonly Blip[];
+  /** Other parking areas: a P each. */
+  parking: readonly P2[];
+  /** Filling stations: a jerrycan each. */
+  fuel: readonly P2[];
+}
+
+export const LAND = '#6d7a5c';
+const COLORS = { park: '#4f7a41', grass: '#5d8249', pitch: '#5b8c55', water: '#4f7f99', parking: '#7d8794' } as const;
+const BUILDING = '#a39a88';
+const KERB = '#3b3f42';
+const ROAD: Record<RoadClass, string> = { primary: '#e8dcb0', secondary: '#e4e0d2', tertiary: '#dcdcd6', residential: '#cfd0cc', living: '#cfd0cc', service: '#bdbfbc', path: '#a8a48f' };
+export const BLIP: Record<Exclude<BlipKind, 'food'>, string> = { direct: '#ffd21f', pay: '#37d67a', fix: '#ff4d3d' };
+
+type Box = [number, number, number, number];
+const boxes = new WeakMap<object, Box>();
+export function boxOf(o: object, pts: readonly P2[]): Box {
+  let b = boxes.get(o);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of pts) b = [Math.min(b[0], p.x), Math.min(b[1], p.z), Math.max(b[2], p.x), Math.max(b[3], p.z)];
+    boxes.set(o, b);
+  }
+  return b;
+}
+
+export function dot(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, u: number): void {
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.lineWidth = 1.8 * u;
+  g.strokeStyle = '#0b0d10';
+  g.stroke();
+}
+
+/** A square badge with one letter. */
+export function sign(g: CanvasRenderingContext2D, x: number, y: number, letter: string, color: string, r: number): void {
+  g.fillStyle = '#ffffff';
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.fillStyle = color;
+  g.fillRect(x - r * 0.82, y - r * 0.82, r * 1.64, r * 1.64);
+  g.fillStyle = '#ffffff';
+  g.font = `900 ${r * 1.5}px system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(letter, x, y + r * 0.1);
+}
+
+/** Food for sale here. */
+export function burger(g: CanvasRenderingContext2D, x: number, y: number, u: number): void {
+  dot(g, x, y, 6 * u, '#ff8a1f', u);
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  g.arc(x, y - 0.6 * u, 3.4 * u, Math.PI, 0);
+  g.fill();
+  g.fillRect(x - 3.4 * u, y + 0.4 * u, 6.8 * u, 1 * u);
+  g.fillRect(x - 3 * u, y + 2.2 * u, 6 * u, 1.2 * u);
+}
+
+/** A filling station: white jerrycan on a red disc of radius `r`. */
+export function jerrycan(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  dot(g, x, y, r, '#e0242b', r / 7);
+  const k = r / 10;
+  const path = (pts: Array<[number, number]>) => {
+    g.beginPath();
+    pts.forEach(([a, b], i) => (i ? g.lineTo(x + a * k, y + b * k) : g.moveTo(x + a * k, y + b * k)));
+  };
+  g.save();
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  g.fillStyle = g.strokeStyle = '#ffffff';
+  // Body with its cut-off corner, rounded by the outline.
+  path([[-4, -2.2], [1.6, -2.2], [4, 0.4], [4, 6], [-4, 6]]);
+  g.closePath();
+  g.fill();
+  g.lineWidth = 1.2 * k;
+  g.stroke();
+  // Handle on top and the spout at the cut-off corner.
+  g.lineWidth = 1.5 * k;
+  path([[-3.4, -2.6], [-3.4, -5.4], [0.6, -5.4], [0.6, -2.6]]);
+  g.stroke();
+  g.lineWidth = 2.3 * k;
+  path([[3.2, -1.7], [4.9, -3.6]]);
+  g.stroke();
+  // The pressed cross on its side.
+  g.lineWidth = 1.3 * k;
+  g.strokeStyle = '#e0242b';
+  path([[-2.1, 0.7], [2.1, 4.5]]);
+  g.stroke();
+  path([[2.1, 0.7], [-2.1, 4.5]]);
+  g.stroke();
+  g.restore();
+}
+
+/** The attendant: a white arrow at the origin pointing up; turn the canvas first. */
+export function arrow(g: CanvasRenderingContext2D, u: number): void {
+  g.beginPath();
+  g.moveTo(0, -9 * u);
+  g.lineTo(6.5 * u, 7 * u);
+  g.lineTo(0, 3.5 * u);
+  g.lineTo(-6.5 * u, 7 * u);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 3 * u;
+  g.strokeStyle = '#0b0d10';
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.fill();
+}
+
+/** The ground within `r` metres of (mx, mz), in metres; the canvas is already set to map axes. */
+export function paintGround(g: CanvasRenderingContext2D, mx: number, mz: number, r: number, maps: readonly MapData[], lot: LotLayout): void {
+  g.lineJoin = g.lineCap = 'round';
+  const near = (o: object, pts: readonly P2[]) => {
+    const b = boxOf(o, pts);
+    return b[0] < mx + r && b[2] > mx - r && b[1] < mz + r && b[3] > mz - r;
+  };
+  const trace = (pts: readonly P2[]) => {
+    g.beginPath();
+    pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
+  };
+  const line = (pts: readonly P2[], width: number, color: string) => {
+    trace(pts);
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.stroke();
+  };
+  const fill = (pts: readonly P2[], color: string) => {
+    trace(pts);
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+  };
+
+  for (const m of maps) {
+    for (const a of m.areas) if (near(a, a.ring)) fill(a.ring, COLORS[a.kind]);
+    for (const w of m.waterways) if (near(w, w.pts)) line(w.pts, Math.max(w.width, 2), COLORS.water);
+  }
+  g.lineWidth = 0.7;
+  g.strokeStyle = '#6a6458';
+  for (const m of maps) for (const b of m.buildings) if (near(b, b.ring)) {
+    fill(b.ring, BUILDING);
+    g.lineWidth = 0.7;
+    g.strokeStyle = '#6a6458';
+    g.stroke();
+  }
+  const half = lot.width / 2;
+  g.fillStyle = COLORS.parking;
+  g.fillRect(-half, -lot.depth, lot.width, lot.depth);
+  g.fillStyle = BUILDING;
+  g.fillRect(lot.store.x0, lot.store.z0, lot.store.x1 - lot.store.x0, lot.store.z1 - lot.store.z0);
+  // All kerbs first, so crossings stay open; small streets under big ones.
+  const roads = maps.flatMap((m) => m.roads).filter((o) => near(o, o.pts));
+  const size = (r: (typeof roads)[number]) => (r.cls === 'path' ? 1.6 : Math.max(r.width, 3.2));
+  for (const r of roads) if (r.cls !== 'path') line(r.pts, size(r) + 2, KERB);
+  roads.sort((a, b) => size(a) - size(b));
+  for (const r of roads) line(r.pts, size(r), ROAD[r.cls]);
+}

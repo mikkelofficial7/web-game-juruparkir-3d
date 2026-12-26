@@ -88,6 +88,11 @@ export class StallStops {
     return !visit || visit.diners.every((d) => d.phase === 'in');
   }
 
+  /** Every stopped car that has not paid for its parking. */
+  get unpaid(): Visit[] {
+    return [...this.visits.values()].filter((v) => !v.paid && v.phase === 'stopped');
+  }
+
   /** A stopped car the attendant can collect from, nearest within `range` of its body. */
   payable(x: number, z: number, range: number): Visit | null {
     let best: Visit | null = null;

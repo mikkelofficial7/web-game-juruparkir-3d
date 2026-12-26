@@ -182,6 +182,15 @@ export class CollisionWorld {
     return best;
   }
 
+  /** Take one post out of the way for now; call the result to put it back. */
+  lift(x: number, z: number, kind: string): () => void {
+    const p = [...this.posts.query(x - 0.5, z - 0.5, x + 0.5, z + 0.5)].find((o) => o.kind === kind && Math.hypot(o.x - x, o.z - z) < 0.01);
+    if (!p) return () => undefined;
+    const r = p.r;
+    p.r = -100; // nothing comes near enough to touch it
+    return () => void (p.r = r);
+  }
+
   /** The nearest point within `reach` on the side of a wall (anything taller than a person can step on). */
   wallNear(x: number, z: number, reach: number): Spot | null {
     let best: Spot | null = null;

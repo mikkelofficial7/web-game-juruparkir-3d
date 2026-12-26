@@ -63,7 +63,7 @@ export interface CarLook {
   plateR?: number;
   face: Patch[];
   tail: Patch[];
-  bed?: { kind: 'tub' | 'deck' | 'bak' | 'box' | 'wing' | 'tank' | 'dump' | 'mixer' | 'army'; from: number; floor: number; rail?: number; wall?: number; color?: number; load?: number; bar?: boolean };
+  bed?: { kind: 'tub' | 'deck' | 'bak' | 'box' | 'wing' | 'tank' | 'dump' | 'mixer' | 'army'; from: number; floor: number; rail?: number; wall?: number; color?: number; load?: number; bar?: boolean; /** Timber sides, as built locally. */ wood?: boolean };
   truck?: boolean;
   bus?: { stripes: [number, number]; board?: boolean };
   axles?: number[]; // further rear axles, metres from the first
@@ -410,7 +410,7 @@ export const FLEET_SHAPES: Record<string, CarLook> = {
   angkot: { ...carry, sill: 0.25, cabWidth: 1, roofR: 1.8, roofEnd: 0.1, glassEnd: 0.05, rr: 0.18, sqr: 5, pillars: MPV, bed: undefined, backGlass: [0.1, 0.1, 0.84], tail: [['r', 0.84, 0.7, 1.0, 1.0, 0.7, 1.0], ['x', 0, 0.28, 0.42, 0.92, 0.28, 0.42]] },
 
   // Trucks
-  dutro110: lightCab(3.2, { kind: 'bak', from: 0, floor: 0.9, wall: 0.95, color: 0x2f6fae }, { face: dutroFace, wheel: 0.355 }),
+  dutro110: lightCab(3.2, { kind: 'bak', from: 0, floor: 0.9, wall: 0.95, color: 0x2f6fae, wood: true }, { face: dutroFace, wheel: 0.355 }),
   dutro130: lightCab(4.35, { kind: 'dump', from: 0, floor: 1.05, wall: 0.85 }, { face: dutroFace }),
   dutroBox: lightCab(4.35, { kind: 'box', from: 0, floor: 1.0, color: 0xe1001a }, { face: dutroFace }),
   rangerFg: heavyCab(6.05, { kind: 'dump', from: 0, floor: 1.3, wall: 1.15, color: 0xd8a512 }, { face: rangerFace }),
@@ -421,10 +421,10 @@ export const FLEET_SHAPES: Record<string, CarLook> = {
   gigaFvr: heavyCab(5.5, { kind: 'bak', from: 0, floor: 1.25, wall: 1.05, load: 0x2c5a8f }, { face: gigaFace }),
   gigaFvm: heavyCab(6.85, { kind: 'wing', from: 0, floor: 1.2 }, { face: gigaFace, axles: TANDEM }),
   canter71: lightCab(3.1, { kind: 'box', from: 0, floor: 0.92 }, { face: canterFace, wheel: 0.355 }),
-  canter74: lightCab(4.3, { kind: 'bak', from: 0, floor: 1.02, wall: 1.0, load: 0x8a5a2a }, { face: canterFace }),
+  canter74: lightCab(4.3, { kind: 'bak', from: 0, floor: 1.02, wall: 1.0, load: 0x8a5a2a, wood: true }, { face: canterFace }),
   canterBox: lightCab(4.3, { kind: 'box', from: 0, floor: 1.0 }, { face: canterFace }),
   canterArmy: lightCab(4.3, { kind: 'army', from: 0, floor: 1.0 }, { face: canterFace }),
-  fighter62: heavyCab(7.7, { kind: 'bak', from: 0, floor: 1.25, wall: 1.25, color: 0x8b2a1e, load: 0x3a5f3f }, { face: fighterFace, axles: TANDEM }),
+  fighter62: heavyCab(7.7, { kind: 'bak', from: 0, floor: 1.25, wall: 1.25, color: 0x8b2a1e, load: 0x3a5f3f, wood: true }, { face: fighterFace, axles: TANDEM }),
   fighter61: heavyCab(5.8, { kind: 'dump', from: 0, floor: 1.3, wall: 1.15 }, { face: fighterFace }),
   fj2523: heavyCab(7.4, { kind: 'mixer', from: 0, floor: 1.25 }, { face: [['m', 0, 0.98, 1.34, 0.6, 1.02, 1.34], ['c', 0, 1.1, 1.13, 0.6, 1.12, 1.15], ['c', 0, 1.22, 1.25, 0.6, 1.23, 1.26], ['w', 0, 0.62, 0.92, 1.1, 0.62, 0.92], ['l', 0.6, 0.68, 0.9, 1.0, 0.72, 0.94], ['k', 0, 0.68, 0.84, 0.5, 0.68, 0.84]], axles: TANDEM }),
   axor: euroCab(6.65, { kind: 'tank', from: 0, floor: 1.2, color: 0xb3141c }, [['m', 0, 0.96, 1.46, 0.66, 1.0, 1.46], ['c', 0, 1.12, 1.15, 0.64, 1.13, 1.16], ['c', 0, 1.29, 1.32, 0.64, 1.3, 1.33], ['w', 0, 0.56, 0.9, 1.1, 0.56, 0.9], ['l', 0.56, 0.66, 0.86, 1.0, 0.7, 0.9], ['k', 0, 0.62, 0.78, 0.46, 0.62, 0.78]], { axles: TANDEM, logo: [1.2, 0.11, 1] }),

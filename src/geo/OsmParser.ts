@@ -29,6 +29,10 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     if (el.type === 'node') {
       const poi = parsePoi(el, t, proj);
       if (poi) map.pois.push(poi);
+    } else if (t.amenity === 'fuel' && (!t.building || t.building === 'roof')) {
+      // A filling station drawn as its forecourt or canopy: one point in the middle.
+      const ring = line(el);
+      if (ring.length >= 3) map.pois.push({ id: el.id, kind: 'fuel', name: t.name ?? '', at: centroid(ring) });
     } else if (t.building && t.building !== 'no' && t.building !== 'roof') {
       if (el.type === 'relation') {
         for (const m of el.members ?? []) {
@@ -53,6 +57,8 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     }
   }
 
+  // Several canopies, or a canopy and a point, of one filling station count once.
+  map.pois = map.pois.filter((p, i) => p.kind !== 'fuel' || !map.pois.some((q, j) => j < i && q.kind === 'fuel' && dist(p.at, q.at) < 35));
   applyPoiUses(map);
   fitRoadWidths(map);
   pushBuildingsOffRoads(map);
@@ -79,6 +85,7 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (t.shop) kind = 'shop';
   else if (t.amenity === 'parking_entrance') kind = 'parking_entrance';
   else if (/^(restaurant|cafe|fast_food|food_court|bar)$/.test(t.amenity ?? '')) kind = 'food';
+  else if (t.amenity === 'fuel') kind = 'fuel';
   else if (!t.amenity) return null;
   return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon) };
 }
@@ -230,7 +237,7 @@ function housePois(map: MapData): void {
     if (!poi.name || poi.kind === 'crossing' || poi.kind === 'signals' || poi.kind === 'tree') continue;
     const { x, z } = poi.at;
     let home: Building | null = null;
-    let best = 9;
+    let best = poi.kind === 'fuel' ? 5 : 9;
     for (const b of grid.query(x - 10, z - 10, x + 10, z + 10)) {
       const d = pointInPolygon(poi.at, b.ring) ? 0 : Math.min(...b.ring.map((p, i) => {
         const q = b.ring[(i + 1) % b.ring.length];
@@ -242,6 +249,7 @@ function housePois(map: MapData): void {
       (home.tenants ??= []).push(poi.name);
       continue;
     }
+    if (poi.kind === 'fuel') continue; // gets a canopy and pumps instead
     if (Math.hypot(x, z) > map.radius) continue;
     let near = { d: 60, ux: 1, uz: 0 };
     const roadGap = (px: number, pz: number) => {

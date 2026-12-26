@@ -12,15 +12,20 @@ const MID: [number, number] = [32, 190];
 const SMALL: [number, number] = [24, 105];
 const RANGE: Record<PropKey, [number, number]> = {
   treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
-  bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: SMALL, bollard: SMALL, signNoPark: MID, signParking: MID,
-  flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, tutup: SMALL, motor: [24, 120], scooter: [24, 120],
+  bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: MID, bollard: SMALL, signNoPark: MID, signParking: MID,
+  flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, motor: [24, 120], scooter: [24, 120],
   spanduk: MID, spanduk2: MID, spanduk3: MID, spanduk4: MID, billboard: BIG,
 };
 /** Too flat or too thin for their shadow to be worth a second drawing. */
-const NO_SHADOW = new Set<PropKey>(['weeds', 'tutup']);
+const NO_SHADOW = new Set<PropKey>(['weeds']);
 
 /** Body colours of parked motorbikes: mostly black, as on any Jakarta street. */
 const BIKES = [0x101114, 0x101114, 0x15171c, 0xa3161c, 0xd9dadb, 0x1d3f86, 0x5d6166, 0x2a2c30].map((h) => new THREE.Color(h));
+
+/** The place decides the colour, so a bike never changes it. */
+export function bikeColor(x: number, z: number): THREE.Color {
+  return BIKES[Math.abs(Math.round(x * 13 + z * 7)) % BIKES.length];
+}
 
 class Slot {
   readonly meshes: THREE.InstancedMesh[] = [];
@@ -66,8 +71,7 @@ class Slot {
     const o = i * 16;
     for (let k = 0; k < 16; k++) this.matrix[o + k] = m[at + k];
     this.color[i * 3] = this.color[i * 3 + 1] = this.color[i * 3 + 2] = tint;
-    // The place decides the colour, so a bike never changes it.
-    const c = BIKES[Math.abs(Math.round(m[at + 12] * 13 + m[at + 14] * 7)) % BIKES.length];
+    const c = bikeColor(m[at + 12], m[at + 14]);
     this.body.set([c.r, c.g, c.b], i * 3);
   }
   flush(): void {

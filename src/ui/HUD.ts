@@ -1,5 +1,6 @@
 // HUD controller: writes session state into the DOM panels, only when values
-// change. Deliberately no minimap and no tutorial or hint panels.
+// change. The radar draws itself (MiniMap.ts). Deliberately no
+// tutorial or hint panels.
 
 import * as THREE from 'three';
 import type { NotifyKind, SessionState } from '../game/types';

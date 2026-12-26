@@ -68,7 +68,7 @@ export class CameraController {
     this.right.set(-this.forward.z, 0, this.forward.x);
   }
 
-  update(dt: number, p: THREE.Vector3, heading: number, speed: number, world: CollisionWorld, movers: readonly Mover[]): void {
+  update(dt: number, p: THREE.Vector3, heading: number, speed: number, world: CollisionWorld, movers: readonly Mover[], riding = false): void {
     const c = CONFIG.camera;
     this.idle += dt;
     if (this.goal !== null) {
@@ -76,10 +76,10 @@ export class CameraController {
       this.azimuth += d * (1 - Math.exp(-7 * dt));
       this.pitch = damp(this.pitch, c.defaultPitch, 7, dt);
       if (Math.abs(d) < 0.02) this.goal = null;
-    } else if (this.idle > c.autoAlignDelay && speed > 0.6) {
+    } else if (this.idle > (riding ? 0.7 : c.autoAlignDelay) && speed > 0.6) {
       // Follow turns, but never fight a player walking toward the camera.
       const d = Math.atan2(Math.sin(heading + Math.PI - this.azimuth), Math.cos(heading + Math.PI - this.azimuth));
-      if (Math.abs(d) < 2.2) this.azimuth += d * (1 - Math.exp(-c.autoAlignRate * dt));
+      if (Math.abs(d) < 2.2) this.azimuth += d * (1 - Math.exp(-(riding ? 2.8 : c.autoAlignRate) * dt));
     }
     this.distance = damp(this.distance, this.wantDistance, 9, dt);
     this.vectors();
@@ -101,6 +101,7 @@ export class CameraController {
     let free = world.raycast({ x: tx, y: from.y, z: tz }, { x: tx + dir.x * L, y: from.y + dir.y * L, z: tz + dir.z * L }) * L;
     // Tall vehicles also block the view; low ones are looked over.
     for (const m of movers) {
+      if (m.ridden) continue;
       const b = m.body(0.15);
       if (Math.abs(b.x - tx) > L + 4 || Math.abs(b.z - tz) > L + 4) continue;
       for (let d = 0.6; d < free; d += 0.35) {

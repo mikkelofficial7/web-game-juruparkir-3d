@@ -150,7 +150,7 @@ export class AudioManager {
     if (!c || !this.active) return;
     const now = c.currentTime;
     const near = movers
-      .filter((m) => !m.parkedLike)
+      .filter((m) => !m.parkedLike || m.ridden)
       .map((m) => ({ m, d: Math.hypot(m.axle.x - ear.x, m.axle.z - ear.z) }))
       .filter((x) => x.d < RANGE)
       .sort((a, b) => a.d - b.d)
@@ -356,6 +356,11 @@ export class AudioManager {
     this.tone(233, 220, 0.18, 0.08, 'sawtooth');
     this.tone(185, 170, 0.28, 0.08, 'sawtooth', 0.17);
   }
+  /** The flashlight's push button. */
+  torch(on: boolean): void {
+    this.tone(on ? 1900 : 1500, on ? 1200 : 900, 0.03, 0.09, 'square');
+    this.hiss(4200, 1.5, 0.025, 0.09, 0);
+  }
   coins(): void {
     for (let i = 0; i < 5; i++) this.tone(2100 + Math.random() * 1500, 2000 + Math.random() * 900, 0.13, 0.045, 'triangle', i * 0.055);
   }
@@ -365,6 +370,14 @@ export class AudioManager {
       this.tone(f, f, 0.16, 0.13 * s.gain, 'square', 0, s.pan, this.world);
       this.tone(f, f, 0.24, 0.13 * s.gain, 'square', 0.24, s.pan, this.world);
     }
+  }
+  /** A traffic cone knocking on something: a dull, hollow plastic thud and a scrape. */
+  cone(x: number, z: number, force: number): void {
+    const s = this.spatial(x, z);
+    const v = (0.35 + force * 0.65) * s.gain;
+    this.tone(230 + Math.random() * 50, 120, 0.1, 0.16 * v, 'sine', 0, s.pan);
+    this.tone(520, 340, 0.05, 0.05 * v, 'triangle', 0, s.pan);
+    this.hiss(1300, 1.4, 0.13, 0.08 * v, s.pan, 0.02);
   }
   /** A kicked rubbish bin: hollow thump with a rattle of what is inside. */
   bang(): void {

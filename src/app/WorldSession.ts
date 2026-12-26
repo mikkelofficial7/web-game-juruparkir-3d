@@ -8,11 +8,14 @@ import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type T
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
-import { PedestrianManager, type Person } from '../game/PedestrianManager';
+import type { Dazzled } from '../game/Dazzle';
+import { PedestrianManager, Person } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
 import { StallStops } from '../game/StallStops';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { Vehicle } from '../game/Vehicle';
+import { BikeRide } from '../game/BikeRide';
+import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, policeLook, soldierLook } from '../world/Human';
@@ -23,9 +26,11 @@ import { LotMarkers } from '../world/LotMarkers';
 import type { Materials } from '../world/Materials';
 import type { VehicleFactory } from '../world/VehicleFactory';
 import { VehicleView } from '../world/VehicleView';
+import type { VendorType } from '../game/VendorTypes';
 import { VendorCartView } from '../world/VendorCart';
 import { World, type Region, type Stall } from '../world/World';
 import type { ParkingBay } from '../game/ParkingManager';
+import { LooseCones } from '../world/LooseCones';
 import { Footprints } from '../world/Footprints';
 import { LIGHT } from '../game/Light';
 
@@ -54,17 +59,21 @@ export class WorldSession {
   readonly stops: StallStops;
   /** Parked cars in the map's other parking areas. */
   readonly areas: AreaParking;
+  /** The attendant on a borrowed bike. */
+  readonly ride = new BikeRide();
   readonly interaction: InteractionManager;
   people!: PedestrianManager;
   /** Wet prints left by anyone who came through water. */
   readonly footprints = new Footprints();
+  /** Traffic cones kicked over. */
+  readonly cones: LooseCones;
   private markers: LotMarkers;
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
   private pool: Human[] = [];
   private riders = new WeakSet<Human>();
   /** Sellers standing behind open food stalls, made when the player comes near. */
-  private sellers: Array<{ region: string; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+  private sellers: Array<{ region: string; trade: VendorType; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
   private special = new Map<Person, { key: string; human: Human; cart: VendorCartView | null }>();
 
@@ -75,6 +84,7 @@ export class WorldSession {
     private factory: VehicleFactory,
   ) {
     this.world = new World(data, mats);
+    this.cones = new LooseCones(mats, this.world.collision);
     this.parking = new ParkingManager(data.lot);
     this.vehicles = new VehicleManager(data.lot, this.parking, this.dynamic);
     this.traffic = new TrafficManager(data.routes, this.dynamic);
@@ -90,7 +100,7 @@ export class WorldSession {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
-    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash);
+    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group);
     this.addSellers('start', this.world.stalls);
     this.stops.addStalls('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
@@ -104,13 +114,13 @@ export class WorldSession {
       const [lx, lz] = [0.5, -0.8];
       const x = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
-      this.sellers.push({ region, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, bubble: { shout: '', shoutLeft: 0, type: { label: 'Penjual Bakso' } } });
+      this.sellers.push({ region, trade: s.trade, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, bubble: { shout: '', shoutLeft: 0, type: s.trade } });
     }
   }
 
   /**
    * Food the attendant can buy within reach: from a vendor's cart, or at an
-   * open stall with its seller (the street stalls all sell bakso).
+   * open stall with its seller, each with a trade of its own.
    */
   foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; thank: () => void } | null {
     // After a sale the seller stops and waves: thanks, said once and shown in a bubble.
@@ -125,7 +135,7 @@ export class WorldSession {
     for (const s of this.sellers) {
       if (!s.human || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
       return {
-        name: 'Bakso', price: 15000, thank: () => {
+        ...s.trade.menu!, thank: () => {
           s.thanks = 3;
           s.bubble.shout = 'Terima kasih sudah beli';
           s.bubble.shoutLeft = 2.6;
@@ -154,7 +164,7 @@ export class WorldSession {
 
   /** Stall sellers saying thanks just now, for speech bubbles. */
   get sellerBubbles(): Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> {
-    return [...this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble })), ...this.shopTalk];
+    return [...this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble })), ...this.shopTalk, ...this.complaints];
   }
 
   private dropSeller(s: { human: Human | null }): void {
@@ -304,6 +314,7 @@ export class WorldSession {
     this.people.resetCustomers();
     this.footprints.clear();
     this.dynamic.movers = [];
+    this.ride.reset();
     this.stops.reset();
     this.areas.reset();
     this.traffic.populate();
@@ -313,12 +324,61 @@ export class WorldSession {
 
   private syncMovers(): void {
     this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles];
+    // A borrowed bike outlives the map tile it was parked on, while it can be seen.
+    for (const [m, loan] of this.ride.loans) {
+      if (this.dynamic.movers.includes(m)) continue;
+      if (m.ridden || loan.restore || !this.dynamic.canVanish(m.axle.x, m.axle.z)) this.dynamic.movers.push(m);
+      else this.ride.loans.delete(m);
+    }
+  }
+
+  /** The parked bike the attendant could get on here: its owner away, or left standing by the attendant. */
+  bikeNear(x: number, z: number): { label: string; ride: () => void } | null {
+    const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended];
+    const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
+    if (m) return { label: m.def.label, ride: () => this.ride.mount(m) };
+    // The motorbikes standing in front of shops and houses are scenery until someone gets on.
+    const spot = this.world.collision.postNear(x, z, 0.8, ['motor', 'scooter']);
+    if (!spot) return null;
+    const key = spot.kind === 'motor' ? 'underbone' : 'scooter';
+    const def = VEHICLE_DEFS[key];
+    return { label: def.label, ride: () => {
+      const taken = this.world.takeProp(spot.kind as 'motor' | 'scooter', spot.x, spot.z);
+      if (!taken) return;
+      const bike = new ParkedVehicle(key, def);
+      bike.color = taken.color;
+      const centre = def.length / 2 - def.rearOverhang;
+      bike.axle = { x: spot.x - Math.sin(taken.yaw) * centre, z: spot.z - Math.cos(taken.yaw) * centre, h: taken.yaw };
+      this.ride.mount(bike, taken.restore);
+      this.syncMovers();
+      const view = new VehicleView(bike, this.factory);
+      this.views.set(bike, view);
+      this.scene.add(view.group);
+    } };
+  }
+
+  /** The cone within reach, standing or already lying, and how to send it off along a heading. */
+  coneNear(x: number, z: number): { spot: Spot; kick: (heading: number, speed: number) => void } | null {
+    const lying = this.cones.near(x, z, 0.7);
+    if (lying) return { spot: { x: lying.x, z: lying.z, nx: 0, nz: 1, r: 0.2, kind: 'cone' }, kick: (h, v) => this.cones.kick(lying, h, v) };
+    const spot = this.world.collision.postNear(x, z, 0.8, ['cone']);
+    if (!spot) return null;
+    return { spot, kick: (h, v) => {
+      const t = this.world.takeProp('cone', spot.x, spot.z);
+      if (t) this.cones.kick(this.cones.add(spot.x, spot.z, t.yaw, t.tint, t.restore), h, v);
+    } };
+  }
+
+  /** The drawn bike, to sit the attendant on it. */
+  viewOf(m: Mover): VehicleView | undefined {
+    return this.views.get(m);
   }
 
   /** `customers` is off behind the menu, where only street life continues. */
   update(dt: number, player: { x: number; z: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
     for (const t of this.shopTalk) t.vendor.shoutLeft -= dt;
     this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
+    this.followComplaints(dt);
     this.syncMovers();
     this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people];
     if (customers) this.vehicles.update(dt);
@@ -326,11 +386,18 @@ export class WorldSession {
     this.traffic.update(dt);
     this.stops.update(dt, this.traffic.vehicles, player);
     this.areas.update(dt, player);
+    this.ride.updateLoans(dt, this.dynamic.canVanish);
     this.syncMovers();
     this.traffic.focus = player;
     this.people.update(dt, player);
     this.people.updateCustomers(this.vehicles.vehicles, dt);
     this.world.update(dt, viewer);
+    this.cones.update(
+      dt,
+      this.dynamic.movers.map((m) => ({ box: m.body(), vx: Math.sin(m.axle.h) * m.v, vz: Math.cos(m.axle.h) * m.v })),
+      [...this.dynamic.people, ...(this.ride.bike ? [] : [{ ...player, r: CONFIG.player.radius }])],
+      this.dynamic.canVanish,
+    );
     this.stream(dt, player);
     this.markers.update(dt, offer, this.vehicles.vehicles);
     this.syncViews(dt, viewer);
@@ -338,6 +405,57 @@ export class WorldSession {
 
   parkingResult(bay: ParkingBay, good: boolean): void {
     this.markers.result(bay, good);
+  }
+
+  /** Whether its driver sits in (or on) it. */
+  private aboard(m: Mover): boolean {
+    return m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m);
+  }
+
+  /** Everyone a flashlight can annoy, with how they complain. */
+  dazzled(): Array<Dazzled & { complain: (line: string, from: { x: number; z: number }) => void }> {
+    const out: ReturnType<WorldSession['dazzled']> = [];
+    const person = (p: Person, label: string) => {
+      if (!p.visible || (!p.x && !p.z)) return;
+      out.push({
+        who: p, at: p, kind: p.uniform ? 'officer' : p.vendor ? 'seller' : 'foot',
+        complain: (line, from) => {
+          this.people.dazzle(p, from, line);
+          if (!p.vendor) this.say(p, line, label);
+        },
+      });
+    };
+    for (const w of this.people.walkers) person(w, w.uniform === 'police' ? 'Polisi' : w.uniform ? 'Tentara' : w.jogger ? 'Pelari' : 'Pejalan kaki');
+    for (const c of this.people.customers.values()) person(c.person, 'Pelanggan');
+    for (const p of [...this.stops.people, ...this.areas.people]) person(p, 'Pelanggan');
+    for (const s of this.sellers) if (s.human) {
+      out.push({ who: s, at: s, kind: 'seller', complain: (line) => {
+        s.bubble.shout = line;
+        s.bubble.shoutLeft = 2.8;
+      } });
+    }
+    for (const m of this.dynamic.movers) if (!m.ridden && !m.borrowed && this.aboard(m)) {
+      out.push({ who: m, at: m.position, kind: m.def.patrol ? 'officer' : 'driver', complain: (line) => this.say(m, line, m.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi') });
+    }
+    return out;
+  }
+
+  private complaints: Array<{ who: Person | Mover; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+
+  /** A speech bubble that stays over whoever said it. */
+  private say(who: Person | Mover, shout: string, label: string): void {
+    this.complaints = this.complaints.filter((c) => c.who !== who);
+    this.complaints.push({ who, x: 0, z: 0, vendor: { shout, shoutLeft: 2.8, type: { label } } });
+    this.followComplaints(0);
+  }
+
+  private followComplaints(dt: number): void {
+    for (const c of this.complaints) {
+      c.vendor.shoutLeft -= dt;
+      const p = c.who instanceof Person ? c.who : c.who.position;
+      [c.x, c.z] = [p.x, p.z];
+    }
+    this.complaints = this.complaints.filter((c) => c.vendor.shoutLeft > 0 && (c.who instanceof Person ? c.who.visible : this.dynamic.movers.includes(c.who)));
   }
 
   private syncViews(dt: number, viewer: { x: number; z: number }): void {
@@ -348,7 +466,7 @@ export class WorldSession {
         this.views.set(m, (v = new VehicleView(m, this.factory)));
         this.scene.add(v.group);
       }
-      v.update(dt, m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m));
+      v.update(dt, this.aboard(m));
     }
     for (const [m, v] of this.views) {
       if (movers.includes(m)) continue;
@@ -364,7 +482,7 @@ export class WorldSession {
       }
       if (d > SEE) continue;
       if (!s.human) {
-        s.human = new Human(sellerLook(Math.random, Math.random() < 0.45), this.mats.skinned);
+        s.human = new Human(sellerLook(Math.random, s.trade.female || Math.random() < 0.45), this.mats.skinned);
         s.human.group.position.set(s.x, this.world.collision.paveAt(s.x, s.z), s.z);
         s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
@@ -463,8 +581,8 @@ export class WorldSession {
       // Hands on the handles, except to call out while standing still.
       h.pose = p.thanks > 0 ? 'wave' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
-      s.cart!.update(c.x, c.z, c.h, p.vendor.rolled);
-    }
+      s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.world.collision.paveAt(c.x, c.z));
+    } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
     h.update(dt, p.speed);
   }
 
@@ -480,6 +598,7 @@ export class WorldSession {
     this.footprints.mesh.removeFromParent();
     this.footprints.splash.removeFromParent();
     this.footprints.dispose();
+    this.cones.dispose();
     for (const s of this.sellers) this.dropSeller(s);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();

@@ -166,8 +166,9 @@ Rules:
 | **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, other parking areas), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
 | E (hold) | Guide a driver into the bay |
 | Q | Choose another bay |
-| **P** | Non-parking action: **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin |
-| Esc | Pause (the "Jeda" screen) |
+| **P** | Non-parking action: **ride a parked motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
+| **O** | Flashlight on / off |
+| Esc | Pause (the Jeda popup, titled "Permainan Dijeda") |
 
 Rules:
 - E is for parking only and always does a parking act. P is for everything
@@ -175,7 +176,41 @@ Rules:
 - Prompt priority on screen: parking action (E) → collect at a stall or other
   parking area (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
   kick (P).
-- "Press ESC to pause" is plain white text in the bottom-right corner.
+- **Riding (P)**: any parked two-wheeler whose owner is away can be taken, at
+  the main lot, in other parking areas and in front of shops and houses (not one with its rider on it, nor
+  one stopped at a food stall). W/S go and brake/back up, A/D steer, Shift
+  faster; bicycles go at half speed and make no engine sound. P gets off,
+  braking first. E and Space do nothing on the bike. The baton, stick or flag
+  is put away while riding. The bike never passes through walls, vehicles,
+  carts or people.
+- The owner waits in the shop meanwhile. Getting off within 2.2 m of the
+  bike's place puts it back there; left elsewhere for 20 s, it goes back by
+  itself once neither place is in view. Numbers in `CONFIG.ride`.
+- **Flashlight (O)** (`src/game/Flashlight.ts`): in the left hand, day or night,
+  also while walking, sitting or leaning; points where the player looks, up to
+  about 55° aside. On a bike it shines straight ahead. Off when a shift starts;
+  a page reload keeps it as it was.
+- **Flashlight in the face** (`src/game/Dazzle.ts`): anyone in the beam for
+  0.3 s, up to 15 m away and not behind a wall, complains in a speech bubble
+  (no voice), more sharply the next time (after 7-10 s). People on foot stop,
+  turn and put their hands up; carts stop; drivers also honk. Nobody in a
+  parked, empty vehicle reacts. Reputation and raid risk do not change.
+- **Radar** (`src/ui/MiniMap.ts`): round map in the bottom-left corner, ahead
+  is up, white arrow = the attendant. Blue **P** = the main lot, **U** = north
+  (utara); both stay on the rim when far. A slightly smaller blue **P** marks
+  every other parking area with bays while it is on the map (one per part if
+  the area is long or split by a road). A red disc with a white jerrycan marks
+  a filling station (OSM `amenity=fuel`) that stands in the game with its
+  canopy and pumps. Yellow = driver to direct, green =
+  parking money to collect, red = badly parked, orange burger = open food
+  stall. Reaches 70 m, 105 m while riding.
+- **Peta** (button in Jeda, `src/ui/BigMap.ts`): the full map, north up, with
+  street names and the same marks; drag or arrow keys to move, wheel or +/− to
+  zoom, a button back to the attendant. Greyed out in the Jeda opened from the
+  main menu, where no shift is on. Both maps draw with `src/ui/MapArt.ts`.
+- Bottom right, top to bottom: notes, the bay card (Mobil, Motor, Antre masuk,
+  Nama baik, Risiko razia; only while at the main lot, up to 7 m past its
+  edges), then "Tekan ESC untuk jeda" in plain white text.
 - There is no fullscreen game mode. Losing pointer lock pauses.
 - Pause freezes everything: vehicles, people, clouds, the clock, and all
   sound (the audio context is suspended).
@@ -275,7 +310,6 @@ promptness; at stalls and other areas a random 0.5–0.8.
 | Tukang Ikan | Ikan Nila 1 kg | 35.000 |
 | Tukang Jagung Rebus | Jagung Rebus | 7.000 |
 | Tukang Kerupuk | Kerupuk Sebungkus | 5.000 |
-| Street food stall ("Bakso Pak Min") | Bakso | 15.000 |
 | Tukang Rongsok, Tukang Sol Sepatu | nothing for sale | – |
 
 ### 7.5 Buying food
@@ -401,8 +435,15 @@ else 1; a raid gives 1.
 - 30 trades (bakso, sate, nasi goreng, jamu, …), each with its own
   Indonesian-style cart (gerobak) and hawker calls every 2–6 s, as a speech
   bubble with the sound of the trade (bell, bowl, bamboo block…), no voice.
-- Carts: painted wooden cabinet, aluminium checker-plate counter, hand-painted
-  sign, green 3 kg LPG tank and bucket underneath, bicycle-type wheels.
+- Carts: every trade has **its own gerobak**, built for what it sells, never one
+  cabinet with another sign: sate in a Madurese boat, mie ayam in varnished
+  teak, roti in a tall glass box, kerupuk in painted tins, gas in an iron rack
+  on motorbike wheels, and so on (`DESIGNS` in `src/world/VendorCart.ts`).
+- Every part has a real surface (`src/world/CartSkin.ts`): flaking painted
+  boards, timber grain, tread plate, brushed aluminium, tarpaulin, zinc sheet,
+  woven bamboo, rust, soot. No plain flat colours, nothing floating.
+- Hand-painted panels with batik border, picture of the food and the real menu
+  price (`src/world/CartArt.ts`); invented names only.
 
 Cart vendors follow lines worked out beforehand (`src/sim/CartRoute.ts`), which
 pass every pole, tree, bin, wall and fence with room for the cart, corners
@@ -414,6 +455,10 @@ dead end, or after 5 s behind something that stays, the vendor walks round and
 turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 
 ### Food stalls
+- Standing stalls sell what the walking vendors sell (`STALL_TYPES`: 22 trades
+  with something to eat or drink on the spot), with that trade's cart, sign,
+  item and price. Never one fixed name: within a neighbourhood no trade comes
+  back before all have had a turn (`stallTrades`), and a place keeps its trade.
 - 60% of street stalls are open with a seller; the rest show a **TUTUP**
   board.
 - 60% of **open** street stalls have a dine-in table with 2–4 plastic stools;
@@ -434,6 +479,18 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - The driver walks back from out of view, waits at the door (up to 10 s if the
   attendant is within 10 m), and E collects the parking money (street rate).
   The vehicle then leaves when out of view.
+
+### Traffic cones
+- Orange cones are for parking only: the main lot and the mapped parking areas,
+  never on ordinary streets or as roadworks.
+- Main lot (`lotCones` in `LotBuilder.ts`): 8-11 at random besides the two at the
+  mouths, never where a vehicle drives through or turns into a bay.
+- Other areas (`areaCones` in `World.ts`): up to two at the way in and 2-5
+  along the edge, outside the bays. Places are seeded, so they stay put.
+- Kicking one (P, `src/world/LooseCones.ts`): it flies off tumbling (further
+  after a run-up), bounces off walls and stays lying; it can be kicked again.
+  Vehicles and people push it aside, nobody brakes for it. After 25 s it is back
+  in its place once both spots are out of view. No effect on reputation or risk.
 
 ### Sky by device time
 Pagi and siang keep the normal light sky. Sore turns to dusk (low sun in the
@@ -491,7 +548,7 @@ and corner posts.
   eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
   uneven volume (long hair falls beside the face); hands with four fingers and
   a thumb; shirt collar, hem, sometimes a belt and buttons.
-- Surfaces come from a shader (`personSkin` in `src/world/VehicleSkin.ts`) by a
+- Surfaces come from a shader (`personSkin` in `src/world/PersonSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
   patches), hair (strands, shine), shoes. It uses no textures.
 - The **FDR** outfit ("Forum Dua Ribu", our own made-up club) is a black shirt
@@ -557,7 +614,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   for a pole is fine). Only atlases (signs, decals, shelves) may be larger,
   never more than 4096×2048.
 - Detail that needs no texture belongs in a shader worked out from the
-  geometry (as `src/world/VehicleSkin.ts` does for vehicle and cart wear).
+  geometry (as `src/world/MotorSkin.ts` does for vehicles and `CartSkin.ts` for carts).
 - Light mode (`src/game/Light.ts`: 4 GB of memory or less, the Low quality
   setting, or Data Saver) halves every texture larger than 256×256 and lowers
   anisotropy from 8 to 4. Paint at full size; `make()` downscales.

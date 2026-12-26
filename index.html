@@ -82,6 +82,11 @@
       </div>
 
       <div class="hud-corner hud-bl">
+        <canvas id="minimap"></canvas>
+      </div>
+
+      <div class="hud-corner hud-br">
+        <div id="notifications" aria-live="polite"></div>
         <div class="hud-card capacity-card">
           <table class="bays">
             <thead>
@@ -93,15 +98,16 @@
               <tr><th>Antre masuk</th><td id="hud-incoming">0</td><td></td></tr>
             </tbody>
           </table>
-          <div class="meter duty-only">
+          <div class="meter">
             <div class="meter-head"><span>Nama baik</span><span id="rep-val">50%</span></div>
             <div class="meter-track"><div id="rep-fill" class="meter-fill rep" style="width: 50%"></div></div>
           </div>
-          <div class="meter duty-only">
+          <div class="meter">
             <div class="meter-head"><span>Risiko razia</span><span id="risk-val">0%</span></div>
             <div class="meter-track"><div id="risk-fill" class="meter-fill risk" style="width: 0%"></div></div>
           </div>
         </div>
+        <div id="pause-hint">Tekan ESC untuk jeda</div>
       </div>
 
       <div id="prompt" class="hidden">
@@ -112,9 +118,6 @@
       <div id="callout" class="hidden"></div>
       <div id="bubbles" aria-hidden="true"></div>
       <div id="map-note" class="hidden" role="status"></div>
-
-      <div id="notifications" aria-live="polite"></div>
-      <div id="pause-hint">Press ESC to pause</div>
     </div>
 
     <!-- ===================== MAIN MENU ===================== -->
@@ -122,7 +125,7 @@
       <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /></div>
       <div class="panel menu-panel">
         <h1 class="game-title sr-only">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
-        <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Main di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>
+        <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Mangkal di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>
         <p id="menu-notice" class="menu-notice hidden"></p>
         <div class="menu-buttons">
           <button id="btn-start" class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg><span id="btn-start-label">Mulai Main</span></button>
@@ -139,13 +142,14 @@
     <!-- ===================== PAUSE ===================== -->
     <div id="screen-pause" class="screen hidden">
       <div class="panel">
-        <h2>Jeda</h2>
+        <h2>Permainan Dijeda</h2>
         <div class="menu-buttons">
           <button id="btn-resume" class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>Lanjut</button>
           <div class="menu-tiles">
             <button id="btn-restart" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4v4.5H9"/></svg>Main Ulang</button>
             <button id="btn-settings-2" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Setelan</button>
             <button id="btn-keys-2" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>Kontrol</button>
+            <button id="btn-map" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Peta</button>
           </div>
           <button id="btn-quit" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5M10 20v-5.5h4V20"/></svg>Ke Menu</button>
         </div>
@@ -220,6 +224,35 @@
       </div>
     </div>
 
+    <!-- ===================== MAP ===================== -->
+    <div id="modal-map" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <div class="modal-panel map-panel">
+        <h3 id="map-title">Peta</h3>
+        <div class="map-frame">
+          <canvas id="big-map" tabindex="0" aria-label="Peta sekitar. Geser untuk pindah, scroll untuk perbesar atau perkecil."></canvas>
+          <div class="map-tools">
+            <button id="map-in" type="button" aria-label="Perbesar">+</button>
+            <button id="map-out" type="button" aria-label="Perkecil">&minus;</button>
+            <button id="map-me" type="button" aria-label="Ke posisi saya"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
+          </div>
+          <span class="map-north" aria-hidden="true">U<i></i></span>
+          <small class="map-credit">© OpenStreetMap contributors</small>
+        </div>
+        <ul class="map-legend">
+          <li><i class="me"></i>Kamu</li>
+          <li><i class="park">P</i>Parkiran</li>
+          <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#e0242b" stroke="#0b0d10" stroke-width="1.4"/><g fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round"><path d="M-4-2.2H1.6L4 .4V6H-4Z" fill="#fff" stroke-width="1.2"/><path d="M-3.4-2.6V-5.4H.6V-2.6" stroke-width="1.5"/><path d="M3.2-1.7 4.9-3.6" stroke-width="2.3"/><path d="M-2.1.7 2.1 4.5M2.1.7-2.1 4.5" stroke="#e0242b" stroke-width="1.3"/></g></svg>Pom bensin</li>
+          <li><i style="--c: #ffd21f"></i>Nunggu diarahkan</li>
+          <li><i style="--c: #37d67a"></i>Bisa ditagih</li>
+          <li><i style="--c: #ff4d3d"></i>Parkir berantakan</li>
+          <li><i style="--c: #ff8a1f"></i>Jualan makanan</li>
+        </ul>
+        <div class="menu-buttons">
+          <button id="btn-map-close" class="btn primary">Tutup</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ===================== KEYS ===================== -->
     <div id="modal-keys" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keys-title">
       <div class="modal-panel keys-panel">
@@ -239,7 +272,8 @@
           <div class="key-row"><dt><kbd>E</kbd></dt><dd>Aksi: tunjuk tempat, tagih (juga di warung &amp; parkiran lain), suruh rapikan</dd></div>
           <div class="key-row"><dt><kbd>E</kbd><i>tahan</i></dt><dd>Pandu pengemudi masuk</dd></div>
           <div class="key-row"><dt><kbd>Q</kbd></dt><dd>Ganti tempat</dd></div>
-          <div class="key-row"><dt><kbd>P</kbd></dt><dd>Beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah</dd></div>
+          <div class="key-row"><dt><kbd>P</kbd></dt><dd>Naik/turun motor &amp; sepeda yang diparkir, beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+          <div class="key-row"><dt><kbd>O</kbd></dt><dd>Senter nyala / mati</dd></div>
           <div class="key-row"><dt><kbd>R</kbd></dt><dd>Kamera balik ke belakang</dd></div>
           <div class="key-row"><dt><kbd class="wide">Mouse</kbd></dt><dd>Lihat sekeliling (klik atau seret)</dd></div>
           <div class="key-row"><dt><kbd class="wide">Scroll</kbd></dt><dd>Perbesar / perkecil</dd></div>
@@ -272,7 +306,7 @@
     <!-- ===================== LOCATION ===================== -->
     <div id="modal-location" class="modal hidden">
       <div class="modal-panel">
-        <h3>Mau main di mana?</h3>
+        <h3>Pilih tempat mangkal</h3>
         <div id="loc-list" class="loc-list"></div>
         <div class="menu-buttons"><button id="btn-location-close" class="btn ghost">Tutup</button></div>
       </div>

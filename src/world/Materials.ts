@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { createTextures } from './Textures';
 import { foliage, NIGHT, surface, tintGlow } from './SurfaceSkin';
-import { personSkin } from './VehicleSkin';
+import { lampMaterial, paintMaterial, trimMaterial } from './MotorSkin';
+import { personSkin } from './PersonSkin';
 
 export function createMaterials() {
   const t = createTextures();
@@ -24,7 +25,10 @@ export function createMaterials() {
     tiles: surface(std({ map: t.tiles, roughness: 0.85, bumpMap: t.tiles, bumpScale: 2 }), 'tiles'),
     metal: surface(std({ map: t.metal, roughness: 0.55, metalness: 0.35 }), 'metal'),
     trim: surface(std({ roughness: 0.78 }), 'trim'),
-    gloss: surface(std({ roughness: 0.32, metalness: 0.2 }), 'trim'),
+    // Parked motorbikes: paint (coloured per bike), everything else, and their lamps.
+    gloss: paintMaterial(0xffffff, 0.8),
+    bike: trimMaterial(),
+    lens: lampMaterial(false),
     bark: std({ map: t.bark, bumpMap: t.bark, bumpScale: 2.5, roughness: 0.97 }),
     palmBark: std({ map: t.palmBark, bumpMap: t.palmBark, bumpScale: 2, roughness: 0.95 }),
     stem: std({ map: t.stem, roughness: 0.75 }),

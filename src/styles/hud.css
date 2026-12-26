@@ -15,6 +15,16 @@
 .hud-tl { top: var(--hud-pad); left: var(--hud-pad); align-items: flex-start; }
 .hud-tr { top: var(--hud-pad); right: var(--hud-pad); align-items: flex-end; }
 .hud-bl { bottom: var(--hud-pad); left: var(--hud-pad); align-items: flex-start; }
+.hud-br { bottom: var(--hud-pad); right: var(--hud-pad); align-items: flex-end; }
+
+/* Round radar, bottom-left. */
+#minimap {
+  display: block;
+  width: clamp(150px, 26vh, 230px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
+}
 
 .hud-card {
   background: rgba(15, 20, 28, 0.8);
@@ -187,11 +197,8 @@
   font-size: 15px;
 }
 
-/* --- F. Notifications (bottom-right) --- */
+/* --- F. Notifications (bottom-right, above the bay card) --- */
 #notifications {
-  position: absolute;
-  bottom: calc(var(--hud-pad) + 34px); /* above the pause hint */
-  right: var(--hud-pad);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -238,21 +245,19 @@
   .money-val { font-size: 22px; }
   .objective-text { font-size: 12px; }
   .capacity-card, .money-card { min-width: 185px; }
+  #minimap { width: 130px; }
   #prompt { font-size: 15px; }
   .notif { font-size: 13px; max-width: 240px; }
 }
 
-/* Away from the lot it is free parking: no reputation or raid risk (the device clock stays). */
+/* Away from the lot it is free parking: no bay card with its reputation and raid risk (the device clock stays). */
 #hud .free-text { display: none; }
 #hud.off-duty .free-text { display: block; }
 #hud.off-duty #hud-objective,
-#hud.off-duty .duty-only { display: none; }
+#hud.off-duty .capacity-card { display: none; }
 
 /* Bottom-right reminder of the pause key. */
 #pause-hint {
-  position: absolute;
-  right: var(--hud-pad);
-  bottom: var(--hud-pad);
   color: #fff;
   font-size: 13px;
   font-weight: 600;

@@ -178,6 +178,39 @@ const plain = (s: string, color: string, font = `900 {}px ${SANS}`, k = 0.66) =>
 
 const brandPaint = (id: string) => (c: Ctx, w: number, h: number) => BRANDS.find((b) => b.id === id)!.paint(c, w, h);
 
+/** Truck tail painting: a sunset scene with a slogan across it. */
+const tailArt = (slogan: string, sky: [string, string], land: 'gunung' | 'sawah') => (c: Ctx, w: number, h: number) => {
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, sky[0]);
+  g.addColorStop(1, sky[1]);
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  disc(c, w * 0.5, h * 0.5, h * 0.24, '#ffe9a0');
+  const hill = (x: number, r: number, top: number, color: string) => {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(w * (x - r), h);
+    c.quadraticCurveTo(w * (x - r * 0.3), h * (top + 0.1), w * x, h * top);
+    c.quadraticCurveTo(w * (x + r * 0.3), h * (top + 0.1), w * (x + r), h);
+    c.fill();
+  };
+  hill(0.26, 0.3, 0.2, '#2b3f73');
+  hill(0.76, 0.32, 0.26, '#34508a');
+  if (land === 'gunung') hill(0.5, 0.34, 0.62, '#1f5a43');
+  else for (let i = 0; i < 5; i++) band(c, w, h, 0.66 + i * 0.07, 0.73 + i * 0.07, i % 2 ? '#2f7a3c' : '#4d9a45');
+  c.lineJoin = 'round';
+  c.strokeStyle = '#16181c';
+  c.lineWidth = h * 0.1;
+  c.font = `italic 900 ${Math.round(h * 0.4)}px ${SERIF}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.strokeText(slogan, w / 2, h * 0.54, w * 0.9);
+  c.fillStyle = '#fff36b';
+  c.fillText(slogan, w / 2, h * 0.54, w * 0.9);
+  c.strokeStyle = '#d6121f';
+  c.lineWidth = h * 0.05;
+  c.strokeRect(h * 0.03, h * 0.03, w - h * 0.06, h * 0.94);
+};
 export const DECALS = {
   jeklingko: plain('JEK LINGKO', '#123c7c', RD), mikrolet: plain('MIKROLET  M.44', '#ffffff'), route: plain('BLOK M – CIPETE', '#15181c', undefined, 0.5),
   taxi: plain('BlueBurd', '#ffffff', IT), taxiSign: plain('TAKSI', '#0b3f8f'),
@@ -188,13 +221,17 @@ export const DECALS = {
     disc(c, w * 0.17 + h * 0.3, h * 0.42, h * 0.2, '#ffd23c');
     text(c, "Well's", w * 0.63, h * 0.52, h * 0.78, '#ffffff', `italic 900 {}px ${ROUND}`, w * 0.6);
   },
-  aque: plain('AQUE', '#0b4fa0', IT, 0.8), bakso: plain('BAKSO PAK MIN', '#c4161c'), pinguin: plain('PINGUIN', '#ffffff'),
+  aque: plain('AQUE', '#0b4fa0', IT, 0.8), pinguin: plain('PINGUIN', '#ffffff'),
   pertamana: brandPaint('pertamana'),
   bluLogo: plain('BLUEBURD GRUP', '#ffffff', undefined, 0.42),
-  tutup: plain('TUTUP', '#ffffff', undefined, 0.78),
   polisi: plain('POLISI', '#0d2a6b', undefined, 0.78),
   polisiW: plain('POLISI', '#ffffff', undefined, 0.78),
   tni: plain('TNI AD', '#e9e4c8', undefined, 0.74),
+  taxiNo: plain('BB 4471', '#ffffff', undefined, 0.7),
+  bakGunung: tailArt('PUTRA GUNUNG', ['#e8642c', '#f7c25a'], 'gunung'),
+  bakDoa: tailArt('DOA IBU', ['#2a4fa0', '#f09a5a'], 'sawah'),
+  bakRindu: tailArt('PULANG MALU, TAK PULANG RINDU', ['#7a2a78', '#f0915a'], 'gunung'),
+  bakSawah: tailArt('UTAMAKAN SELAMAT', ['#1f7fa8', '#f6d27a'], 'sawah'),
 } satisfies Record<string, (c: Ctx, w: number, h: number) => void>;
 const cloth = (bg: string, top: string, topInk: string, line: string, ink: string) => (c: Ctx, w: number, h: number) => {
   // Printed street banner: a headline on a band, a line below, hems and creases.

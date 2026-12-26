@@ -12,7 +12,7 @@ import { parkedBike } from './VehicleFactory';
 
 export type PropKey =
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
-  | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal' | 'tutup'
+  | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal'
   | 'treeWide' | 'weeds' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard';
 
 type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
@@ -205,7 +205,7 @@ function buildParts(): Record<PropKey, Part[]> {
   for (const [key, style, color] of bikes) {
     def(key, (g) => {
       const d = VEHICLE_DEFS[style];
-      parkedBike(d, color, g('gloss'), g('trim'), g('decals'));
+      parkedBike(d, color, g('gloss'), g('bike'), g('lens'), g('decals'));
     });
   }
   BANNERS.slice(0, 4).forEach((_, i) => {
@@ -341,50 +341,8 @@ function buildParts(): Record<PropKey, Part[]> {
       t.box(x, 0.62, -0.23, 0.06, 0.5, 0.05, DARK);
     }
   });
-  def('cart', (g) => {
-    // Gerobak: glazed food cart with a tarpaulin roof.
-    const t = g('trim');
-    const blue = rgb(0x2f6fa8);
-    t.box(0, 0.75, 0, 1.7, 0.6, 0.75, blue);
-    // Aluminium kick plate and corner strips, as on a real gerobak.
-    const al = g('galv');
-    al.box(0, 0.52, 0, 1.72, 0.14, 0.77, rgb(0xd5d9dc));
-    for (const x of [-0.85, 0.85]) for (const z of [-0.375, 0.375]) al.box(x, 0.75, z, 0.04, 0.6, 0.04, rgb(0xd5d9dc));
-    // Green 3 kg LPG tank and a bucket under the cart.
-    t.tube([0.45, 0.04, -0.1], [0.45, 0.32, -0.1], 0.13, 0.13, 12, rgb(0x3f9b3a), true);
-    t.tube([0.45, 0.32, -0.1], [0.45, 0.38, -0.1], 0.03, 0.03, 8, rgb(0xd9d9d0), true);
-    t.tube([-0.4, 0.02, 0.05], [-0.4, 0.26, 0.05], 0.12, 0.15, 12, rgb(0x2a63b8), true);
-    t.box(0, 0.76, 0.38, 1.5, 0.4, 0.02, rgb(0xf0e6c8));
-    decal(g('decals'), 'bakso', [0, 0.76, 0.394], FRONT, 1.4, 0.32);
-    t.box(0, 1.07, 0, 1.85, 0.05, 0.9, rgb(0xc6cbcd));
-    g('glass').box(-0.35, 1.38, 0, 0.9, 0.55, 0.6, rgb(0x5a7078));
-    for (let i = 0; i < 4; i++) t.ball(-0.62 + i * 0.18, 1.18, 0.1, 0.075, 0.075, 0.075, rgb(0xc98a4a), 7, 5);
-    for (const [x, z] of [[-0.88, -0.4], [0.88, -0.4], [-0.88, 0.4], [0.88, 0.4]]) t.tube([x, 1.05, z], [x, 2.15, z], 0.018, 0.018, 4, STEEL);
-    t.quad([-1.15, 2.05, 0.85], [1.15, 2.05, 0.85], [1.15, 2.35, 0], [-1.15, 2.35, 0], rgb(0xd9772b));
-    t.quad([1.15, 2.05, -0.85], [-1.15, 2.05, -0.85], [-1.15, 2.35, 0], [1.15, 2.35, 0], shade(rgb(0xd9772b), 0.9));
-    t.quad([1.15, 2.03, 0.85], [-1.15, 2.03, 0.85], [-1.15, 2.33, 0], [1.15, 2.33, 0], rgb(0x6b3a1c));
-    t.quad([-1.15, 2.03, -0.85], [1.15, 2.03, -0.85], [1.15, 2.33, 0], [-1.15, 2.33, 0], rgb(0x6b3a1c));
-    // Wheels: grey tyre, chrome rim, a red painted disc and hub (not a black slab).
-    for (const x of [-0.86, 0.86]) {
-      const o = Math.sign(x);
-      t.tube([x - 0.04, 0.33, 0], [x + 0.04, 0.33, 0], 0.33, 0.33, 18, rgb(0x3a3835), true);
-      t.tube([x + o * 0.04, 0.33, 0], [x + o * 0.046, 0.33, 0], 0.27, 0.27, 18, rgb(0xdfe3e6), true);
-      t.tube([x + o * 0.046, 0.33, 0], [x + o * 0.05, 0.33, 0], 0.23, 0.23, 18, rgb(0xc23a34), true);
-      t.tube([x + o * 0.05, 0.33, 0], [x + o * 0.075, 0.33, 0], 0.06, 0.06, 10, rgb(0xdfe3e6), true);
-    }
-    t.tube([0.5, 1.1, 0], [0.5, 1.38, 0], 0.17, 0.2, 12, rgb(0xb9bec0), true);
-  });
-  def('tutup', (g) => {
-    // "Closed" board hung on a food cart's glass case, on a string from the roof bar.
-    const t = g('trim');
-    t.box(0, 1.36, 0.33, 0.86, 0.3, 0.025, rgb(0xb8191f));
-    t.box(0, 1.36, 0.318, 0.9, 0.34, 0.012, rgb(0xf2efe6)); // white rim
-    for (const x of [-0.34, 0.34]) t.tube([x, 1.5, 0.33], [x * 0.4, 2.0, 0.2], 0.004, 0.004, 3, DARK);
-    decal(g('decals'), 'tutup', [0, 1.36, 0.345], FRONT, 0.76, 0.19);
-    // A cloth thrown over the case.
-    t.box(-0.35, 1.67, 0, 0.98, 0.03, 0.66, rgb(0x3f6b8f));
-    t.box(-0.35, 1.45, -0.31, 0.98, 0.44, 0.02, rgb(0x3f6b8f));
-  });
+  // Only a place: the stall there is drawn with the trade's own cart (VendorCart.ts).
+  def('cart', () => {});
   def('stool', (g) => {
     const t = g('trim');
     t.tube([0, 0.4, 0], [0, 0.44, 0], 0.17, 0.16, 12, rgb(0xc23a34), true);
@@ -399,10 +357,14 @@ function buildParts(): Record<PropKey, Part[]> {
   });
   def('cone', (g) => {
     const t = g('trim');
-    t.box(0, 0.02, 0, 0.36, 0.04, 0.36, DARK);
-    t.tube([0, 0.03, 0], [0, 0.3, 0], 0.13, 0.085, 12, rgb(0xe4571e));
-    t.tube([0, 0.3, 0], [0, 0.45, 0], 0.085, 0.056, 12, rgb(0xf0efe8));
-    t.tube([0, 0.45, 0], [0, 0.66, 0], 0.056, 0.022, 12, rgb(0xe4571e), true);
+    // Orange traffic cone: rubber foot, two reflective sleeves, hollow tip.
+    const orange = rgb(0xf0560f), white = rgb(0xf4f3ec);
+    t.box(0, 0.02, 0, 0.38, 0.04, 0.38, DARK);
+    t.box(0, 0.05, 0, 0.3, 0.025, 0.3, shade(orange, 0.85));
+    const r = (y: number) => 0.135 - (y / 0.72) * 0.108;
+    for (const [y0, y1, c, out] of [[0.05, 0.27, orange, 0], [0.27, 0.4, white, 0.003], [0.4, 0.49, orange, 0], [0.49, 0.58, white, 0.003], [0.58, 0.72, orange, 0]] as const)
+      t.tube([0, y0, 0], [0, y1, 0], r(y0) + out, r(y1) + out, 16, c);
+    t.tube([0, 0.7, 0], [0, 0.722, 0], 0.028, 0.026, 12, shade(orange, 0.5), true);
   });
   def('bollard', (g) => {
     const t = g('trim');

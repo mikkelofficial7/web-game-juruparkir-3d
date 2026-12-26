@@ -41,6 +41,23 @@ export const CONFIG = {
     startReputation: 50,
   },
 
+  /** The attendant on a borrowed motorbike or bicycle (m, m/s, m/s²). */
+  ride: {
+    reach: 0.95, // from the attendant to the bike's body, to get on
+    speed: 8,
+    fast: 12.5, // with Shift
+    pedal: 0.5, // bicycles: this share of those speeds
+    accel: 4,
+    brake: 8.5,
+    coast: 2.2,
+    reverse: 1.4,
+    maxSteer: 0.62,
+    grip: 5, // sideways acceleration the tyres hold
+    radius: 0.3,
+    homeReach: 2.2, // this near its own place it is put back exactly
+    returnAfter: 20, // seconds left elsewhere before the owner fetches it, unseen
+  },
+
   camera: {
     distance: 5.4,
     minDistance: 2.6,

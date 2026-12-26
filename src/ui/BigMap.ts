@@ -1,0 +1,159 @@
+// The full map, opened with "Peta" in the Jeda popup: north up, drag to move,
+// wheel or buttons to zoom. The game stands still behind it, so it is only
+// drawn again when moved, zoomed or resized.
+
+import type { P2 } from '../geo/geometry2d';
+import { arrow, BLIP, boxOf, burger, dot, jerrycan, LAND, type MapState, paintGround, sign } from './MapArt';
+
+const MIN = 0.35; // CSS pixels per metre
+const MAX = 6;
+const START = 1.6;
+
+export class BigMap {
+  private canvas = document.getElementById('big-map') as HTMLCanvasElement;
+  private g = this.canvas.getContext('2d')!;
+  private state: MapState | null = null;
+  private mid: P2 = { x: 0, z: 0 };
+  private scale = START;
+  private box = [0, 0, 0, 0];
+
+  constructor() {
+    const c = this.canvas;
+    let held: { x: number; y: number } | null = null;
+    c.addEventListener('pointerdown', (e) => {
+      held = { x: e.clientX, y: e.clientY };
+      c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!held) return;
+      const d = this.toMap(held.x - e.clientX, held.y - e.clientY);
+      held = { x: e.clientX, y: e.clientY };
+      this.moveTo(this.mid.x + d.x, this.mid.z + d.z);
+    });
+    for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, () => (held = null));
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      this.zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004), e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+    }, { passive: false });
+    c.addEventListener('keydown', (e) => {
+      const step = ({ ArrowUp: [0, -60], ArrowDown: [0, 60], ArrowLeft: [-60, 0], ArrowRight: [60, 0] } as Record<string, [number, number]>)[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const d = this.toMap(...step);
+      this.moveTo(this.mid.x + d.x, this.mid.z + d.z);
+    });
+    document.getElementById('map-in')!.addEventListener('click', () => this.zoom(1.5));
+    document.getElementById('map-out')!.addEventListener('click', () => this.zoom(1 / 1.5));
+    document.getElementById('map-me')!.addEventListener('click', () => this.state && this.moveTo(this.state.at.x, this.state.at.z));
+    new ResizeObserver(() => this.draw()).observe(c);
+  }
+
+  /** Show this moment of the game, centred on the attendant. */
+  show(state: MapState): void {
+    this.state = state;
+    this.scale = START;
+    this.box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const m of state.maps) for (const o of m.buildings) {
+      const b = boxOf(o, o.ring);
+      this.box = [Math.min(this.box[0], b[0]), Math.min(this.box[1], b[1]), Math.max(this.box[2], b[2]), Math.max(this.box[3], b[3])];
+    }
+    this.moveTo(state.at.x, state.at.z);
+  }
+
+  /** Screen offset (CSS pixels, y down) to metres on the map. */
+  private toMap(dx: number, dy: number): P2 {
+    const n = this.state?.north ?? { x: 0, z: -1 };
+    // Up the screen is north, right is east.
+    return { x: (-n.z * dx - n.x * dy) / this.scale, z: (n.x * dx - n.z * dy) / this.scale };
+  }
+
+  private moveTo(x: number, z: number): void {
+    const [x0, z0, x1, z1] = this.box;
+    this.mid = x1 > x0 ? { x: Math.max(x0, Math.min(x1, x)), z: Math.max(z0, Math.min(z1, z)) } : { x, z };
+    this.draw();
+  }
+
+  /** Zoom, keeping the point under (dx, dy) from the middle where it is. */
+  private zoom(by: number, dx = 0, dy = 0): void {
+    const a = this.toMap(dx, dy);
+    this.scale = Math.max(MIN, Math.min(MAX, this.scale * by));
+    const b = this.toMap(dx, dy);
+    this.moveTo(this.mid.x + a.x - b.x, this.mid.z + a.z - b.z);
+  }
+
+  private draw(): void {
+    const { canvas: c, g, state: s } = this;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!s || !w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+    const n = s.north;
+    const k = this.scale * dpr;
+    const cx = c.width / 2, cy = c.height / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = LAND;
+    g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(-n.z * k, -n.x * k, n.x * k, -n.z * k, cx, cy);
+    g.translate(-this.mid.x, -this.mid.z);
+    paintGround(g, this.mid.x, this.mid.z, Math.hypot(w, h) / 2 / this.scale, s.maps, s.lot);
+
+    g.setTransform(dpr, 0, 0, dpr, cx, cy);
+    const place = (p: P2): [number, number] => {
+      const x = (p.x - this.mid.x) * this.scale, z = (p.z - this.mid.z) * this.scale;
+      return [-n.z * x + n.x * z, -n.x * x - n.z * z];
+    };
+    this.names(place, w, h);
+    const u = 1.25;
+    for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', 8 * u);
+    for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
+    for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);
+    for (const b of s.blips) if (b.kind !== 'food') dot(g, ...place(b), 5.2 * u, BLIP[b.kind], u);
+    sign(g, ...place({ x: 0, z: -s.lot.depth / 2 }), 'P', '#1f6feb', 11 * u);
+    const [x, y] = place(s.at);
+    const [ax, ay] = place({ x: s.at.x + Math.sin(s.heading), z: s.at.z + Math.cos(s.heading) });
+    g.translate(x, y);
+    g.rotate(Math.atan2(ax - x, y - ay));
+    arrow(g, 1.4);
+  }
+
+  /** Street names along their streets, big streets first, none on top of another. */
+  private names(place: (p: P2) => [number, number], w: number, h: number): void {
+    const { g } = this;
+    const rank = { primary: 0, secondary: 1, tertiary: 2, residential: 3, living: 3, service: 4, path: 5 } as const;
+    const most = this.scale < 1.3 ? 3 : 4;
+    const roads = this.state!.maps.flatMap((m) => m.roads).filter((r) => r.name && rank[r.cls] <= most).sort((a, b) => rank[a.cls] - rank[b.cls]);
+    const put: Array<{ x: number; y: number; r: number; name: string }> = [];
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    for (const r of roads) {
+      const size = rank[r.cls] < 3 ? 13 : 11;
+      g.font = `700 ${size}px system-ui, sans-serif`;
+      const wide = g.measureText(r.name).width;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = place(r.pts[i - 1]), b = place(r.pts[i]);
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (l < wide * (this.scale < 1.3 ? 0.25 : 0.55)) continue; // too short a stretch to carry the name
+        const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+        if (Math.abs(x) > w / 2 || Math.abs(y) > h / 2) continue;
+        if (put.some((o) => Math.hypot(o.x - x, o.y - y) < (o.name === r.name ? 320 : (o.r + wide / 2) * 0.8))) continue;
+        put.push({ x, y, r: wide / 2, name: r.name });
+        let t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; // never upside down
+        g.save();
+        g.translate(x, y);
+        g.rotate(t);
+        g.lineWidth = 3.5;
+        g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        g.strokeText(r.name, 0, 0);
+        g.fillStyle = '#23282e';
+        g.fillText(r.name, 0, 0);
+        g.restore();
+      }
+    }
+  }
+}

@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import type { VehicleDef } from '../game/Fleet';
 import { badge, flank } from './Brands';
+import { lens } from './CarModel';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
+import { LENS, on, TrimBatch, V } from './MotorSkin';
 
 type V3 = [number, number, number];
 type P2 = [z: number, y: number];
@@ -15,7 +17,8 @@ const BLACK = rgb(0x17181a);
 const DARK = rgb(0x2a2c2f);
 const GREY = rgb(0x6d7277);
 const CHROME = rgb(0xc9ced1);
-const LAMP: RGB = [1, 0.98, 0.92];
+const TYRE = rgb(0x1d1e20);
+const SMOKE = rgb(0x1b2024);
 
 export interface BikeLook {
   kind: 'matic' | 'bebek' | 'sport' | 'trail' | 'sepeda';
@@ -96,29 +99,40 @@ function panel(b: MeshBatch, line: P2[], w: number, col: RGB, x = 0, bevel = 0.0
   b.loft([pts.map(([z, y]) => [x - w * 0.45, y, z] as V3), pts.map(([z, y]) => [x + w * 0.45, y, z] as V3)], col, true, true);
 }
 
-function wheel(r: number, w: number, spokes: number, disc = true): MeshBatch {
-  const b = new MeshBatch();
-  const seg = MeshBatch.lod < 1 ? 9 : 24, rim = spokes ? 0.78 : 0.85;
-  const prof: Array<[number, number]> = [[r * rim, -w * 0.62], [r * 0.91, -w], [r * 0.985, -w * 0.5], [r, 0], [r * 0.985, w * 0.5], [r * 0.91, w], [r * rim, w * 0.62]];
+/** Wheel on its axle: cast spokes in pairs or thin wires; a drilled disc, or a drum at the rear of the simpler ones. */
+function wheel(r: number, w: number, spokes: number, brake: 'disc' | 'drum' | 'none'): MeshBatch {
+  const b = new TrimBatch(), far = MeshBatch.lod < 1;
+  const seg = far ? 9 : 28, rim = spokes ? 0.78 : 0.85;
   const ring = (rr: number, x: number) => Array.from({ length: seg }, (_, i) => [x, Math.cos((i / seg) * Math.PI * 2) * rr, Math.sin((i / seg) * Math.PI * 2) * rr] as V3);
-  b.loft(prof.map(([rr, x]) => ring(rr, x)), rgb(0x1b1c1e));
-  const rimCol = spokes ? rgb(0x3b3f44) : CHROME;
-  b.loft([ring(r * rim, w * 0.62), ring(r * (rim - 0.05), 0), ring(r * rim, -w * 0.62)], rimCol, true, false);
-  if (spokes) for (let i = 0; i < spokes; i++) {
-    const t = (i / spokes) * Math.PI * 2, u = t + 0.22;
-    b.tube([0, 0, 0], [0, Math.cos(u) * r * (rim - 0.03), Math.sin(u) * r * (rim - 0.03)], 0.02, 0.013, 5, rimCol);
-  } else for (let i = 0; i < (MeshBatch.lod < 1 ? 0 : 28); i++) {
-    const t = (i / 28) * Math.PI * 2, s = i % 2 ? 1 : -1;
-    b.tube([s * 0.025, 0, 0], [0, Math.cos(t) * r * rim, Math.sin(t) * r * rim], 0.0016, 0.0016, 3, rgb(0xb9bec2));
+  for (const s of [-1, 1]) on(b, V.wall, () => b.loft([ring(r * rim, s * w * 0.62), ring(r * (rim + 0.06), s * w * 0.95), ring(r * 0.91, s * w)], TYRE, true, s > 0));
+  on(b, V.tread, () => b.loft([[0.91, -1], [0.965, -0.72], [1, -0.25], [1, 0.25], [0.965, 0.72], [0.91, 1]].map(([q, x]) => ring(r * q, x * w)), TYRE));
+  const rimCol = spokes ? rgb(0x34383c) : CHROME;
+  on(b, spokes ? V.alloy : V.chrome, () => {
+    b.loft([ring(r * rim, w * 0.62), ring(r * (rim - 0.05), w * 0.5), ring(r * (rim - 0.055), 0), ring(r * (rim - 0.05), -w * 0.5), ring(r * rim, -w * 0.62)], rimCol, true, false);
+    if (spokes) for (let i = 0; i < spokes; i++) {
+      // Each spoke leaves the hub as one and splits before the rim.
+      const t = (i / spokes) * Math.PI * 2, at = (q: number, k: number): V3 => [0, Math.cos(q) * r * k, Math.sin(q) * r * k];
+      b.tube([0, 0, 0], at(t, 0.4), 0.021, 0.016, 6, rimCol);
+      for (const o of [-0.17, 0.17]) b.tube(at(t, 0.38), at(t + o, rim - 0.04), 0.014, 0.01, 5, rimCol);
+    }
+    else for (let i = 0; i < (far ? 0 : 32); i++) {
+      const t = (i / 32) * Math.PI * 2, s = i % 2 ? 1 : -1, lean = (i % 4 < 2 ? 1 : -1) * 0.35;
+      b.tube([s * 0.028, Math.cos(t + lean) * 0.035, Math.sin(t + lean) * 0.035], [0, Math.cos(t) * r * rim, Math.sin(t) * r * rim], 0.0016, 0.0016, 3, CHROME);
+    }
+  });
+  const hub = brake === 'none' ? 0.022 : 0.038;
+  b.tube([-0.055, 0, 0], [0.055, 0, 0], hub, hub, 12, GREY, true);
+  if (brake === 'drum') b.tube([-0.045, 0, 0], [0.03, 0, 0], r * 0.3, r * 0.3, 18, GREY, true);
+  if (brake === 'disc') {
+    on(b, V.disc, () => b.tube([0.046, 0, 0], [0.05, 0, 0], r * 0.44, r * 0.44, 24, CHROME, true));
+    b.tube([0.044, 0, 0], [0.053, 0, 0], r * 0.21, r * 0.21, 12, DARK, true);
   }
-  b.tube([-0.05, 0, 0], [0.05, 0, 0], spokes || !disc ? 0.045 : 0.03, spokes || !disc ? 0.045 : 0.03, 10, GREY, true);
-  if (disc) b.tube([0.034, 0, 0], [0.038, 0, 0], r * 0.42, r * 0.42, 18, CHROME, true);
   return b;
 }
 
 export function bikeBatches(d: VehicleDef) {
   const k = BIKE_SHAPES[d.model];
-  const paint = new MeshBatch(), trim = new MeshBatch(), tail = new MeshBatch(), lamp = new MeshBatch(), decals = new MeshBatch();
+  const paint = new MeshBatch(), trim = new TrimBatch(), tail = new MeshBatch(), lamp = new MeshBatch(), decals = new MeshBatch();
   const rear = -d.length / 2 + d.rearOverhang, front = rear + d.wheelbase;
   const [rF, rR] = k.wheel, ty = k.tyre ?? 0.045;
   const two = k.two === undefined ? W : rgb(k.two), twoB = k.two === undefined ? paint : trim;
@@ -136,6 +150,35 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([s * gap, lerp(rF, top, 0.45), axis(lerp(rF, top, 0.45))], [s * gap * 0.9, top, axis(top)], r, r, 8, col);
     }
   };
+  /** Ribbed footboards, grained seats and the like: a hull with its own surface. */
+  const made = (kind: number, st: Array<[number, number, number, number]>, col: RGB, x = 0, pow = 0.72) => on(trim, kind, () => hull(trim, st, col, x, pow));
+  const caliper = (gap: number) => {
+    trim.box(gap, rF + 0.075, front - 0.075, 0.035, 0.085, 0.05, d.model === 'pcx' || d.model === 'aerox' ? rgb(0xb98b2e) : GREY, 0, { bottom: true });
+    trim.tube([gap + 0.01, rF + 0.1, front - 0.08], [0.06, barY - 0.12, barZ + 0.05], 0.005, 0.005, 4, BLACK); // brake hose
+  };
+  /** Instruments: a hooded panel with a dial or a flat screen, key switch beside it. */
+  const dash = (y: number, z: number, w: number, dial: boolean) => {
+    trim.box(0, y, z, w * 2, 0.03, 0.085, BLACK, 0, { bottom: true });
+    on(trim, V.plain, () => {
+      if (dial) {
+        trim.tube([0, y + 0.012, z], [0, y + 0.02, z], w * 0.62, w * 0.62, 16, rgb(0xe6e2d6), true);
+        trim.box(0, y + 0.022, z + 0.012, 0.005, 0.003, w * 0.5, rgb(0xb3141c), 0.7);
+      } else {
+        trim.box(0, y + 0.016, z, w * 1.6, 0.004, 0.06, rgb(0x10262c));
+        for (const q of [-0.45, 0.1, 0.5]) trim.box(q * w, y + 0.019, z, w * 0.3, 0.002, 0.022, rgb(0x9fd6dc));
+      }
+    });
+    trim.ball(w * 0.9, y - 0.05, z - 0.045, 0.012, 0.012, 0.008, CHROME, 8, 5);
+  };
+  /** Sticker flash along the flank: a broad stroke and a thin one beside it. */
+  const flash = (pts: P2[], x: number, wide: number, col: RGB) => {
+    for (const s of [-1, 1]) on(trim, V.plain, () => {
+      for (const [o, k2, c] of [[0, wide, col], [-wide * 1.05, wide * 0.3, two === W ? rgb(0x17181a) : rgb(0xe8eaea)]] as const) {
+        const line = pts.map(([z, y], i) => [[s * x, y + o + k2 * (1 - (0.75 * i) / pts.length), z], [s * x, y + o, z]] as V3[]);
+        trim.loft(line, c, false, s < 0), trim.loft(line, c, false, s > 0);
+      }
+    });
+  };
   let grip: V3 = [0.27, barY, barZ];
   const bars = (half: number, rise: number, sweep: number) => {
     grip = [half * 0.85, barY + rise * 0.85 + 0.012, barZ - sweep * 0.83];
@@ -143,55 +186,62 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([0, barY, barZ], [s * half * 0.45, barY + rise, barZ - sweep * 0.3], 0.012, 0.012, 6, DARK);
       trim.tube([s * half * 0.45, barY + rise, barZ - sweep * 0.3], [s * half, barY + rise * 0.8, barZ - sweep], 0.012, 0.012, 6, DARK);
       trim.tube([s * half * 0.7, barY + rise * 0.9, barZ - sweep * 0.65], [s * (half + 0.01), barY + rise * 0.8, barZ - sweep * 1.02], 0.019, 0.019, 8, BLACK, true);
+      on(trim, V.ribbed, () => trim.tube([s * half * 0.72, barY + rise * 0.9, barZ - sweep * 0.67], [s * half, barY + rise * 0.8, barZ - sweep], 0.0205, 0.0205, 9, BLACK, true));
+      trim.box(s * half * 0.6, barY + rise * 0.92, barZ - sweep * 0.47, 0.045, 0.045, 0.045, BLACK, 0, { bottom: true }); // switches
       trim.tube([s * half * 0.62, barY + rise * 0.9 - 0.01, barZ - sweep * 0.5 + 0.05], [s * half * 0.98, barY + rise * 0.75, barZ - sweep + 0.05], 0.006, 0.005, 4, GREY);
     }
   };
   const mirrors = (x: number, y: number, z: number) => {
     for (const s of [-1, 1]) {
       trim.tube([s * (x - 0.05), y - 0.15, z], [s * x, y, z + 0.01], 0.006, 0.006, 4, BLACK);
-      trim.ball(s * x, y + 0.015, z + 0.012, 0.055, 0.036, 0.014, k.metal ? CHROME : BLACK, 10, 6);
+      trim.ball(s * x, y + 0.015, z + 0.012, 0.058, 0.038, 0.016, k.metal ? CHROME : BLACK, 14, 6);
+      on(trim, V.mirror, () => trim.ball(s * x, y + 0.015, z + 0.0, 0.05, 0.031, 0.008, CHROME, 14, 5));
     }
   };
   /** Headlamp by shape, centred at y, z, `w` half width. */
   const head = (y: number, z: number, w: number) => {
-    const el = (x: number, yy: number, rx: number, ry: number, dz = 0, col = LAMP) => lamp.ball(x, yy, z - dz, rx, ry, 0.035, col, 12, 7);
     if (k.lamp === 'round' || k.lamp === 'oval') {
-      trim.ball(0, y, z - 0.012, w * 0.74, k.lamp === 'round' ? w * 0.74 : w * 0.56, 0.04, CHROME, 16, 8);
-      el(0, y, w * 0.62, k.lamp === 'round' ? w * 0.62 : w * 0.45);
+      const ry = k.lamp === 'round' ? 0.68 : 0.5;
+      trim.ball(0, y, z - 0.018, w * 0.76, w * (ry + 0.08), 0.045, CHROME, 20, 8);
+      lens(lamp, [0, y, z + 0.018], w * 0.66, w * ry, 0.022);
     } else if (k.lamp === 'hex') {
-      trim.ball(0, y, z - 0.014, w * 0.78, w * 0.52, 0.04, k.metal ? CHROME : BLACK, 6, 6);
-      el(0, y, w * 0.64, w * 0.4);
+      trim.ball(0, y, z - 0.018, w * 0.84, w * 0.56, 0.045, k.metal ? CHROME : BLACK, 14, 7);
+      lens(lamp, [0, y, z + 0.018], w * 0.7, w * 0.43, 0.022);
+      if (!k.metal) lamp.box(0, y - w * 0.47, z + 0.015, w * 0.8, 0.008, 0.012, W); // running light
     } else if (k.lamp === 'slim') {
-      trim.ball(0, y, z - 0.02, w * 1.05, w * 0.3, 0.04, BLACK, 14, 6);
+      trim.ball(0, y, z - 0.02, w * 1.05, w * 0.3, 0.04, BLACK, 18, 6);
       for (const s of [-1, 1]) {
-        lamp.tube([s * w * 0.2, y - 0.012, z + 0.012], [s * w * 0.95, y + 0.03, z - 0.045], 0.014, 0.01, 6, LAMP, true);
-        el(s * w * 0.3, y - 0.035, 0.024, 0.018, 0.004);
+        lamp.tube([s * w * 0.12, y + 0.018, z + 0.014], [s * w * 0.95, y + 0.034, z - 0.04], 0.012, 0.008, 6, W, true);
+        lens(lamp, [s * w * 0.36, y - 0.008, z + 0.016], 0.022, 0.014, 0.008);
       }
     } else for (const s of [-1, 1]) {
       // Swept wedges: meeting in a V, or two narrower eyes set apart.
       const g = k.lamp === 'twin' ? 0.26 : 0.05, th = k.lamp === 'twin' ? 0.8 : 1.1;
-      const wedge = (b: MeshBatch, m: number, dz: number, col: RGB) => {
+      const wedge = (b: MeshBatch, m: number, dz: number, glassy: boolean) => {
         const at = (x: number, yy: number): V3 => [s * w * x, y + yy * th, z + dz - 0.075 * x * x];
         const q = [at(g - m * 0.5, -0.042 - m * 0.12), at(0.62 + m * 0.3, -0.014 - m * 0.12), at(1 + m, 0.05 + m * 0.06), at(g - m * 0.5, 0.012 + m * 0.12)];
-        s > 0 ? b.quad(q[0], q[1], q[2], q[3], col) : b.quad(q[1], q[0], q[3], q[2], col);
+        if (!glassy) return void (s > 0 ? b.quad(q[0], q[1], q[2], q[3], BLACK) : b.quad(q[1], q[0], q[3], q[2], BLACK));
+        const v = q.map((p, i) => b.vertex(p, [0, 0, 1], 0, 0, [i === 0 || i === 3 ? 0 : 0.8, 0.28, i < 2 ? 0 : 1], LENS.head));
+        s > 0 ? (b.tri(v[0], v[1], v[2]), b.tri(v[0], v[2], v[3])) : (b.tri(v[1], v[0], v[3]), b.tri(v[1], v[3], v[2]));
       };
-      wedge(trim, 0.12, 0.014, BLACK);
-      wedge(lamp, 0, 0.02, LAMP);
+      wedge(trim, 0.12, 0.014, false);
+      wedge(lamp, 0, 0.02, true);
     }
   };
   const indicators = (y: number, z: number, x: number) => {
-    for (const s of [-1, 1]) lamp.ball(s * x, y, z, 0.034, 0.017, 0.024, rgb(0xe8953a), 8, 5);
+    for (const s of [-1, 1]) on(lamp, LENS.amber, () => lamp.ball(s * x, y, z, 0.034, 0.017, 0.024, W, 10, 6));
   };
   const tailLamp = (y: number, z: number, w: number, h = 0.03) => tail.ball(0, y, z, w, h, 0.03, W, 12, 6);
   const plateArm = (y: number, z: number) => {
     trim.box(0, y - 0.06, z + 0.03, 0.05, 0.2, 0.02, BLACK);
     trim.box(0, y - 0.13, z + 0.015, 0.16, 0.12, 0.012, BLACK);
+    on(trim, V.plain, () => trim.ball(0, y + 0.02, z - 0.0, 0.022, 0.014, 0.01, rgb(0xa01218), 8, 5)); // reflector
   };
   const shocks = () => {
-    if (k.shock === 'mono') return trim.tube([0, rR + 0.05, rear + 0.24], [0, 0.6, rear + 0.34], 0.03, 0.03, 8, rgb(0xb23b32));
+    if (k.shock === 'mono') return on(trim, V.coil, () => trim.tube([0, rR + 0.05, rear + 0.24], [0, 0.6, rear + 0.34], 0.034, 0.034, 10, rgb(0xb23b32)));
     for (const s of k.kind === 'matic' ? [-1] : [-1, 1]) {
       trim.tube([s * 0.11, rR, rear + 0.01], [s * 0.105, 0.6, rear + 0.05], 0.011, 0.011, 6, CHROME);
-      for (let i = 0; i < 5; i++) trim.tube([s * 0.11, rR + 0.1 + i * 0.045, rear + 0.02], [s * 0.11, rR + 0.125 + i * 0.045, rear + 0.022], 0.028, 0.028, 8, rgb(0xb23b32));
+      on(trim, V.coil, () => trim.tube([s * 0.11, rR + 0.09, rear + 0.02], [s * 0.106, rR + 0.3, rear + 0.04], 0.029, 0.029, 10, rgb(k.metal ? 0xc9ced1 : 0xb23b32)));
     }
   };
   const pipe = () => {
@@ -200,7 +250,9 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([-0.16, 0.56, rear - 0.16], [-0.162, 0.57, rear - 0.19], 0.05, 0.03, 12, BLACK, true);
     } else {
       trim.tube([-0.14, rR + 0.01, rear - 0.17], [-0.135, rR - 0.03, rear + 0.22], 0.043, 0.034, 12, DARK, true);
-      trim.box(-0.19, rR + 0.03, rear, 0.012, 0.07, 0.22, k.metal ? CHROME : GREY);
+      trim.box(-0.187, rR + 0.02, rear, 0.012, 0.066, 0.24, k.metal ? CHROME : GREY, 0, { bottom: true });
+      for (const q of [-0.07, 0, 0.07]) trim.box(-0.194, rR + 0.02, rear + q, 0.004, 0.04, 0.03, BLACK);
+      trim.tube([-0.14, rR + 0.012, rear - 0.17], [-0.141, rR + 0.014, rear - 0.2], 0.02, 0.018, 10, CHROME, true);
       trim.tube([-0.135, rR - 0.05, rear + 0.22], [-0.08, 0.24, rear + 0.55], 0.018, 0.016, 7, GREY);
     }
   };
@@ -219,6 +271,7 @@ export function bikeBatches(d: VehicleDef) {
   if (k.kind === 'matic') {
     const ro = k.round ?? 0, ap = k.apron!, az = axis(0.62) + 0.05;
     legs(0.018, 0.66, GREY);
+    caliper(0.075);
     mudguard(rF, front, rF, 0.35, 2.5, 0.07 + ro * 0.02, paint, W);
     // Leg shield: a broad curved sheet, narrowing to the nose.
     const low = 0.3, high = k.lampOn === 'bar' ? 0.84 : 0.9;
@@ -230,7 +283,12 @@ export function bikeBatches(d: VehicleDef) {
     if (k.two !== undefined) for (const s of [-1, 1]) panel(trim, [[az - 0.1, 0.36], [az + 0.03, 0.5], [az + 0.06, 0.64], [az - 0.03, 0.62], [az - 0.12, 0.5]], 0.014, two, s * ap * 0.86);
     if (ro) trim.box(0, 0.62, az + 0.09, 0.045, 0.26, 0.016, k.metal ? CHROME : GREY); // the tie down the front
     // Floor or centre tunnel.
-    hull(trim, [[rear + 0.4, 0.13, 0.25, 0.33], [az - 0.1, 0.16, 0.25, 0.33]], DARK);
+    hull(trim, [[rear + 0.4, 0.13, 0.25, 0.325], [az - 0.1, 0.16, 0.25, 0.325]], DARK);
+    if (!k.tunnel) on(trim, V.ribbed, () => trim.box(0, 0.329, (rear + 0.4 + az - 0.12) / 2, 0.24, 0.01, az - rear - 0.56, BLACK));
+    // Inside of the leg shield: dark panel, cubby holes, bag hook.
+    hull(trim, [[az - 0.152, ap * 0.7, 0.36, high - 0.09], [az - 0.12, ap * 0.86, 0.33, high - 0.04]], DARK, 0, 0.6);
+    if (!k.tunnel) for (const s of [-1, 1]) on(trim, V.plain, () => trim.ball(s * ap * 0.4, high - 0.2, az - 0.15, ap * 0.26, 0.05, 0.008, rgb(0x08090a), 12, 5));
+    trim.tube([0, high - 0.14, az - 0.15], [0, high - 0.16, az - 0.19], 0.008, 0.008, 6, CHROME, true);
     if (k.tunnel) hull(paint, [[rear + 0.42, 0.1, 0.3, seatY - 0.06], [lerp(rear + 0.42, az, 0.5), 0.085, 0.3, k.tunnel], [az - 0.1, 0.1, 0.3, 0.74]], W);
     if (k.tunnel) for (const s of [-1, 1]) panel(twoB, [[rear + 0.42, 0.26], [az - 0.08, 0.26], [az + 0.02, 0.42], [az - 0.12, 0.44], [rear + 0.44, 0.36]], 0.03, two, s * 0.17);
     // Rear body: side panels whose outline gives each model its flank.
@@ -239,14 +297,22 @@ export function bikeBatches(d: VehicleDef) {
     if (!ro) for (const s of [-1, 1]) {
       panel(twoB, [[b0 + 0.08, top - 0.09 + up * 0.8], [rear + 0.12, 0.5], [rear + 0.4, 0.36], [rear + 0.44, 0.46], [rear + 0.16, 0.58], [b0 + 0.12, top - 0.05 + up * 0.8]], 0.016, two, s * bw * 0.93);
     } else if (k.metal) for (const s of [-1, 1]) trim.tube([s * bw * 1.08, 0.5, rear - 0.1], [s * bw * 1.02, 0.42, rear + 0.34], 0.007, 0.007, 5, CHROME);
-    hull(trim, [[b0 + 0.02, bw * 0.55, top - 0.01 + up * 0.8, top + 0.035 + up * 0.9], [rear - 0.02, bw * 0.98, top - 0.01, top + 0.065 + up * 0.35], [rear + 0.14, bw * 1.0, top - 0.015, top + 0.06], [rear + 0.34, bw * 0.92, top - 0.02, top + 0.045], [rear + 0.5, bw * 0.5, top - 0.03, top + 0.015]], seatCol, 0, 0.6);
+    // Panel under the front of the seat, moulded edge round the flanks.
+    trim.ball(0, 0.5, rear + 0.488, bw * 0.46, 0.13, 0.02, DARK, 14, 7);
+    made(V.vinyl, [[b0 + 0.02, bw * 0.55, top - 0.01 + up * 0.8, top + 0.035 + up * 0.9], [rear - 0.02, bw * 0.98, top - 0.01, top + 0.065 + up * 0.35], [rear + 0.14, bw * 1.0, top - 0.015, top + 0.06], [rear + 0.34, bw * 0.92, top - 0.02, top + 0.045], [rear + 0.5, bw * 0.5, top - 0.03, top + 0.015]], seatCol, 0, 0.6);
+    if (!ro) flash([[az + 0.02, high - 0.24], [az - 0.03, high - 0.3], [az - 0.07, high - 0.42]], ap * 0.985, 0.035, k.two === undefined ? rgb(0xe8eaea) : rgb(0xb5bac0));
+    // Air cleaner, kick starter and the ribbed cover of the drive belt.
+    on(trim, V.fins, () => trim.box(0.165, rR + 0.01, rear + 0.2, 0.006, 0.075, 0.2, GREY));
+    trim.box(0.13, rR + 0.15, rear + 0.02, 0.07, 0.11, 0.24, BLACK, 0, { bottom: true });
+    trim.tube([0.17, rR - 0.02, rear + 0.32], [0.19, rR + 0.08, rear + 0.16], 0.008, 0.008, 6, GREY, true);
+    for (const s of [-1, 1]) trim.box(s * 0.17, 0.3, rear + 0.34, 0.08, 0.022, 0.05, BLACK, 0, { bottom: true }); // passenger pegs
     // Engine and transmission case, on the left, and belly.
     hull(trim, [[rear - 0.08, 0.035, rR - 0.08, rR + 0.09], [rear + 0.05, 0.05, rR - 0.09, rR + 0.1], [rear + 0.36, 0.055, rR - 0.08, rR + 0.09], [rear + 0.46, 0.03, rR - 0.03, rR + 0.05]], GREY, 0.11);
-    mudguard(rR, rear, rR, 0.9, 2.75, 0.07, trim, BLACK);
+    mudguard(rR, rear, rR, 0.9, 2.45, 0.07, trim, BLACK);
     // Handlebar cowl.
     const hw = ap * (k.lampOn === 'bar' ? 0.7 : 0.6);
     hull(paint, [[barZ - 0.09, hw * 0.8, barY - 0.045, barY + 0.05], [barZ + 0.02, hw, barY - 0.07, barY + 0.065], [barZ + 0.09, hw * 0.72, barY - 0.05, barY + 0.045], [barZ + 0.115, hw * 0.3, barY - 0.03, barY + 0.02]], W);
-    trim.box(0, barY + 0.06, barZ - 0.04, hw * 0.9, 0.012, 0.1, BLACK);
+    dash(barY + 0.058, barZ - 0.035, hw * 0.55, !!ro);
     if (k.lampOn === 'bar') head(barY - 0.002, barZ + 0.105, hw * 1.05);
     else head(high - 0.155, az + (ro ? 0.09 : 0.165), ap * (k.lamp === 'hex' ? 0.58 : k.lamp === 'slim' ? 0.66 : k.lamp === 'round' ? 0.62 : 0.86));
     indicators(k.lampOn === 'bar' ? 0.74 : barY - 0.02, k.lampOn === 'bar' ? az + 0.03 : barZ + 0.08, k.lampOn === 'bar' ? ap * 0.72 : hw * 0.72);
@@ -254,8 +320,8 @@ export function bikeBatches(d: VehicleDef) {
     mirrors(0.27, barY + 0.2, barZ - 0.01);
     if (k.screen) {
       const y0 = k.tunnel ? high + 0.01 : barY + 0.05, z0 = k.tunnel ? az + 0.03 : barZ + 0.07;
-      trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * ap * (0.72 - v * 0.2), y0 + v * k.screen!, z0 - v * k.screen! * 0.55 + 0.05 * (1 - u * u)] as V3)), rgb(0x23282d), false);
-      trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * ap * (0.72 - v * 0.2), y0 + v * k.screen!, z0 - v * k.screen! * 0.55 + 0.05 * (1 - u * u) - 0.006] as V3)), rgb(0x23282d), false, true);
+      on(trim, V.screen, () => trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * ap * (0.72 - v * 0.2), y0 + v * k.screen!, z0 - v * k.screen! * 0.55 + 0.05 * (1 - u * u)] as V3)), SMOKE, false));
+      on(trim, V.screen, () => trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * ap * (0.72 - v * 0.2), y0 + v * k.screen!, z0 - v * k.screen! * 0.55 + 0.05 * (1 - u * u) - 0.006] as V3)), SMOKE, false, true));
     }
     tailLamp(top - 0.06 + up, b0 - 0.012, bw * (ro ? 0.5 : 0.72), ro ? 0.045 : 0.03);
     // Grab rail, stand, plate.
@@ -268,6 +334,7 @@ export function bikeBatches(d: VehicleDef) {
   } else if (k.kind === 'bebek') {
     const ap = k.apron!, az = axis(0.64) + 0.02, b0 = back + 0.06, top = seatY - 0.04;
     legs(0.018, 0.7, k.shock === 'mono' ? CHROME : GREY);
+    caliper(0.075);
     mudguard(rF, front, rF, 0.3, 2.6, 0.06, paint, W);
     // Leg shields sweeping down either side of the engine, and the sloping spine.
     for (const s of [-1, 1]) {
@@ -278,17 +345,24 @@ export function bikeBatches(d: VehicleDef) {
     hull(paint, [[rear + 0.36, bw * 0.75, top - 0.16, top - 0.02], [lerp(rear + 0.36, az, 0.5), 0.07, 0.48, 0.62], [az - 0.08, 0.08, 0.56, 0.78]], W);
     // Horizontal engine with finned barrel.
     hull(trim, [[rear + 0.42, 0.1, 0.24, 0.42], [rear + 0.64, 0.12, 0.23, 0.44], [rear + 0.72, 0.06, 0.28, 0.4]], GREY);
-    for (let i = 0; i < 4; i++) trim.box(0, 0.36, rear + 0.75 + i * 0.03, 0.15, 0.13, 0.012, GREY);
+    on(trim, V.fins, () => trim.box(0, 0.36, rear + 0.79, 0.15, 0.13, 0.13, GREY, 0, { bottom: true }));
+    trim.tube([0.1, 0.33, rear + 0.5], [0.135, 0.33, rear + 0.5], 0.062, 0.055, 16, GREY, true); // clutch cover
+    trim.tube([-0.1, 0.33, rear + 0.52], [-0.125, 0.33, rear + 0.52], 0.07, 0.062, 16, GREY, true);
+    trim.tube([-0.06, 0.32, rear + 0.86], [-0.13, 0.24, rear + 0.55], 0.017, 0.017, 7, CHROME); // header pipe
+    trim.tube([0.12, 0.27, rear + 0.76], [0.15, 0.27, rear + 0.42], 0.008, 0.008, 6, GREY, true); // gear pedal
+    for (const s of [-1, 1]) on(trim, V.ribbed, () => { for (const z of [0.6, 0.3]) trim.tube([s * 0.13, 0.27 + (z < 0.5 ? 0.05 : 0), rear + z], [s * 0.22, 0.27 + (z < 0.5 ? 0.05 : 0), rear + z], 0.017, 0.017, 8, BLACK, true); });
+    flash([[az + 0.03, 0.79], [az - 0.08, 0.6], [az - 0.2, 0.43]], ap * 0.86 + 0.0235, 0.03, k.two === undefined ? rgb(0xb3141c) : rgb(0xe0a514));
     // Tail: slim flanks rising to the lamp.
     hull(paint, [[b0, bw * 0.4, top - 0.06 + up, top + up], [b0 + 0.14, bw * 0.85, top - 0.13 + up * 0.7, top + up * 0.7], [rear + 0.14, bw, 0.54, top + up * 0.12], [rear + 0.42, bw * 0.8, 0.5, top - 0.01]], W, 0, 0.66);
     for (const s of [-1, 1]) panel(twoB, [[b0 + 0.1, top - 0.08 + up * 0.8], [rear + 0.1, 0.56], [rear + 0.36, 0.52], [rear + 0.3, 0.62], [b0 + 0.16, top - 0.03 + up * 0.7]], 0.012, two, s * bw * 0.95);
-    hull(trim, [[b0 + 0.02, bw * 0.5, top + up * 0.85, top + 0.035 + up * 0.9], [rear - 0.02, bw * 1.1, top + up * 0.2, top + 0.07 + up * 0.3], [rear + 0.2, bw * 1.15, top - 0.02, top + 0.05], [rear + 0.5, bw * 0.6, top - 0.06, top]], seatCol, 0, 0.6);
-    mudguard(rR, rear, rR, 0.8, 2.8, 0.06, trim, BLACK);
+    made(V.vinyl, [[b0 + 0.02, bw * 0.5, top + up * 0.85, top + 0.035 + up * 0.9], [rear - 0.02, bw * 1.1, top + up * 0.2, top + 0.07 + up * 0.3], [rear + 0.2, bw * 1.15, top - 0.02, top + 0.05], [rear + 0.5, bw * 0.6, top - 0.06, top]], seatCol, 0, 0.6);
+    mudguard(rR, rear, rR, 0.8, 2.45, 0.06, trim, BLACK);
     // Chain case, swing arm, foot pegs, gear side.
     hull(trim, [[rear - 0.06, 0.02, rR - 0.05, rR + 0.06], [rear + 0.42, 0.022, rR - 0.03, rR + 0.09]], BLACK, 0.09);
     trim.tube([-0.2, 0.27, rear + 0.6], [0.2, 0.27, rear + 0.6], 0.013, 0.013, 6, BLACK, true);
     const hw = ap * 0.8;
     hull(paint, [[barZ - 0.08, hw * 0.8, barY - 0.04, barY + 0.05], [barZ + 0.03, hw, barY - 0.08, barY + 0.065], [barZ + 0.11, hw * 0.6, barY - 0.06, barY + 0.035]], W);
+    dash(barY + 0.056, barZ - 0.03, hw * 0.55, k.spokes === 0);
     if (k.lampOn === 'bar') head(barY - 0.012, barZ + 0.115, hw * 1.05);
     else head(0.77, az + 0.085, ap * 0.85);
     indicators(k.lampOn === 'bar' ? 0.76 : barY - 0.02, k.lampOn === 'bar' ? az + 0.07 : barZ + 0.1, ap * 0.72);
@@ -304,19 +378,20 @@ export function bikeBatches(d: VehicleDef) {
   } else if (sport) {
     const top = seatY - 0.03, nose = front - 0.02, b0 = back + 0.05;
     legs(0.024, 0.78, d.model === 'r15' ? rgb(0xb98b2e) : GREY, 0.09);
+    caliper(0.092);
     mudguard(rF, front, rF, 0.25, 2.5, 0.075, paint, W);
     // Full fairing: nose cone, flank sheets with a dark lower half and an air outlet.
     hull(paint, [[nose - 0.42, 0.17, 0.66, 0.9], [nose - 0.24, 0.2, 0.64, 0.98], [nose - 0.1, 0.17, 0.68, 0.97], [nose + 0.02, 0.1, 0.72, 0.9], [nose + 0.07, 0.04, 0.76, 0.84]], W, 0, 0.7);
     for (const s of [-1, 1]) {
       panel(paint, [[nose + 0.0, 0.8], [nose - 0.12, 0.6], [nose - 0.34, 0.44], [nose - 0.72, 0.36], [nose - 0.78, 0.5], [nose - 0.62, 0.74], [nose - 0.4, 0.86]], 0.03, W, s * 0.165, 0.035);
       panel(trim, [[nose - 0.3, 0.44], [nose - 0.72, 0.36], [nose - 0.84, 0.24], [nose - 0.44, 0.2], [nose - 0.28, 0.32]], 0.026, two, s * 0.14, 0.03);
-      panel(trim, [[nose - 0.36, 0.7], [nose - 0.56, 0.52], [nose - 0.62, 0.62], [nose - 0.5, 0.74]], 0.01, BLACK, s * 0.192);
+      on(trim, V.mesh, () => panel(trim, [[nose - 0.36, 0.7], [nose - 0.56, 0.52], [nose - 0.62, 0.62], [nose - 0.5, 0.74]], 0.01, BLACK, s * 0.192));
     }
     // Tank, two-piece seat, sharp tail.
     hull(paint, [[rear + 0.5, 0.1, 0.66, top + 0.06], [rear + 0.62, 0.15, 0.64, top + 0.17], [rear + 0.8, 0.155, 0.64, top + 0.2], [rear + 0.94, 0.1, 0.66, top + 0.12]], W);
-    hull(trim, [[rear + 0.12, 0.13, top - 0.05, top + 0.02], [rear + 0.32, 0.15, top - 0.06, top + 0.03], [rear + 0.52, 0.09, top - 0.06, top + 0.03]], seatCol);
+    made(V.vinyl, [[rear + 0.12, 0.13, top - 0.05, top + 0.02], [rear + 0.32, 0.15, top - 0.06, top + 0.03], [rear + 0.52, 0.09, top - 0.06, top + 0.03]], seatCol);
     hull(paint, [[b0, 0.05, top - 0.02 + up, top + 0.05 + up], [b0 + 0.16, bw * 0.85, top - 0.1 + up * 0.8, top + 0.04 + up * 0.85], [rear + 0.16, bw, top - 0.17, top + 0.02 + up * 0.35], [rear + 0.38, bw * 0.8, top - 0.2, top - 0.05]], W, 0, 0.62);
-    hull(trim, [[b0 + 0.08, 0.07, top + 0.04 + up * 0.9, top + 0.075 + up * 0.95], [rear + 0.1, 0.11, top + 0.02 + up * 0.35, top + 0.07 + up * 0.5]], seatCol);
+    made(V.vinyl, [[b0 + 0.08, 0.07, top + 0.04 + up * 0.9, top + 0.075 + up * 0.95], [rear + 0.1, 0.11, top + 0.02 + up * 0.35, top + 0.07 + up * 0.5]], seatCol);
     // Engine, perimeter frame, swing arm, chain.
     hull(trim, [[rear + 0.42, 0.13, 0.26, 0.52], [rear + 0.72, 0.14, 0.24, 0.56], [rear + 0.86, 0.1, 0.3, 0.52]], GREY);
     for (const s of [-1, 1]) {
@@ -325,8 +400,15 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([s * 0.13, 0.34, rear + 0.4], [s * 0.22, 0.35, rear + 0.38], 0.012, 0.012, 6, GREY, true);
     }
     mudguard(rR, rear, rR, 1.2, 2.5, 0.06, trim, BLACK);
-    trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * 0.15 * (1 - v * 0.25), 0.93 + v * k.screen!, nose - 0.08 - v * 0.17 + 0.06 * (1 - u * u)] as V3)), rgb(0x23282d), false);
-    trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * 0.15 * (1 - v * 0.25), 0.93 + v * k.screen!, nose - 0.086 - v * 0.17 + 0.06 * (1 - u * u)] as V3)), rgb(0x23282d), false, true);
+    // Filler cap, chain on its sprocket, race stripes, instruments, header pipes.
+    trim.tube([0, top + 0.19, rear + 0.76], [0, top + 0.204, rear + 0.76], 0.035, 0.033, 14, CHROME, true);
+    trim.tube([0.075, rR, rear], [0.082, rR, rear], 0.095, 0.095, 20, GREY, true);
+    for (const y of [0.09, -0.09]) trim.tube([0.08, rR + y, rear], [0.09, 0.4 + y * 0.35, rear + 0.44], 0.007, 0.007, 5, DARK);
+    on(trim, V.fins, () => trim.box(0, 0.48, rear + 0.84, 0.18, 0.2, 0.1, GREY, 0, { bottom: true }));
+    flash([[nose - 0.06, 0.74], [nose - 0.36, 0.76], [nose - 0.62, 0.68]], 0.1965, 0.035, d.model === 'ninja' ? rgb(0x17181a) : rgb(0xe8eaea));
+    dash(0.95, nose - 0.2, 0.06, false);
+    on(trim, V.screen, () => trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * 0.15 * (1 - v * 0.25), 0.93 + v * k.screen!, nose - 0.08 - v * 0.17 + 0.06 * (1 - u * u)] as V3)), SMOKE, false));
+    on(trim, V.screen, () => trim.loft([0, 0.5, 1].map((v) => [-1, -0.6, 0, 0.6, 1].map((u) => [u * 0.15 * (1 - v * 0.25), 0.93 + v * k.screen!, nose - 0.086 - v * 0.17 + 0.06 * (1 - u * u)] as V3)), SMOKE, false, true));
     head(0.82, nose + 0.05, 0.16);
     bars(0.31, -0.01, 0.1);
     mirrors(0.27, 1.05, nose - 0.14);
@@ -344,6 +426,8 @@ export function bikeBatches(d: VehicleDef) {
   } else if (trail) {
     const top = seatY - 0.02, b0 = back + 0.06;
     legs(0.024, 0.94, CHROME, 0.095);
+    caliper(0.098);
+    on(trim, V.ribbed, () => { for (const s of [-1, 1]) trim.tube([s * 0.09, 0.62, axis(0.62)], [s * 0.088, 0.78, axis(0.78)], 0.034, 0.031, 9, BLACK); }); // fork gaiters
     // High beak, tank with shrouds, long flat seat.
     panel(paint, [[front + 0.2, 0.84], [front + 0.02, 0.8], [front - 0.26, 0.82], [front - 0.26, 0.87], [front, 0.88]], 0.06, W, 0, 0.02);
     hull(paint, [[rear + 0.56, 0.08, 0.72, top + 0.02], [rear + 0.74, 0.12, 0.7, top + 0.09], [rear + 0.92, 0.09, 0.74, top + 0.1]], W);
@@ -354,9 +438,15 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([s * 0.09, 0.44, rear + 0.5], [s * 0.06, 0.92, front - 0.32], 0.022, 0.022, 7, BLACK);
       trim.tube([s * 0.1, 0.32, rear + 0.5], [s * 0.2, 0.33, rear + 0.5], 0.013, 0.013, 6, GREY, true);
     }
-    hull(trim, [[b0 + 0.1, 0.07, top - 0.03, top + 0.03], [rear + 0.3, 0.1, top - 0.05, top + 0.03], [rear + 0.7, 0.07, top - 0.03, top + 0.07]], seatCol);
+    made(V.vinyl, [[b0 + 0.1, 0.07, top - 0.03, top + 0.03], [rear + 0.3, 0.1, top - 0.05, top + 0.03], [rear + 0.7, 0.07, top - 0.03, top + 0.07]], seatCol);
     panel(paint, [[b0 - 0.0, top - 0.0], [b0 + 0.36, top - 0.03], [b0 + 0.36, top - 0.07], [b0 + 0.02, top - 0.04]], 0.06, W, 0, 0.01);
     hull(trim, [[rear + 0.42, 0.1, 0.3, 0.52], [rear + 0.72, 0.11, 0.28, 0.6], [rear + 0.84, 0.06, 0.34, 0.56]], GREY);
+    on(trim, V.fins, () => trim.box(0, 0.6, rear + 0.66, 0.14, 0.16, 0.15, GREY, 0, { bottom: true }));
+    trim.tube([-0.05, 0.56, rear + 0.76], [-0.12, 0.42, rear + 0.34], 0.02, 0.02, 8, CHROME);
+    trim.tube([0.085, rR, rear], [0.092, rR, rear], 0.1, 0.1, 20, GREY, true);
+    for (const y of [0.095, -0.095]) trim.tube([0.09, rR + y, rear], [0.1, 0.42 + y * 0.35, rear + 0.48], 0.007, 0.007, 5, DARK);
+    dash(barY + 0.02, barZ + 0.07, 0.045, false);
+    flash([[rear + 1.06, 0.8], [rear + 0.96, 0.72], [rear + 0.88, 0.62]], 0.1475, 0.04, rgb(0xe8eaea));
     panel(paint, [[barZ + 0.1, 0.78], [barZ + 0.05, 1.04], [barZ + 0.1, 1.06], [barZ + 0.17, 0.92], [barZ + 0.17, 0.8]], 0.11, W, 0, 0.02);
     head(0.9, barZ + 0.17, 0.11);
     bars(0.37, 0.03, 0.08);
@@ -382,7 +472,7 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([s * 0.06, rF, front], [s * 0.06, 0.55, axis(0.55)], 0.018, 0.019, 8, BLACK);
       trim.tube([s * 0.06, 0.55, axis(0.55)], [s * 0.055, 0.68, axis(0.68)], 0.014, 0.014, 8, CHROME);
       const a = s > 0 ? 0.6 : 0.6 + Math.PI, c: V3 = [s * 0.08, bb[1] + Math.sin(a) * 0.17, bb[2] + Math.cos(a) * 0.17];
-      trim.tube([s * 0.07, bb[1], bb[2]], c, 0.011, 0.009, 6, BLACK);
+      trim.tube([s * 0.07, bb[1], bb[2]], c, 0.012, 0.01, 7, GREY);
       trim.box(c[0] + s * 0.055, c[1], c[2], 0.09, 0.02, 0.06, DARK, 0, { bottom: true });
     }
     trim.box(0, 0.69, axis(0.69), 0.15, 0.03, 0.04, BLACK);
@@ -390,16 +480,41 @@ export function bikeBatches(d: VehicleDef) {
     trim.tube([0.05, rR, rear], [0.058, rR, rear], 0.055, 0.03, 14, GREY, true);
     for (const y of [0.07, -0.07]) trim.tube([0.053, bb[1] + y, bb[2]], [0.053, rR + y * 0.6, rear], 0.004, 0.004, 4, DARK);
     trim.tube([0, 0.73, rear + 0.273], [0, seatY - 0.03, rear + 0.215], 0.013, 0.013, 7, two);
-    hull(trim, [[rear + 0.08, 0.07, seatY - 0.02, seatY + 0.025], [rear + 0.18, 0.06, seatY - 0.03, seatY + 0.018], [rear + 0.33, 0.018, seatY - 0.02, seatY + 0.012]], seatCol);
+    made(V.vinyl, [[rear + 0.08, 0.07, seatY - 0.02, seatY + 0.025], [rear + 0.18, 0.06, seatY - 0.03, seatY + 0.018], [rear + 0.33, 0.018, seatY - 0.02, seatY + 0.012]], seatCol);
     tube([0, 0.83, axis(0.83)], [0, barY, barZ + 0.03], 0.014, trim, BLACK);
     bars(0.32, 0.015, 0.04);
-    lamp.ball(0, barY + 0.02, barZ + 0.06, 0.02, 0.02, 0.02, LAMP, 8, 6);
+    lens(lamp, [0, barY + 0.02, barZ + 0.075], 0.022, 0.022, 0.01);
+    trim.tube([0, barY + 0.02, barZ + 0.03], [0, barY + 0.02, barZ + 0.074], 0.02, 0.024, 10, BLACK, true);
+    // Cassette and derailleur, linear-pull brakes, cables, bottle in its cage, bell.
+    for (let i = 0; i < 4; i++) trim.tube([0.034 + i * 0.006, rR, rear], [0.037 + i * 0.006, rR, rear], 0.052 - i * 0.008, 0.052 - i * 0.008, 16, CHROME, true);
+    trim.tube([0.058, rR - 0.03, rear - 0.005], [0.056, rR - 0.11, rear + 0.03], 0.012, 0.009, 6, BLACK, true);
+    for (const s of [-1, 1]) {
+      trim.tube([s * 0.035, rF + rF * 0.84, axis(rF * 1.84) + 0.045], [s * 0.032, rF * 1.84 + 0.1, axis(rF * 1.84) + 0.04], 0.007, 0.006, 5, CHROME);
+      trim.box(s * 0.024, rF * 1.84 + 0.01, axis(rF * 1.84) + 0.05, 0.012, 0.014, 0.055, BLACK);
+      trim.tube([s * 0.17, barY, barZ + 0.02], [0, 0.72, axis(0.72) + 0.06], 0.003, 0.003, 4, BLACK);
+    }
+    const mid = (q: number, o: number): V3 => [0, lerp(bb[1], hb[1], q) + o, lerp(bb[2], hb[2], q) - o * 0.6];
+    on(trim, V.plain, () => trim.tube(mid(0.38, 0.055), mid(0.66, 0.055), 0.034, 0.034, 12, rgb(0xd7e4ea), true));
+    trim.tube(mid(0.66, 0.055), mid(0.71, 0.055), 0.017, 0.014, 8, two, true);
+    trim.ball(0.13, barY + 0.035, barZ + 0.0, 0.02, 0.014, 0.02, CHROME, 10, 6);
     tail.ball(0, seatY - 0.12, rear + 0.2, 0.02, 0.025, 0.015, W, 8, 6);
     for (const s of [-1, 1]) badge(decals, d.badge[0], [s * 0.026, 0.52, lerp(bb[2], hb[2], 0.55)], flank(s), 0.2);
     seat = [0, seatY - 0.77, rear + 0.24];
   }
   if (!cycle) trim.tube([0.1, 0.27, rear + 0.5], [0.24, 0.01, rear + 0.44], 0.011, 0.011, 5, GREY);
   else trim.tube([0.06, 0.32, rear + 0.05], [0.2, 0.01, rear + 0.0], 0.007, 0.007, 5, GREY);
+  /** Front number plate: hung under the headlamp or on the apron. */
+  const nosePlate = (): { y: number; z: number } => {
+    if (sport) return { y: 0.66, z: front - 0.0 };
+    if (trail) return { y: 0.72, z: barZ + 0.19 };
+    if (k.kind === 'bebek') return { y: 0.68, z: axis(0.64) + 0.115 };
+    return k.round ? { y: 0.615, z: axis(0.62) + 0.155 } : { y: 0.632, z: axis(0.62) + 0.235 };
+  };
+  if (!cycle) {
+    const p = nosePlate();
+    trim.box(0, p.y, p.z - 0.01, 0.235, 0.125, 0.012, BLACK, 0, { bottom: true });
+    trim.box(0, p.y + 0.02, p.z - 0.035, 0.03, 0.05, 0.05, BLACK, 0, { bottom: true });
+  }
   let beacon: { red: THREE.BufferGeometry; blue: THREE.BufferGeometry } | undefined;
   if (d.livery === 'police') {
     // Patrol bike: a rear rack with a box and a pair of lamps on a short mast.
@@ -413,8 +528,8 @@ export function bikeBatches(d: VehicleDef) {
   }
   return {
     beacon, paint, trim, decals, tail, lamp,
-    wheel: wheel(rF, ty, k.spokes ?? 5, !cycle), wheelRear: wheel(rR, ty * 1.12, k.spokes ?? 5, !cycle), wheels,
-    plates: cycle ? [] : [{ y: (trail ? 0.6 : sport ? 0.54 : 0.43), z: back + (trail ? 0.07 : 0.02), w: 0.24, front: false }],
+    wheel: wheel(rF, ty, k.spokes ?? 5, cycle ? 'none' : 'disc'), wheelRear: wheel(rR, ty * 1.12, k.spokes ?? 5, cycle ? 'none' : sport || trail || !!k.tunnel || k.shock === 'mono' ? 'disc' : 'drum'), wheels,
+    plates: cycle ? [] : [{ y: (trail ? 0.6 : sport ? 0.54 : 0.43), z: back + (trail ? 0.07 : 0.02), w: 0.24, front: false }, { ...nosePlate(), w: 0.22, front: true }],
     seat,
     ride: { lean: sport ? 0.42 : trail ? 0.05 : cycle ? 0.3 : 0.1, feet: sport ? 0.55 : trail ? 0.2 : cycle ? 0.35 : k.kind === 'bebek' ? 0.12 : 0, grip: [grip[0] - seat[0], grip[1] - seat[1], grip[2] - seat[2]] as V3 },
   };

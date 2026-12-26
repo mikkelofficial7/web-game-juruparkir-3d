@@ -29,6 +29,8 @@ export interface UICallbacks {
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
+  /** Peta opened: draw it. */
+  onMap: () => void;
   onMenu: () => void;
   onRetry: () => void;
   onSettingsChange: (s: Settings) => void;
@@ -107,6 +109,11 @@ export class UIManager {
     this.$('btn-keys').addEventListener('click', () => this.openModal('modal-keys'));
     this.$('btn-keys-2').addEventListener('click', () => this.openModal('modal-keys'));
     this.$('btn-keys-close').addEventListener('click', () => this.closeModal('modal-keys'));
+    this.$('btn-map').addEventListener('click', () => {
+      this.openModal('modal-map');
+      this.cb.onMap();
+    });
+    this.$('btn-map-close').addEventListener('click', () => this.closeModal('modal-map'));
     this.$('btn-credits').addEventListener('click', () => this.openModal('modal-credits'));
     this.$('btn-credits-close').addEventListener('click', () => this.closeModal('modal-credits'));
   }
@@ -282,7 +289,7 @@ export class UIManager {
     });
   }
 
-  /** Same pin glyph as the "Main di:" label beside the menu, reused for each row in the list. */
+  /** Same pin glyph as the "Mangkal di:" label beside the menu, reused for each row in the list. */
   private static locationPin(): SVGSVGElement {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'pin');
@@ -368,6 +375,11 @@ export class UIManager {
     this.confirmed = then;
     this.openModal('modal-confirm');
     this.$('btn-confirm-no').focus(); // so Enter does not throw the shift away
+  }
+
+  /** There is only a map to look at while a shift is on. */
+  setMapReady(on: boolean): void {
+    (this.$('btn-map') as HTMLButtonElement).disabled = !on;
   }
 
   private openModal(id: string): void {

@@ -84,16 +84,27 @@ export class VehicleView {
     this.update(0, true);
   }
 
-  update(dt: number, occupied: boolean): void {
+  /** Where whoever rides it sits, leaning with it; null for anything without a saddle. */
+  saddle(at: THREE.Object3D): { lean: number; feet: number; grip?: [number, number, number] } | null {
+    const parts = this.factory.get(this.mover.def);
+    if (!parts.seat) return null;
+    this.group.updateWorldMatrix(true, true);
+    this.chassis.localToWorld(at.position.set(...parts.seat));
+    this.chassis.getWorldQuaternion(at.quaternion);
+    return parts.ride ?? { lean: 0.1, feet: 0 };
+  }
+
+  update(dt: number, aboard: boolean): void {
     const m = this.mover;
+    const occupied = aboard || m.ridden;
     const b = bodyAt(m.axle, m.def);
-    this.group.position.set(b.x, 0, b.z);
+    this.group.position.set(b.x, m.lift, b.z);
     this.group.rotation.y = b.h;
     const night = occupied && NIGHT.value > 0;
     this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
     this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;
     this.beam.visible = night;
-    if (this.rider) this.rider.group.visible = occupied;
+    if (this.rider) this.rider.group.visible = occupied && !m.ridden;
     if (this.beacon && dt > 0) {
       // Red, red, blue, blue: two quick flashes each.
       this.flash = (this.flash + dt * 2.2) % 2;
