@@ -1,0 +1,177 @@
+// The back print of the FDR shirt ("Forum Dua Ribu", our own made-up club):
+// arched red letters edged in gold over a roaring tiger. All drawn here; it
+// must never copy the emblem, name or branch of a real organisation.
+
+type Ctx = CanvasRenderingContext2D;
+type Pt = [number, number];
+
+const GOLD = '#f0b93a', RED = '#d8231d', INK = '#120d0c', FUR = '#e59a35', PALE = '#f7e3bd', WHITE = '#f6f3ea';
+
+export function fdrPrint(c: Ctx, S: number): void {
+  c.save();
+  c.scale(S / 512, S / 512);
+  c.lineJoin = c.lineCap = 'round';
+  // Red sun with darker rays behind the tiger.
+  c.fillStyle = RED;
+  c.beginPath();
+  c.arc(256, 262, 98, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#8f1513';
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    c.beginPath();
+    c.moveTo(256, 262);
+    c.arc(256, 262, 98, a, a + 0.15);
+    c.fill();
+  }
+  tiger(c);
+  arched(c, 'FDR', 14, 126, 62);
+  // Club name on an arc above the head.
+  c.fillStyle = WHITE;
+  c.font = '700 27px Georgia, serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const name = 'FORUM DUA RIBU';
+  for (let i = 0; i < name.length; i++) {
+    const a = (i / (name.length - 1) - 0.5) * 2.15;
+    c.save();
+    c.translate(256 + Math.sin(a) * 124, 266 - Math.cos(a) * 124);
+    c.rotate(a);
+    c.fillText(name[i], 0, 0);
+    c.restore();
+  }
+  const line = (t: string, y: number, font: string, fill: string, edge: string, w: number) => {
+    c.font = font;
+    c.lineWidth = w;
+    c.strokeStyle = edge;
+    c.strokeText(t, 256, y);
+    c.fillStyle = fill;
+    c.fillText(t, 256, y);
+  };
+  line('HARIMAU PARKIR', 428, '900 30px Arial', WHITE, INK, 7);
+  line('JAGA LAHAN', 474, '900 54px Arial', RED, GOLD, 8);
+  c.restore();
+}
+
+/** Block letters with a flat top and a bottom edge that arches up in the middle. */
+function arched(c: Ctx, text: string, top: number, side: number, middle: number): void {
+  const t = document.createElement('canvas');
+  t.width = 440;
+  t.height = 160;
+  const g = t.getContext('2d')!;
+  g.font = '900 178px Arial';
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round';
+  g.strokeStyle = GOLD;
+  g.lineWidth = 16;
+  g.strokeText(text, 220, 144, 416);
+  g.fillStyle = RED;
+  g.fillText(text, 220, 144, 416);
+  for (let x = 0; x < 440; x += 2) {
+    const u = (x / 440) * 2 - 1;
+    c.drawImage(t, x, 0, 2, 160, 36 + x, top, 2.6, middle + (side - middle) * u * u + 8);
+  }
+}
+
+function tiger(c: Ctx): void {
+  const shape = (pts: Pt[], fill: string, edge = INK, w = 5) => {
+    c.beginPath();
+    pts.forEach(([x, y], i) => {
+      const [nx, ny] = pts[(i + 1) % pts.length];
+      if (!i) {
+        const [lx, ly] = pts[pts.length - 1];
+        c.moveTo((lx + x) / 2, (ly + y) / 2);
+      }
+      c.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+    });
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    if (w) {
+      c.lineWidth = w;
+      c.strokeStyle = edge;
+      c.stroke();
+    }
+  };
+  const both = (f: (m: (p: Pt) => Pt) => void) => {
+    f((p) => p);
+    f(([x, y]) => [512 - x, y]);
+  };
+  const stripe = (a: Pt, b: Pt, d: Pt, w: number) => {
+    // A tapering stroke: thick at the start, a point at the end.
+    c.beginPath();
+    c.moveTo(a[0] - w / 2, a[1] - w / 2);
+    c.quadraticCurveTo(b[0], b[1], d[0], d[1]);
+    c.quadraticCurveTo(b[0] + w * 0.6, b[1] + w * 0.8, a[0] + w / 2, a[1] + w / 2);
+    c.closePath();
+    c.fillStyle = INK;
+    c.fill();
+  };
+  // Shoulders and forelegs, reaching out and down on both sides.
+  both((m) => {
+    shape(([[250, 292], [196, 280], [152, 318], [112, 356], [88, 392], [104, 412], [146, 408], [172, 380], [214, 392], [256, 400]] as Pt[]).map(m), FUR);
+    for (const [a, b, d] of [[[178, 296], [186, 322], [212, 332]], [[152, 322], [162, 344], [190, 352]], [[128, 348], [140, 366], [166, 368]], [[206, 290], [216, 312], [236, 318]]] as Array<[Pt, Pt, Pt]>) stripe(m(a), m(b), m(d), 11);
+    // Paw and claws.
+    shape(([[84, 384], [118, 374], [146, 390], [142, 414], [108, 422], [78, 410]] as Pt[]).map(m), FUR);
+    for (const x of [84, 100, 117, 134]) {
+      const [p, q, r] = ([[x - 5, 408], [x + 6, 408], [x - 4, 430]] as Pt[]).map(m);
+      c.beginPath();
+      c.moveTo(...p);
+      c.lineTo(...q);
+      c.lineTo(...r);
+      c.closePath();
+      c.fillStyle = WHITE;
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = INK;
+      c.stroke();
+    }
+  });
+  shape([[206, 350], [256, 338], [306, 350], [300, 404], [256, 414], [212, 404]], PALE, INK, 0);
+  // Ears, head, ruff.
+  both((m) => {
+    shape(([[186, 214], [180, 176], [206, 172], [230, 196]] as Pt[]).map(m), FUR);
+    shape(([[194, 206], [192, 186], [206, 184], [218, 198]] as Pt[]).map(m), INK, INK, 0);
+  });
+  shape([[256, 176], [212, 184], [178, 218], [168, 262], [160, 300], [188, 320], [206, 352], [256, 372], [306, 352], [324, 320], [352, 300], [344, 262], [334, 218], [300, 184]], FUR);
+  both((m) => {
+    shape(([[172, 286], [196, 292], [212, 330], [196, 326], [176, 310]] as Pt[]).map(m), PALE, INK, 0); // cheek ruff
+    for (const [a, b, d] of [[[172, 254], [188, 250], [206, 262]], [[168, 276], [186, 272], [204, 282]], [[182, 226], [198, 228], [210, 240]], [[176, 302], [192, 298], [206, 304]], [[222, 186], [226, 200], [240, 208]]] as Array<[Pt, Pt, Pt]>) stripe(m(a), m(b), m(d), 10);
+    // Brow, eye.
+    shape(([[202, 238], [224, 232], [246, 252], [238, 264], [212, 258]] as Pt[]).map(m), PALE, INK, 0);
+    shape(([[206, 244], [226, 242], [244, 258], [224, 262]] as Pt[]).map(m), '#ffe14a', INK, 4);
+    c.fillStyle = INK;
+    c.beginPath();
+    c.arc(...m([228, 253]), 4.2, 0, Math.PI * 2);
+    c.fill();
+    stripe(m([198, 236]), m([222, 226]), m([250, 250]), 9);
+  });
+  for (const [y, w] of [[188, 13], [204, 18], [220, 12]]) stripe([256 - w, y], [256, y + 9], [256 + w, y], 7);
+  // Muzzle and open jaws.
+  shape([[236, 252], [276, 252], [288, 276], [314, 290], [306, 314], [256, 306], [206, 314], [198, 290], [224, 276]], PALE);
+  shape([[238, 266], [274, 266], [268, 280], [256, 288], [244, 280]], '#7d2a22', INK, 3);
+  shape([[210, 306], [256, 296], [302, 306], [298, 344], [278, 364], [234, 364], [214, 344]], '#5a0d10');
+  shape([[234, 342], [256, 334], [278, 342], [272, 360], [240, 360]], '#e0525a', INK, 0);
+  both((m) => {
+    for (const t of [[[214, 304], [234, 302], [226, 336]], [[226, 360], [242, 360], [231, 334]], [[238, 303], [247, 302], [243, 313]], [[248, 302], [256, 302], [252, 311]]] as Pt[][]) {
+      const q = t.map(m);
+      c.beginPath();
+      q.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.closePath();
+      c.fillStyle = WHITE;
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = INK;
+      c.stroke();
+    }
+    c.strokeStyle = WHITE;
+    c.lineWidth = 2;
+    for (const k of [0, 1, 2]) {
+      c.beginPath();
+      c.moveTo(...m([206, 292 + k * 7]));
+      c.quadraticCurveTo(...m([176, 290 + k * 10]), ...m([146, 280 + k * 18]));
+      c.stroke();
+    }
+  });
+}

@@ -6,6 +6,7 @@ import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { Human, type HumanLook, type HumanPose, printOn } from '../world/Human';
+import { fdrPrint } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
 import { outfitById, type OutfitAttribute } from './Character';
 import { CONFIG } from './GameConfig';
@@ -53,7 +54,7 @@ export class PlayerController {
           c.fillStyle = '#1b0f12';
           c.fillRect(5, 9, 246, 78);
         }
-        c.fillStyle = tape ? '#eebf45' : ink;
+        c.fillStyle = tape ? '#eebf45' : look.flag ? '#e02a22' : ink;
         c.font = `900 ${tag.length > 6 ? 48 : 60}px Arial`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
@@ -61,7 +62,12 @@ export class PlayerController {
       });
       return new THREE.Mesh(printOn(look, x, y, w, h, front), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
     };
-    human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo));
+    if (look.flag) {
+      // FDR shirt: the big tiger print behind, the letters small on the chest.
+      const map = labelTexture(512, 512, (c, w) => fdrPrint(c, w));
+      human.chest.add(new THREE.Mesh(printOn(look, 0, 1.215, 0.3, 0.32, false, 0.004), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.85 })));
+      human.chest.add(print(0.085, 1.31, 0.1, 0.037, true, false));
+    } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo));
     if (look.camo) {
       human.chest.add(print(0.087, 1.29, 0.096, 0.022, true, true)); // under the emblem on the wearer's left
     }

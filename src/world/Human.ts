@@ -13,7 +13,7 @@ export interface HumanLook {
   bottom: number;
   shoes: number;
   hair: number;
-  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping';
+  head: 'hair' | 'long' | 'hijab' | 'cap' | 'helmet' | 'caping' | 'peci';
   headColor: number;
   sleeves: 'short' | 'long';
   skirt?: boolean;
@@ -22,6 +22,7 @@ export interface HumanLook {
   vest?: number;
   reflective?: boolean;
   camo?: boolean;
+  flag?: boolean; // red-and-white patch on the right sleeve
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
   dad?: boolean; // a middle-aged build: round belly, soft waist and arms, full neck, moustache
@@ -270,7 +271,7 @@ function limbPanel(b: MeshBatch, cx: number, s: number, half: number, rings: Arr
 /** Printing that lies on the attendant's shirt or vest, relative to the chest bone. */
 export function printOn(look: HumanLook, x: number, y: number, w: number, h: number, front: boolean, out = 0.0075): THREE.BufferGeometry {
   const hoops = look.dad ? (look.vest ? VEST_FINE : SHIRT_FINE) : look.vest ? VEST : SHIRT;
-  const nx = 12, ny = 4;
+  const nx = 12, ny = Math.max(4, Math.ceil(h / 0.022));
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
     // Seen from behind, the text runs the other way round the body.
@@ -396,7 +397,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
     }
   }
-  if (!l.vest && l.head !== 'hijab' && shirtRnd() < 0.4) {
+  if (!l.vest && !l.flag && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink, shirt);
@@ -426,12 +427,12 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   }
   const hair = rgb(l.hair);
   const hc = rgb(l.headColor);
-  if (l.head === 'hair' || l.head === 'cap' || l.head === 'long') {
+  if (l.head === 'hair' || l.head === 'cap' || l.head === 'long' || l.head === 'peci') {
     h.ball(0, 1.638, -0.008, 0.087, 0.105, 0.098, hair, 16, 7, 0, 1.35);
     h.ball(0, 1.615, -0.03, 0.083, 0.095, 0.078, hair, 12, 8);
     // Sideburns, and (bareheaded) a fringe at the hairline and uneven volume on top.
     for (const s of [-1, 1]) h.ball(s * 0.076, 1.615, 0.036, 0.007, 0.02, 0.01, hair, 6, 5);
-    if (l.head !== 'cap') {
+    if (l.head !== 'cap' && l.head !== 'peci') {
       const side = rnd() < 0.5 ? -1 : 1;
       h.ball(side * 0.02, 1.69, 0.066, 0.068, 0.024, 0.036, hair, 10, 6);
       for (let i = 0; i < 5; i++) {
@@ -448,6 +449,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     h.ball(0, 1.655, 0, 0.096, 0.09, 0.106, hc, 16, 6, 0, Math.PI / 2);
     body(h, [[1.652, 0.097, 0.107, 0], [1.668, 0.097, 0.107, 0]], shade(hc, 0.75));
     h.box(0, 1.662, 0.135, 0.13, 0.012, 0.09, shade(hc, 0.8), 0, { bottom: true });
+  }
+  if (l.head === 'peci') {
+    // Brimless prayer cap: a short soft cylinder with a stitched band, worn level.
+    body(h, [[1.664, 0.09, 0.102, -0.006], [1.666, 0.0955, 0.1075, -0.006], [1.7, 0.0965, 0.108, -0.007], [1.738, 0.093, 0.104, -0.008], [1.752, 0.086, 0.097, -0.008], [1.759, 0.07, 0.08, -0.008], [1.763, 0.004, 0.004, -0.008]], hc, 0, 28);
+    body(h, [[1.664, 0.0965, 0.1085, -0.006], [1.666, 0.0985, 0.1105, -0.006], [1.684, 0.0987, 0.1107, -0.0065], [1.686, 0.0965, 0.108, -0.0065]], shade(hc, 0.72), 0, 28);
   }
   if (l.head === 'helmet') {
     h.ball(0, 1.64, -0.005, 0.128, 0.135, 0.14, hc, 18, 9, 0, 1.75);
@@ -499,6 +505,11 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       arm.tube([x + s * 0.014, 0.845 - 0.038 * len, zf + 0.003], [x + s * 0.005, 0.845 - 0.058 * len, zf + 0.006], 0.0075, 0.006, 6, skin);
     }
     arm.tube([x + s * 0.012, 0.875, 0.028], [x + s * 0.005, 0.84, 0.042], 0.0095, 0.0075, 6, skin);
+    if (l.flag && s < 0) {
+      const at = (y: number): [number, number, number] => [y, 0.0525, 0.0575];
+      limbPanel(arm, x + s * 0.004, s, 0.52, [at(1.3), at(1.3225)], 0.004, rgb(0xf4f3ee));
+      limbPanel(arm, x + s * 0.004, s, 0.52, [at(1.3225), at(1.345)], 0.004, rgb(0xcf1b22));
+    }
     if (l.camo) {
       // Shoulder patch, and a button cuff.
       const cx = x - s * 0.001;

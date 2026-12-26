@@ -122,8 +122,11 @@ Rules:
    the device's real time, with the weekday and the part of the day beside
    it ("01:42  Sabtu · Malam"): Pagi
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
-4. Choose an outfit (vests and shirts; each carries an attribute: lightstick or
-   baton). Tag text on the back turns light on dark outfits.
+4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
+   (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
+   Dushub Biru Tua, Dinas Berhubungan, Dushub Formal; baton) and **Versi Kostum
+   Spesial** (Pemudi Oranye, FDR; baton). Tag text on the back turns light on
+   dark outfits.
    The attendant has a **dad bod** in every outfit (`dad` in `HumanLook`): round
    belly over the belt, soft waist, arms and neck, moustache. One bend
    (`dadBod` in `Human.ts`) shapes body, vest, pockets and lettering together,
@@ -458,7 +461,11 @@ and corner posts.
 - Surfaces come from a shader (`personSkin` in `src/world/VehicleSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
   patches), hair (strands, shine), shoes. No textures are downloaded.
-- The **Pemudi Orange** outfit is a red-orange field uniform with black flame
+- The **FDR** outfit ("Forum Dua Ribu", our own made-up club) is a black shirt
+  with a tiger print on the back (`src/world/ShirtArt.ts`), a red-and-white
+  sleeve patch and a red peci. Never use the name, branch or emblem of a real
+  organisation.
+- The **Pemudi Oranye** outfit is a red-orange field uniform with black flame
   camouflage (drawn in the shader): button strip, flapped chest and thigh
   pockets, gold-edged patches, shield, name tape. Emblem and name are our own;
   never copy those of a real organisation.
