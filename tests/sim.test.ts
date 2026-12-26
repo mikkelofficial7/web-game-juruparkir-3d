@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { deviceOf, type DeviceSigns } from '../src/app/keyboard';
 import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
@@ -136,4 +137,22 @@ test('validator rejects crooked, out-of-line, colliding and mistyped parking', (
   assert.ok(validateParking(box, bay, { ...opts, vehicleType: 'motorcycle' }).faults.includes('wrong-type'));
   assert.ok(validateParking(box, bay, { ...opts, bayOwnerId: 'b' }).faults.includes('occupied'));
   assert.equal(corners(box).length, 4);
+});
+
+test('phones are recognised in desktop-site mode too, computers are let in', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+  const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+  const pc: DeviceSigns = { userAgent: WIN, uaMobile: false, platform: 'Win32', touchPoints: 0, hasOrientation: false, coarse: false, anyFine: true, screenSide: 768 };
+  const cases: Array<[string, Partial<DeviceSigns>, string]> = [
+    ['laptop', {}, 'computer'],
+    ['laptop with touch screen', { touchPoints: 10 }, 'computer'],
+    ['Mac', { userAgent: MAC, platform: 'MacIntel', screenSide: 900 }, 'computer'],
+    ['small netbook', { screenSide: 600 }, 'computer'],
+    ['iPhone, desktop site', { userAgent: MAC, platform: 'MacIntel', touchPoints: 5, hasOrientation: true, coarse: true, anyFine: false, screenSide: 390 }, 'phone'],
+    ['Android, desktop site', { userAgent: LINUX, platform: 'Linux armv81', touchPoints: 5, hasOrientation: true, coarse: true, anyFine: false, screenSide: 412 }, 'phone'],
+    ['Android with a pen, desktop site', { userAgent: LINUX, platform: 'Linux armv81', touchPoints: 5, hasOrientation: true, anyFine: true, screenSide: 412 }, 'phone'],
+    ['iPad with trackpad', { userAgent: MAC, platform: 'MacIntel', touchPoints: 5, anyFine: true, screenSide: 820 }, 'tablet'],
+  ];
+  for (const [name, signs, want] of cases) assert.equal(deviceOf({ ...pc, ...signs }), want, name);
 });
