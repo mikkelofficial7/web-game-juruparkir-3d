@@ -39,10 +39,11 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
 
   { id: 'satpol-pp', label: 'Satpol BB', group: 1, tag: 'POL BB', swatch: 0x827e60,
     look: look({ vest: undefined, top: 0x827e60, bottom: 0x171b22, sleeves: 'long', headColor: 0x171b22 }) },
-  { id: 'dishub-biru-tua', label: 'Dushub Biru Tua', group: 1, tag: 'DUSHUB', swatch: 0x154078,
-    look: look({ vest: undefined, top: 0x154078, bottom: 0x18202b, sleeves: 'long', headColor: 0x0e2d56 }) },
-  { id: 'dinas-perhubungan', label: 'Dinas Berhubungan', group: 1, tag: 'DUSHUB', swatch: 0x1f5da8,
-    look: look({ vest: 0x1f5da8, top: 0xd5e3f0, bottom: 0x1e2a3a, sleeves: 'long', headColor: 0x1a5ca8 }) },
+  // Was Dushub Biru Tua; the id stays so a saved choice still opens.
+  { id: 'dishub-biru-tua', label: 'Satpum', group: 1, tag: 'SATPUM', swatch: 0xf3e29a,
+    look: look({ vest: undefined, top: 0xf3e29a, bottom: 0x17181c, shoes: 0x101113, headColor: 0x17181c, uniform: 'satpum' }) },
+  { id: 'dinas-perhubungan', label: 'Dinas Berhubungan', group: 1, tag: 'DUSHUB', swatch: 0xe3e5f6,
+    look: look({ vest: undefined, top: 0xe3e5f6, bottom: 0x18233f, shoes: 0x101113, sleeves: 'long', headColor: 0x18233f, uniform: 'dushub' }) },
   // Was Dushub Formal; the id stays so a saved choice still opens.
   { id: 'dishub-formal', label: 'Tantara', group: 1, tag: 'TANTARA', swatch: 0x3b4d3c,
     look: look({ vest: undefined, top: 0x3b4d3c, bottom: 0x3b4d3c, shoes: 0x141412, sleeves: 'long', headColor: 0x3b4d3c, army: true }) },

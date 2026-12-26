@@ -175,3 +175,130 @@ function tiger(c: Ctx): void {
     }
   });
 }
+
+export type PatchKind = 'dushubR' | 'dushubL' | 'satpum' | 'satpumBadge';
+
+/**
+ * Embroidered patches of the uniform shirts, on a 256 x 324 cloth (transparent
+ * round the edges). Words and emblems are the game's own.
+ */
+export function patchArt(c: Ctx, kind: PatchKind): void {
+  c.lineJoin = c.lineCap = 'round';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const shield = (top: number, half: number, bottom: number) => {
+    const mid = top + (bottom - top) * 0.6;
+    c.beginPath();
+    c.moveTo(128 - half, top + 8);
+    c.quadraticCurveTo(128, top - 8, 128 + half, top + 8);
+    c.lineTo(128 + half, mid);
+    c.quadraticCurveTo(128 + half * 0.8, bottom - 22, 128, bottom);
+    c.quadraticCurveTo(128 - half * 0.8, bottom - 22, 128 - half, mid);
+    c.closePath();
+  };
+  const paint = (fill: string, edge: string, w: number) => {
+    c.lineWidth = w;
+    c.strokeStyle = edge;
+    c.stroke();
+    c.fillStyle = fill;
+    c.fill();
+  };
+  const text = (t: string, y: number, px: number, fill: string, max = 190) => {
+    c.font = `900 ${px}px Arial`;
+    c.fillStyle = fill;
+    c.fillText(t, 128, y, max);
+  };
+  /** Curved tab over the shield. */
+  const tab = (t: string, fill: string, edge: string, ink: string) => {
+    const a = 0.46, r = 250, cy = 300;
+    c.beginPath();
+    c.arc(128, cy, r + 24, -Math.PI / 2 - a, -Math.PI / 2 + a);
+    c.arc(128, cy, r - 24, -Math.PI / 2 + a, -Math.PI / 2 - a, true);
+    c.closePath();
+    paint(fill, edge, 9);
+    c.fillStyle = ink;
+    c.font = `900 ${t.length > 10 ? 25 : 33}px Arial`;
+    const w = [...t].map((ch) => c.measureText(ch).width + 1);
+    const total = w.reduce((s, x) => s + x, 0);
+    const fit = Math.min(1, (a * 2 * r - 20) / total);
+    let at = (-total * fit) / 2;
+    [...t].forEach((ch, i) => {
+      const th = (at + (w[i] * fit) / 2) / r;
+      at += w[i] * fit;
+      c.save();
+      c.translate(128 + Math.sin(th) * r, cy - Math.cos(th) * r);
+      c.rotate(th);
+      c.scale(fit, 1);
+      c.fillText(ch, 0, 0);
+      c.restore();
+    });
+  };
+  const disc = (y: number, r: number, fill: string, edge: string, w = 6) => {
+    c.beginPath();
+    c.arc(128, y, r, 0, Math.PI * 2);
+    paint(fill, edge, w);
+  };
+  if (kind === 'dushubR') {
+    tab('DINAS BERHUBUNGAN', '#1d2c66', GOLD, GOLD);
+    shield(104, 92, 314);
+    paint('#8796a3', '#1b2138', 9);
+    c.fillStyle = WHITE;
+    c.fillRect(44, 116, 168, 32);
+    text('PARKIR RAPI', 133, 25, '#1b2138', 158);
+    disc(216, 56, '#1d3f8f', GOLD);
+    text('P', 220, 88, GOLD);
+  } else if (kind === 'dushubL') {
+    tab('KOTA JUKIR', '#17181c', GOLD, GOLD);
+    shield(104, 92, 314);
+    paint('#1c4f9c', GOLD, 10);
+    c.save();
+    shield(104, 92, 314);
+    c.clip();
+    c.fillStyle = WHITE;
+    c.fillRect(30, 90, 200, 56);
+    c.fillStyle = '#2d8a4a';
+    c.fillRect(30, 256, 200, 70);
+    c.restore();
+    text('DUA RIBU', 128, 31, '#c9211e', 160);
+    // A traffic cone.
+    c.beginPath();
+    c.moveTo(119, 164);
+    c.lineTo(137, 164);
+    c.lineTo(164, 256);
+    c.lineTo(92, 256);
+    c.closePath();
+    paint('#f26a16', '#17181c', 4);
+    c.fillStyle = WHITE;
+    c.beginPath();
+    c.moveTo(111, 192);
+    c.lineTo(145, 192);
+    c.lineTo(152, 216);
+    c.lineTo(104, 216);
+    c.fill();
+    c.fillStyle = '#17181c';
+    c.fillRect(80, 254, 96, 12);
+  } else if (kind === 'satpum') {
+    tab('POS JAGA', '#17120f', '#b3201f', GOLD);
+    shield(104, 92, 314);
+    paint('#17120f', '#b3201f', 11);
+    text('DUA RIBU', 134, 30, GOLD, 158);
+    disc(214, 54, '#2b7f6d', GOLD, 9);
+    // A whistle.
+    c.fillStyle = WHITE;
+    c.beginPath();
+    c.arc(114, 222, 25, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(112, 197, 56, 22);
+    c.fillStyle = '#17120f';
+    c.beginPath();
+    c.arc(114, 222, 9, 0, Math.PI * 2);
+    c.fill();
+  } else {
+    shield(20, 112, 312);
+    paint('#eab02a', '#17120f', 10);
+    text('JAGA', 100, 66, '#17120f', 180);
+    text('AMAN', 176, 66, '#17120f', 170);
+    c.fillStyle = '#17120f';
+    c.fillRect(62, 134, 132, 7);
+  }
+}

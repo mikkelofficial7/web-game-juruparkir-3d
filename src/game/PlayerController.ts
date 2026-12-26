@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
-import { Human, type HumanLook, type HumanPose, printOn } from '../world/Human';
-import { fdrPrint } from '../world/ShirtArt';
+import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
+import { fdrPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
 import { outfitById, type OutfitAttribute } from './Character';
 import { CONFIG } from './GameConfig';
@@ -32,44 +32,63 @@ export class PlayerController {
   private scene: THREE.Scene;
   private material: THREE.Material;
 
-  constructor(scene: THREE.Scene, material: THREE.Material, outfitId?: string) {
+  constructor(scene: THREE.Scene, material: THREE.Material, outfitId?: string, name = '') {
     this.scene = scene;
     this.material = material;
     const outfit = outfitById(outfitId ?? '');
-    this.human = this.buildHuman(outfit.look, outfit.tag, outfit.attribute);
+    this.human = this.buildHuman(outfit.look, outfit.tag, outfit.attribute, name);
     scene.add(this.human.group);
   }
 
-  private buildHuman(look: HumanLook, tag: string, attribute: OutfitAttribute): Human {
+  private buildHuman(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): Human {
     const human = new Human(look, this.material);
     // The tag sits on the vest (or the shirt without one): light ink on dark cloth.
     const ink = inkFor(look.vest ?? look.top);
     // Laid on the curve of the cloth, so it never stands off the body.
-    const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean): THREE.Mesh => {
-      const tex = labelTexture(256, 96, (c) => {
+    // Name tapes: edge, cloth, thread.
+    const [edge, cloth, thread] = look.army ? ['#8d9a80', '#0a1d0d', '#dfe5d2']
+      : look.uniform === 'dushub' ? ['#e3ac34', '#1c2c6b', '#efbd48']
+      : look.uniform === 'satpum' ? ['#15161a', '#f6f4ee', '#15161a']
+      : ['#d9a92c', '#1b0f12', '#eebf45'];
+    const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean, text = tag): THREE.Mesh => {
+      const W = Math.round((96 * w) / h);
+      const tex = labelTexture(W, 96, (c) => {
         if (tape) {
-          // Embroidered name tape: gold on black, gold edge (army: pale on dark green).
-          c.fillStyle = look.army ? '#8d9a80' : '#d9a92c';
-          c.fillRect(0, 0, 256, 96);
-          c.fillStyle = look.army ? '#0a1d0d' : '#1b0f12';
-          c.fillRect(5, 9, 246, 78);
+          c.fillStyle = edge;
+          c.fillRect(0, 0, W, 96);
+          c.fillStyle = cloth;
+          c.fillRect(7, 8, W - 14, 80);
         }
-        c.fillStyle = tape ? (look.army ? '#dfe5d2' : '#eebf45') : look.flag ? '#e02a22' : ink;
-        c.font = `900 ${tag.length > 6 ? 48 : 60}px Arial`;
+        c.fillStyle = tape ? thread : look.flag ? '#e02a22' : ink;
+        c.font = `900 ${text.length > 6 && W < 300 ? 48 : 60}px Arial`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(tag, 128, 50, 236);
+        c.fillText(text, W / 2, 50, W - 24);
       });
       return new THREE.Mesh(printOn(look, x, y, w, h, front), new THREE.MeshStandardMaterial({ map: tex, transparent: !tape, roughness: 0.8 }));
     };
+    const patch = (geometry: THREE.BufferGeometry, kind: PatchKind): THREE.Mesh =>
+      new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: labelTexture(256, 324, (c) => patchArt(c, kind)), transparent: true, roughness: 0.85 }));
     if (look.flag) {
       // FDR shirt: the big tiger print behind, the letters small on the chest.
       const map = labelTexture(512, 512, (c, w) => fdrPrint(c, w));
       human.chest.add(new THREE.Mesh(printOn(look, 0, 1.215, 0.3, 0.32, false, 0.004), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.85 })));
       human.chest.add(print(0.085, 1.31, 0.1, 0.037, true, false));
-    } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo || !!look.army));
+    } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo || !!look.army || !!look.uniform));
     if (look.camo || look.army) {
       human.chest.add(print(0.087, 1.29, 0.096, 0.022, true, true)); // under the emblem on the wearer's left
+    }
+    if (look.uniform) {
+      human.chest.add(print(0.087, 1.306, 0.098, 0.024, true, true));
+      if (look.uniform === 'dushub') {
+        // The player's own first name on the other side.
+        human.chest.add(print(-0.087, 1.306, 0.098, 0.024, true, true, name.trim().split(/\s+/)[0].toUpperCase().slice(0, 12) || 'JUKIR'));
+        human.upperArm(-1).add(patch(sleevePatch(look, -1), 'dushubR'));
+        human.upperArm(1).add(patch(sleevePatch(look, 1), 'dushubL'));
+      } else {
+        human.chest.add(patch(printOn(look, 0.087, 1.203, 0.043, 0.054, true, 0.0085), 'satpumBadge'));
+        human.upperArm(-1).add(patch(sleevePatch(look, -1), 'satpum'));
+      }
     }
     human.rightHand.add(this.buildProp(attribute));
     return human;
@@ -118,9 +137,9 @@ export class PlayerController {
   }
 
   /** Swaps the attendant's uniform without disturbing its placement in the world. */
-  setLook(look: HumanLook, tag: string, attribute: OutfitAttribute): void {
+  setLook(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): void {
     const prev = this.human;
-    const next = this.buildHuman(look, tag, attribute);
+    const next = this.buildHuman(look, tag, attribute, name);
     next.group.position.copy(prev.group.position);
     next.group.rotation.copy(prev.group.rotation);
     next.group.visible = prev.group.visible;

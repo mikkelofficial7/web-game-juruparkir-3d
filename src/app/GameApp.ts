@@ -149,7 +149,7 @@ export class GameApp {
     this.mats = createMaterials();
     this.factory = new VehicleFactory(this.mats);
     const character = SaveManager.loadCharacter();
-    this.player = new PlayerController(this.scene.scene, this.mats.skinned, character.outfit);
+    this.player = new PlayerController(this.scene.scene, this.mats.skinned, character.outfit, character.name);
     this.hud.setName(character.name);
     this.cam = new CameraController(this.scene.camera);
     this.input = new InputManager(canvas);
@@ -203,7 +203,7 @@ export class GameApp {
 
   private applyCharacter(c: CharacterData): void {
     const outfit = outfitById(c.outfit);
-    this.player.setLook(outfit.look, outfit.tag, outfit.attribute);
+    this.player.setLook(outfit.look, outfit.tag, outfit.attribute, c.name);
     this.hud.setName(c.name);
   }
 

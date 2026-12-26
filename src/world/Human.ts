@@ -23,6 +23,7 @@ export interface HumanLook {
   reflective?: boolean;
   camo?: boolean;
   army?: boolean; // two-green blotch camouflage over everything in the shirt colour
+  uniform?: 'dushub' | 'satpum'; // buttoned service shirt: open collar, flap pockets, shoulder straps
   flag?: boolean; // red-and-white patch on the right sleeve
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
@@ -336,6 +337,67 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[], plain = false
   }
 }
 
+/** Service shirt: button strip, open collar over the neck, two flapped pockets with a button each. */
+function serviceShirt(t: MeshBatch, l: HumanLook, SHIRT: Hoop[]): void {
+  const top = rgb(l.top), seam = shade(top, 0.72), button = shade(top, 0.74);
+  const at = (x: number, y: number, out: number) => onBody(SHIRT, x, y, out);
+  /** Four corners, counter-clockwise from the front, laid on the cloth in small steps. */
+  const drape = (q: Array<[number, number]>, out: number, c: RGB) => {
+    const n = 6;
+    const pt = (i: number, j: number) => {
+      const u = i / n, v = j / n;
+      const f = (k: 0 | 1) => lerp(lerp(q[0][k], q[1][k], u), lerp(q[3][k], q[2][k], u), v);
+      return at(f(0), f(1), out);
+    };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) t.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1), c);
+  };
+  const stud = (x: number, y: number, out: number) => t.ball(...at(x, y, out), 0.0062, 0.0062, 0.0028, button, 10, 5);
+  panel(t, SHIRT, -0.0185, 0.0185, 0.985, 1.4, 0.0035, seam);
+  panel(t, SHIRT, -0.017, 0.017, 0.985, 1.4, 0.0055, top);
+  // Open neck: skin, or the black undershirt.
+  drape([[-0.001, 1.374], [0.001, 1.374], [0.04, 1.456], [-0.04, 1.456]], 0.0075, l.uniform === 'satpum' ? rgb(0x17181b) : rgb(l.skin));
+  for (const y of [1.03, 1.1, 1.17, 1.24, 1.31]) stud(0, y, 0.006);
+  for (const s of [-1, 1]) {
+    for (const [k, out, c] of [[1.07, 0.009, seam], [1, 0.0115, top]] as Array<[number, number, RGB]>) {
+      const p = [[0.004, 1.392], [0.066, 1.362], [0.098, 1.42], [0.044, 1.46]].map(([x, y]): [number, number] => [s * (0.053 + (x - 0.053) * k), 1.41 + (y - 1.41) * k]);
+      drape(s > 0 ? p : [p[1], p[0], p[3], p[2]], out, c);
+    }
+    if (l.uniform === 'satpum') t.ball(...at(s * 0.062, 1.392, 0.0125), 0.0085, 0.0085, 0.003, rgb(0x24449a), 10, 5);
+    const px = s * 0.087;
+    panel(t, SHIRT, px - 0.0475, px + 0.0475, 1.1485, 1.262, 0.0045, seam);
+    panel(t, SHIRT, px - 0.046, px + 0.046, 1.15, 1.262, 0.0065, top);
+    if (l.uniform === 'dushub') panel(t, SHIRT, px - 0.011, px + 0.011, 1.151, 1.25, 0.008, shade(top, 0.95));
+    panel(t, SHIRT, px - 0.0505, px + 0.0505, 1.2435, 1.281, 0.0085, seam);
+    panel(t, SHIRT, px - 0.049, px + 0.049, 1.245, 1.28, 0.0105, top);
+    stud(px, 1.259, 0.011);
+  }
+}
+
+/** A patch on the outer side of the upper sleeve, relative to the arm bone (`side` 1 = the wearer's left). */
+export function sleevePatch(look: HumanLook, side: 1 | -1): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  const nx = 10, ny = 6, half = 0.62, out = 0.004;
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+    const y = lerp(1.258, 1.356, j / ny), k = (y - 1.24) / 0.14;
+    const d = lerp(0.012, -0.012, k), rx = lerp(0.055, 0.049, k) + out, rz = lerp(0.059, 0.056, k) + out;
+    const a = lerp(half, -half, i / nx);
+    let p: [number, number, number] = [side * (SHOULDER[0] + d + Math.cos(a) * rx), y, side * Math.sin(a) * rz];
+    if (look.dad) p = dadBod(side > 0 ? 'armL' : 'armR', ...p);
+    pos.push(p[0] - side * SHOULDER[0], p[1] - SHOULDER[1], p[2]);
+    uv.push(i / nx, j / ny);
+    if (i < nx && j < ny) {
+      const q = j * (nx + 1) + i, r = q + nx + 1;
+      idx.push(q, q + 1, r + 1, q, r + 1, r);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /** Move every point through `f`, turning the normals along with the surface. */
 function bend(pos: number[], nor: number[], f: (x: number, y: number, z: number) => [number, number, number]): void {
   const e = 1e-3;
@@ -357,7 +419,7 @@ function bend(pos: number[], nor: number[], f: (x: number, y: number, z: number)
 }
 
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
-  const round = l.dad || l.vest || l.camo || l.army ? 28 : 14; // smoother under things laid on it
+  const round = l.dad || l.vest || l.camo || l.army || l.uniform ? 28 : 14; // smoother under things laid on it
   const shirt = l.dad ? SHIRT_FINE : SHIRT, vestCut = l.dad ? VEST_FINE : VEST;
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
@@ -395,15 +457,16 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.head !== 'hijab') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
   if (!l.skirt) {
     body(on('torso'), [[0.968, 0.163, 0.119, 0], [0.975, 0.169, 0.125, 0], [1.0, 0.166, 0.122, 0], [1.006, 0.16, 0.116, 0]], shade(top, 0.92));
-    if (!l.vest && (l.army || shirtRnd() < 0.45)) {
+    if (!l.vest && (l.army || l.uniform === 'dushub' || (!l.uniform && shirtRnd() < 0.45))) {
       body(on('torso'), [[0.94, 0.167, 0.122, 0], [0.945, 0.171, 0.126, 0], [0.965, 0.171, 0.126, 0], [0.97, 0.166, 0.121, 0]], rgb(0x2a1d14));
       on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
     }
   }
-  if (!l.vest && !l.flag && !l.army && l.head !== 'hijab' && shirtRnd() < 0.4) {
+  if (!l.vest && !l.flag && !l.army && !l.uniform && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink, shirt);
+  if (l.uniform) serviceShirt(on('torso'), l, shirt);
   if (l.army) fatigues(on('torso'), top, top, shirt, true);
   // Neck and head.
   const h = on('head');
@@ -513,6 +576,25 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       const at = (y: number): [number, number, number] => [y, 0.0525, 0.0575];
       limbPanel(arm, x + s * 0.004, s, 0.52, [at(1.3), at(1.3225)], 0.004, rgb(0xf4f3ee));
       limbPanel(arm, x + s * 0.004, s, 0.52, [at(1.3225), at(1.345)], 0.004, rgb(0xcf1b22));
+    }
+    if (l.uniform) {
+      // Shoulder strap with its button, following the slope of the shoulder.
+      const line: Array<[number, number]> = [[-0.1, 1.46], [-0.057, 1.4535], [-0.018, 1.4375], [0.008, 1.4175]];
+      const strap = (w: number, lift: number, c: RGB) => {
+        for (let i = 0; i < line.length - 1; i++) {
+          const [a, b] = [line[i], line[i + 1]];
+          const p = (q: [number, number], z: number, y = 0): [number, number, number] => [x + s * q[0], q[1] + lift + y, z];
+          const quad = (m: [number, number, number][]) => (s > 0 ? arm.quad(m[0], m[1], m[2], m[3], c) : arm.quad(m[3], m[2], m[1], m[0], c));
+          quad([p(a, -w), p(a, w), p(b, w), p(b, -w)]);
+          quad([p(a, w), p(a, w, -0.012), p(b, w, -0.012), p(b, w)]);
+          quad([p(b, -w), p(b, -w, -0.012), p(a, -w, -0.012), p(a, -w)]);
+        }
+      };
+      strap(0.0215, 0, shade(top, 0.86));
+      strap(0.0195, 0.002, top);
+      arm.ball(x - s * 0.07, 1.4585, 0, 0.0055, 0.003, 0.0055, shade(top, 0.75), 8, 4);
+      if (!long) limb(arm, [[1.238, 0.012, 0.05, 0.053], [1.239, 0.012, 0.0565, 0.0605], [1.254, 0.0105, 0.056, 0.0603], [1.255, 0.0105, 0.05, 0.055]].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, shade(top, 0.95)] as Ring));
+      else limb(arm, [[0.893, 0.0235, 0.0295, 0.0327], [0.895, 0.0235, 0.0335, 0.0372], [0.935, 0.0235, 0.0352, 0.039], [0.937, 0.0235, 0.031, 0.0345]].map(([y, d, rx, rz]) => [y, x + s * d, 0, rx, rz, shade(top, 0.95)] as Ring));
     }
     if (l.camo) {
       // Shoulder patch, and a button cuff.
@@ -701,6 +783,10 @@ export class Human {
 
   get chest(): THREE.Object3D {
     return this.bones.chest;
+  }
+
+  upperArm(side: 1 | -1): THREE.Object3D {
+    return side > 0 ? this.bones.armL : this.bones.armR;
   }
 
   get rightHand(): THREE.Object3D {
