@@ -130,8 +130,11 @@ Rules:
    Spesial** (Pemudi Oranye, FDR, GRID JAYA; a small
    hand flag the size of the lightstick, split diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
    dark outfits.
-   The attendant has a **dad bod** in every outfit (`dad` in `HumanLook`): round
-   belly over the belt, soft waist, arms and neck, moustache. One bend
+   The attendant is one man in every outfit, modelled on the owner's reference
+   picture (`dad` in `HumanLook`): broad, round belly, thick neck, arms and
+   calves, short brown hair, stubble, grey-blue eyes. **Versi Rompi** goes over
+   a grey T-shirt with khaki cargo shorts and sneakers (`CASUAL`); **Versi Resmi**
+   and **Versi Kostum Spesial** always have long trousers. One bend
    (`dadBod` in `Human.ts`) shapes body, vest, pockets and lettering together,
    so nothing comes off the cloth. Passers-by keep the slim build.
    Mulai Jaga first shows a black screen with a progress bar for 3 s

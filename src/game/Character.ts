@@ -30,13 +30,16 @@ export interface Outfit {
 
 const look = (over: Partial<HumanLook>): HumanLook => ({ ...ATTENDANT, ...over });
 
+/** Under the vests: grey T-shirt, khaki cargo shorts and worn sneakers. Every other outfit has long trousers. */
+const CASUAL = { top: 0x85878a, bottom: 0x8f7d5c, shorts: true, cargo: true, shoes: 0x857d71, sole: 0xb3a386, laces: true };
+
 const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
   { id: 'rompi-oranye', label: 'Rompi Oranye', group: 0, tag: 'PARKIR', swatch: 0xf26a16,
-    look: look({ vest: 0xf26a16, top: 0xf2efe6, headColor: 0xf26a16 }) },
+    look: look({ vest: 0xf26a16, ...CASUAL, headColor: 0xf26a16 }) },
   { id: 'rompi-biru', label: 'Rompi Biru', group: 0, tag: 'PARKIR', swatch: 0x1f6feb,
-    look: look({ vest: 0x1f6feb, top: 0xf2efe6, headColor: 0x1f6feb }) },
+    look: look({ vest: 0x1f6feb, ...CASUAL, headColor: 0x1f6feb }) },
   { id: 'rompi-hijau-stabilo', label: 'Rompi Hijau Stabilo', group: 0, tag: 'PARKIR', swatch: 0x86e02a,
-    look: look({ vest: 0x86e02a, top: 0xf2efe6, headColor: 0x86e02a, reflective: true }) },
+    look: look({ vest: 0x86e02a, ...CASUAL, headColor: 0x86e02a, reflective: true }) },
 
   { id: 'satpol-pp', label: 'Satpol BB', group: 1, tag: 'POL BB', swatch: 0x827e60,
     look: look({ vest: undefined, top: 0x827e60, bottom: 0x171b22, sleeves: 'long', head: 'pet', headColor: 0x171b22 }) },

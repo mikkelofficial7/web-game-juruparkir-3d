@@ -63,7 +63,8 @@ export interface HumanLook {
   waistTowel?: boolean;
   towelSide?: 1 | -1;
   badge?: DecalKey; // lettering across the back
-  dad?: boolean; // a middle-aged build: round belly, soft waist and arms, full neck, moustache
+  dad?: boolean; // the main character's build: broad, round belly, thick neck and limbs, stubble
+  eyes?: number; // iris colour
   scale: number;
 }
 
@@ -106,7 +107,7 @@ export function soldierLook(rnd: () => number): HumanLook {
 }
 
 export const ATTENDANT: HumanLook = {
-  skin: 0xb5794f, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x17130f, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: 0xf26a16, scale: 1.02, dad: true,
+  skin: 0xcf9470, top: 0x2b3646, bottom: 0x23272e, shoes: 0x17181a, hair: 0x40352e, eyes: 0x61798a, head: 'cap', headColor: 0xe8691c, sleeves: 'short', vest: 0xf26a16, scale: 1.02, dad: true,
 };
 
 const HIP = 0.9;
@@ -218,26 +219,27 @@ function dadBod(r: Region, x: number, y: number, z: number): [number, number, nu
   if (r === 'torso') {
     // Belly: hangs low, drops away quickly over the belt, fades up to the ribs.
     const front = smoothstep((z + 0.035) / 0.12);
-    const belly = 0.112 * bell(y, 1.105, 0.068, 0.115) * front * Math.max(0, 1 - (x / 0.25) ** 2);
+    const belly = 0.118 * bell(y, 1.09, 0.072, 0.15) * front * Math.max(0, 1 - (x / 0.25) ** 2);
     const chest = 0.018 * bell(y, 1.3, 0.045, 0.05) * front * bell(Math.abs(x), 0.085, 0.045, 0.05);
-    const waist = 1 + 0.2 * bell(y, 1.06, 0.08, 0.12) + 0.05 * bell(y, 1.32, 0.12, 0.05);
+    const waist = 1 + 0.27 * bell(y, 1.06, 0.09, 0.14) + 0.06 * bell(y, 1.32, 0.12, 0.05);
+    const neck = 1 + 0.24 * smoothstep((y - 1.405) / 0.045); // collars open up for a thick neck
     // Soft back: a roll above the belt, rounded shoulders.
     const back = (0.02 * bell(y, 1.07, 0.05, 0.08) + 0.012 * bell(y, 1.33, 0.09, 0.06)) * smoothstep((-z + 0.02) / 0.1);
-    return [x * waist, y - 0.012 * bell(y, 1.08, 0.07, 0.1) * front, z + belly + chest - back];
+    return [x * waist * neck, y - 0.012 * bell(y, 1.08, 0.07, 0.1) * front, z * neck + belly + chest - back];
   }
   if (r === 'head') {
     // Full neck and cheeks.
-    const k = 1 + 0.2 * bell(y, 1.47, 0.08, 0.04) + 0.1 * bell(y, 1.575, 0.04, 0.035);
+    const k = 1 + 0.36 * bell(y, 1.455, 0.08, 0.045) + 0.13 * bell(y, 1.575, 0.045, 0.04);
     return [x * k, y, z > 0 ? z * (1 + 0.12 * bell(y, 1.51, 0.05, 0.03)) : z * k];
   }
   if (r === 'armL' || r === 'armR') {
     const c = s * (SHOULDER[0] + 0.012);
-    const k = 1 + 0.17 * bell(y, 1.27, 0.1, 0.08) + 0.12 * bell(y, 1.06, 0.07, 0.05);
-    return [c + (x - c) * k + s * 0.012, y, z * k];
+    const k = 1 + 0.22 * bell(y, 1.27, 0.1, 0.08) + 0.26 * bell(y, 1.07, 0.08, 0.06);
+    return [c + (x - c) * k + s * 0.02, y, z * k];
   }
   if (r === 'legL' || r === 'legR') {
     const c = s * HIP_X;
-    const k = 1 + 0.1 * smoothstep((y - 0.45) / 0.3);
+    const k = 1 + 0.12 * smoothstep((y - 0.45) / 0.3) + 0.24 * bell(y, 0.33, 0.13, 0.1); // heavy calves
     return [c + (x - c) * k, y, z * k];
   }
   return [x, y, z];
@@ -832,6 +834,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     const cord = [1.44, 1.38, 1.3, 1.22].map((y, i) => onBody(vestCut, 0.05 - i * 0.006, y, 0.005));
     for (let i = 0; i < 3; i++) v.tube(cord[i], cord[i + 1], 0.0022, 0.0022, 4, rgb(0x2b2b2b));
   }
+  // Under the vest, the T-shirt hangs out over the shorts.
+  if (l.vest && l.shorts) as('skirt', 1, (b) => body(b, [[0.888, 0.17, 0.12, -0.002], [0.889, 0.208, 0.152, -0.002], [0.93, 0.205, 0.15, -0.002], [0.97, 0.2, 0.152, 0.004], [1.01, 0.19, 0.15, 0.022], [1.05, 0.16, 0.12, 0.02]], top, 0, 28));
   // Shirt details: collar, a hem over the trousers, a belt, buttons down the front.
   const shirtRnd = seededRandom((l.top * 31 + l.bottom) >>> 0);
   if (l.head !== 'hijab' && l.neck !== 'vest') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
@@ -853,20 +857,21 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
   h.ball(0, 1.615, 0.012, 0.079, 0.108, 0.094, skin, 16, 12);
-  h.ball(0, 1.555, 0.045, 0.05, 0.05, 0.05, skin, 10, 7);
+  const jaw = l.dad ? mix(skin, rgb(l.hair), 0.3) : skin; // stubble
+  h.ball(0, 1.555, 0.045, 0.05, 0.05, 0.05, jaw, l.dad ? 16 : 10, l.dad ? 10 : 7);
   h.ball(0, 1.605, 0.108, 0.013, 0.022, 0.016, shade(skin, 0.94), 7, 5);
   const rnd = seededRandom((l.skin ^ (l.top << 3) ^ (l.hair << 7) ^ Math.round(l.scale * 1e4)) >>> 0);
   // Face: nose bridge and nostrils, chin, lips.
   h.ball(0, 1.622, 0.1, 0.008, 0.014, 0.009, skin, 6, 5);
   for (const s of [-1, 1]) h.ball(s * 0.0075, 1.594, 0.111, 0.0042, 0.003, 0.003, shade(skin, 0.45), 5, 3);
-  h.ball(0, 1.537, 0.083, 0.023, 0.018, 0.017, skin, 8, 6);
+  h.ball(0, 1.537, 0.083, 0.023, 0.018, 0.017, jaw, 8, 6);
   const lips = mix(skin, rgb(l.slim ? 0xa8433f : 0x8f4440), l.slim ? 0.5 : 0.32);
   h.ball(0, 1.5735, 0.0985, 0.021, 0.0055, 0.008, lips, 9, 4);
   h.ball(0, 1.565, 0.097, 0.018, 0.0068, 0.009, shade(lips, 1.06), 9, 4);
   for (const s of [-1, 1]) {
     // Eye: white, brown iris, pupil, and an upper lid so nobody stares.
     h.ball(s * 0.03, 1.632, 0.092, 0.013, 0.009, 0.008, rgb(0xeeeae2), 7, 5);
-    h.ball(s * 0.03, 1.631, 0.0985, 0.0068, 0.0068, 0.0035, rgb(0x3b2414), 7, 4);
+    h.ball(s * 0.03, 1.631, 0.0985, 0.0068, 0.0068, 0.0035, rgb(l.eyes ?? 0x3b2414), 7, 4);
     h.ball(s * 0.03, 1.631, 0.1012, 0.0033, 0.0033, 0.0015, rgb(0x0b0806), 5, 3);
     h.ball(s * 0.03, 1.6375, 0.0935, 0.0145, 0.0065, 0.0098, shade(skin, 0.96), 8, 4);
     h.box(s * 0.031, 1.653, 0.098, 0.028, l.slim || l.child ? 0.0032 : 0.006, 0.008, rgb(l.hair));
@@ -1050,9 +1055,18 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       as(`leg${L}`, l.plain ? botK : -1, (b) => limb(b, [
         [0.088, 0.012, 0.012, 0], [0.09, 0.05, 0.054, -0.002], [0.18, 0.05, 0.053, -0.004], [0.28, 0.054, 0.058, -0.009], [0.36, 0.056, 0.06, -0.008], [0.42, 0.055, 0.057, -0.001], [0.455, 0.056, 0.057, 0.004],
         [0.49, 0.057, 0.059, 0.005], [0.525, 0.06, 0.062, 0.004], [0.6, 0.067, 0.071, 0.003], [0.7, 0.076, 0.082, 0.001], [0.8, 0.083, 0.092, 0], [0.88, 0.082, 0.097, -0.003], [0.95, 0.066, 0.088, -0.004],
-      ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring).map(([y, cx, z, rx, rz, c]): Ring => (l.wide && y < 0.62 ? [y < 0.1 ? y - 0.03 : y, cx, z, y < 0.0885 ? rx : Math.max(rx, 0.069), y < 0.0885 ? rz : Math.max(rz, 0.074), c] : [y, cx, z, rx, rz, c]))));
+      ].map(([y, rx, rz, z]) => (l.shorts && (l.cargo || y < 0.53) ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring).map(([y, cx, z, rx, rz, c]): Ring => (l.wide && y < 0.62 ? [y < 0.1 ? y - 0.03 : y, cx, z, y < 0.0885 ? rx : Math.max(rx, 0.069), y < 0.0885 ? rz : Math.max(rz, 0.074), c] : [y, cx, z, rx, rz, c]))));
     } else limb(on(`leg${L}`), [[0.088, 0.036, 0.04], [0.16, 0.036, 0.04], [0.3, 0.045, 0.05]].map(([y, rx, rz]) => [y, hx, 0, rx, rz, skin] as Ring));
-    if ((l.camo || l.army || l.cargo) && !l.skirt) {
+    if (l.shorts && l.cargo) {
+      // Loose shorts to the knee, open at the hem, with a big flapped pocket.
+      as(`leg${L}`, 1, (b) => {
+        const loose: Array<[number, number, number]> = [[0.53, 0.06, 0.064], [0.5, 0.079, 0.085], [0.501, 0.087, 0.093], [0.518, 0.087, 0.093], [0.6, 0.0885, 0.095], [0.7, 0.09, 0.098], [0.8, 0.09, 0.101], [0.88, 0.087, 0.101], [0.95, 0.068, 0.09]];
+        limb(b, loose.map(([y, rx, rz]) => [y, hx, -0.002, rx, rz, pants] as Ring), 18);
+        limbPanel(b, hx, s, 0.66, [[0.535, 0.0875, 0.0935], [0.6, 0.0885, 0.095], [0.675, 0.0897, 0.0973]], 0.009, shade(pants, 0.96));
+        limbPanel(b, hx, s, 0.7, [[0.662, 0.0895, 0.097], [0.702, 0.09, 0.098]], 0.0135, shade(pants, 1.05));
+        limbPanel(b, hx, s, 0.05, [[0.54, 0.0875, 0.0935], [0.6, 0.0885, 0.095], [0.66, 0.0895, 0.097]], 0.0115, shade(pants, 0.82));
+      });
+    } else if ((l.camo || l.army || l.cargo) && !l.skirt) {
       // Cargo pocket with its flap, on the outside of the thigh.
       const lg = on(`leg${L}`);
       limbPanel(lg, hx, s, 0.72, [[0.55, 0.0625, 0.066], [0.6, 0.067, 0.071], [0.68, 0.0745, 0.08]], 0.009, l.cargo ? shade(pants, 1.08) : top);
@@ -1071,9 +1085,9 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
         foot.tube([hx + q * 0.028, 0.066, 0.075], [hx + q * 0.041, 0.022, 0.03], 0.0065, 0.006, 6, rgb(l.sandals));
       }
     } else {
-      foot.tube([hx, 0.05, -0.015], [hx, 0.12, 0], 0.045, 0.042, 9, shoes);
+      foot.tube([hx, 0.05, -0.012], [hx, 0.12, -0.003], 0.047, l.shorts ? 0.054 : 0.042, l.shorts ? 16 : 9, shoes);
       foot.ball(hx, 0.042, 0.052, 0.045, 0.043, 0.115, shoes, 14, 8);
-      if (l.plain) {
+      if (l.plain || l.laces) {
         // Rounded sole; laces over the instep.
         const c = l.sole !== undefined ? rgb(l.sole) : shade(shoes, 0.45);
         body(foot, [[0.001, 0.03, 0.09, 0.05], [0.0015, 0.045, 0.117, 0.05], [0.024, 0.0475, 0.12, 0.05], [0.0265, 0.043, 0.112, 0.05]], c, hx, 20);
@@ -1090,9 +1104,8 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.skirt) as('skirt', l.plain ? botK : -1, (b) => body(b, SKIRT, pants, 0, 28));
 
   if (l.dad) {
-    // Moustache with a little grey, and a soft second chin.
-    for (const s of [-1, 1]) h.ball(s * 0.014, 1.5825, 0.1035, 0.0165, 0.006, 0.0065, mix(hair, rgb(0x8d8a86), 0.18), 8, 5);
-    h.ball(0, 1.517, 0.052, 0.045, 0.026, 0.042, skin, 10, 7);
+    // A soft second chin under the stubble.
+    h.ball(0, 1.517, 0.048, 0.046, 0.026, 0.042, mix(skin, jaw, 0.5), 14, 8);
   }
 
   // Merge into one geometry, skinned across the joints.
