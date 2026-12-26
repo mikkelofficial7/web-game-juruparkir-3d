@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { deviceOf, type DeviceSigns } from '../src/app/keyboard';
+import { fitOf } from '../src/app/viewport';
 import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
@@ -155,4 +156,11 @@ test('phones are recognised in desktop-site mode too, computers are let in', () 
     ['iPad with trackpad', { userAgent: MAC, platform: 'MacIntel', touchPoints: 5, anyFine: true, screenSide: 820 }, 'tablet'],
   ];
   for (const [name, signs, want] of cases) assert.equal(deviceOf({ ...pc, ...signs }), want, name);
+});
+
+test('the window must be at least as wide as it is high', () => {
+  assert.equal(fitOf(1280, 720), 'ok');
+  assert.equal(fitOf(800, 800), 'ok');
+  assert.equal(fitOf(799, 800), 'tall');
+  assert.equal(fitOf(639, 480), 'small');
 });

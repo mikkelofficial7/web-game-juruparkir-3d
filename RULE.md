@@ -110,6 +110,10 @@ Rules:
    browser's "desktop site" on (`deviceOf` looks at touch, screen size and
    `window.orientation`, which that mode does not change). On a tablet a real
    key press opens the game, since browsers cannot report an attached keyboard.
+   **Window** (`src/app/viewport.ts`): it must be at least as wide as it is high,
+   and at least 640×480. Otherwise a notice shows and the game is not fetched;
+   it opens by itself once the window fits. Made too tall or small during play,
+   the game pauses behind the notice.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.

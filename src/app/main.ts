@@ -2,6 +2,7 @@ import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
 import { keyboardReady } from './keyboard';
+import { windowReady } from './viewport';
 
 document.getElementById('boot')?.remove();
 
@@ -14,6 +15,7 @@ async function start(): Promise<void> {
   }
   // Phones and tablets stop here, before the game code is even fetched.
   await keyboardReady();
+  await windowReady();
   try {
     const { GameApp } = await import('./GameApp');
     new GameApp(canvas);

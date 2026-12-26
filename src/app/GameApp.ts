@@ -1,6 +1,7 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
+import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
@@ -208,9 +209,7 @@ export class GameApp {
   }
 
   private checkViewport(): void {
-    const small = window.innerWidth < 640 || window.innerHeight < 480;
-    this.ui.showTooSmall(small);
-    if (small) this.pause();
+    if (!checkWindow()) this.pause();
   }
 
   // --- Locations --------------------------------------------------------

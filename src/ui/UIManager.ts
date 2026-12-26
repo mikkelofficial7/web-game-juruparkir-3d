@@ -407,10 +407,6 @@ export class UIManager {
     this.showScreen('error');
   }
 
-  showTooSmall(v: boolean): void {
-    this.$('screen-toosmall').classList.toggle('hidden', !v);
-  }
-
   showSummary(s: SummaryData): void {
     this.$('summary-title').textContent = s.title;
     this.$('summary-rating').textContent =
