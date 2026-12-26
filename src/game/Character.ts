@@ -10,11 +10,12 @@ export const OUTFIT_GROUPS = [
   'Versi Kostum Spesial',
 ] as const;
 
-export type OutfitAttribute = 'lightstick' | 'baton';
+export type OutfitAttribute = 'lightstick' | 'baton' | 'flag';
 
 export const ATTRIBUTE_LABELS: Record<OutfitAttribute, string> = {
   lightstick: 'Lightstick',
   baton: 'Baton',
+  flag: 'Bendera',
 };
 
 export interface Outfit {
@@ -58,7 +59,7 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
 
 export const OUTFITS: Outfit[] = RAW_OUTFITS.map((o) => ({
   ...o,
-  attribute: o.group === 0 ? 'lightstick' : 'baton',
+  attribute: o.group === 0 ? 'lightstick' : o.group === 1 ? 'baton' : 'flag',
 }));
 
 export interface CharacterData {

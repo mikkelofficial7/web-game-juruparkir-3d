@@ -17,6 +17,13 @@ export interface MoveInput {
   sprint: boolean;
 }
 
+/** The flag of the special costumes, in metres; carried leaning a little forward and out. */
+const FLAG_W = 0.66;
+const FLAG_H = 0.44;
+const FLAG_TILT = new THREE.Quaternion();
+const FLAG_E = new THREE.Euler();
+const FLAG_Q = new THREE.Quaternion();
+
 export class PlayerController {
   human: Human;
   heading = 0;
@@ -98,8 +105,62 @@ export class PlayerController {
     return human;
   }
 
-  /** Held firmly in the right hand: a glowing parking lightstick or a security baton. */
+  /** The flag in hand, if this outfit carries one, and how long it has been blowing. */
+  private flag: { pole: THREE.Group; cloth: THREE.Mesh; t: number } | null = null;
+
+  /** Move the body, then hold the flag upright whatever the arm does and let its cloth blow. */
+  private animate(dt: number, speed: number, turn: number): void {
+    this.human.update(dt, speed, turn);
+    const f = this.flag;
+    if (!f?.pole.parent) return;
+    f.pole.parent.getWorldQuaternion(FLAG_Q).invert();
+    // Leaning back with folded arms, it tips forward: clear of the belly and of the roof behind.
+    FLAG_TILT.setFromEuler(FLAG_E.set(0.13 + 0.4 * (this.leanSpot?.t ?? 0), 0, 0.1));
+    this.human.group.getWorldQuaternion(f.pole.quaternion).multiply(FLAG_TILT).premultiply(FLAG_Q);
+    f.t += dt * (5 + Math.min(speed, 5) * 1.4);
+    const pos = f.cloth.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const u = -pos.getX(i) / FLAG_W; // 0 at the pole, 1 at the free end
+      const v = pos.getY(i);
+      pos.setZ(i, u * (0.055 * Math.sin(u * 7.5 - f.t + v * 3) - 0.1 * u * Math.min(speed / 4, 1)));
+    }
+    pos.needsUpdate = true;
+    f.cloth.geometry.computeVertexNormals();
+  }
+
+  /** A pole with a cloth split along the diagonal, red above and orange below. */
+  private buildFlag(): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(0, -0.3, 0.02);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.013, 1.55, 10), new THREE.MeshStandardMaterial({ color: 0xb98d55, roughness: 0.75 }));
+    pole.position.y = 0.425;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe3ac34, roughness: 0.35, metalness: 0.6 }));
+    knob.position.y = 1.21;
+    const map = labelTexture(192, 128, (c, w, h) => {
+      c.fillStyle = '#cf1f1b';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = '#f57c14';
+      c.beginPath();
+      c.moveTo(0, h);
+      c.lineTo(w, 0);
+      c.lineTo(w, h);
+      c.closePath();
+      c.fill();
+    });
+    const geo = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 14, 6).translate(-FLAG_W / 2, 0, 0);
+    const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }));
+    cloth.position.set(-0.008, 1.19 - FLAG_H / 2, 0);
+    cloth.frustumCulled = false; // its shape changes every frame
+    for (const m of [pole, cloth]) m.castShadow = true;
+    g.add(pole, knob, cloth);
+    this.flag = { pole: g, cloth, t: 0 };
+    return g;
+  }
+
+  /** Held firmly in the right hand: a glowing parking lightstick, a security baton or a flag. */
   private buildProp(attribute: OutfitAttribute): THREE.Group {
+    this.flag = null;
+    if (attribute === 'flag') return this.buildFlag();
     const g = new THREE.Group();
     g.position.set(0, -0.28, 0.02);
     g.rotation.x = 0.55;
@@ -355,7 +416,7 @@ export class PlayerController {
     const diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
     this.heading += diff * (1 - Math.exp(-c.turnRate * dt));
     this.human.group.rotation.y = this.heading;
-    this.human.update(dt, real, diff * 0.5);
+    this.animate(dt, real, diff * 0.5);
   }
 
   private updateLeaning(dt: number): void {
@@ -369,7 +430,7 @@ export class PlayerController {
     this.heading = l.fromH + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;
     this.human.air = false;
-    this.human.update(dt, l.t < 1 ? 0.6 * (1 - k) : 0, 0);
+    this.animate(dt, l.t < 1 ? 0.6 * (1 - k) : 0, 0);
   }
 
   private updateSeated(dt: number): void {
@@ -383,7 +444,7 @@ export class PlayerController {
     this.heading = f.heading + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;
     this.human.air = false;
-    this.human.update(dt, f.t < 1 ? 0.6 * (1 - k) : 0, 0);
+    this.animate(dt, f.t < 1 ? 0.6 * (1 - k) : 0, 0);
   }
 }
 

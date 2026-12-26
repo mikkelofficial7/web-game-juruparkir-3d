@@ -125,7 +125,8 @@ Rules:
 4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
    (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
    Satpum, Dinas Berhubungan, Tantara; baton) and **Versi Kostum
-   Spesial** (Pemudi Oranye, FDR, GRID JAYA; baton). Tag text on the back turns light on
+   Spesial** (Pemudi Oranye, FDR, GRID JAYA; a flag split
+   diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
    dark outfits.
    The attendant has a **dad bod** in every outfit (`dad` in `HumanLook`): round
    belly over the belt, soft waist, arms and neck, moustache. One bend
