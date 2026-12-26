@@ -2,6 +2,8 @@
 
 <img src="docs/screenshot.jpg" width="500" alt="The attendant directs an arriving SUV into the minimarket car park">
 
+Served in [https://juru-parkir-game.netlify.app/](https://juru-parkir-game.netlify.app/)
+
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. No minimap, no tutorial, no hint panel — you just figure it out.
 
 Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Models, textures and sounds are all generated in code, so there's nothing to download.
