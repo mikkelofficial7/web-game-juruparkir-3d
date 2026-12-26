@@ -235,6 +235,15 @@
     radial-gradient(ellipse 3px 6px at 92% 88%, #1b0f12 0 96%, transparent),
     var(--swatch);
 }
+.outfit-swatch.army {
+  background:
+    radial-gradient(ellipse 8px 5px at 22% 20%, #04360e 0 96%, transparent),
+    radial-gradient(ellipse 6px 7px at 82% 42%, #04360e 0 96%, transparent),
+    radial-gradient(ellipse 8px 4px at 30% 62%, #04360e 0 96%, transparent),
+    radial-gradient(ellipse 7px 4px at 74% 92%, #04360e 0 96%, transparent),
+    var(--swatch);
+}
+.outfit-swatch.army::before, .outfit-swatch.army::after { display: none; }
 .outfit-swatch.camo::before, .outfit-swatch.camo::after { display: none; }
 .outfit-swatch.fdr::before { inset: 9px 0 0; content: 'FDR'; clip-path: none; background: none; color: #ff4a3d; font: 900 10px/12px Arial, sans-serif; text-align: center; }
 

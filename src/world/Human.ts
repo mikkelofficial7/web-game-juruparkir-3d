@@ -22,6 +22,7 @@ export interface HumanLook {
   vest?: number;
   reflective?: boolean;
   camo?: boolean;
+  army?: boolean; // two-green blotch camouflage over everything in the shirt colour
   flag?: boolean; // red-and-white patch on the right sleeve
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
@@ -295,9 +296,10 @@ export function printOn(look: HumanLook, x: number, y: number, w: number, h: num
 /**
  * Front of a youth-organisation field shirt: covered button strip, open collar,
  * two flapped pockets, gold-edged emblem patches, a name tape and a shield.
- * The emblem is our own (a star over crossed batons).
+ * The emblem is our own (a star over crossed batons). `plain` leaves out every
+ * emblem: the army costume carries only pockets, collar and name tape.
  */
-function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[]): void {
+function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[], plain = false): void {
   panel(t, SHIRT, -0.018, 0.018, 0.99, 1.4, 0.006, ink);
   for (const s of [-1, 1]) {
     // Collar points lying open.
@@ -308,6 +310,7 @@ function fatigues(t: MeshBatch, top: RGB, ink: RGB, SHIRT: Hoop[]): void {
     const px = s * 0.086;
     panel(t, SHIRT, px - 0.046, px + 0.046, 1.148, 1.262, 0.006, top);
     panel(t, SHIRT, px - 0.05, px + 0.05, 1.245, 1.279, 0.01, top);
+    if (plain) continue;
     // Emblem patch above it.
     const at = (u: number, v: number, out: number): [number, number, number] => onBody(SHIRT, s * 0.087 + u, v, out);
     const cy = 1.335;
@@ -354,7 +357,7 @@ function bend(pos: number[], nor: number[], f: (x: number, y: number, z: number)
 }
 
 function buildGeometry(l: HumanLook): THREE.BufferGeometry {
-  const round = l.dad || l.vest || l.camo ? 28 : 14; // smoother under things laid on it
+  const round = l.dad || l.vest || l.camo || l.army ? 28 : 14; // smoother under things laid on it
   const shirt = l.dad ? SHIRT_FINE : SHIRT, vestCut = l.dad ? VEST_FINE : VEST;
   const parts = new Map<Region, MeshBatch>();
   const on = (n: Region) => {
@@ -392,15 +395,16 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
   if (l.head !== 'hijab') body(on('torso'), [[1.418, 0.064, 0.06, 0.004], [1.432, 0.068, 0.064, 0.004], [1.458, 0.064, 0.06, 0.002], [1.46, 0.055, 0.052, 0.002]], shade(top, 1.06));
   if (!l.skirt) {
     body(on('torso'), [[0.968, 0.163, 0.119, 0], [0.975, 0.169, 0.125, 0], [1.0, 0.166, 0.122, 0], [1.006, 0.16, 0.116, 0]], shade(top, 0.92));
-    if (!l.vest && shirtRnd() < 0.45) {
+    if (!l.vest && (l.army || shirtRnd() < 0.45)) {
       body(on('torso'), [[0.94, 0.167, 0.122, 0], [0.945, 0.171, 0.126, 0], [0.965, 0.171, 0.126, 0], [0.97, 0.166, 0.121, 0]], rgb(0x2a1d14));
       on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
     }
   }
-  if (!l.vest && !l.flag && l.head !== 'hijab' && shirtRnd() < 0.4) {
+  if (!l.vest && !l.flag && !l.army && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink, shirt);
+  if (l.army) fatigues(on('torso'), top, top, shirt, true);
   // Neck and head.
   const h = on('head');
   h.tube([0, 1.42, 0], [0, 1.53, 0.008], 0.05, 0.048, 10, skin);
@@ -528,7 +532,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
         [0.49, 0.057, 0.059, 0.005], [0.525, 0.06, 0.062, 0.004], [0.6, 0.067, 0.071, 0.003], [0.7, 0.076, 0.082, 0.001], [0.8, 0.083, 0.092, 0], [0.88, 0.082, 0.097, -0.003], [0.95, 0.066, 0.088, -0.004],
       ].map(([y, rx, rz, z]) => (l.shorts && y < 0.53 ? [y, hx, z, rx * 0.85, rz * 0.85, skin] : [y, hx * (y > 0.85 ? 0.94 : 1), z, rx, rz, pants]) as Ring));
     } else limb(on(`leg${L}`), [[0.088, 0.036, 0.04], [0.16, 0.036, 0.04], [0.3, 0.045, 0.05]].map(([y, rx, rz]) => [y, hx, 0, rx, rz, skin] as Ring));
-    if (l.camo && !l.skirt) {
+    if ((l.camo || l.army) && !l.skirt) {
       // Cargo pocket with its flap, on the outside of the thigh.
       const lg = on(`leg${L}`);
       limbPanel(lg, hx, s, 0.72, [[0.55, 0.0625, 0.066], [0.6, 0.067, 0.071], [0.68, 0.0745, 0.08]], 0.009, top);
@@ -571,9 +575,9 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
     for (let i = 0; i * 3 < g.pos.length; i++) {
       const c: RGB = [g.col[i * 3], g.col[i * 3 + 1], g.col[i * 3 + 2]];
       const head = name === 'head';
-      // Patterned cloth is every panel in the shirt colour; the shader paints the flames.
-      const cloth = l.camo && Math.abs(c[0] - top[0]) < 0.3 * top[0] && Math.abs(c[1] / c[0] - top[1] / top[0]) < 0.01;
-      kind.push(cloth ? 4 : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
+      // Patterned cloth is every panel in the shirt colour; the shader paints the pattern (4 flames, 5 army blotches).
+      const cloth = (l.camo || l.army) && Math.abs(c[0] - top[0]) < 0.3 * top[0] && Math.abs(c[1] / c[0] - top[1] / top[0]) < 0.01;
+      kind.push(cloth ? (l.army ? 5 : 4) : like(c, skinRef) && !(head && like(c, hairRef)) ? 0 : head && like(c, hairRef) ? 2 : name.startsWith('foot') && like(c, shoeRef) ? 3 : c[0] > 0.85 && c[1] > 0.85 ? 3 : 1);
       const w = weigh(name, g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]);
       for (let k = 0; k < 4; k++) {
         si.push(w[k] ? ORDER.indexOf(w[k][0]) : 0);

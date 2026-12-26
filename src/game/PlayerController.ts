@@ -48,13 +48,13 @@ export class PlayerController {
     const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean): THREE.Mesh => {
       const tex = labelTexture(256, 96, (c) => {
         if (tape) {
-          // Embroidered name tape: gold on black, gold edge.
-          c.fillStyle = '#d9a92c';
+          // Embroidered name tape: gold on black, gold edge (army: pale on dark green).
+          c.fillStyle = look.army ? '#8d9a80' : '#d9a92c';
           c.fillRect(0, 0, 256, 96);
-          c.fillStyle = '#1b0f12';
+          c.fillStyle = look.army ? '#0a1d0d' : '#1b0f12';
           c.fillRect(5, 9, 246, 78);
         }
-        c.fillStyle = tape ? '#eebf45' : look.flag ? '#e02a22' : ink;
+        c.fillStyle = tape ? (look.army ? '#dfe5d2' : '#eebf45') : look.flag ? '#e02a22' : ink;
         c.font = `900 ${tag.length > 6 ? 48 : 60}px Arial`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
@@ -67,8 +67,8 @@ export class PlayerController {
       const map = labelTexture(512, 512, (c, w) => fdrPrint(c, w));
       human.chest.add(new THREE.Mesh(printOn(look, 0, 1.215, 0.3, 0.32, false, 0.004), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.85 })));
       human.chest.add(print(0.085, 1.31, 0.1, 0.037, true, false));
-    } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo));
-    if (look.camo) {
+    } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo || !!look.army));
+    if (look.camo || look.army) {
       human.chest.add(print(0.087, 1.29, 0.096, 0.022, true, true)); // under the emblem on the wearer's left
     }
     human.rightHand.add(this.buildProp(attribute));

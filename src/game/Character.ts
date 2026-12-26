@@ -43,8 +43,9 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
     look: look({ vest: undefined, top: 0x154078, bottom: 0x18202b, sleeves: 'long', headColor: 0x0e2d56 }) },
   { id: 'dinas-perhubungan', label: 'Dinas Berhubungan', group: 1, tag: 'DUSHUB', swatch: 0x1f5da8,
     look: look({ vest: 0x1f5da8, top: 0xd5e3f0, bottom: 0x1e2a3a, sleeves: 'long', headColor: 0x1a5ca8 }) },
-  { id: 'dishub-formal', label: 'Dushub Formal', group: 1, tag: 'DUSHUB', swatch: 0xeaf1f7,
-    look: look({ vest: undefined, top: 0xeaf1f7, bottom: 0x1c2736, sleeves: 'long', headColor: 0x17427a }) },
+  // Was Dushub Formal; the id stays so a saved choice still opens.
+  { id: 'dishub-formal', label: 'Tantara', group: 1, tag: 'TANTARA', swatch: 0x3b4d3c,
+    look: look({ vest: undefined, top: 0x3b4d3c, bottom: 0x3b4d3c, shoes: 0x141412, sleeves: 'long', headColor: 0x3b4d3c, army: true }) },
 
   { id: 'dishub-putih', label: 'Pemudi Oranye', group: 2, tag: 'PEMUDI ORANYE', swatch: 0xf03a22,
     look: look({ vest: undefined, top: 0xf03a22, bottom: 0xf03a22, shoes: 0x141214, sleeves: 'long', headColor: 0xf03a22, camo: true }) },

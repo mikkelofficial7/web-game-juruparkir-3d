@@ -45,6 +45,14 @@ export function personSkin(mat: THREE.MeshStandardMaterial): THREE.MeshStandardM
       diffuseColor.rgb *= 0.95 + n * 0.1;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.95, 0.92), smoothstep(0.55, 0.8, sk_noise(p * 18.0)) * 0.5);
       vRough = 0.58;
+    } else if (vKind > 4.5) {
+      // Army camouflage: soft-cornered blotches of #04360E over the #3B4D3C cloth.
+      vec3 q = p + (vec3(sk_noise(p * 14.0 + 3.0), sk_noise(p * 14.0 + 19.0), sk_noise(p * 14.0 + 41.0)) - 0.5) * 0.06;
+      float f = sk_noise(q * vec3(17.0, 13.0, 17.0) + 5.0) * 0.7 + sk_noise(q * vec3(38.0, 30.0, 38.0) + 23.0) * 0.3;
+      float weave = (sin(p.x * 900.0 + p.z * 900.0) * sin(p.y * 900.0)) * 0.5 + 0.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0012, 0.0369, 0.0044), smoothstep(-0.012, 0.012, f - 0.5));
+      diffuseColor.rgb *= 0.93 + weave * 0.07 + (sk_fbm(vec3(p.x * 9.0, p.y * 26.0, p.z * 9.0)) - 0.5) * 0.18;
+      vRough = 0.92;
     } else if (vKind > 3.5) {
       // Flame camouflage: tall dark tongues, warped so no two alike, denser on
       // sleeves and trousers than on the chest.
