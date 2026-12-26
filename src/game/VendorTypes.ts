@@ -1,6 +1,6 @@
 // Street vendors who push their carts through the neighbourhood and call out
-// what they sell. Plain data: the cart is drawn in world/VendorCart.ts and the
-// calls are voiced in audio/AudioManager.ts.
+// what they sell. Plain data: the cart is drawn in world/VendorCart.ts. The calls are
+// shown in speech bubbles; the trade's noise is made in audio/AudioManager.ts.
 
 /** Signature noise a vendor makes besides the call. */
 export type VendorSound =
@@ -14,7 +14,6 @@ export type VendorSound =
   | 'toy' // squeaky toy trumpet
   | 'sizzle' // oil in the pan
   | 'tap' // small cobbler's hammer
-  | 'megaphone' // recorded call through a loudspeaker
   | 'none';
 
 /** How the cart is built. */
@@ -63,7 +62,7 @@ export const VENDOR_TYPES: VendorType[] = [
   { id: 'nasgor', menu: { name: 'Nasi Goreng', price: 18000 }, label: 'Tukang Nasi Goreng', sign: 'NASI GORENG', signColor: '#b8191f', signInk: '#ffe14d', shouts: ['Nasi goreeeng!', 'Nasi goreng, mie goreng… tek tek!'], sound: 'wok', cart: 'stove', load: 'rice', body: 0x2c5e9e, trim: 0xf0ece2, roof: 0xb8191f },
   { id: 'bubur', menu: { name: 'Bubur Ayam', price: 15000 }, label: 'Tukang Bubur Ayam', sign: 'BUBUR AYAM', signColor: '#ffffff', signInk: '#1f5fa8', shouts: ['Buburrr… bubur ayam!', 'Bubur ayam… masih panas!'], sound: 'bowl', cart: 'case', load: 'pot', body: 0xf2efe6, trim: 0x1f5fa8, roof: 0x3a8fd9 },
   { id: 'roti', menu: { name: 'Roti Manis', price: 8000 }, label: 'Tukang Roti Keliling', sign: 'ROTI', signColor: '#7b2d8b', signInk: '#ffffff', shouts: ['Rotiii… roti!', 'Roti manis… roti!'], sound: 'jingle', cart: 'case', load: 'bread', body: 0x7b2d8b, trim: 0xf6f0e4 },
-  { id: 'tahubulat', menu: { name: 'Tahu Bulat 10 biji', price: 5000 }, label: 'Tukang Tahu Bulat', sign: 'TAHU BULAT', signColor: '#f6d11b', signInk: '#c0161c', shouts: ['Tahu bulat! Digoreng dadakan!', 'Lima ratusan… gurih-gurih!', 'Tahu bulat… anget!'], sound: 'megaphone', cart: 'stove', load: 'tofu', body: 0xf6d11b, trim: 0xc0161c, roof: 0xc0161c },
+  { id: 'tahubulat', menu: { name: 'Tahu Bulat 10 biji', price: 5000 }, label: 'Tukang Tahu Bulat', sign: 'TAHU BULAT', signColor: '#f6d11b', signInk: '#c0161c', shouts: ['Tahu bulat! Digoreng dadakan!', 'Lima ratusan… gurih-gurih!', 'Tahu bulat… anget!'], sound: 'none', cart: 'stove', load: 'tofu', body: 0xf6d11b, trim: 0xc0161c, roof: 0xc0161c },
   { id: 'cilok', menu: { name: 'Cilok', price: 5000 }, label: 'Tukang Cilok', sign: 'CILOK', signColor: '#e2367a', signInk: '#ffffff', shouts: ['Cilok… cilok!', 'Ciloook… pedes, manis!'], sound: 'none', cart: 'case', load: 'cilok', body: 0xe2367a, trim: 0xf2f2ee, roof: 0x2e9b5f },
   { id: 'eskrim', menu: { name: 'Es Krim', price: 5000 }, label: 'Tukang Es Krim', sign: 'ES KRIM', signColor: '#1fa3d9', signInk: '#ffffff', shouts: ['Es krim… es krim!', 'Es krim… dingin, seger!'], sound: 'jingle', cart: 'freezer', load: 'ice', body: 0xf4f6f8, trim: 0x1fa3d9, roof: 0xe8452c },
   { id: 'buah', menu: { name: 'Potongan Buah', price: 7000 }, label: 'Tukang Buah', sign: 'BUAH SEGAR', signColor: '#2b9a3e', signInk: '#ffffff', shouts: ['Buah… buah seger!', 'Semangka, melon, nanas… dingin!'], sound: 'none', cart: 'case', load: 'fruit', body: 0x2b9a3e, trim: 0xf2f2ee, roof: 0xf28c1b },

@@ -30,7 +30,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`) |
 | Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
-| Audio | Web Audio API (synthesised sounds) and the browser's Speech Synthesis for voices |
+| Audio | Web Audio API (synthesised sounds); no voices |
 | Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles) |
 | Hosting | Static site on Netlify (`netlify.toml`: publish `dist`, Node 22) |
 
@@ -47,7 +47,7 @@ No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 | `src/geo` | Locations, Overpass client, OSM parser, projection, road graph, lot site finder, map tiles |
 | `src/world` | Everything drawn: buildings, roads, props, people, vehicles, carts, textures, materials, sky |
 | `src/ui` | HUD and menus |
-| `src/audio` | Sound and voices |
+| `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/osm` | Start-area map snapshots |
 | `scripts` | `fetch-osm.mjs` (snapshot refresher) |
@@ -177,8 +177,8 @@ Rules:
   kick (P).
 - "Press ESC to pause" is plain white text in the bottom-right corner.
 - There is no fullscreen game mode. Losing pointer lock pauses.
-- Pause freezes everything: vehicles, people, clouds, the clock, all sound and
-  all voices (the audio context is suspended).
+- Pause freezes everything: vehicles, people, clouds, the clock, and all
+  sound (the audio context is suspended).
 
 ---
 
@@ -287,7 +287,7 @@ promptness; at stalls and other areas a random 0.5–0.8.
   bought.
 - 1.5 s before the next purchase is offered.
 - After a sale the seller stops for 3 s, turns to the attendant, waves and
-  says "Terima kasih sudah beli" (voice and speech bubble).
+  says "Terima kasih sudah beli" (speech bubble only).
 
 ### 7.6 Warung counters (shop-houses)
 
@@ -399,8 +399,8 @@ else 1; a raid gives 1.
 
 ### Vendors
 - 30 trades (bakso, sate, nasi goreng, jamu, …), each with its own
-  Indonesian-style cart (gerobak) and hawker shouts every 2–6 s in a deep,
-  street-hawker voice.
+  Indonesian-style cart (gerobak) and hawker calls every 2–6 s, as a speech
+  bubble with the sound of the trade (bell, bowl, bamboo block…), no voice.
 - Carts: painted wooden cabinet, aluminium checker-plate counter, hand-painted
   sign, green 3 kg LPG tank and bucket underneath, bicycle-type wheels.
 
@@ -573,17 +573,18 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 
 ---
 
-## 11. Audio and voices
+## 11. Audio
 
 - Engine, horn, whistle, coins, parked chime, bin bang, ambient street.
-- Voices and street sounds are heard only while a shift is being played: not in
-  the menu, on the loading screen, in Jeda, on the result, in another tab, or
-  after leaving the page. They stop at once and nothing is finished later
-  (`setActive`, `hush` in `AudioManager`; checked every frame in `GameApp`, and a
-  timer cuts stray speech). Only button clicks and the result tune go to `master`;
-  every other sound goes through `world` or `bed`, which are shut outside play.
-- Vendors shout their lines with the speech synthesiser, pitched low and
-  rough like a real hawker.
+- **Nobody has a voice**: sellers, drivers and passers-by speak in bubbles only.
+  No speech synthesis, no synthesised calls, no murmur. Sellers keep the sound of
+  their trade (`vendorSound`), vehicles their engines and horns.
+- Street sounds are heard only while a shift is being played: not in the menu, on
+  the loading screen, in Jeda, on the result, in another tab, or after leaving the
+  page. They stop at once and nothing is finished later (`setActive` in
+  `AudioManager`, checked every frame in `GameApp`). Only button clicks and the
+  result tune go to `master`; every other sound goes through `world` or `bed`,
+  which are shut outside play.
 - Everything stops instantly on pause and resumes after.
 
 ---

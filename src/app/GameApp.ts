@@ -105,7 +105,7 @@ export class GameApp {
   /** A car stopped at a street food stall whose parking money can be collected. */
   private stallTarget: { v: Mover; fee: number; where: string; pay: () => void } | null = null;
   /** Food on sale within reach, when nothing about parking needs doing. */
-  private food: { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } } | null = null;
+  private food: { name: string; price: number; thank: () => void } | null = null;
   private boughtAt = -10;
   private guiding: Vehicle | null = null;
   private callTimer = 0;
@@ -186,9 +186,7 @@ export class GameApp {
     this.input.onRecenter = () => this.cam.recenter(this.player.heading);
     this.input.onBlur = () => this.pause();
     document.addEventListener('visibilitychange', () => document.hidden && this.pause());
-    // The browser's speech outlives a page: cut it on leaving, and what an earlier page left.
-    window.addEventListener('pagehide', () => this.audio.hush());
-    this.audio.hush();
+    window.addEventListener('pagehide', () => this.audio.setActive(false));
     window.addEventListener('resize', () => this.checkViewport());
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -274,8 +272,7 @@ export class GameApp {
       next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
       next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
       next.people.onShout = (p) => {
-        const v = p.vendor!;
-        if (this.state === 'playing') this.audio.vendorCall(p.x, p.z, v.shout, v.type.sound, { pitch: 0.88 + ((v.serial * 0.618) % 1) * 0.3, female: !!v.type.female });
+        if (this.state === 'playing') this.audio.vendorSound(p.x, p.z, p.vendor!.type.sound);
       };
       SaveManager.saveLocation(used);
       this.placePlayer();
@@ -459,7 +456,7 @@ export class GameApp {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     this.input.setEnabled(false);
-    this.audio.freeze(true); // every sound stops, speech is cut
+    this.audio.freeze(true); // every sound stops
     this.ui.showScreen('pause');
   }
 
@@ -584,7 +581,7 @@ export class GameApp {
   }
 
   /** Food from a cart or stall (P), paid from the money collected. */
-  private buy(f: { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } }): void {
+  private buy(f: { name: string; price: number; thank: () => void }): void {
     // Bought with the money collected so far.
     if (this.economy.revenue < f.price) {
       this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
@@ -595,9 +592,8 @@ export class GameApp {
     this.player.gesture('interact', 0.9);
     this.audio.coins();
     this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
-    // The seller stops, waves and says thanks (a vendor's voice goes through their usual call).
-    const by = f.thank();
-    if (!by.voiced) this.audio.vendorCall(by.x, by.z, 'Terima kasih sudah beli', 'none', { pitch: 0.95, female: false });
+    // The seller stops, waves and says thanks in a bubble.
+    f.thank();
   }
 
   private interact(): void {
@@ -830,7 +826,7 @@ export class GameApp {
         this.hornCooldown = 5;
       }
     }
-    this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers, s.people.walkers);
+    this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
 
     if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else if (this.stallTarget) this.hud.showPrompt(`Tagih ${formatRupiah(this.stallTarget.fee)}`, false, false);
@@ -846,18 +842,13 @@ export class GameApp {
     if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
   }
 
-  /** A driver says one of `lines` out loud, with a bubble over their head. */
+  /** A driver says one of `lines`, in a bubble over their head. */
   private remark(v: Vehicle, lines: readonly string[]): void {
     if (this.remarks.some((r) => r.vehicle === v)) return;
     const shout = lines[Math.floor(Math.random() * lines.length)];
     const label = v.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi mobil';
     const r = { vehicle: v, x: v.axle.x, z: v.axle.z, vendor: { shout, shoutLeft: 3.2, type: { label } } };
     this.remarks.push(r);
-    const female = Math.random() < 0.35;
-    // Said once the driver is out of the car, just after parking.
-    window.setTimeout(() => {
-      if (this.state === 'playing') this.audio.vendorCall(r.x, r.z, shout, 'none', { pitch: 0.88 + Math.random() * 0.3, female });
-    }, 700);
   }
 
   /** Keep remark bubbles over the person who said them, until they fade. */

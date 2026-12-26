@@ -112,14 +112,14 @@ export class WorldSession {
    * Food the attendant can buy within reach: from a vendor's cart, or at an
    * open stall with its seller (the street stalls all sell bakso).
    */
-  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; thank: () => { x: number; z: number; voiced: boolean } } | null {
+  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; thank: () => void } | null {
     // After a sale the seller stops and waves: thanks, said once and shown in a bubble.
     for (const w of this.people.vendors) {
       const menu = w.vendor!.type.menu;
       if (!menu) continue;
       const c = w.vendor!.cart;
       if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) {
-        return { ...menu, thank: () => (this.people.thank(w, { x, z }), { x: w.x, z: w.z, voiced: true }) };
+        return { ...menu, thank: () => this.people.thank(w, { x, z }) };
       }
     }
     for (const s of this.sellers) {
@@ -129,7 +129,6 @@ export class WorldSession {
           s.thanks = 3;
           s.bubble.shout = 'Terima kasih sudah beli';
           s.bubble.shoutLeft = 2.6;
-          return { x: s.x, z: s.z, voiced: false };
         },
       };
     }
@@ -142,7 +141,6 @@ export class WorldSession {
         ...good, thank: () => {
           this.sold.set(key, (this.sold.get(key) ?? 0) + 1);
           this.shopTalk.push({ x: sh.x, z: sh.z, vendor: { shout: 'Terima kasih sudah beli', shoutLeft: 2.6, type: { label: 'Warung' } } });
-          return { x: sh.x, z: sh.z, voiced: false };
         },
       };
     }

@@ -1,4 +1,5 @@
 // All sound is synthesised with Web Audio, so nothing has to be downloaded.
+// People have no voice: what they say is shown in speech bubbles only.
 
 import type { Mover } from '../sim/Mover';
 import { clamp } from '../game/utils';
@@ -21,27 +22,20 @@ export interface Listener {
 
 const VOICES = 5;
 const RANGE = 42;
-const SHOUT_RANGE = 60; // vendors call out to be heard down the street
-
-/** Formants (F1, F2) of the Indonesian vowels, for the synthesised calls. */
-const VOWEL: Record<string, [number, number]> = { a: [800, 1250], i: [320, 2300], u: [360, 820], e: [480, 1900], o: [520, 900] };
+const TRADE_RANGE = 60; // a vendor's bell or block is heard down the street
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private bed!: GainNode; // city hum and engines, only heard in play
-  private world!: GainNode; // shouts, horns and other calls; replaced when play stops, so none is left over
+  private world!: GainNode; // horns, bells and the like; replaced when play stops, so none is left over
   private noise!: AudioBuffer;
   private voices: Voice[] = [];
   private volume = 0.8;
   private active = false;
   private chirp = 2;
-  private chatter = 4;
   private squeal = new WeakMap<Mover, number>();
   private ear: Listener = { x: 0, z: 0, rightX: 1, rightZ: 0 };
-  /** Indonesian system voices for the vendors: a man's, and a woman's for jamu. */
-  private speech: { male: SpeechSynthesisVoice | null; female: SpeechSynthesisVoice | null; maleReal: boolean } = { male: null, female: null, maleReal: false };
-  private speaking = false;
   /** Paused (Jeda): nothing may sound, whatever wakes the audio, until unfrozen. */
   private frozen = false;
 
@@ -58,12 +52,6 @@ export class AudioManager {
       return; // no audio device: the game stays playable
     }
     const c = this.ctx;
-    // An Indonesian voice, if the system has one, speaks the vendors' calls.
-    if ('speechSynthesis' in window) {
-      const pick = () => (this.speech = pickVoices(speechSynthesis.getVoices()));
-      pick();
-      speechSynthesis.addEventListener('voiceschanged', pick);
-    }
     this.master = c.createGain();
     this.master.gain.value = this.volume;
     const limiter = c.createDynamicsCompressor();
@@ -126,12 +114,11 @@ export class AudioManager {
     if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  /** The street is only heard while a shift is being played. Off is at once and for good: no call goes on later. */
+  /** The street is only heard while a shift is being played. Off is at once and for good: no sound goes on later. */
   setActive(on: boolean): void {
     if (this.frozen) on = false;
     if (on === this.active) return;
     this.active = on;
-    if (!on) this.hush();
     const c = this.ctx;
     if (!c) return;
     if (on) {
@@ -149,24 +136,6 @@ export class AudioManager {
     this.world.connect(this.master);
   }
 
-  private talk = 0;
-
-  constructor() {
-    // The browser speaks on its own, outside the audio engine: whatever it still
-    // says or has queued while nothing is being played is cut, however it got there.
-    window.setInterval(() => {
-      if (this.active || document.hidden || !('speechSynthesis' in window)) return;
-      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-    }, 60);
-  }
-
-  /** Cut whoever is speaking, and the phrases still to come. */
-  hush(): void {
-    this.talk++;
-    this.speaking = false;
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
-  }
-
   private loop(): AudioBufferSourceNode {
     const n = this.ctx!.createBufferSource();
     n.buffer = this.noise;
@@ -175,7 +144,7 @@ export class AudioManager {
     return n;
   }
 
-  update(dt: number, ear: Listener, movers: readonly Mover[], people: ReadonlyArray<{ x: number; z: number }>): void {
+  update(dt: number, ear: Listener, movers: readonly Mover[]): void {
     this.ear = ear;
     const c = this.ctx;
     if (!c || !this.active) return;
@@ -223,17 +192,6 @@ export class AudioManager {
       const pan = Math.random() * 1.6 - 0.8;
       const base = 2600 + Math.random() * 1500;
       for (let i = 0; i < 2 + Math.random() * 4; i++) this.tone(base, base * (1.12 + Math.random() * 0.2), 0.07, 0.014, 'sine', i * 0.12, pan, this.world);
-    }
-    this.chatter -= dt;
-    if (this.chatter <= 0) {
-      this.chatter = 1.2 + Math.random() * 3;
-      const p = people[Math.floor(Math.random() * people.length)];
-      if (p) {
-        const s = this.spatial(p.x, p.z);
-        // Vowel-like syllables: a murmur of voices, not words.
-        const f0 = 115 + Math.random() * 110;
-        if (s.gain > 0.2) for (let i = 0; i < 3 + Math.random() * 4; i++) this.tone(f0 * (1 + Math.random() * 0.2), f0 * 0.92, 0.12, 0.022 * s.gain, 'triangle', i * 0.16, s.pan, this.world);
-      }
     }
   }
 
@@ -289,181 +247,21 @@ export class AudioManager {
 
   // --- Street vendors -----------------------------------------------------
 
-  /** A vendor calls out: their trade's own noise, then the words. */
-  vendorCall(x: number, z: number, text: string, sound: VendorSound, voice: { pitch: number; female: boolean }): void {
+  /** The noise of a vendor's trade; the words are in the speech bubble only. */
+  vendorSound(x: number, z: number, sound: VendorSound): void {
     const c = this.ctx;
     if (!c || !this.active) return;
     const dx = x - this.ear.x;
     const dz = z - this.ear.z;
     const d = Math.hypot(dx, dz);
-    const k = clamp(1 - d / SHOUT_RANGE, 0, 1);
+    const k = clamp(1 - d / TRADE_RANGE, 0, 1);
     const g = k * k;
     if (g < 0.02) return;
     const pan = d > 0.5 ? clamp(((dx * this.ear.rightX + dz * this.ear.rightZ) / d) * 0.75, -1, 1) : 0;
-    const lead = this.signature(sound, g, pan);
-    const synth = window.speechSynthesis;
-    const sv = voice.female ? this.speech.female : this.speech.male ?? this.speech.female;
-    if (sv && synth && g > 0.18 && !this.speaking && !synth.speaking && !synth.pending && sound !== 'megaphone') {
-      this.speak(sv, text, g, pan, voice, lead);
-    } else this.holler(text, g, pan, voice, sound === 'megaphone', lead);
+    this.signature(sound, g, pan);
   }
 
-  /**
-   * A hawker's call in the system voice: low and unhurried, phrase by phrase
-   * with a breath and a short pause between, a little different every time,
-   * the last word drawn out the way it is called down a gang.
-   */
-  private speak(sv: SpeechSynthesisVoice, text: string, g: number, pan: number, voice: { pitch: number; female: boolean }, lead: number): void {
-    const synth = window.speechSynthesis;
-    const phrases = text.split(/\s*(?:…|,|!|\?)\s*/).map((p) => p.trim()).filter(Boolean);
-    if (!phrases.length) return;
-    // Each vendor keeps his own register; a woman's voice standing in for a man's goes lower still.
-    const own = 0.94 + clamp((voice.pitch - 0.88) / 0.3, 0, 1) * 0.12;
-    const register = voice.female ? 0.95 : sv === this.speech.male && this.speech.maleReal ? 0.72 : 0.5;
-    const volume = clamp(g * this.volume * 1.35, 0, 1);
-    this.speaking = true;
-    const talk = ++this.talk;
-    const done = () => {
-      if (talk === this.talk) this.speaking = false;
-    };
-    let i = 0;
-    const next = () => {
-      if (talk !== this.talk) return;
-      if (i >= phrases.length) return done();
-      const last = i === phrases.length - 1;
-      const u = new SpeechSynthesisUtterance(phrases[i++]);
-      u.voice = sv;
-      u.lang = sv.lang;
-      u.volume = volume * (0.9 + Math.random() * 0.1);
-      u.pitch = clamp(register * own * (1 + (Math.random() - 0.5) * 0.08) * (last ? 0.96 : 1), 0.1, 2);
-      u.rate = (last ? 0.8 : 0.9) + (Math.random() - 0.5) * 0.08;
-      const after = () => window.setTimeout(next, 220 + Math.random() * 380);
-      u.onend = after;
-      u.onerror = done;
-      this.breath(g, pan);
-      window.setTimeout(() => talk === this.talk && synth.speak(u), 160);
-    };
-    window.setTimeout(next, lead * 1000);
-    // Never stay locked if the engine drops an utterance silently.
-    window.setTimeout(done, lead * 1000 + phrases.length * 2600 + 1500);
-  }
-
-  /** A short intake of breath before a phrase. */
-  private breath(g: number, pan: number): void {
-    const c = this.ctx;
-    if (!c) return;
-    const t = c.currentTime;
-    const n = c.createBufferSource();
-    n.buffer = this.noise;
-    const f = c.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = 1500 + Math.random() * 500;
-    f.Q.value = 0.8;
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(0.035 * g, t + 0.1);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    const p = c.createStereoPanner();
-    p.pan.value = pan;
-    n.connect(f).connect(env).connect(p).connect(this.world);
-    n.start(t, Math.random() * 2, 0.25);
-  }
-
-  /** A voice-like call that follows the syllables and long vowels of the text. */
-  private holler(text: string, g: number, pan: number, voice: { pitch: number; female: boolean }, megaphone: boolean, delay: number): void {
-    const c = this.ctx!;
-    const words = text.toLowerCase().replace(/[^a-z\s…!,-]/g, '').split(/(?=[\s…!,])/);
-    let t = c.currentTime + delay + 0.2;
-    this.breath(g, pan);
-    // Low, mature register: a man around 100 Hz, each vendor a little apart.
-    const base = (voice.female ? 205 : 98) * (0.94 + clamp((voice.pitch - 0.88) / 0.3, 0, 1) * 0.14);
-    const p = c.createStereoPanner();
-    p.pan.value = pan;
-    const out = c.createGain();
-    out.gain.value = (megaphone ? 0.16 : 0.13) * g;
-    // Warm: the top end rolls off, as a voice does carried down a street.
-    const warm = c.createBiquadFilter();
-    warm.type = 'lowpass';
-    warm.frequency.value = megaphone ? 6000 : 2600;
-    warm.connect(out);
-    if (megaphone) {
-      const hp = c.createBiquadFilter();
-      hp.type = 'bandpass';
-      hp.frequency.value = 1400;
-      hp.Q.value = 0.9;
-      out.connect(hp).connect(p).connect(this.world);
-    } else out.connect(p).connect(this.world);
-    for (const raw of words) {
-      const w = raw.replace(/[\s…!,-]/g, '');
-      // Unhurried: a real pause, sometimes with a breath, between phrases.
-      if (raw.startsWith('…') || raw.startsWith(',')) t += 0.28 + Math.random() * 0.22;
-      const syl = w.match(/[^aiueo]*[aiueo]+[^aiueo]*?(?=[^aiueo]?[aiueo]|$)|[^aiueo]+$/g) ?? [];
-      syl.forEach((sy, i) => {
-        const last = i === syl.length - 1;
-        const vowel = (sy.match(/[aiueo]/g) ?? ['a']).pop()!;
-        const long = /([aiueo])\1/.test(sy) || (last && /[aiueo]{2,}|r{2,}/.test(w.slice(-3)));
-        const dur = (long ? 0.55 : 0.16) * (0.9 + Math.random() * 0.2);
-        // A gentle lift onto the stressed syllable, then a sag on a held vowel;
-        // never quite the same pitch twice.
-        const f0 = base * (last ? 1.1 : 1 + i * 0.03) * (1 + (Math.random() - 0.5) * 0.06);
-        this.syllable(t, dur, f0, long ? f0 * 0.84 : f0 * 0.97, VOWEL[vowel], warm);
-        t += dur + 0.03 + Math.random() * 0.02;
-      });
-      t += 0.06 + Math.random() * 0.05;
-    }
-  }
-
-  private syllable(t: number, dur: number, f0: number, f1: number, formant: [number, number], out: AudioNode): void {
-    const c = this.ctx!;
-    const o = c.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    // Wobble: slow unsteady pitch (jitter) so it is not a clean tone.
-    const wob = c.createOscillator();
-    wob.frequency.value = 4.5 + Math.random() * 2.5;
-    const wobDepth = c.createGain();
-    wobDepth.gain.value = f0 * 0.012;
-    wob.connect(wobDepth).connect(o.frequency);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(1, t + 0.04);
-    env.gain.setValueAtTime(0.9, t + dur * 0.7);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(env);
-    // Rasp: a rough undertone an octave down, and breath in the voice.
-    const fry = c.createOscillator();
-    fry.type = 'square';
-    fry.frequency.setValueAtTime(f0 / 2, t);
-    fry.frequency.exponentialRampToValueAtTime(f1 / 2, t + dur);
-    const fryGain = c.createGain();
-    fryGain.gain.value = 0.16;
-    fry.connect(fryGain).connect(env);
-    const air = c.createBufferSource();
-    air.buffer = this.noise;
-    const airGain = c.createGain();
-    airGain.gain.value = 0.22;
-    air.connect(airGain).connect(env);
-    for (const x of [wob, fry]) {
-      x.start(t);
-      x.stop(t + dur + 0.03);
-    }
-    air.start(t, Math.random() * 2, dur + 0.03);
-    for (const [f, q, k] of [[formant[0], 6, 1], [formant[1], 9, 0.55]] as const) {
-      const b = c.createBiquadFilter();
-      b.type = 'bandpass';
-      b.frequency.value = f;
-      b.Q.value = q;
-      const gain = c.createGain();
-      gain.gain.value = k * 3;
-      env.connect(b).connect(gain).connect(out);
-    }
-    o.start(t);
-    o.stop(t + dur + 0.03);
-  }
-
-  /** The trade's own noise; returns how long to wait before the voice. */
-  private signature(sound: VendorSound, g: number, pan: number): number {
+  private signature(sound: VendorSound, g: number, pan: number): void {
     const tone = (f0: number, f1: number, dur: number, vol: number, type: OscillatorType, at: number) => this.tone(f0, f1, dur, vol * g, type, at, pan, this.world);
     switch (sound) {
       case 'bowl': // spoon on a bowl
@@ -471,44 +269,44 @@ export class AudioManager {
           tone(2380, 2370, 0.4, 0.05, 'sine', i * 0.19);
           tone(5650, 5600, 0.22, 0.018, 'sine', i * 0.19);
         }
-        return 0.85;
+        break;
       case 'kentongan':
         for (let i = 0; i < 5; i++) tone(i % 2 ? 640 : 760, i % 2 ? 610 : 720, 0.09, 0.09, 'triangle', i * 0.15);
-        return 0.85;
+        break;
       case 'wok':
         for (let i = 0; i < 6; i++) {
           this.hiss(3200, 5, 0.05, 0.12 * g, pan, Math.floor(i / 2) * 0.32 + (i % 2) * 0.11);
           tone(1650, 1600, 0.07, 0.03, 'square', Math.floor(i / 2) * 0.32 + (i % 2) * 0.11);
         }
-        return 1.0;
+        break;
       case 'jingle': // a short tune of our own
         [659, 784, 880, 1047, 880, 784, 659, 784].forEach((f, i) => tone(f, f, 0.15, 0.045, 'square', i * 0.17));
-        return 1.45;
+        break;
       case 'bell':
         for (let i = 0; i < 12; i++) tone(i % 2 ? 3150 : 2620, i % 2 ? 3140 : 2610, 0.08, 0.04, 'sine', i * 0.045 + (i >= 6 ? 0.2 : 0));
-        return 0.8;
+        break;
       case 'clank':
         for (let i = 0; i < 3; i++) {
           tone(1480, 1470, 0.32, 0.05, 'triangle', i * 0.25);
           tone(2390, 2380, 0.2, 0.025, 'sine', i * 0.25);
         }
-        return 0.8;
+        break;
       case 'horn':
         tone(430, 390, 0.2, 0.08, 'square', 0);
         tone(430, 390, 0.26, 0.08, 'square', 0.28);
-        return 0.65;
+        break;
       case 'toy':
         tone(880, 1320, 0.14, 0.06, 'sine', 0);
         tone(1320, 880, 0.14, 0.06, 'sine', 0.16);
-        return 0.45;
+        break;
       case 'sizzle':
         this.hiss(6500, 0.7, 1.3, 0.04 * g, pan);
-        return 0.2;
+        break;
       case 'tap':
         for (let i = 0; i < 4; i++) this.hiss(1900, 8, 0.03, 0.12 * g, pan, i * 0.13);
-        return 0.55;
+        break;
       default:
-        return 0;
+        break;
     }
   }
 
@@ -579,19 +377,4 @@ export class AudioManager {
   fanfare(good: boolean): void {
     (good ? [523, 659, 784, 1047, 1319] : [392, 349, 311, 262]).forEach((f, i) => this.tone(f, f, 0.32, 0.08, 'triangle', i * 0.14, 0, this.master));
   }
-}
-
-/**
- * The vendors' voices among the system's Indonesian ones. A man's voice is
- * preferred for the hawkers, and a natural (neural) one over the older,
- * more robotic kind; a woman's is kept for jamu.
- */
-function pickVoices(all: SpeechSynthesisVoice[]): { male: SpeechSynthesisVoice | null; female: SpeechSynthesisVoice | null; maleReal: boolean } {
-  const id = all.filter((v) => /^id/i.test(v.lang));
-  const MALE = /ardi|andika|male|pria|laki/i;
-  const score = (v: SpeechSynthesisVoice) => (/natural|neural|online|premium|enhanced/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 0.5);
-  const best = (l: SpeechSynthesisVoice[]) => l.sort((a, b) => score(b) - score(a))[0] ?? null;
-  const male = best(id.filter((v) => MALE.test(v.name)));
-  const female = best(id.filter((v) => !MALE.test(v.name)));
-  return { male: male ?? female, female: female ?? male, maleReal: !!male };
 }

@@ -49,9 +49,8 @@ Thirty kinds of street vendor (tukang bakso, sayur, siomay, sate, roti keliling,
 tahu bulat, rongsok and the rest) push their own carts along the pavements and
 call out what they sell every 2 to 6 seconds, with a speech bubble and their
 trade's sound (a spoon on a bowl, a bamboo block, a jingle…). Six are out at a
-time; one that wanders off comes back as another trade. Where the browser has an
-Indonesian text-to-speech voice, the calls are spoken; otherwise a synthesised
-voice follows the words. The trades are listed in `src/game/VendorTypes.ts` and
+time; one that wanders off comes back as another trade. The calls are text only:
+nobody in the game has a spoken voice. The trades are listed in `src/game/VendorTypes.ts` and
 their carts are built in `src/world/VendorCart.ts`. Joggers run the pavements
 too, and pedestrians hurry or run across the street when a car comes.
 ## Fake brands
