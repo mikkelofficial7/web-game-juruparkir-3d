@@ -6,7 +6,7 @@ import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
-import { fdrPrint, patchArt, type PatchKind } from '../world/ShirtArt';
+import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
 import { outfitById, type OutfitAttribute } from './Character';
 import { CONFIG } from './GameConfig';
@@ -59,7 +59,7 @@ export class PlayerController {
           c.fillStyle = cloth;
           c.fillRect(7, 8, W - 14, 80);
         }
-        c.fillStyle = tape ? thread : look.flag ? '#e02a22' : ink;
+        c.fillStyle = tape ? thread : look.print ? '#e02a22' : ink;
         c.font = `900 ${text.length > 6 && W < 300 ? 48 : 60}px Arial`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
@@ -69,11 +69,15 @@ export class PlayerController {
     };
     const patch = (geometry: THREE.BufferGeometry, kind: PatchKind): THREE.Mesh =>
       new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: labelTexture(256, 324, (c) => patchArt(c, kind)), transparent: true, roughness: 0.85 }));
-    if (look.flag) {
-      // FDR shirt: the big tiger print behind, the letters small on the chest.
-      const map = labelTexture(512, 512, (c, w) => fdrPrint(c, w));
-      human.chest.add(new THREE.Mesh(printOn(look, 0, 1.215, 0.3, 0.32, false, 0.004), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.85 })));
-      human.chest.add(print(0.085, 1.31, 0.1, 0.037, true, false));
+    if (look.print) {
+      // Club T-shirts: the big print behind; in front small letters (FDR) or the logo again (GRID JAYA).
+      const art = look.print === 'fdr' ? fdrPrint : gridPrint;
+      const logo = (y: number, size: number, front: boolean): THREE.Mesh => {
+        const map = labelTexture(512, 512, (c, w) => art(c, w));
+        return new THREE.Mesh(printOn(look, 0, y, size, size, front, 0.004), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.85 }));
+      };
+      human.chest.add(logo(1.215, 0.31, false));
+      human.chest.add(look.print === 'fdr' ? print(0.085, 1.31, 0.1, 0.037, true, false) : logo(1.275, 0.2, true));
     } else human.chest.add(print(0, 1.27, 0.25, 0.093, false, !!look.camo || !!look.army || !!look.uniform));
     if (look.camo || look.army) {
       human.chest.add(print(0.087, 1.29, 0.096, 0.022, true, true)); // under the emblem on the wearer's left

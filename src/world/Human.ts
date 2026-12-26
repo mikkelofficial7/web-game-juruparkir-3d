@@ -24,6 +24,7 @@ export interface HumanLook {
   camo?: boolean;
   army?: boolean; // two-green blotch camouflage over everything in the shirt colour
   uniform?: 'dushub' | 'satpum'; // buttoned service shirt: open collar, flap pockets, shoulder straps
+  print?: 'fdr' | 'grid'; // club T-shirt with a big print on the back
   flag?: boolean; // red-and-white patch on the right sleeve
   bag?: boolean;
   badge?: DecalKey; // lettering across the back
@@ -462,7 +463,7 @@ function buildGeometry(l: HumanLook): THREE.BufferGeometry {
       on('torso').box(0, 0.955, 0.127, 0.038, 0.026, 0.008, rgb(0xb9b2a0));
     }
   }
-  if (!l.vest && !l.flag && !l.army && !l.uniform && l.head !== 'hijab' && shirtRnd() < 0.4) {
+  if (!l.vest && !l.print && !l.army && !l.uniform && l.head !== 'hijab' && shirtRnd() < 0.4) {
     for (const y of [1.12, 1.2, 1.28, 1.36]) panel(on('torso'), shirt, -0.0055, 0.0055, y - 0.0055, y + 0.0055, 0.003, shade(top, 0.62));
   }
   if (l.camo) fatigues(on('torso'), top, ink, shirt);

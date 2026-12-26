@@ -245,7 +245,9 @@
 }
 .outfit-swatch.army::before, .outfit-swatch.army::after { display: none; }
 .outfit-swatch.camo::before, .outfit-swatch.camo::after { display: none; }
-.outfit-swatch.fdr::before { inset: 9px 0 0; content: 'FDR'; clip-path: none; background: none; color: #ff4a3d; font: 900 10px/12px Arial, sans-serif; text-align: center; }
+.outfit-swatch.fdr-print::before, .outfit-swatch.grid-print::before { inset: 9px 0 0; content: 'FDR'; clip-path: none; background: none; color: #ff4a3d; font: 900 10px/12px Arial, sans-serif; text-align: center; }
+.outfit-swatch.grid-print::before { content: 'GRID'; color: var(--swatch); font-size: 9px; }
+.outfit-swatch.fdr-print::after, .outfit-swatch.grid-print::after { background: #c4201d; }
 
 /* Keys: keyboard-style caps */
 .keys-panel { max-width: 520px; }

@@ -51,7 +51,9 @@ const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
   { id: 'dishub-putih', label: 'Pemudi Oranye', group: 2, tag: 'PEMUDI ORANYE', swatch: 0xf03a22,
     look: look({ vest: undefined, top: 0xf03a22, bottom: 0xf03a22, shoes: 0x141214, sleeves: 'long', headColor: 0xf03a22, camo: true }) },
   { id: 'fdr', label: 'FDR', group: 2, tag: 'FDR', swatch: 0xd8231d,
-    look: look({ vest: undefined, top: 0x17171a, bottom: 0x1b1d22, head: 'peci', headColor: 0xb3161c, flag: true }) },
+    look: look({ vest: undefined, top: 0x17171a, bottom: 0x1b1d22, head: 'peci', headColor: 0xb3161c, print: 'fdr', flag: true }) },
+  { id: 'grid-jaya', label: 'GRID JAYA', group: 2, tag: 'GRID JAYA', swatch: 0xe9b83c,
+    look: look({ vest: undefined, top: 0x17171a, bottom: 0x1b1d22, head: 'peci', headColor: 0xb3161c, print: 'grid' }) },
 ];
 
 export const OUTFITS: Outfit[] = RAW_OUTFITS.map((o) => ({

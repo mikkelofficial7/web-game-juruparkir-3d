@@ -235,7 +235,7 @@ export class UIManager {
         b.className = 'outfit-btn';
         b.dataset.outfit = o.id;
         const sw = document.createElement('span');
-        sw.className = 'outfit-swatch' + (o.look.camo ? ' camo' : o.look.army ? ' army' : o.look.flag ? ' fdr' : '');
+        sw.className = 'outfit-swatch' + (o.look.camo ? ' camo' : o.look.army ? ' army' : o.look.print ? ` ${o.look.print}-print` : '');
         sw.style.setProperty('--swatch', '#' + o.swatch.toString(16).padStart(6, '0'));
         sw.style.setProperty('--shirt', '#' + o.look.top.toString(16).padStart(6, '0'));
         const info = document.createElement('span');

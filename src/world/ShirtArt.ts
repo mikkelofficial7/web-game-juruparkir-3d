@@ -302,3 +302,149 @@ export function patchArt(c: Ctx, kind: PatchKind): void {
     c.fillRect(62, 134, 132, 7);
   }
 }
+
+/**
+ * GRID JAYA ("Gerakan Rapi Isi Deretan", our own made-up club): a gold-winged
+ * bird with a shield of parking bays, over two crossed lightsticks. Drawn on a
+ * square of side `S`; not the emblem or name of a real organisation.
+ */
+export function gridPrint(c: Ctx, S: number): void {
+  c.save();
+  c.scale(S / 512, S / 512);
+  c.lineJoin = c.lineCap = 'round';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const feather = (x: number, y: number, a: number, len: number, w: number, fill: string | CanvasGradient) => {
+    c.save();
+    c.translate(x, y);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(0, -w * 0.3);
+    c.bezierCurveTo(len * 0.4, -w * 0.75, len * 0.8, -w * 0.6, len, 0);
+    c.bezierCurveTo(len * 0.8, w * 0.45, len * 0.4, w * 0.6, 0, w * 0.3);
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = '#3a2408';
+    c.stroke();
+    c.beginPath();
+    c.moveTo(len * 0.12, 0);
+    c.lineTo(len * 0.88, 0);
+    c.lineWidth = 1.6;
+    c.stroke();
+    c.restore();
+  };
+  // Crossed lightsticks behind the tail.
+  for (const s of [-1, 1]) {
+    c.save();
+    c.translate(256, 372);
+    c.rotate(s * 1.12);
+    c.fillStyle = '#23272e';
+    c.strokeStyle = '#8b939e';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.roundRect(-9, 20, 18, 44, 6);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#ff6a26';
+    c.strokeStyle = '#ffd0a0';
+    c.beginPath();
+    c.roundRect(-11, -128, 22, 150, 11);
+    c.fill();
+    c.stroke();
+    c.restore();
+  }
+  for (const s of [-1, 1]) {
+    c.save();
+    c.translate(256, 0);
+    c.scale(s, 1);
+    const gold = c.createLinearGradient(0, 0, 230, 0);
+    gold.addColorStop(0, '#a8711c');
+    gold.addColorStop(0.55, '#e9b83c');
+    gold.addColorStop(1, '#fbe59a');
+    for (let i = 0; i < 9; i++) {
+      const k = i / 8;
+      feather(34 + 26 * (1 - k), 218 + k * 58, -0.8 + k * 1.2, 218 - k * k * 96, 34, gold);
+    }
+    for (let i = 0; i < 6; i++) {
+      const k = i / 5;
+      feather(26 + 14 * (1 - k), 222 + k * 50, -0.76 + k * 1.1, 112 - k * 26, 28, i % 2 ? '#c4201d' : '#df3129');
+    }
+    c.restore();
+  }
+  for (const a of [-0.62, 0.62, -0.32, 0.32, 0]) feather(256, 316, Math.PI / 2 + a, 104 - Math.abs(a) * 26, 34, a ? '#c4201d' : '#e9b83c');
+  // Body, then the head in profile.
+  c.beginPath();
+  c.moveTo(222, 178);
+  c.bezierCurveTo(186, 230, 200, 318, 256, 350);
+  c.bezierCurveTo(312, 318, 326, 230, 290, 178);
+  c.closePath();
+  c.fillStyle = '#c4201d';
+  c.fill();
+  c.lineWidth = 4;
+  c.strokeStyle = '#3a2408';
+  c.stroke();
+  c.beginPath();
+  c.moveTo(216, 206);
+  c.bezierCurveTo(222, 168, 212, 132, 242, 114);
+  c.bezierCurveTo(266, 100, 292, 108, 300, 126);
+  c.bezierCurveTo(322, 126, 334, 140, 328, 158); // hooked beak
+  c.bezierCurveTo(318, 148, 306, 150, 294, 152);
+  c.bezierCurveTo(284, 170, 292, 188, 298, 206);
+  c.quadraticCurveTo(256, 226, 216, 206);
+  c.closePath();
+  c.fillStyle = '#e9b83c';
+  c.fill();
+  c.stroke();
+  c.fillStyle = INK;
+  c.beginPath();
+  c.arc(280, 130, 5.5, 0, Math.PI * 2);
+  c.fill();
+  c.lineWidth = 3;
+  for (const [x, y] of [[236, 150], [252, 164], [238, 180], [264, 184]]) {
+    c.beginPath();
+    c.arc(x, y, 9, 0.2, 2.4);
+    c.stroke();
+  }
+  // Shield: a lot seen from above, bays either side of the lane.
+  c.beginPath();
+  c.moveTo(206, 214);
+  c.lineTo(306, 214);
+  c.lineTo(306, 276);
+  c.quadraticCurveTo(300, 316, 256, 338);
+  c.quadraticCurveTo(212, 316, 206, 276);
+  c.closePath();
+  c.fillStyle = '#17181c';
+  c.fill();
+  c.save();
+  c.clip();
+  c.strokeStyle = '#8f98a3';
+  c.lineWidth = 3;
+  c.beginPath();
+  for (const x of [222, 239, 256, 273, 290]) {
+    c.moveTo(x, 262);
+    c.lineTo(x, 288);
+    c.moveTo(x, 300);
+    c.lineTo(x, 330);
+  }
+  c.stroke();
+  c.restore();
+  c.lineWidth = 6;
+  c.strokeStyle = WHITE;
+  c.stroke();
+  c.fillStyle = WHITE;
+  c.font = '900 34px Arial';
+  c.fillText('GRID', 256, 240, 84);
+  const line = (t: string, y: number, font: string, max: number, w: number) => {
+    c.font = font;
+    c.lineWidth = w;
+    c.strokeStyle = '#f3dcc0';
+    c.strokeText(t, 256, y, max);
+    c.fillStyle = '#c9211e';
+    c.fillText(t, 256, y, max);
+  };
+  line('GRID JAYA', 34, '900 62px Georgia, serif', 420, 6);
+  line('GERAKAN RAPI ISI DERETAN', 470, '900 34px Arial', 470, 5);
+  c.restore();
+}
