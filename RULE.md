@@ -98,8 +98,9 @@ Rules:
    they do not.
    On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
    row of three tiles under it, 30% see-through, each with an inline SVG icon.
-   Always in proportion: never stretched; on screens taller than 3:2 it
-   is shown whole. Reduced motion or Data Saver get the still. While the menu
+   Always in proportion: never stretched, it fills the window and is cropped
+   from the centre. The title is a separate picture (`public/title.webp`) laid
+   over it, so the crop never cuts it. Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
    Look: a quiet film still, not a cartoon. Dusk, wet street, blurred background,
    a photo-real attendant from behind (cut out of the owner's reference picture,

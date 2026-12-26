@@ -28,8 +28,7 @@
     <style>
       html, body { background: #000; }
       #boot { position: fixed; inset: 0; background: #000; z-index: 1000; }
-      #boot.art { background: #121822 url(./cover.jpg) left top / cover no-repeat; }
-      @media (max-aspect-ratio: 3/2) { #boot.art { background-size: contain; } }
+      #boot.art { background: url(./title.webp) 2.7vw 6vh / min(61.7vw, 110vh) auto no-repeat, #121822 url(./cover.jpg) center / cover no-repeat; }
     </style>
   </head>
   <body>
@@ -120,7 +119,7 @@
 
     <!-- ===================== MAIN MENU ===================== -->
     <div id="screen-menu" class="screen">
-      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /></div>
+      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /></div>
       <div class="panel menu-panel">
         <h1 class="game-title sr-only">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
         <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Main di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>

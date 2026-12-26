@@ -15,9 +15,11 @@
 #screen-nokeyboard .ico { width: 56px; height: 56px; color: var(--accent); }
 #screen-nokeyboard .link-btn { display: inline-block; }
 /* The main menu leaves the street visible beside it. */
-#menu-art { position: fixed; inset: 0; z-index: -1; background: #121822 url("/cover.jpg") left top / cover no-repeat; }
-#menu-art img { width: 100%; height: 100%; object-fit: cover; object-position: left top; display: block; }
-#menu-art img:not([src]) { visibility: hidden; }
+#menu-art { position: fixed; inset: 0; z-index: -1; background: #121822 url("/cover.jpg") center / cover no-repeat; }
+#menu-gif { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+#menu-gif:not([src]) { visibility: hidden; }
+/* The title is its own picture, so the centre crop of the cover never cuts it. Same place as in #boot.art (index.html). */
+#menu-title { position: absolute; z-index: 1; left: 2.7vw; top: 6vh; width: min(61.7vw, 110vh); height: auto; }
 #menu-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 15, 22, 0.82) 0, rgba(10, 15, 22, 0.55) 400px, rgba(10, 15, 22, 0) 720px); -webkit-mask-image: linear-gradient(180deg, transparent 24%, #000 40%); mask-image: linear-gradient(180deg, transparent 24%, #000 40%); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #screen-menu { flex-direction: column; align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: 0; background: #121822; isolation: isolate; }
@@ -291,12 +293,6 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
   .panel { padding: 26px 24px; }
   .modal-panel { padding: 22px 18px; }
   .outfit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* Taller than 3:2: the whole picture, never stretched or cut, with the menu under it. */
-@media (max-aspect-ratio: 3/2) {
-  #menu-art { background-size: contain; background-position: top; }
-  #menu-art img { object-fit: contain; object-position: top; height: auto; }
 }
 
 /* Black screen with a progress bar between Mulai Jaga and the shift. */

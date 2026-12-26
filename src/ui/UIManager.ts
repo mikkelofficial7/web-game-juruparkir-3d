@@ -387,7 +387,7 @@ export class UIManager {
     const saver = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
     const still = saver || this.settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (on && !still) {
-      if (!gif.getAttribute('src')) gif.src = './cover.gif';
+      if (!gif.getAttribute('src')) gif.src = './cover.gif?v=2'; // raise v with a new picture: browsers keep it for a day
     } else gif.removeAttribute('src'); // stops decoding during play
   }
 
