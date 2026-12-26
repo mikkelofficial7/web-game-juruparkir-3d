@@ -469,13 +469,23 @@ tariff card, stickers, chipped paint, rust at the foot), a galvanised ledge
 and corner posts.
 
 ### How people look
-- Built in code (`src/world/Human.ts`), one skinned mesh per person: face with
+- **Everyone but the attendant is a modelled character** (`public/cast/*.glb`,
+  loaded by `src/world/Cast.ts`): 18 files of 210-285 KB, one 1024 px texture
+  each, about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes,
+  hair and shoes are separate parts of one skinned mesh with the driver's 15
+  bones plus 10 half-turn helper bones (`*_h`). All movement still comes from
+  `Human.ts`; a file that does not load falls back to the figure built in code.
+- Adding or changing a person: work from a front, side and back reference, look
+  at the result from the front, side, back and three-quarter, then in every pose
+  (walk, run, sit, ride, push, lean) and on the street before calling it done.
+- Riders hold the grips (`holdBars`, grip position from `BikeModel.ts`).
+- The attendant, and the fallback, is built in code (`src/world/Human.ts`), one skinned mesh: face with
   eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
   uneven volume (long hair falls beside the face); hands with four fingers and
   a thumb; shirt collar, hem, sometimes a belt and buttons.
 - Surfaces come from a shader (`personSkin` in `src/world/VehicleSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
-  patches), hair (strands, shine), shoes. No textures are downloaded.
+  patches), hair (strands, shine), shoes. It uses no textures.
 - The **FDR** outfit ("Forum Dua Ribu", our own made-up club) is a black shirt
   with a tiger print on the back (`src/world/ShirtArt.ts`), a red-and-white
   sleeve patch and a red peci. Never use the name, branch or emblem of a real
@@ -512,9 +522,8 @@ and corner posts.
   walking stick, woman in sweater, woman in T-shirt, young man in open jacket,
   man in polo), three riders (touring jacket, peci and T-shirt, green Gojik
   jacket), two sellers with sarong and apron, for carts and food stalls. Police
-  and soldiers keep their uniforms. Do not go back to random clothes. Fabrics
-  (batik, plaid, floral, denim, knit, checks) are drawn in `personSkin`; clothes
-  are sewn in `dress` in `Human.ts`. Real brands' names and logos stay out.
+  and soldiers have their own models, a police rider with a helmet too. `model`
+  in the look names the file. Do not go back to random clothes. Real brands' names and logos stay out.
 
 ### Player body
 - The attendant is solid to people and vehicles. Bumping a person: a surprise
@@ -531,7 +540,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 
 **Textures**
 - Paint textures on a canvas at startup (`src/world/Textures.ts`, `make()`).
-  Never download image files for textures, models or sprites.
+  Never download image files for textures, models or sprites. The only
+  exception is the street cast (`public/cast`): at most 300 KB a person and
+  5 MB in all, fetched together with the map.
 - Keep a texture within 512×512 pixels in all (a tall strip such as 256×1024
   for a pole is fine). Only atlases (signs, decals, shelves) may be larger,
   never more than 4096×2048.

@@ -25,8 +25,8 @@ export interface VehicleParts {
   wheels: V3[]; // x, y, z; front wheels first
   plates: Array<{ y: number; z: number; w: number; front: boolean }>;
   seat?: V3;
-  /** How the rider sits: lean forward, and feet drawn back (0..1). */
-  ride?: { lean: number; feet: number };
+  /** How the rider sits: lean forward, feet drawn back (0..1), and the left grip seen from the seat. */
+  ride?: { lean: number; feet: number; grip?: V3 };
   /** Police light bar: the red and the blue half, flashed in turn. */
   beacon?: { red: THREE.BufferGeometry; blue: THREE.BufferGeometry };
 }

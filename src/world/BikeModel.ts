@@ -136,7 +136,9 @@ export function bikeBatches(d: VehicleDef) {
       trim.tube([s * gap, lerp(rF, top, 0.45), axis(lerp(rF, top, 0.45))], [s * gap * 0.9, top, axis(top)], r, r, 8, col);
     }
   };
+  let grip: V3 = [0.27, barY, barZ];
   const bars = (half: number, rise: number, sweep: number) => {
+    grip = [half * 0.85, barY + rise * 0.85 + 0.012, barZ - sweep * 0.83];
     for (const s of [-1, 1]) {
       trim.tube([0, barY, barZ], [s * half * 0.45, barY + rise, barZ - sweep * 0.3], 0.012, 0.012, 6, DARK);
       trim.tube([s * half * 0.45, barY + rise, barZ - sweep * 0.3], [s * half, barY + rise * 0.8, barZ - sweep], 0.012, 0.012, 6, DARK);
@@ -414,7 +416,7 @@ export function bikeBatches(d: VehicleDef) {
     wheel: wheel(rF, ty, k.spokes ?? 5, !cycle), wheelRear: wheel(rR, ty * 1.12, k.spokes ?? 5, !cycle), wheels,
     plates: cycle ? [] : [{ y: (trail ? 0.6 : sport ? 0.54 : 0.43), z: back + (trail ? 0.07 : 0.02), w: 0.24, front: false }],
     seat,
-    ride: { lean: sport ? 0.42 : trail ? 0.05 : cycle ? 0.3 : 0.1, feet: sport ? 0.55 : trail ? 0.2 : cycle ? 0.35 : k.kind === 'bebek' ? 0.12 : 0 },
+    ride: { lean: sport ? 0.42 : trail ? 0.05 : cycle ? 0.3 : 0.1, feet: sport ? 0.55 : trail ? 0.2 : cycle ? 0.35 : k.kind === 'bebek' ? 0.12 : 0, grip: [grip[0] - seat[0], grip[1] - seat[1], grip[2] - seat[2]] as V3 },
   };
 }
 

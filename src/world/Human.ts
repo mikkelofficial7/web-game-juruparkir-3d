@@ -4,10 +4,13 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
 import { decalUV, type DecalKey } from './Brands';
+import { castModel, type CastModel } from './Cast';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import { seededRandom } from '../geo/geometry2d';
 
 export interface HumanLook {
+  model?: string; // a finished model from Cast.ts instead of a body sewn from the fields below
+  vary?: number; // small personal difference in height
   skin: number;
   top: number;
   bottom: number;
@@ -97,13 +100,13 @@ function randomLook(rnd: () => number, rider = false): HumanLook {
 /** Police on foot: brown uniform, peaked cap, black shoes, POLISI on the back. */
 export function policeLook(rnd: () => number): HumanLook {
   const l = randomLook(rnd);
-  return { ...l, top: 0x6e5a3f, bottom: 0x4e3e2b, shoes: 0x141414, head: 'cap', headColor: 0x4e3e2b, sleeves: 'short', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'polisiW', scale: 1 + rnd() * 0.05 };
+  return { ...l, model: 'police', top: 0x6e5a3f, bottom: 0x4e3e2b, shoes: 0x141414, head: 'cap', headColor: 0x4e3e2b, sleeves: 'short', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'polisiW', scale: 1 + rnd() * 0.05 };
 }
 
 /** Soldier: olive fatigues, helmet, boots, TNI AD on the back. */
 export function soldierLook(rnd: () => number): HumanLook {
   const l = randomLook(rnd);
-  return { ...l, top: 0x4c5634, bottom: 0x434b2e, shoes: 0x1c1a16, head: 'helmet', headColor: 0x4a5432, sleeves: 'long', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'tni', scale: 1.01 + rnd() * 0.05 };
+  return { ...l, model: 'soldier', top: 0x4c5634, bottom: 0x434b2e, shoes: 0x1c1a16, head: 'helmet', headColor: 0x4a5432, sleeves: 'long', skirt: false, shorts: false, towel: undefined, vest: undefined, badge: 'tni', scale: 1.01 + rnd() * 0.05 };
 }
 
 export const ATTENDANT: HumanLook = {
@@ -1165,6 +1168,9 @@ function caneGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+const NONE = new THREE.Quaternion();
+const FAR = 17; // metres from the camera where the light version takes over
+
 interface Foot {
   x: number;
   y: number;
@@ -1173,6 +1179,8 @@ interface Foot {
   toe: number; // bend at the ball, keeping the toes on the ground
   slack: number; // how far this leg is from limiting the hips; 0 while planted
 }
+const toChest = new THREE.Matrix4();
+const tmp2 = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const inv = new THREE.Quaternion();
 
@@ -1205,6 +1213,11 @@ export class Human {
   private crouch = 0; // knees giving on take-off and landing
   private bones = {} as Record<BoneName, THREE.Bone>;
   private mesh: THREE.SkinnedMesh;
+  private model: CastModel | null;
+  /** Metres per unit of the skeleton. */
+  private size: number;
+  /** Joints that turn half as far as the bone they follow, so skin and cloth keep their volume. */
+  private halves: Array<[half: THREE.Bone, full: THREE.Bone]> = [];
   private badge: THREE.Mesh | null = null;
   private cane: THREE.Mesh | null = null;
   private phase = Math.random();
@@ -1229,23 +1242,28 @@ export class Human {
   private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0, surprise: 0, wave: 0 };
 
   constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
-    const list = ORDER.map((n) => {
-      const b = new THREE.Bone();
-      const r = REST[n];
-      const p = r.parent ? REST[r.parent].at : [0, 0, 0];
-      b.position.set(r.at[0] - p[0], r.at[1] - p[1], r.at[2] - p[2]);
-      if (r.parent) this.bones[r.parent].add(b);
-      this.bones[n] = b;
-      return b;
-    });
-    this.mesh = new THREE.SkinnedMesh(buildGeometry(look), material);
-    this.mesh.add(this.bones.hips);
-    this.mesh.updateMatrixWorld(true);
-    this.mesh.bind(new THREE.Skeleton(list));
-    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5);
+    const model = (this.model = castModel(look.model));
+    this.size = model ? model.unit * (look.vary ?? 1) : look.scale;
+    if (model) this.mesh = this.fromModel(model);
+    else {
+      const list = ORDER.map((n) => {
+        const b = new THREE.Bone();
+        const r = REST[n];
+        const p = r.parent ? REST[r.parent].at : [0, 0, 0];
+        b.position.set(r.at[0] - p[0], r.at[1] - p[1], r.at[2] - p[2]);
+        if (r.parent) this.bones[r.parent].add(b);
+        this.bones[n] = b;
+        return b;
+      });
+      this.mesh = new THREE.SkinnedMesh(buildGeometry(look), material);
+      this.mesh.add(this.bones.hips);
+      this.mesh.updateMatrixWorld(true);
+      this.mesh.bind(new THREE.Skeleton(list));
+      this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5);
+    }
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
-    if (look.badge && lettering) {
+    if (look.badge && lettering && !model) {
       // Printed on the curve of the back, cut from the shared sheet of lettering.
       const g = printOn(look, 0, 1.27, 0.29, 0.097, false, 0.006);
       const uv = g.attributes.uv as THREE.BufferAttribute, q = decalUV(look.badge);
@@ -1254,8 +1272,9 @@ export class Human {
       this.badge = new THREE.Mesh(g, lettering);
       this.bones.chest.add(this.badge);
     }
-    this.group.scale.set(look.scale * (look.slim ? 0.94 : 1), look.scale, look.scale * (look.slim ? 0.96 : 1));
-    if (look.child) this.bones.head.scale.setScalar(1.17);
+    if (model) this.group.scale.setScalar(this.size);
+    else this.group.scale.set(look.scale * (look.slim ? 0.94 : 1), look.scale, look.scale * (look.slim ? 0.96 : 1));
+    if (look.child && !model) this.bones.head.scale.setScalar(1.17);
     if (look.cane) {
       this.cane = new THREE.Mesh(caneGeometry(), material);
       this.cane.castShadow = true;
@@ -1264,6 +1283,30 @@ export class Human {
       this.manner.stride *= 0.86;
     }
     this.group.add(this.mesh);
+  }
+
+  private fromModel(model: CastModel): THREE.SkinnedMesh {
+    const list = model.bones.map(({ name, at }) => {
+      const bone = new THREE.Bone();
+      bone.name = name;
+      bone.position.copy(at);
+      return bone;
+    });
+    const mesh = new THREE.SkinnedMesh(model.near, model.material);
+    model.bones.forEach(({ name, parent }, i) => {
+      (parent < 0 ? mesh : list[parent]).add(list[i]);
+      if (name.endsWith('_h')) this.halves.push([list[i], list[model.bones.findIndex((b) => b.name === name.slice(0, -2))]]);
+      else this.bones[name as BoneName] = list[i];
+    });
+    mesh.bind(new THREE.Skeleton(list, model.inverses), new THREE.Matrix4());
+    // Far away the same person is drawn with a fifth of the triangles.
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      const e = mesh.matrixWorld.elements, c = camera.matrixWorld.elements;
+      const d = Math.hypot(e[12] - c[12], e[13] - c[13], e[14] - c[14]);
+      if (d > FAR + 1) mesh.geometry = model.far;
+      else if (d < FAR) mesh.geometry = model.near;
+    };
+    return mesh;
   }
 
   takeOff(): void {
@@ -1292,7 +1335,7 @@ export class Human {
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose();
+    if (!this.model) this.mesh.geometry.dispose(); // models are shared
     this.badge?.geometry.dispose();
     this.cane?.geometry.dispose();
     this.mesh.skeleton.dispose();
@@ -1303,6 +1346,11 @@ export class Human {
    * covered, and a planted foot moves back at exactly that speed, so it stays put.
    */
   update(dt: number, speed: number, turn = 0): void {
+    this.move(dt, speed, turn);
+    for (const [half, full] of this.halves) half.quaternion.slerpQuaternions(NONE, full.quaternion, 0.5);
+  }
+
+  private move(dt: number, speed: number, turn: number): void {
     const B = this.bones;
     const m = this.manner;
     this.clock += dt;
@@ -1316,7 +1364,7 @@ export class Human {
     this.lastYaw = yaw;
     this.yawRate = damp(this.yawRate, dt > 0 ? clamp(dy / dt, -5, 5) : 0, 9, dt);
 
-    const raw = speed / this.look.scale;
+    const raw = speed / this.size;
     const last = this.pace;
     this.pace = damp(this.pace, raw, 9, dt);
     const v = this.pace;
@@ -1400,7 +1448,7 @@ export class Human {
     }
 
     // Sitting: both feet planted a little ahead, flat on the ground.
-    if (this.sitAt !== null) this.seatY = this.sitAt / this.look.scale;
+    if (this.sitAt !== null) this.seatY = this.sitAt / this.size;
     this.sitW = damp(this.sitW, this.sitAt !== null ? 1 : 0, this.sitAt !== null ? 4.5 : 6, dt);
     const sit = smoothstep(this.sitW);
     if (sit > 0.001) {
@@ -1554,6 +1602,11 @@ export class Human {
       arm.L[0] -= 0.1 * leanBack;
       arm.R[0] -= 0.1 * leanBack;
     }
+    if (this.model?.hang) {
+      const hang = this.model.hang * (1 - leanBack) * (1 - w.direct) * (1 - w.wave) * (1 - w.push);
+      arm.L[2] += hang;
+      arm.R[2] -= hang;
+    }
     // Hand on the walking stick, moving little.
     if (this.cane) mixTo(arm.R, [-0.34 + arm.R[0] * 0.35, 0, -0.1, -0.42], 0.92 * (1 - w.surprise) * (1 - sit * 0.5));
     for (const s of ['L', 'R'] as const) {
@@ -1563,7 +1616,7 @@ export class Human {
     if (this.cane) {
       // From the palm straight down to the ground, tip a little ahead.
       B.foreR.updateWorldMatrix(true, false);
-      const hand = this.group.worldToLocal(B.foreR.localToWorld(tmp.set(-0.004, 0.842 - 1.13, 0.012)));
+      const hand = this.group.worldToLocal(B.foreR.localToWorld(tmp.set(-0.004, this.model ? -this.model.palm : 0.842 - 1.13, 0.012)));
       this.cane.position.copy(hand);
       this.cane.rotation.x = -0.07;
       this.cane.scale.y = Math.max(0.2, hand.y / 0.8);
@@ -1593,12 +1646,13 @@ export class Human {
   }
 
   /** How they sit on a bike: lean forward, feet drawn back (sport bikes). */
-  mount = { lean: 0.1, feet: 0 };
+  mount: { lean: number; feet: number; grip?: [number, number, number] } = { lean: 0.1, feet: 0 };
 
   private ride(): void {
     const { lean, feet } = this.mount;
     const B = this.bones;
-    B.hips.position.set(0, 0.86, -0.12);
+    // The seat is where it is: shorter legs do not lower the hips.
+    B.hips.position.set(0, this.model ? 0.1 + 0.76 / this.size : 0.86, -0.12);
     B.hips.rotation.set(lean, 0, 0);
     B.chest.rotation.set(lean * 0.9 + 0.01, 0, 0);
     B.head.rotation.set(-0.06 - lean * 1.3, 0, 0);
@@ -1608,6 +1662,32 @@ export class Human {
       B[`foot${s}`].rotation.x = -0.05;
       B[`arm${s}`].rotation.set(-0.82 - lean * 0.6, 0, x * 0.13);
       B[`fore${s}`].rotation.set(-0.3, 0, 0);
+    }
+    if (this.mount.grip) this.holdBars(this.mount.grip);
+  }
+
+  /** Both hands on the grips; whoever cannot reach leans a little further. */
+  private holdBars(grip: [number, number, number]): void {
+    const B = this.bones;
+    const upper = B.foreL.position.length(), lower = this.model?.palm ?? 0.29;
+    for (let i = 0; i < 9; i++) {
+      B.chest.updateMatrix();
+      B.hips.updateMatrix();
+      toChest.multiplyMatrices(B.hips.matrix, B.chest.matrix).invert();
+      let far = 0;
+      for (const [s, x] of [['L', 1], ['R', -1]] as const) {
+        const d = tmp.set(x * grip[0], grip[1], grip[2]).divideScalar(this.size).applyMatrix4(toChest).sub(B[`arm${s}`].position);
+        far = Math.max(far, d.length());
+        const l = Math.min(d.length(), upper + lower - 0.004);
+        const bend = Math.PI - Math.acos(clamp((upper * upper + lower * lower - l * l) / (2 * upper * lower), -1, 1));
+        const hand = tmp2.set(0, -upper - lower * Math.cos(bend), lower * Math.sin(bend)).normalize();
+        d.normalize();
+        B[`arm${s}`].quaternion.setFromUnitVectors(hand, d).premultiply(inv.setFromAxisAngle(d, x * -0.3)); // elbows a little out
+        B[`fore${s}`].rotation.set(-bend, 0, 0);
+      }
+      if (far < (upper + lower) * 0.97) break;
+      B.chest.rotation.x += 0.04;
+      B.head.rotation.x -= 0.03;
     }
   }
 }

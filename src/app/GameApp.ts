@@ -26,6 +26,7 @@ import { UIManager } from '../ui/UIManager';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession } from './WorldSession';
+import { loadCast } from '../world/Cast';
 import type { Seat, Spot } from '../sim/CollisionWorld';
 import type { Person } from '../game/PedestrianManager';
 import type { Mover } from '../sim/Mover';
@@ -232,7 +233,10 @@ export class GameApp {
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
+      const cast = loadCast();
       const data = await loadWorldData(l, CONFIG.lot.sizes, progress);
+      // The people are fetched alongside the map; a slow connection does not hold up the game for long.
+      await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
       await s.prepare((f) => progress(`Nyusun jalanan… ${Math.round(f * 100)}%`));
       return s;

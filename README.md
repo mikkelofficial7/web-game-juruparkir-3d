@@ -6,7 +6,7 @@ Served in [https://juru-parkir-game.netlify.app/](https://juru-parkir-game.netli
 
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. No minimap, no tutorial, no hint panel — you just figure it out.
 
-Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Models, textures and sounds are all generated in code, so there's nothing to download.
+Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Streets, vehicles, textures and sounds are generated in code; only the people on the street are model files (`public/cast`, about 4 MB).
 
 The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to tipper trucks and coaches, all with altered names.
 
