@@ -24,7 +24,9 @@
 #screen-menu .menu-panel { background: none; border: 0; box-shadow: none; text-align: left; max-width: 560px; padding: 34vh 0 4vh 4.7vw; margin: auto 0; flex: none; max-height: none; overflow: visible; }
 .menu-place { margin: 16px 0 22px; line-height: 1.5; font-size: 16px; }
 .menu-place .pin { width: 20px; height: 20px; margin: 0 6px 0 -3px; vertical-align: -4px; color: var(--accent); }
-#btn-location { display: inline-block; margin-left: 14px; white-space: nowrap; }
+#btn-location { display: inline-block; margin-left: 14px; white-space: nowrap; transform-origin: left center; transition: transform 0.16s ease, color 0.16s ease; }
+#btn-location:hover:not(:disabled) { transform: scale(1.08); text-decoration: none; }
+.reduced-motion #btn-location { transition: none; }
 .menu-notice { margin: -8px 0 18px; font-size: 14px; color: #ffc04d; }
 .menu-best { margin-top: 16px; font-size: 14px; color: var(--gold); }
 .link-btn { background: none; border: 0; color: #ffa75c; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; display: block; padding: 6px 0; }
