@@ -578,7 +578,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - Voices and street sounds are heard only while a shift is being played: not in
   the menu, on the loading screen, in Jeda, on the result, in another tab, or
   after leaving the page. They stop at once and nothing is finished later
-  (`setActive`, `hush` in `AudioManager`; checked every frame in `GameApp`).
+  (`setActive`, `hush` in `AudioManager`; checked every frame in `GameApp`, and a
+  timer cuts stray speech). Only button clicks and the result tune go to `master`;
+  every other sound goes through `world` or `bed`, which are shut outside play.
 - Vendors shout their lines with the speech synthesiser, pitched low and
   rough like a real hawker.
 - Everything stops instantly on pause and resumes after.

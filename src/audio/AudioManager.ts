@@ -151,6 +151,15 @@ export class AudioManager {
 
   private talk = 0;
 
+  constructor() {
+    // The browser speaks on its own, outside the audio engine: whatever it still
+    // says or has queued while nothing is being played is cut, however it got there.
+    window.setInterval(() => {
+      if (this.active || document.hidden || !('speechSynthesis' in window)) return;
+      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    }, 60);
+  }
+
   /** Cut whoever is speaking, and the phrases still to come. */
   hush(): void {
     this.talk++;
@@ -236,9 +245,10 @@ export class AudioManager {
     return { gain: g * g, pan: d > 0.5 ? clamp(((dx * this.ear.rightX + dz * this.ear.rightZ) / d) * 0.75, -1, 1) : 0 };
   }
 
-  private tone(f0: number, f1: number, dur: number, vol: number, type: OscillatorType, delay = 0, pan = 0, out: AudioNode = this.master): void {
+  private tone(f0: number, f1: number, dur: number, vol: number, type: OscillatorType, delay = 0, pan = 0, out: AudioNode = this.world): void {
     const c = this.ctx;
-    if (!c || this.frozen) return;
+    // Nothing of the game is even started outside play; only the menu's own sounds go to `master`.
+    if (!c || this.frozen || (out !== this.master && !this.active)) return;
     const t = c.currentTime + delay;
     const o = c.createOscillator();
     const g = c.createGain();
@@ -258,7 +268,7 @@ export class AudioManager {
   /** Filtered noise hit, placed in time and space. */
   private hiss(freq: number, q: number, dur: number, vol: number, pan: number, delay = 0): void {
     const c = this.ctx;
-    if (!c) return;
+    if (!c || !this.active) return;
     const t = c.currentTime + delay;
     const n = c.createBufferSource();
     n.buffer = this.noise;
@@ -530,7 +540,7 @@ export class AudioManager {
     this.hiss(500, 1.5, 0.09, 0.07 * (0.4 + impact), 0);
   }
   click(): void {
-    this.tone(720, 520, 0.05, 0.09, 'triangle');
+    this.tone(720, 520, 0.05, 0.09, 'triangle', 0, 0, this.master);
   }
   arrival(): void {
     this.tone(660, 655, 0.13, 0.07, 'sine');
@@ -567,7 +577,7 @@ export class AudioManager {
   }
 
   fanfare(good: boolean): void {
-    (good ? [523, 659, 784, 1047, 1319] : [392, 349, 311, 262]).forEach((f, i) => this.tone(f, f, 0.32, 0.08, 'triangle', i * 0.14));
+    (good ? [523, 659, 784, 1047, 1319] : [392, 349, 311, 262]).forEach((f, i) => this.tone(f, f, 0.32, 0.08, 'triangle', i * 0.14, 0, this.master));
   }
 }
 
