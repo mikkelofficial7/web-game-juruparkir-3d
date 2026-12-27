@@ -2,6 +2,7 @@
 // change. The radar draws itself (MiniMap.ts). Deliberately no
 // tutorial or hint panels.
 
+import { TOUCH } from '../app/device';
 import * as THREE from 'three';
 import type { NotifyKind, SessionState } from '../game/types';
 import { formatRupiah, formatClock } from '../game/utils';
@@ -195,7 +196,12 @@ export class HUD {
     if (this.last.prompt === key) return;
     this.last.prompt = key;
     this.promptLabel.textContent = label;
-    document.getElementById('prompt-key')!.textContent = press;
+    const cap = document.getElementById('prompt-key')!;
+    if (TOUCH) {
+      // The picture of the button to press, which lights up as well.
+      cap.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${press === 'E' ? 'act' : 'act2'}"/></svg>`;
+      this.hud.dataset.press = press;
+    } else cap.textContent = press;
     this.promptCycle.classList.toggle('hidden', !cycle);
     this.promptEl.classList.toggle('hold', hold);
     this.promptEl.classList.remove('hidden');
@@ -204,6 +210,7 @@ export class HUD {
   hidePrompt(): void {
     if (this.last.prompt === '') return;
     this.promptEl.classList.add('hidden');
+    delete this.hud.dataset.press;
     this.last.prompt = '';
     this.hideCallout();
   }

@@ -1,7 +1,8 @@
 import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
-import { keyboardReady } from './keyboard';
+import '../styles/touch.css';
+import { TOUCH } from './device';
 import { windowReady } from './viewport';
 
 document.getElementById('boot')?.remove();
@@ -13,8 +14,7 @@ async function start(): Promise<void> {
     document.body.innerHTML = '<p style="color:#fff;padding:2rem">Layar game tidak ditemukan.</p>';
     return;
   }
-  // Phones and tablets stop here, before the game code is even fetched.
-  await keyboardReady();
+  document.body.classList.toggle('touch', TOUCH);
   await windowReady();
   try {
     const { GameApp } = await import('./GameApp');

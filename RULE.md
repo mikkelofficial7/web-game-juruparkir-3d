@@ -100,21 +100,24 @@ Rules:
    row of three tiles under it, 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched, it fills the window and is cropped
    from the centre. The title is a separate picture (`public/title.webp`) laid
-   over it, so the crop never cuts it. Reduced motion or Data Saver get the still. While the menu
+   over it, so the crop never cuts it. Beside "Jukir Simulator" sits a badge:
+   "Baru" + "Mendukung permainan mobile"; it goes away by itself on 11 January
+   2027, 00:00 WIB (date in `index.html`). Reduced motion or Data Saver get the still. While the menu
    is up the 3D street is not drawn.
    Look: a quiet film still, not a cartoon. Dusk, wet street, blurred background,
    a photo-real attendant from behind (cut out of the owner's reference picture,
    relit) against headlights, a thin wide-set title. No
    speech bubbles, outlined lettering or busy movement.
-   **Keyboard only** (`src/app/keyboard.ts`): phones and tablets get a notice
-   and the game code is not fetched. Phones never get in, also not with the
-   browser's "desktop site" on (`deviceOf` looks at touch, screen size and
-   `window.orientation`, which that mode does not change). On a tablet a real
-   key press opens the game, since browsers cannot report an attached keyboard.
+   **Device** (`src/app/device.ts`): phones and tablets get the touch look, also
+   with the browser's "desktop site" on (`deviceOf` looks at touch, screen size
+   and `window.orientation`, which that mode does not change). Browsers do not
+   tell the size in inches, so a small laptop counts as a computer and keeps
+   keyboard and mouse.
    **Window** (`src/app/viewport.ts`): it must be at least as wide as it is high,
-   and at least 640×480. Otherwise a notice shows and the game is not fetched;
-   it opens by itself once the window fits. Made too tall or small during play,
-   the game pauses behind the notice.
+   and on a computer at least 640×480. Otherwise a notice shows and the game is
+   not fetched; it opens by itself once the window fits. On a phone or tablet
+   the notice asks to turn it sideways. Made too tall or small during play, the
+   game pauses behind the notice.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
    below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
@@ -154,6 +157,35 @@ Rules:
 ---
 
 ## 5. Controls
+
+**Rule: every new control works on both desktop and mobile.** Whenever a button
+or control is added or changed, do all of this in the same change:
+1. Desktop: a key (`src/game/InputManager.ts`).
+2. Mobile: an on-screen button with an icon, no text (`#touch-grid` and the
+   `i-…` icons in `index.html`, wired in `src/ui/TouchControls.ts`), or a clear
+   touch gesture. Both call the same action.
+3. The prompt on screen shows the key on desktop and the icon on mobile.
+4. The Kontrol popup explains it in both lists (`for-keys` and `for-touch`).
+5. Update the tables here and in `README.md`.
+6. Check it on a desktop window, a small phone held sideways (667×331) and a
+   tablet: nothing overlaps, and it can be reached with the thumbs.
+
+**Touch** (`src/ui/TouchControls.ts`, `src/styles/touch.css`, only with
+`body.touch`; keys still work if a keyboard is attached):
+- Bottom left: four arrows as one pad; a finger between two walks diagonally.
+- Bottom right, pictures only: flashlight, camera to the back, pause / run, jump,
+  Action 2 (= P), Action (= E, can be held to guide). The button for what is on
+  offer lights up.
+- Run: one tap keeps running ahead; left/right steer. It ends with another tap,
+  the down arrow, either action button or a pause. Jump, flashlight and camera
+  do not end it.
+- Drag on the street to look round, pinch to zoom, tap "ganti tempat" in the
+  prompt to choose another bay (= Q).
+- Map, bay card and notes sit at the top left; money and target at the top
+  right with the clock under them.
+- Phones up to about 6.1 inch (at most 860×400 CSS pixels): notes at 11px.
+- Kontrol explains these buttons instead of the keys. Picture quality starts at
+  Rendah until the player changes it.
 
 | Key | Action |
 |---|---|
@@ -201,7 +233,9 @@ Rules:
   every other parking area with bays while it is on the map (one per part if
   the area is long or split by a road). A red disc with a white jerrycan marks
   a filling station (OSM `amenity=fuel`) that stands in the game with its
-  canopy and pumps. Yellow = driver to direct, green =
+  canopy and pumps. A green badge with a white mosque marks every masjid
+  and musholla (badge a bit smaller under 200 m²); churches and temples are not
+  marked and are built as plain public buildings, not as mosques. Yellow = driver to direct, green =
   parking money to collect, red = badly parked, orange burger = open food
   stall. Reaches 70 m, 105 m while riding.
 - **Peta** (button in Jeda, `src/ui/BigMap.ts`): the full map, north up, with

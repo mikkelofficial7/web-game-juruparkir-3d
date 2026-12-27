@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { deviceOf, type DeviceSigns } from '../src/app/keyboard';
+import { deviceOf, type DeviceSigns } from '../src/app/device';
 import { fitOf } from '../src/app/viewport';
 import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
@@ -169,6 +169,8 @@ test('the window must be at least as wide as it is high', () => {
   assert.equal(fitOf(800, 800), 'ok');
   assert.equal(fitOf(799, 800), 'tall');
   assert.equal(fitOf(639, 480), 'small');
+  assert.equal(fitOf(667, 331, true), 'ok', 'a phone held sideways');
+  assert.equal(fitOf(390, 844, true), 'tall', 'a phone held upright');
 });
 
 test('street carts pass obstacles on a smooth line and never roll back', () => {

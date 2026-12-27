@@ -2,7 +2,7 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Dua Ribu Bang: Jukir Simulator | Game Parkir 3D di Browser</title>
     <meta name="description" content="Game simulator parkir 3D open world, gratis langsung di browser. Jadi juru parkir di jalanan Jakarta: arahkan mobil dan motor, tagih uang parkirnya." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -24,7 +24,7 @@
     <meta name="twitter:title" content="Dua Ribu Bang: Jukir Simulator | Game Parkir 3D di Browser" />
     <meta name="twitter:description" content="Game simulator parkir 3D open world, gratis langsung di browser. Jadi juru parkir di jalanan Jakarta: arahkan mobil dan motor, tagih uang parkirnya." />
     <meta name="twitter:image" content="%SITE%/share.jpg" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "WebApplication"], "name": "Dua Ribu Bang: Jukir Simulator", "alternateName": ["Dua Ribu Bang", "Jukir Simulator"], "url": "%SITE%/", "image": "%SITE%/share.jpg", "description": "Game simulator parkir 3D open world di browser. Jadi juru parkir di jalanan Jakarta dari peta OpenStreetMap.", "genre": ["Simulation", "Parking simulator", "Open world"], "applicationCategory": "GameApplication", "gamePlatform": "Web browser", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript and WebGL 2, keyboard and mouse", "playMode": "SinglePlayer", "inLanguage": "id", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "IDR"}, "author": {"@type": "Person", "name": "mikkelofficial7", "url": "https://mikkelofficial7.github.io/"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "WebApplication"], "name": "Dua Ribu Bang: Jukir Simulator", "alternateName": ["Dua Ribu Bang", "Jukir Simulator"], "url": "%SITE%/", "image": "%SITE%/share.jpg", "description": "Game simulator parkir 3D open world di browser. Jadi juru parkir di jalanan Jakarta dari peta OpenStreetMap.", "genre": ["Simulation", "Parking simulator", "Open world"], "applicationCategory": "GameApplication", "gamePlatform": "Web browser", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript and WebGL 2; keyboard and mouse, or a touch screen in landscape", "playMode": "SinglePlayer", "inLanguage": "id", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "IDR"}, "author": {"@type": "Person", "name": "mikkelofficial7", "url": "https://mikkelofficial7.github.io/"}}</script>
     <style>
       html, body { background: #000; }
       #boot { position: fixed; inset: 0; background: #000; z-index: 1000; }
@@ -40,6 +40,20 @@
       } catch (e) {}
     </script>
     <canvas id="game-canvas"></canvas>
+
+    <!-- Icons of the on-screen buttons, also used in the Kontrol popup. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <g id="i-arrow"><path d="M12 5.5 19 15.5H5Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></g>
+        <g id="i-run" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.8" cy="4" r="1.9" fill="currentColor" stroke-width="1"/><path d="M13.4 8.2 10.6 13.4 14.4 16.2 13.2 21"/><path d="M10.6 13.4 8.6 17H4.4"/><path d="M13.4 8.2 9.4 7.8 7.2 11"/><path d="M13.8 9 16.2 11.6H19.4"/></g>
+        <g id="i-jump" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="3.600" r="1.900" fill="currentColor" stroke-width="1"/><path d="M5.500 4.500 8.800 8.200h6.400l3.300-3.700"/><path d="M12 8.200v4.600"/><path d="M12 12.800 7.800 13.600 8.600 17.400M12 12.800 16.200 13.600 15.400 17.400"/><path d="M6.500 21.500h11M4 18.800v.010M20 18.800v.010"/></g>
+        <g id="i-esc" fill="currentColor"><rect x="5.500" y="4" width="4.600" height="16" rx="1.500"/><rect x="13.900" y="4" width="4.600" height="16" rx="1.500"/></g>
+        <g id="i-act"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9.5 17.2V7.2h3.4a3.1 3.1 0 0 1 0 6.2H9.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+        <g id="i-act2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13.5V4.8a1.8 1.8 0 0 1 3.6 0V11M12.600 10.600a1.700 1.700 0 0 1 3.400 0v1M16 11.600a1.600 1.600 0 0 1 3.200 0v3.900a6 6 0 0 1-6 6h-1.200a6 6 0 0 1-4.600-2.200L4.300 15.600a1.700 1.700 0 0 1 2.500-2.300L9 15.500"/></g>
+        <g id="i-light" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.500h10M7 9.500 9.500 13v7.500h5V13L17 9.500V7H7zM12 15.500v1.500M12 1.500v2.500M6 2.500l1.300 2M18 2.500l-1.300 2"/></g>
+        <g id="i-cam" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.500h3.500L9 5h6l1.500 2.500H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 19.500H4A1.500 1.500 0 0 1 2.500 18V9A1.500 1.500 0 0 1 4 7.500Z"/><path d="M8.600 13.500a3.500 3.500 0 1 0 1-2.600M9.300 8.900v2.200h2.200"/></g>
+      </defs>
+    </svg>
 
     <!-- ===================== HUD ===================== -->
     <div id="hud" class="hidden" aria-hidden="true">
@@ -110,6 +124,25 @@
         <div id="pause-hint">Tekan ESC untuk jeda</div>
       </div>
 
+      <!-- On-screen buttons, phones and tablets only (src/ui/TouchControls.ts). -->
+      <div id="touch">
+        <div id="touch-pad">
+          <button type="button" class="up" data-pad="0,1" aria-label="Maju" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button type="button" class="left" data-pad="-1,0" aria-label="Kiri" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button type="button" class="right" data-pad="1,0" aria-label="Kanan" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button type="button" class="down" data-pad="0,-1" aria-label="Mundur" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </div>
+        <div id="touch-grid">
+          <button type="button" id="tc-light" aria-label="Senter" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-light"/></svg></button>
+          <button type="button" id="tc-cam" aria-label="Kamera ke belakang" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cam"/></svg></button>
+          <button type="button" id="tc-esc" aria-label="Jeda" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-esc"/></svg></button>
+          <button type="button" id="tc-run" aria-label="Lari" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-run"/></svg></button>
+          <button type="button" id="tc-jump" aria-label="Lompat" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-jump"/></svg></button>
+          <button type="button" id="tc-act2" aria-label="Aksi 2" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></button>
+          <button type="button" id="tc-act" aria-label="Aksi parkir" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act"/></svg></button>
+        </div>
+      </div>
+
       <div id="prompt" class="hidden">
         <span id="prompt-key" class="prompt-key">E</span>
         <span id="prompt-label"></span>
@@ -122,7 +155,11 @@
 
     <!-- ===================== MAIN MENU ===================== -->
     <div id="screen-menu" class="screen">
-      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /></div>
+      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /><p id="menu-new"><b>Baru</b>Mendukung permainan mobile</p></div>
+      <script>
+        // The "Baru" badge is news for 15 days from 27 December 2026.
+        if (Date.now() >= Date.parse('2027-01-11T00:00:00+07:00')) document.getElementById('menu-new').remove();
+      </script>
       <div class="panel menu-panel">
         <h1 class="game-title sr-only">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
         <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Mangkal di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>
@@ -242,6 +279,7 @@
           <li><i class="me"></i>Kamu</li>
           <li><i class="park">P</i>Parkiran</li>
           <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#e0242b" stroke="#0b0d10" stroke-width="1.4"/><g fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round"><path d="M-4-2.2H1.6L4 .4V6H-4Z" fill="#fff" stroke-width="1.2"/><path d="M-3.4-2.6V-5.4H.6V-2.6" stroke-width="1.5"/><path d="M3.2-1.7 4.9-3.6" stroke-width="2.3"/><path d="M-2.1.7 2.1 4.5M2.1.7-2.1 4.5" stroke="#e0242b" stroke-width="1.3"/></g></svg>Pom bensin</li>
+          <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><rect x="-10" y="-10" width="20" height="20" rx="4" fill="#fff"/><rect x="-8.4" y="-8.4" width="16.8" height="16.8" rx="3.4" fill="#0f8a47"/><path fill="#fff" d="M-4 6V1.400H4V6H1.300V4.600a1.300 1.300 0 0 0-2.600 0V6ZM-3 .700C-4.800-2.400-1-3.600 0-6.400 1-3.600 4.800-2.400 3 .700ZM-4.900 6h-1.700v-8.200l.850-2.200.850 2.200ZM4.900 6h1.700v-8.200l-.850-2.200-.850 2.200Z"/></svg>Masjid</li>
           <li><i style="--c: #ffd21f"></i>Nunggu diarahkan</li>
           <li><i style="--c: #37d67a"></i>Bisa ditagih</li>
           <li><i style="--c: #ff4d3d"></i>Parkir berantakan</li>
@@ -257,7 +295,7 @@
     <div id="modal-keys" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keys-title">
       <div class="modal-panel keys-panel">
         <h3 id="keys-title">Kontrol</h3>
-        <div class="key-move">
+        <div class="key-move for-keys">
           <div class="key-pad">
             <kbd class="up">W<small>Maju</small></kbd><kbd>A<small>Kiri</small></kbd><kbd>S<small>Mundur</small></kbd><kbd>D<small>Kanan</small></kbd>
           </div>
@@ -266,7 +304,7 @@
             <kbd class="up">↑<small>Maju</small></kbd><kbd>←<small>Kiri</small></kbd><kbd>↓<small>Mundur</small></kbd><kbd>→<small>Kanan</small></kbd>
           </div>
         </div>
-        <dl class="key-list">
+        <dl class="key-list for-keys">
           <div class="key-row"><dt><kbd class="wide">Shift</kbd></dt><dd>Lari (tahan)</dd></div>
           <div class="key-row"><dt><kbd class="space">Spasi</kbd></dt><dd>Lompat</dd></div>
           <div class="key-row"><dt><kbd>E</kbd></dt><dd>Aksi: tunjuk tempat, tagih (juga di warung &amp; parkiran lain), suruh rapikan</dd></div>
@@ -278,6 +316,19 @@
           <div class="key-row"><dt><kbd class="wide">Mouse</kbd></dt><dd>Lihat sekeliling (klik atau seret)</dd></div>
           <div class="key-row"><dt><kbd class="wide">Scroll</kbd></dt><dd>Perbesar / perkecil</dd></div>
           <div class="key-row"><dt><kbd class="wide">Esc</kbd></dt><dd>Jeda</dd></div>
+        </dl>
+        <dl class="key-list for-touch">
+          <div class="key-row"><dt><b class="tc turn-l"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></b><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></b><b class="tc turn-d"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></b><b class="tc turn-r"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></b></dt><dd>Jalan. Geser jari di antara dua panah buat jalan serong</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-run"/></svg></b></dt><dd>Lari: tekan sekali, lari terus. Panah kiri/kanan buat belok. Berhenti kalau ditekan lagi, tekan panah bawah, atau pakai tombol aksi</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-jump"/></svg></b></dt><dd>Lompat</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act"/></svg></b></dt><dd>Aksi parkir: tunjuk tempat, tagih (juga di warung &amp; parkiran lain), suruh rapikan. Tahan buat pandu pengemudi masuk</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor &amp; sepeda yang diparkir, beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-light"/></svg></b></dt><dd>Senter: tekan sekali nyala, tekan lagi mati</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cam"/></svg></b></dt><dd>Kamera balik ke belakang</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-esc"/></svg></b></dt><dd>Jeda</dd></div>
+          <div class="key-row"><dt><i>Geser layar</i></dt><dd>Lihat sekeliling</dd></div>
+          <div class="key-row"><dt><i>Cubit dua jari</i></dt><dd>Perbesar / perkecil</dd></div>
+          <div class="key-row"><dt><i>Ganti tempat</i></dt><dd>Sentuh tulisannya di bawah layar buat pilih tempat parkir lain</dd></div>
         </dl>
         <div class="menu-buttons">
           <button id="btn-keys-close" class="btn primary">Tutup</button>
@@ -353,16 +404,6 @@
     </div>
 
     <!-- ===================== UNSUPPORTED SIZE ===================== -->
-    <div id="screen-nokeyboard" class="screen overlay hidden">
-      <div class="panel">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>
-        <h2 id="nokeyboard-title">Butuh keyboard</h2>
-        <p class="subtitle" id="nokeyboard-text">Game ini cuma bisa dimainkan di browser dengan keyboard. Buka halaman ini di laptop atau komputer.</p>
-        <p class="subtitle" id="nokeyboard-key">Sudah pasang keyboard? Tekan tombol apa saja.</p>
-        <a class="link-btn" href="./about-game">Sekilas info game ini</a>
-      </div>
-    </div>
-
     <div id="screen-toosmall" class="screen overlay hidden">
       <div class="panel">
         <h2 id="toosmall-title">Layar terlalu kecil</h2>

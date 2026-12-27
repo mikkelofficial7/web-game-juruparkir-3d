@@ -1,0 +1,130 @@
+// Phones and tablets: arrows at the bottom left, a grid of buttons at the
+// bottom right, dragging on the street to look round and pinching to zoom.
+// Everything ends up in InputManager, as if it came from the keyboard.
+
+import type { InputManager } from '../game/InputManager';
+
+const LOOK = 1.7; // a finger has less room than a mouse
+const ZOOM_STEP = Math.log(1.12); // one wheel step, see CameraController.zoom
+
+export class TouchControls {
+  private $ = (id: string) => document.getElementById(id)!;
+  private runButton = this.$('tc-run');
+  private lightButton = this.$('tc-light');
+  private pad = this.$('touch-pad');
+  private padFinger: number | null = null;
+
+  constructor(canvas: HTMLElement, private input: InputManager) {
+    this.arrange();
+    // The buttons make no menu click and never count as one.
+    this.$('touch').addEventListener('click', (e) => e.stopPropagation());
+    this.$('hud').addEventListener('contextmenu', (e) => e.preventDefault());
+    this.wirePad();
+    this.wireButtons();
+    this.wireLook(canvas);
+  }
+
+  /** The corners belong to the thumbs: map, bays, notes, money and clock gather at the top. */
+  private arrange(): void {
+    const top = document.createElement('div');
+    top.className = 'touch-top';
+    top.append(this.$('minimap'), document.querySelector('.capacity-card')!);
+    document.querySelector('.hud-tr')!.append(document.querySelector('.clock-card')!); // under the money and target
+    document.querySelector('.hud-tl')!.append(top, this.$('notifications'));
+  }
+
+  private wirePad(): void {
+    const { pad, input } = this;
+    // One finger over the whole pad: it can slide from arrow to arrow, and between two for a diagonal.
+    const aim = (e: PointerEvent) => {
+      const r = pad.getBoundingClientRect();
+      const x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (r.top + r.height / 2 - e.clientY) / (r.height / 2);
+      const d = Math.hypot(x, y);
+      if (d < 0.16) return this.steer(0, 0);
+      this.steer(Math.abs(x) / d > 0.38 ? Math.sign(x) : 0, Math.abs(y) / d > 0.38 ? Math.sign(y) : 0);
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      if (!input.enabled || this.padFinger !== null) return;
+      this.padFinger = e.pointerId;
+      pad.setPointerCapture(e.pointerId);
+      aim(e);
+    });
+    pad.addEventListener('pointermove', (e) => e.pointerId === this.padFinger && aim(e));
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      pad.addEventListener(end, (e) => {
+        if (e.pointerId !== this.padFinger) return;
+        this.padFinger = null;
+        this.steer(0, 0);
+      });
+    }
+  }
+
+  private steer(x: number, y: number): void {
+    this.input.pad = { x, y };
+  }
+
+  private wireButtons(): void {
+    const { input } = this;
+    const on = (id: string, down: () => void, up?: () => void) => {
+      const b = this.$(id);
+      b.addEventListener('pointerdown', (e) => {
+        if (!input.enabled) return;
+        b.setPointerCapture(e.pointerId);
+        b.classList.add('held');
+        down();
+      });
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        b.addEventListener(end, () => {
+          b.classList.remove('held');
+          up?.();
+        });
+      }
+    };
+    on('tc-run', () => (input.running = !input.running));
+    on('tc-jump', () => input.onJump?.());
+    on('tc-act', () => input.press('KeyE'), () => input.release('KeyE'));
+    on('tc-act2', () => input.press('KeyP'), () => input.release('KeyP'));
+    on('tc-light', () => input.onLight?.());
+    on('tc-cam', () => input.onRecenter?.());
+    // On release: otherwise the same tap would land on the popup that opens under the finger.
+    this.$('tc-esc').addEventListener('click', () => input.enabled && input.onPause?.());
+    this.$('prompt-cycle').addEventListener('pointerdown', () => input.enabled && input.onCycle?.());
+  }
+
+  private wireLook(canvas: HTMLElement): void {
+    const { input } = this;
+    const fingers = new Map<number, { x: number; y: number }>();
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || !input.enabled) return;
+      canvas.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const was = fingers.get(e.pointerId);
+      if (!was) return;
+      const now = { x: e.clientX, y: e.clientY };
+      fingers.set(e.pointerId, now);
+      if (!input.enabled) return;
+      if (fingers.size === 1) {
+        input.lookDX += (now.x - was.x) * LOOK;
+        input.lookDY += (now.y - was.y) * LOOK;
+        return;
+      }
+      const other = [...fingers].find(([id]) => id !== e.pointerId)![1];
+      const before = Math.hypot(was.x - other.x, was.y - other.y), after = Math.hypot(now.x - other.x, now.y - other.y);
+      if (before > 10 && after > 10) input.zoomDelta -= Math.log(after / before) / ZOOM_STEP;
+    });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(end, (e) => fingers.delete(e.pointerId));
+  }
+
+  /** Light up what is on, once a frame. */
+  update(lightOn: boolean): void {
+    const { pad, running } = this.input;
+    this.runButton.classList.toggle('on', running);
+    this.lightButton.classList.toggle('on', lightOn);
+    for (const b of this.pad.children as Iterable<Element> & HTMLCollection) {
+      const [x, y] = (b as HTMLElement).dataset.pad!.split(',').map(Number);
+      b.classList.toggle('held', (x !== 0 && x === pad.x) || (y !== 0 && y === pad.y));
+    }
+  }
+}

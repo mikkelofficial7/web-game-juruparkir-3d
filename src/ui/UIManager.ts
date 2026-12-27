@@ -1,5 +1,6 @@
 // Screens, menus, location choice, settings and the session summary.
 
+import { TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
@@ -85,7 +86,7 @@ export class UIManager {
       name.dispatchEvent(new Event('input'));
       this.$('char-name-error').hidden = true;
       this.openModal('modal-character');
-      name.focus();
+      if (!TOUCH) name.focus(); // would bring up the on-screen keyboard over the popup
     };
     on('btn-resume', () => this.cb.onResume());
     // Leaving a running shift loses it, so both ask first.

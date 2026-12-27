@@ -1,6 +1,7 @@
 // LocalStorage for settings + the latest session summary (spec §10.5).
 // No accounts, no sensitive data, small payloads only.
 
+import { TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
@@ -51,7 +52,7 @@ export const SaveManager = {
   loadSettings(): Settings {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      if (!raw) return { ...DEFAULT_SETTINGS };
+      if (!raw) return { ...DEFAULT_SETTINGS, ...(TOUCH ? { quality: 'low' as const } : {}) }; // phones: smooth first
       // The invert-Y option is hidden, so a previously saved "on" must not stick.
       return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), invertY: false };
     } catch {
@@ -121,7 +122,7 @@ export const SaveManager = {
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, 'pas.keyboard', 'pas.lang']);
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, 'pas.lang']);
     let n = 0;
     try {
       for (const store of [localStorage, sessionStorage]) {

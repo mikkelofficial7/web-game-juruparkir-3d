@@ -3,7 +3,7 @@
 // drawn again when moved, zoomed or resized.
 
 import type { P2 } from '../geo/geometry2d';
-import { arrow, BLIP, boxOf, burger, dot, jerrycan, LAND, type MapState, paintGround, sign } from './MapArt';
+import { arrow, BLIP, boxOf, burger, dot, jerrycan, LAND, type MapState, mosque, mosquesOf, paintGround, sign } from './MapArt';
 
 const MIN = 0.35; // CSS pixels per metre
 const MAX = 6;
@@ -19,18 +19,26 @@ export class BigMap {
 
   constructor() {
     const c = this.canvas;
-    let held: { x: number; y: number } | null = null;
+    const held = new Map<number, { x: number; y: number }>(); // mouse button or fingers
     c.addEventListener('pointerdown', (e) => {
-      held = { x: e.clientX, y: e.clientY };
+      held.set(e.pointerId, { x: e.clientX, y: e.clientY });
       c.setPointerCapture(e.pointerId);
     });
     c.addEventListener('pointermove', (e) => {
-      if (!held) return;
-      const d = this.toMap(held.x - e.clientX, held.y - e.clientY);
-      held = { x: e.clientX, y: e.clientY };
+      const was = held.get(e.pointerId);
+      if (!was) return;
+      const now = { x: e.clientX, y: e.clientY };
+      held.set(e.pointerId, now);
+      const d = this.toMap((was.x - now.x) / held.size, (was.y - now.y) / held.size);
       this.moveTo(this.mid.x + d.x, this.mid.z + d.z);
+      const other = [...held].find(([id]) => id !== e.pointerId)?.[1];
+      if (!other) return;
+      // Two fingers: spread to zoom in, pinch to zoom out, around the point between them.
+      const r = c.getBoundingClientRect();
+      const by = Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y));
+      this.zoom(by, (now.x + other.x) / 2 - r.left - r.width / 2, (now.y + other.y) / 2 - r.top - r.height / 2);
     });
-    for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, () => (held = null));
+    for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, (e) => held.delete((e as PointerEvent).pointerId));
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = c.getBoundingClientRect();
@@ -108,6 +116,7 @@ export class BigMap {
     };
     this.names(place, w, h);
     const u = 1.25;
+    for (const m of s.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', 8 * u);
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
     for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);

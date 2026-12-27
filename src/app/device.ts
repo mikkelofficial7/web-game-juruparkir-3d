@@ -1,9 +1,6 @@
-// The game is played with a keyboard on a computer. Phones are turned away, also
+// What the game is played on. Phones and tablets get the touch controls, also
 // when their browser asks for the "desktop site" and so claims to be a computer.
-// Tablets see the same notice, but browsers do not say whether a keyboard is
-// attached, so pressing a real key on one opens the game.
-
-const SEEN = 'pas.keyboard';
+// Computers, small laptops included, keep keyboard and mouse.
 
 /** What the browser gives away about the device; `desktop site` only changes the first three. */
 export interface DeviceSigns {
@@ -48,33 +45,5 @@ function thisDevice(): Device {
   });
 }
 
-/** Resolves at once on a computer; a tablet waits for a real key; on a phone it never does. */
-export function keyboardReady(): Promise<void> {
-  const device = thisDevice();
-  if (device === 'computer') return Promise.resolve();
-  let seen = false;
-  try {
-    seen = sessionStorage.getItem(SEEN) === '1'; // a refresh does not ask again
-  } catch { /* private mode */ }
-  if (seen && device === 'tablet') return Promise.resolve();
-  const notice = document.getElementById('screen-nokeyboard')!;
-  notice.classList.remove('hidden');
-  if (device === 'phone') {
-    document.getElementById('nokeyboard-title')!.textContent = 'Nggak bisa dimainkan di HP';
-    document.getElementById('nokeyboard-text')!.textContent = 'Mode situs desktop juga nggak bisa. Buka halaman ini di laptop atau komputer.';
-    document.getElementById('nokeyboard-key')!.remove();
-    return new Promise(() => {});
-  }
-  return new Promise((resolve) => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.code || e.code === 'Unidentified' || /^(Audio|Volume|Media|Power|Browser)/.test(e.code)) return; // on-screen keys and phone buttons
-      window.removeEventListener('keydown', onKey);
-      notice.classList.add('hidden');
-      try {
-        sessionStorage.setItem(SEEN, '1');
-      } catch { /* private mode */ }
-      resolve();
-    };
-    window.addEventListener('keydown', onKey);
-  });
-}
+/** Played with fingers: on-screen buttons, landscape only. */
+export const TOUCH = typeof window !== 'undefined' && thisDevice() !== 'computer';

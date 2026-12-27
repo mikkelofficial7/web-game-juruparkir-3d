@@ -1,17 +1,24 @@
 // The game needs a window that is at least as wide as it is high, and not tiny.
+// A phone or tablet only has to be held sideways (landscape).
+
+import { TOUCH } from './device';
 
 export type Fit = 'ok' | 'tall' | 'small';
 
-export function fitOf(w: number, h: number): Fit {
+export function fitOf(w: number, h: number, touch = false): Fit {
   if (w < h) return 'tall';
+  if (touch) return 'ok'; // the on-screen keyboard may leave very little height for a moment
   return w < 640 || h < 480 ? 'small' : 'ok';
 }
 
 /** Show or hide the notice for the current window; true when the game can be played in it. */
 export function checkWindow(): boolean {
-  const fit = fitOf(window.innerWidth, window.innerHeight);
+  const fit = fitOf(window.innerWidth, window.innerHeight, TOUCH);
   document.getElementById('screen-toosmall')!.classList.toggle('hidden', fit === 'ok');
-  if (fit !== 'ok') {
+  if (fit !== 'ok' && TOUCH) {
+    document.getElementById('toosmall-title')!.textContent = 'Miringkan layarnya';
+    document.getElementById('toosmall-text')!.textContent = 'Game ini dimainkan dengan layar mendatar (landscape). Putar HP atau tablet kamu.';
+  } else if (fit !== 'ok') {
     document.getElementById('toosmall-title')!.textContent = fit === 'tall' ? 'Layar kurang lebar' : 'Layar terlalu kecil';
     document.getElementById('toosmall-text')!.textContent = fit === 'tall'
       ? 'Lebar layar harus sama atau lebih dari tingginya. Lebarkan jendela browser, atau putar layarnya.'

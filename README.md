@@ -39,6 +39,8 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | `R` | Snap camera behind you |
 | `Esc` | Pause |
 
+On a phone or tablet, hold it sideways: arrows sit at the bottom left, and buttons for run, jump, both actions, flashlight, camera and pause at the bottom right. Run keeps going after one tap. Drag to look around, pinch to zoom.
+
 ## How it plays
 
 Cars roll in from the street and wait at the entrance. Point them at a bay, then guide them in if they need it — some park crooked or over the line and you have to fix it. Customers go into the shop, come back and pay; quick, tidy work gets tips. Long waits and skipped payments hurt your reputation and push up the raid risk. Hit 100% and the session ends.

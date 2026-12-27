@@ -72,7 +72,7 @@ export interface Waterway {
   width: number;
 }
 
-export type PoiKind = 'shop' | 'convenience' | 'food' | 'crossing' | 'signals' | 'tree' | 'parking_entrance' | 'fuel' | 'other';
+export type PoiKind = 'shop' | 'convenience' | 'food' | 'crossing' | 'signals' | 'tree' | 'parking_entrance' | 'fuel' | 'mosque' | 'other';
 export interface Poi {
   id: number;
   kind: PoiKind;

@@ -1,7 +1,7 @@
 // What the round map and the full map are drawn with: the ground (streets,
 // buildings, parks, water, parking) and the marks on it.
 
-import type { P2 } from '../geo/geometry2d';
+import { centroid, signedArea, type P2 } from '../geo/geometry2d';
 import type { MapData, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
 
@@ -113,6 +113,56 @@ export function jerrycan(g: CanvasRenderingContext2D, x: number, y: number, r: n
   g.stroke();
   path([[2.1, 0.7], [-2.1, 4.5]]);
   g.stroke();
+  g.restore();
+}
+
+const mosques = new WeakMap<MapData, Array<P2 & { big: boolean }>>();
+/** Every masjid and musholla on a map. */
+export function mosquesOf(m: MapData): ReadonlyArray<P2 & { big: boolean }> {
+  let l = mosques.get(m);
+  if (!l) mosques.set(m, (l = m.buildings.filter((b) => b.use === 'mosque').map((b) => ({ ...centroid(b.ring), big: Math.abs(signedArea(b.ring)) > 200 }))));
+  return l;
+}
+
+/** A mosque: white dome and minarets on a green badge reaching `r` to each side. */
+export function mosque(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const box = (s: number, color: string) => {
+    g.beginPath();
+    g.roundRect(x - r * s, y - r * s, r * 2 * s, r * 2 * s, r * 0.4 * s);
+    g.fillStyle = color;
+    g.fill();
+  };
+  box(1, '#ffffff');
+  box(0.84, '#0f8a47');
+  const k = r / 10;
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  // Hall with an arched door, and the onion dome with its tip.
+  g.moveTo(-4, 6);
+  g.lineTo(-4, 1.4);
+  g.lineTo(4, 1.4);
+  g.lineTo(4, 6);
+  g.lineTo(1.3, 6);
+  g.lineTo(1.3, 4.6);
+  g.arc(0, 4.6, 1.3, 0, Math.PI, true);
+  g.lineTo(-1.3, 6);
+  g.closePath();
+  g.moveTo(-3, 0.7);
+  g.bezierCurveTo(-4.8, -2.4, -1, -3.6, 0, -6.4);
+  g.bezierCurveTo(1, -3.6, 4.8, -2.4, 3, 0.7);
+  g.closePath();
+  for (const s of [-1, 1]) {
+    g.moveTo(s * 5 - s * 0.1, 6);
+    g.lineTo(s * 6.6, 6);
+    g.lineTo(s * 6.6, -2.2);
+    g.lineTo(s * 5.75, -4.4);
+    g.lineTo(s * 4.9, -2.2);
+    g.closePath();
+  }
+  g.fill();
   g.restore();
 }
 

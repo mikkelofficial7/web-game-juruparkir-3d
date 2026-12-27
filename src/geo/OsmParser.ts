@@ -66,6 +66,12 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
   return map;
 }
 
+/** A masjid or a small musholla; other places of worship are not drawn as one. */
+function isMosque(t: Record<string, string>): boolean {
+  if (t.religion) return t.religion === 'muslim' && (t.building === 'mosque' || t.amenity === 'place_of_worship');
+  return t.building === 'mosque' || (t.amenity === 'place_of_worship' && /\b(mas?jid|mus[h]?[ao]l+a|langgar|surau)/i.test(t.name ?? ''));
+}
+
 function areaKind(t: Record<string, string>): AreaKind | null {
   if (t.amenity === 'parking') return 'parking';
   if (t.natural === 'water') return 'water';
@@ -86,13 +92,15 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (t.amenity === 'parking_entrance') kind = 'parking_entrance';
   else if (/^(restaurant|cafe|fast_food|food_court|bar)$/.test(t.amenity ?? '')) kind = 'food';
   else if (t.amenity === 'fuel') kind = 'fuel';
+  else if (isMosque(t)) kind = 'mosque';
   else if (!t.amenity) return null;
   return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon) };
 }
 
 function buildingUse(t: Record<string, string>): BuildingUse {
   const b = t.building;
-  if (t.religion === 'muslim' || b === 'mosque' || t.amenity === 'place_of_worship') return 'mosque';
+  if (isMosque(t)) return 'mosque';
+  if (t.amenity === 'place_of_worship' || /^(church|temple|cathedral|chapel)$/.test(b)) return 'civic';
   if (/^(apartments|dormitory|hotel)$/.test(b) || t.tourism === 'hotel') return 'apartments';
   if (/^(office|government)$/.test(b) || t.office) return 'office';
   if (/^(school|hospital|university|civic|public|college|kindergarten)$/.test(b) || /^(school|hospital|clinic)$/.test(t.amenity ?? '')) return 'civic';
@@ -202,6 +210,10 @@ function clipLine(pts: P2[], limit: number, ids: number[] = []): Array<{ pts: P2
 /** A shop POI inside a plain building:yes tells us that building is commercial. */
 function applyPoiUses(map: MapData): void {
   for (const poi of map.pois) {
+    if (poi.kind === 'mosque') {
+      const b = map.buildings.find((x) => x.use === 'house' && pointInPolygon(poi.at, x.ring));
+      if (b) b.use = 'mosque';
+    }
     if (poi.kind !== 'shop' && poi.kind !== 'convenience' && poi.kind !== 'food') continue;
     const b = map.buildings.find((x) => pointInPolygon(poi.at, x.ring));
     if (!b || b.use !== 'house') continue;
@@ -245,6 +257,7 @@ function housePois(map: MapData): void {
       }));
       if (d < best) [best, home] = [d, b];
     }
+    if (home && poi.kind === 'mosque' && home.use === 'mosque') continue;
     if (home) {
       (home.tenants ??= []).push(poi.name);
       continue;
@@ -274,7 +287,8 @@ function housePois(map: MapData): void {
     const probes = [...ring, ...ring.map((p, i) => ({ x: (p.x + ring[(i + 1) % 4].x) / 2, z: (p.z + ring[(i + 1) % 4].z) / 2 })), poi.at];
     if (probes.some((p) => roadGap(p.x, p.z) < 1.8 || distanceToBuildings(grid, p.x, p.z, 3) < 1)) continue;
     if (signedArea(ring) < 0) ring.reverse();
-    const b: Building = { id: poi.id, ring, use: 'shophouse', name: '', levels: 1, height: 4.4, heightTagged: false, tenants: [poi.name] };
+    const small = { id: poi.id, ring, levels: 1, height: 4.4, heightTagged: false };
+    const b: Building = poi.kind === 'mosque' ? { ...small, use: 'mosque', name: poi.name } : { ...small, use: 'shophouse', name: '', tenants: [poi.name] };
     map.buildings.push(b);
     grid.insert(b, Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.z)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.z)));
   }

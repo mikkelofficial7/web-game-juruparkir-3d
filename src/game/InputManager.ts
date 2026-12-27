@@ -20,6 +20,11 @@ export class InputManager {
   onRecenter: (() => void) | null = null;
   onBlur: (() => void) | null = null;
 
+  /** On-screen arrows: x right, y forward, each -1, 0 or 1. */
+  pad = { x: 0, y: 0 };
+  /** The on-screen run button: keeps running ahead until something else is done. */
+  running = false;
+
   private _enabled = false;
   private unlockedAt = -1e9;
   private readonly moveCodes = new Set([
@@ -52,14 +57,20 @@ export class InputManager {
 
   clear(): void {
     this.keys.clear();
+    this.pad = { x: 0, y: 0 };
+    this.running = false;
     this.lookDX = this.lookDY = this.zoomDelta = 0;
     this.looking = false;
   }
 
   // Camera-relative movement vector (x = strafe, y = forward), normalized.
   getMoveVector(): { x: number; y: number; sprint: boolean } {
-    let x = 0;
-    let y = 0;
+    let { x, y } = this.pad;
+    if (this.running) {
+      // Left and right steer; back brakes.
+      if (y < 0 || this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.running = false;
+      else y = 1;
+    }
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) y += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) y -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
@@ -69,12 +80,28 @@ export class InputManager {
       x /= len;
       y /= len;
     }
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprint = this.running || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     return { x, y, sprint };
   }
 
   get interactHeld(): boolean {
     return this.keys.has('KeyE');
+  }
+
+  /** The on-screen action buttons work as the keys they stand for; both end a run. */
+  press(code: 'KeyE' | 'KeyP'): void {
+    if (!this._enabled) return;
+    this.running = false;
+    if (code === 'KeyE') this.onInteract?.();
+    else this.onAction?.();
+    this.keys.add(code);
+  }
+  release(code: 'KeyE' | 'KeyP'): void {
+    this.keys.delete(code);
+  }
+
+  get enabled(): boolean {
+    return this._enabled;
   }
 
   consumeLook(): { dx: number; dy: number } {

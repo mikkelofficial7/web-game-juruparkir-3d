@@ -1,6 +1,7 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
+import { TOUCH } from './device';
 import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
@@ -21,6 +22,7 @@ import { TimeManager } from '../game/TimeManager';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
+import { TouchControls } from '../ui/TouchControls';
 import { HUD } from '../ui/HUD';
 import { Dazzle } from '../game/Dazzle';
 import { Flashlight } from '../game/Flashlight';
@@ -104,6 +106,7 @@ export class GameApp {
   private time = new TimeManager();
   private economy = new EconomyManager();
   private hud = new HUD();
+  private touch: TouchControls | null = null;
   private flashlight!: Flashlight;
   private dazzled = new Dazzle();
   private bigMap = new BigMap();
@@ -170,6 +173,7 @@ export class GameApp {
     this.hud.setName(character.name);
     this.cam = new CameraController(this.scene.camera);
     this.input = new InputManager(canvas);
+    if (TOUCH) this.touch = new TouchControls(canvas, this.input);
     this.wire();
     this.applySettings(this.ui.getSettings());
 
@@ -943,6 +947,7 @@ export class GameApp {
     else if (this.food) this.hud.showPrompt(`Beli ${this.food.name} seharga ${formatRupiah(this.food.price)}`, false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
+    this.touch?.update(this.flashlight.on);
     this.hud.placeCallout(p, this.scene.camera);
     this.updateRemarks(dt);
     this.hud.bubbles([...s.people.vendors, ...this.remarks, ...s.sellerBubbles], this.scene.camera, p);
