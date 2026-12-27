@@ -59,6 +59,7 @@ export class HUD {
   private mapNoteEl = this.$('map-note');
   private v = new THREE.Vector3();
   private notifs = this.$('notifications');
+  private dutyNotes = this.$('duty-notes'); // above the right-hand buttons, phones and tablets
 
   private last: Record<string, string | number> = {};
   private bubbleLayer = this.$('bubbles');
@@ -146,7 +147,7 @@ export class HUD {
     const part = dayPart(now.getHours());
     this.set(this.clock, 'clock', `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
     if (this.last.part !== part.key + now.getDay()) {
-      this.day.replaceChildren(document.createTextNode(`${HARI[now.getDay()]} · `), Object.assign(document.createElement('span'), { className: `day-part ${part.key}`, textContent: part.label }));
+      this.day.replaceChildren(HARI[now.getDay()], Object.assign(document.createElement('i'), { className: 'day-dot', textContent: ' · ' }), Object.assign(document.createElement('span'), { className: `day-part ${part.key}`, textContent: part.label }));
       this.last.part = part.key + now.getDay();
     }
     this.set(this.revenue, 'rev', formatRupiah(s.revenue));
@@ -195,7 +196,7 @@ export class HUD {
     const key = `${label}|${cycle}|${hold}|${press}`;
     if (this.last.prompt === key) return;
     this.last.prompt = key;
-    this.promptLabel.textContent = label;
+    this.promptLabel.textContent = label.replace(/Rp /g, 'Rp\u00a0'); // never split a price
     const cap = document.getElementById('prompt-key')!;
     if (TOUCH) {
       // The picture of the button to press, which lights up as well.
@@ -205,6 +206,17 @@ export class HUD {
     this.promptCycle.classList.toggle('hidden', !cycle);
     this.promptEl.classList.toggle('hold', hold);
     this.promptEl.classList.remove('hidden');
+    if (TOUCH) this.hugLabel();
+  }
+
+  /** A label on two lines keeps the full width; make it as wide as its text, so picture and text sit in the middle. */
+  private hugLabel(): void {
+    const el = this.promptLabel;
+    el.style.width = '';
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const w = text.getBoundingClientRect().width;
+    if (w) el.style.width = `${Math.ceil(w) + 1}px`;
   }
 
   hidePrompt(): void {
@@ -244,7 +256,12 @@ export class HUD {
     this.calloutEl.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
-  notify(message: string, kind: NotifyKind = 'info'): void {
+  /** On duty or not, and how customers react: stacked above the right-hand buttons on phones and tablets. */
+  notifyDuty(message: string, kind: NotifyKind): void {
+    this.notify(message, kind, TOUCH ? this.dutyNotes : this.notifs);
+  }
+
+  notify(message: string, kind: NotifyKind = 'info', box = this.notifs): void {
     const el = document.createElement('div');
     el.className = 'notif ' + kind;
     const ic = document.createElement('span');
@@ -253,16 +270,17 @@ export class HUD {
     const txt = document.createElement('span');
     txt.textContent = message;
     el.append(ic, txt);
-    this.notifs.appendChild(el);
+    box.appendChild(el);
 
     window.setTimeout(() => el.classList.add('out'), 2400);
     window.setTimeout(() => el.remove(), 2900);
-    while (this.notifs.children.length > MAX_NOTIFS) {
-      this.notifs.firstChild?.remove();
+    while (box.children.length > MAX_NOTIFS) {
+      box.firstChild?.remove();
     }
   }
 
   clearNotifications(): void {
     this.notifs.innerHTML = '';
+    this.dutyNotes.innerHTML = '';
   }
 }

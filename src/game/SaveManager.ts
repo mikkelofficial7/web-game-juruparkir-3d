@@ -53,8 +53,8 @@ export const SaveManager = {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS, ...(TOUCH ? { quality: 'low' as const } : {}) }; // phones: smooth first
-      // The invert-Y option is hidden, so a previously saved "on" must not stick.
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), invertY: false };
+      // Hidden options must not stay "on" from an earlier visit: invert-Y, and less motion on phones and tablets.
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), invertY: false, ...(TOUCH ? { reducedMotion: false } : {}) };
     } catch {
       return { ...DEFAULT_SETTINGS };
     }

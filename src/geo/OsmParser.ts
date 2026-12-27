@@ -4,7 +4,7 @@
 import { GEO, ROAD_WIDTH } from './GeoConfig';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
 import type { Projection } from './Projection';
-import type { Area, AreaKind, Building, BuildingUse, MapData, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
+import type { Area, AreaKind, Building, BuildingUse, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
 
 const ROAD_CLASS: Record<string, RoadClass> = {
   trunk: 'primary', trunk_link: 'secondary', primary: 'primary', primary_link: 'secondary',
@@ -21,6 +21,7 @@ const num = (s: string | undefined): number | null => {
 export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.radius): MapData {
   const map: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius };
   const limit = radius + 40;
+  const grounds: Array<{ id: number; mark: MarkKind; ring: P2[] }> = [];
   const line = (el: { geometry?: OsmElement['geometry'] }): P2[] =>
     (el.geometry ?? []).filter((g): g is { lat: number; lon: number } => !!g).map((g) => proj.toLocal(g.lat, g.lon));
 
@@ -50,6 +51,9 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     } else {
       const kind = areaKind(t);
       const ring = simplifyRing(line(el));
+      // The grounds of a school or hospital: one mark in the middle.
+      const mark = markOf(t);
+      if (mark && ring.length >= 3) grounds.push({ mark, ring, id: el.id });
       if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
         const area: Area = { id: el.id, kind, ring };
         map.areas.push(area);
@@ -57,6 +61,12 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     }
   }
 
+  for (const { id, mark, ring } of grounds) {
+    // Its buildings share that one mark.
+    for (const b of map.buildings) if (b.mark === mark && pointInPolygon(centroid(b.ring), ring)) b.mark = undefined;
+    const at = centroid(ring);
+    if (Math.hypot(at.x, at.z) < limit) map.pois.push({ id, kind: 'other', name: '', at, mark });
+  }
   // Several canopies, or a canopy and a point, of one filling station count once.
   map.pois = map.pois.filter((p, i) => p.kind !== 'fuel' || !map.pois.some((q, j) => j < i && q.kind === 'fuel' && dist(p.at, q.at) < 35));
   applyPoiUses(map);
@@ -70,6 +80,17 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
 function isMosque(t: Record<string, string>): boolean {
   if (t.religion) return t.religion === 'muslim' && (t.building === 'mosque' || t.amenity === 'place_of_worship');
   return t.building === 'mosque' || (t.amenity === 'place_of_worship' && /\b(mas?jid|mus[h]?[ao]l+a|langgar|surau)/i.test(t.name ?? ''));
+}
+
+/** Schools up to university; hospitals, clinics and doctors; repair shops for cars and motorbikes. */
+function markOf(t: Record<string, string>): MarkKind | undefined {
+  const a = t.amenity ?? '', b = t.building ?? '', s = t.shop ?? '';
+  if (/^(school|kindergarten|college|university)$/.test(a) || (!a && /^(school|kindergarten|college|university)$/.test(b))) return 'school';
+  if (/^(hospital|clinic|doctors)$/.test(a) || (!a && /^(hospital|clinic)$/.test(b))) return 'health';
+  if (/^(car_repair|motorcycle_repair|tyres)$/.test(s)) return 'workshop';
+  // Shops selling parts often do the work too: go by the name.
+  if (/^(car_parts|motorcycle_parts|motorcycle|car)$/.test(s) && /\b(bengkel|ban|servis|service|speed ?shop)\b/i.test(t.name ?? '')) return 'workshop';
+  return undefined;
 }
 
 function areaKind(t: Record<string, string>): AreaKind | null {
@@ -94,7 +115,7 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (t.amenity === 'fuel') kind = 'fuel';
   else if (isMosque(t)) kind = 'mosque';
   else if (!t.amenity) return null;
-  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon) };
+  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t) };
 }
 
 function buildingUse(t: Record<string, string>): BuildingUse {
@@ -126,7 +147,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : defaultLevels(use, Math.abs(area), rnd()))));
   const floor = use === 'house' ? 3.1 : 3.5;
   const height = Math.min(120, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {

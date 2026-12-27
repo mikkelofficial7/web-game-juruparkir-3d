@@ -5,16 +5,42 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { TOUCH } from '../app/device';
 import { SkyDome } from '../world/SkyDome';
 import { CONFIG } from './GameConfig';
 import type { Quality } from './types';
 import { clamp, lerp } from './utils';
 
-const QUALITY: Record<Quality, { dpr: number; shadow: number; shadowRange: number; ao: boolean; far: number }> = {
-  low: { dpr: 1, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
-  medium: { dpr: 1.5, shadow: 2048, shadowRange: 38, ao: false, far: 330 },
-  high: { dpr: 2, shadow: 4096, shadowRange: 48, ao: true, far: 420 },
+interface Level {
+  /** Most screen pixels drawn per CSS pixel. */
+  dpr: number;
+  /** Most pixels drawn in all: phones range from 1x to 4x screens. */
+  pixels: number;
+  shadow: number;
+  shadowRange: number;
+  ao: boolean;
+  far: number;
+}
+
+const COMPUTER: Record<Quality, Level> = {
+  low: { dpr: 1, pixels: Infinity, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
+  medium: { dpr: 1.5, pixels: Infinity, shadow: 2048, shadowRange: 38, ao: false, far: 330 },
+  high: { dpr: 2, pixels: Infinity, shadow: 4096, shadowRange: 48, ao: true, far: 420 },
 };
+// Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
+// smaller shadows, and no ambient occlusion (it draws the street twice more).
+const MOBILE: Record<Quality, Level> = {
+  low: { dpr: 1.5, pixels: 0.6e6, shadow: 1024, shadowRange: 20, ao: false, far: 170 },
+  medium: { dpr: 2, pixels: 1e6, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
+  high: { dpr: 2.5, pixels: 1.7e6, shadow: 2048, shadowRange: 36, ao: false, far: 310 },
+};
+const QUALITY = TOUCH ? MOBILE : COMPUTER;
+
+/** Pixel ratio for a window of w x h; tablets (larger windows) get 1.4 times the budget. */
+function ratio(o: Level, w: number, h: number): number {
+  const budget = o.pixels * (w * h > 6e5 ? 1.4 : 1);
+  return Math.min(window.devicePixelRatio, o.dpr, Math.sqrt(budget / (w * h)));
+}
 
 export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
@@ -40,7 +66,7 @@ export class SceneManager {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -231,7 +257,7 @@ export class SceneManager {
   private resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio, QUALITY[this.quality].dpr) * this.scale;
+    const dpr = ratio(QUALITY[this.quality], w, h) * this.scale;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);

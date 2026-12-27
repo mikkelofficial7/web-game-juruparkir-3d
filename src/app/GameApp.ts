@@ -772,7 +772,7 @@ export class GameApp {
         this.adjustReputation(perfect ? R.perfectPark : R.goodPark);
         this.session!.parkingResult(v.bay!, true);
         this.audio.parked(perfect);
-        this.hud.notify(perfect ? `${v.bay!.id}: rapi banget!` : `${v.bay!.id}: lumayan rapi.`, 'good');
+        this.hud.notifyDuty(perfect ? `${v.bay!.id}: rapi banget!` : `${v.bay!.id}: lumayan rapi.`, 'good');
         break;
       }
       case 'misparked': {
@@ -781,21 +781,21 @@ export class GameApp {
         this.session!.parkingResult(v.bay!, false);
         this.audio.bad();
         const why = v.check?.faults.includes('out-of-bounds') ? 'kelewatan garis' : v.check?.faults.includes('collision') ? 'nempel kendaraan lain' : 'miring';
-        this.hud.notify(`${v.bay!.id}: ${why}.`, 'warn');
+        this.hud.notifyDuty(`${v.bay!.id}: ${why}.`, 'warn');
         break;
       }
       case 'angryLeave':
         this.incidents++;
         this.audio.horn(v.axle.x, v.axle.z, v.def.type === 'motorcycle');
         this.adjustReputation(R.angryLeave);
-        this.hud.notify(`${v.def.label} kabur, capek nunggu.`, 'bad');
+        this.hud.notifyDuty(`${v.def.label} kabur, capek nunggu.`, 'bad');
         this.adjustRisk(CONFIG.risk.perAngryLeave);
         break;
       case 'unpaid':
         this.incidents++;
         this.adjustReputation(R.unpaid);
         this.audio.bad();
-        this.hud.notify(`${v.def.label} pergi nggak bayar.`, 'bad');
+        this.hud.notifyDuty(`${v.def.label} pergi nggak bayar.`, 'bad');
         this.adjustRisk(CONFIG.risk.perUnpaid);
         break;
       default:
@@ -1027,7 +1027,7 @@ export class GameApp {
     this.onDuty = near;
     this.session!.vehicles.attended = near;
     this.hud.setDuty(near);
-    if (!silent) this.hud.notify(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
+    if (!silent) this.hud.notifyDuty(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
   }
 
   private syncHud(): void {

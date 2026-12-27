@@ -145,6 +145,11 @@ Rules:
    have long trousers. Each outfit is its own model (`public/cast/mc-<outfit
    id>.glb`); the choice on this form decides which one is worn. Passers-by
    have their own builds.
+   On phones and tablets this form is laid out differently: Lama jaga is a
+   dropdown to the right of the name (the game's own list, not a `<select>`,
+   so it always opens right below the field), and the three outfit groups are three
+   tabs (a dot marks the tab with the chosen outfit). It must fit a 667×331
+   screen without scrolling. A computer keeps the buttons and all groups.
    Mulai Jaga first shows a black screen with a progress bar for 3 s
    (`OPENING_MS`); the shift, its timer and all sound start after it. Main
    Ulang, Main Lagi and a refresh go straight in.
@@ -166,6 +171,8 @@ or control is added or changed, do all of this in the same change:
    touch gesture. Both call the same action.
 3. The prompt on screen shows the key on desktop and the icon on mobile.
 4. The Kontrol popup explains it in both lists (`for-keys` and `for-touch`).
+   On a computer it has two sections side by side (Gerak & kamera, Aksi) and
+   must fit a 1024×600 window without scrolling.
 5. Update the tables here and in `README.md`.
 6. Check it on a desktop window, a small phone held sideways (667×331) and a
    tablet: nothing overlaps, and it can be reached with the thumbs.
@@ -181,11 +188,24 @@ or control is added or changed, do all of this in the same change:
   do not end it.
 - Drag on the street to look round, pinch to zoom, tap "ganti tempat" in the
   prompt to choose another bay (= Q).
-- Map, bay card and notes sit at the top left; money and target at the top
-  right with the clock under them.
+- The parking card has two short rows: Mobil and Motor as taken/all places and
+  Antre, then the Nama baik and Razia meters.
+- Map, parking card and notes sit at the top left; money and target at the top
+  right, with the clock card to their left (only time, weekday, part of the
+  day and name).
+- Right below the right-hand buttons: what to do (the shift's task, or "Parkir
+  gratis…" away from the lot; `.duty-card`). Right above them,
+  stacked, at most two: "Balik jaga parkir.", "Lahan ditinggal…" and how
+  customers react ("lumayan rapi", "miring", "kabur, capek nunggu", "pergi
+  nggak bayar"; `HUD.notifyDuty`, `#touch-duty`). Money and shopping notes stay
+  at the left.
 - Phones up to about 6.1 inch (at most 860×400 CSS pixels): notes at 11px.
 - Kontrol explains these buttons instead of the keys. Picture quality starts at
-  Rendah until the player changes it.
+  Rendah until the player changes it; "Kurangi animasi" is not shown.
+- Phones and tablets have their own three picture levels (`MOBILE` in
+  `src/game/SceneManager.ts`): Rendah 0.6, Sedang 1.0, Tinggi 1.7 million pixels
+  (tablets 1.4 times that), views of 170 / 230 / 310 m, smaller shadows, no
+  ambient occlusion. Resolution still drops by itself when frames run long.
 
 | Key | Action |
 |---|---|
@@ -235,12 +255,18 @@ Rules:
   a filling station (OSM `amenity=fuel`) that stands in the game with its
   canopy and pumps. A green badge with a white mosque marks every masjid
   and musholla (badge a bit smaller under 200 m²); churches and temples are not
-  marked and are built as plain public buildings, not as mosques. Yellow = driver to direct, green =
+  marked and are built as plain public buildings, not as mosques. Discs mark schools
+  (#80540A, white school; kindergarten to university), hospitals, clinics and
+  doctors (#11C0F2, black hospital) and workshops (black, white wrench; repair
+  and tyre shops, or a parts shop whose name says so): `markOf` in
+  `src/geo/OsmParser.ts`, one per kind within 30 m. Every disc with
+  a picture has a border in the colour of that picture. Yellow = driver to direct, green =
   parking money to collect, red = badly parked, orange burger = open food
   stall. Reaches 70 m, 105 m while riding.
 - **Peta** (button in Jeda, `src/ui/BigMap.ts`): the full map, north up, with
   street names and the same marks; drag or arrow keys to move, wheel or +/− to
-  zoom, a button back to the attendant. Greyed out in the Jeda opened from the
+  zoom, a button back to the attendant. It stops at the edge of the loaded
+  streets and cannot be zoomed out past them. Greyed out in the Jeda opened from the
   main menu, where no shift is on. Both maps draw with `src/ui/MapArt.ts`.
 - Bottom right, top to bottom: notes, the bay card (Mobil, Motor, Antre masuk,
   Nama baik, Risiko razia; only while at the main lot, up to 7 m past its
@@ -650,7 +676,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - Detail that needs no texture belongs in a shader worked out from the
   geometry (as `src/world/MotorSkin.ts` does for vehicles and `CartSkin.ts` for carts).
 - Light mode (`src/game/Light.ts`: 4 GB of memory or less, the Low quality
-  setting, or Data Saver) halves every texture larger than 256×256 and lowers
+  setting, Low or Medium on a phone or tablet, or Data Saver) halves every texture larger than 256×256 and lowers
   anisotropy from 8 to 4. Paint at full size; `make()` downscales.
 
 **Map data**

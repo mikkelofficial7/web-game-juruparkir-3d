@@ -47,6 +47,9 @@ export interface Road {
 
 export type BuildingUse = 'house' | 'shophouse' | 'commercial' | 'office' | 'apartments' | 'civic' | 'mosque' | 'industrial';
 
+/** Places with their own icon on the maps. */
+export type MarkKind = 'school' | 'health' | 'workshop';
+
 export interface Building {
   id: number;
   ring: P2[];
@@ -55,6 +58,7 @@ export interface Building {
   levels: number;
   height: number;
   heightTagged: boolean;
+  mark?: MarkKind;
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
 }
@@ -78,6 +82,7 @@ export interface Poi {
   kind: PoiKind;
   name: string;
   at: P2;
+  mark?: MarkKind;
 }
 
 export interface MapData {

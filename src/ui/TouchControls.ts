@@ -24,12 +24,17 @@ export class TouchControls {
     this.wireLook(canvas);
   }
 
-  /** The corners belong to the thumbs: map, bays, notes, money and clock gather at the top. */
+  /** The corners belong to the thumbs: map, bays, notes, clock and money gather at the top. */
   private arrange(): void {
     const top = document.createElement('div');
     top.className = 'touch-top';
     top.append(this.$('minimap'), document.querySelector('.capacity-card')!);
-    document.querySelector('.hud-tr')!.append(document.querySelector('.clock-card')!); // under the money and target
+    const clock = document.querySelector('.clock-card')!;
+    document.querySelector('.hud-tr')!.prepend(clock); // left of the money and target
+    const task = document.createElement('div');
+    task.className = 'hud-card duty-card';
+    task.append(...clock.querySelectorAll('.objective-text'));
+    this.$('touch-duty').after(task); // below the right-hand buttons
     document.querySelector('.hud-tl')!.append(top, this.$('notifications'));
   }
 

@@ -200,9 +200,28 @@ export class UIManager {
     startBtn.disabled = !nameOk();
 
     // Shift length: one choice of 5, 10, 15 or 30 minutes, or no timer.
+    // Buttons on a computer, a dropdown beside the name on phones and tablets.
     const timer = this.$('char-timer');
+    const drop = this.$('char-timer-drop');
+    const timerText = (m: number) => (m ? `${m} menit` : 'Tanpa batas waktu');
+    const unfold = (on: boolean) => {
+      timer.classList.toggle('open', on);
+      drop.setAttribute('aria-expanded', String(on));
+    };
+    drop.addEventListener('click', () => unfold(!timer.classList.contains('open')));
+    // A tap anywhere else, or Esc, folds the list again.
+    document.addEventListener('pointerdown', (e) => {
+      if (!(e.target as Element).closest('.char-long')) unfold(false);
+    });
+    this.$('modal-character').addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !timer.classList.contains('open')) return;
+      e.stopPropagation();
+      unfold(false);
+      drop.focus();
+    });
     const pickTimer = (m: number) => {
       this.character = { ...this.character, minutes: m };
+      drop.textContent = timerText(m);
       for (const b of timer.querySelectorAll<HTMLButtonElement>('.timer-btn')) {
         const on = Number(b.dataset.minutes) === m;
         b.classList.toggle('selected', on);
@@ -215,8 +234,11 @@ export class UIManager {
       b.className = 'timer-btn';
       b.dataset.minutes = String(m);
       b.setAttribute('role', 'radio');
-      b.textContent = m ? `${m} menit` : 'Tanpa batas waktu';
-      b.addEventListener('click', () => pickTimer(m));
+      b.textContent = timerText(m);
+      b.addEventListener('click', () => {
+        pickTimer(m);
+        unfold(false);
+      });
       return b;
     }));
     pickTimer(this.character.minutes);
@@ -229,11 +251,39 @@ export class UIManager {
         b.classList.toggle('selected', on);
         b.setAttribute('aria-pressed', String(on));
       }
+      tabs.forEach((t, i) => t.classList.toggle('chosen', i === outfitById(id).group));
     };
 
-    list.replaceChildren(...OUTFIT_GROUPS.map((title, group) => {
+    // Phones and tablets show one outfit group at a time, under three tabs.
+    const tabs = OUTFIT_GROUPS.map((title, i) => {
+      const t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'outfit-tab';
+      t.id = `outfit-tab-${i}`;
+      t.textContent = title;
+      t.setAttribute('role', 'tab');
+      t.setAttribute('aria-controls', `outfit-group-${i}`);
+      t.addEventListener('click', () => openTab(i));
+      return t;
+    });
+    const openTab = (n: number) => {
+      tabs.forEach((t, i) => t.setAttribute('aria-selected', String(i === n)));
+      list.querySelectorAll('.outfit-group').forEach((g, i) => g.classList.toggle('open', i === n));
+    };
+    const bar = document.createElement('div');
+    bar.className = 'outfit-tabs';
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'Kostum');
+    bar.append(...tabs);
+
+    list.replaceChildren(bar, ...OUTFIT_GROUPS.map((title, group) => {
       const section = document.createElement('div');
       section.className = 'outfit-group';
+      section.id = `outfit-group-${group}`;
+      if (TOUCH) {
+        section.setAttribute('role', 'tabpanel');
+        section.setAttribute('aria-labelledby', `outfit-tab-${group}`);
+      }
       const heading = document.createElement('div');
       heading.className = 'outfit-group-title';
       heading.textContent = title;
@@ -265,6 +315,7 @@ export class UIManager {
       return section;
     }));
     select(this.character.outfit);
+    openTab(outfitById(this.character.outfit).group);
 
     const start = () => {
       if (!nameOk()) {

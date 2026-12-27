@@ -7,7 +7,7 @@
 
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BLIP, type BlipKind, burger, dot, jerrycan, LAND, type MapState, mosque, mosquesOf, paintGround, sign } from './MapArt';
+import { arrow, BLIP, type BlipKind, burger, dot, jerrycan, LAND, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -82,6 +82,10 @@ export class MiniMap {
       if (d <= max) return [x, y];
       return far ? [(x / d) * max, (y / d) * max] : null;
     };
+    for (const m of v.maps) for (const q of marksOf(m)) {
+      const at = place(q, false);
+      if (at) markAt(g, at[0], at[1], q.mark, 8 * u);
+    }
     for (const m of v.maps) for (const q of mosquesOf(m)) {
       const at = place(q, false);
       if (at) mosque(g, at[0], at[1], (q.big ? 9 : 7.5) * u);

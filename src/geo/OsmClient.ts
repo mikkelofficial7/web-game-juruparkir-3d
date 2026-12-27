@@ -18,7 +18,7 @@ function queryFor(a: string): string {
   return (
     `[out:json][timeout:60];(` +
     `way${a}[building];relation${a}[building];way${a}[highway];` +
-    `way${a}[amenity=parking];way${a}[amenity=fuel];way${a}[leisure~"^(park|garden|pitch|playground)$"];` +
+    `way${a}[amenity=parking];way${a}[amenity=fuel];way${a}[amenity~"^(school|kindergarten|college|university|hospital|clinic)$"];way${a}[leisure~"^(park|garden|pitch|playground)$"];` +
     `way${a}[landuse~"^(grass|recreation_ground|forest|cemetery|village_green)$"];` +
     `way${a}[natural~"^(water|wood|grassland|scrub)$"];way${a}[waterway];` +
     `node${a}[shop];node${a}[amenity];node${a}[highway~"^(crossing|traffic_signals)$"];node${a}[natural=tree];` +

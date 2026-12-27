@@ -2,7 +2,7 @@
 // buildings, parks, water, parking) and the marks on it.
 
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
-import type { MapData, RoadClass } from '../geo/types';
+import type { MapData, MarkKind, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
 
 export type BlipKind = 'direct' | 'pay' | 'fix' | 'food';
@@ -47,13 +47,13 @@ export function boxOf(o: object, pts: readonly P2[]): Box {
   return b;
 }
 
-export function dot(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, u: number): void {
+export function dot(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, u: number, border = '#0b0d10'): void {
   g.beginPath();
   g.arc(x, y, r, 0, Math.PI * 2);
   g.fillStyle = color;
   g.fill();
   g.lineWidth = 1.8 * u;
-  g.strokeStyle = '#0b0d10';
+  g.strokeStyle = border;
   g.stroke();
 }
 
@@ -72,7 +72,7 @@ export function sign(g: CanvasRenderingContext2D, x: number, y: number, letter: 
 
 /** Food for sale here. */
 export function burger(g: CanvasRenderingContext2D, x: number, y: number, u: number): void {
-  dot(g, x, y, 6 * u, '#ff8a1f', u);
+  dot(g, x, y, 6 * u, '#ff8a1f', u, '#ffffff');
   g.fillStyle = '#ffffff';
   g.beginPath();
   g.arc(x, y - 0.6 * u, 3.4 * u, Math.PI, 0);
@@ -83,7 +83,7 @@ export function burger(g: CanvasRenderingContext2D, x: number, y: number, u: num
 
 /** A filling station: white jerrycan on a red disc of radius `r`. */
 export function jerrycan(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  dot(g, x, y, r, '#e0242b', r / 7);
+  dot(g, x, y, r, '#e0242b', r / 9, '#ffffff');
   const k = r / 10;
   const path = (pts: Array<[number, number]>) => {
     g.beginPath();
@@ -163,6 +163,44 @@ export function mosque(g: CanvasRenderingContext2D, x: number, y: number, r: num
     g.closePath();
   }
   g.fill();
+  g.restore();
+}
+
+const marks = new WeakMap<MapData, Array<P2 & { mark: MarkKind }>>();
+/** Every school, hospital or clinic and workshop on a map; the same kind within 30 m counts once. */
+export function marksOf(m: MapData): ReadonlyArray<P2 & { mark: MarkKind }> {
+  let l = marks.get(m);
+  if (!l) {
+    l = [];
+    const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois];
+    for (const { mark, at } of all) {
+      if (mark && at && !l.some((o) => o.mark === mark && Math.hypot(o.x - at.x, o.z - at.z) < 30)) l.push({ x: at.x, z: at.z, mark });
+    }
+    marks.set(m, l);
+  }
+  return l;
+}
+
+// Drawn for a disc of radius 10; the same paths are in the legend (index.html).
+const MARKS: Record<MarkKind, { disc: string; ink: string; path: string; turn: number }> = {
+  school: { disc: '#80540a', ink: '#ffffff', turn: 0, path: 'M-6.8 5.6V-.6H-3.2V-2.2L0-4.700 3.200-2.200V-.6H6.800V5.600H1.300V2.400H-1.300V5.600ZM-.5-4.900V-8.200H3.400L2.500-7.100 3.400-6H.5V-4.900ZM-5.300 1.200h1.700v1.900h-1.700ZM3.600 1.200h1.700v1.900h-1.700ZM-.9-1.700h1.800v1.800h-1.800Z' },
+  health: { disc: '#11c0f2', ink: '#000000', turn: 0, path: 'M-5.400 6.200V-6H5.400V6.200H1.500V3.600H-1.500V6.200ZM-1.100-4.600V-2.500H-3.200V-.3H-1.100V1.800H1.100V-.3H3.200V-2.500H1.100V-4.600Z' },
+  workshop: { disc: '#000000', ink: '#ffffff', turn: Math.PI / 4, path: 'M-1.500-.4V6.200a1.500 1.500 0 0 0 3 0V-.4A3.900 3.900 0 0 0 1.600-7.400V-4L0-2.900-1.600-4V-7.400A3.900 3.900 0 0 0-1.500-.4Z' },
+};
+const markPaths = new Map<MarkKind, Path2D>();
+
+/** A school, hospital or workshop: its picture on a disc of radius `r`. */
+export function markAt(g: CanvasRenderingContext2D, x: number, y: number, kind: MarkKind, r: number): void {
+  const m = MARKS[kind];
+  dot(g, x, y, r, m.disc, r / 9, m.ink); // the border in the colour of the picture
+  let p = markPaths.get(kind);
+  if (!p) markPaths.set(kind, (p = new Path2D(m.path)));
+  g.save();
+  g.translate(x, y);
+  g.rotate(m.turn);
+  g.scale(r / 10, r / 10);
+  g.fillStyle = m.ink;
+  g.fill(p, 'evenodd');
   g.restore();
 }
 

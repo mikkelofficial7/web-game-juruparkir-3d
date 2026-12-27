@@ -3,11 +3,12 @@
 // drawn again when moved, zoomed or resized.
 
 import type { P2 } from '../geo/geometry2d';
-import { arrow, BLIP, boxOf, burger, dot, jerrycan, LAND, type MapState, mosque, mosquesOf, paintGround, sign } from './MapArt';
+import { arrow, BLIP, burger, dot, jerrycan, LAND, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign } from './MapArt';
 
 const MIN = 0.35; // CSS pixels per metre
 const MAX = 6;
 const START = 1.6;
+const CELL = 25;
 
 export class BigMap {
   private canvas = document.getElementById('big-map') as HTMLCanvasElement;
@@ -15,7 +16,9 @@ export class BigMap {
   private state: MapState | null = null;
   private mid: P2 = { x: 0, z: 0 };
   private scale = START;
+  /** What is drawn, in metres east and south: its outer edges, and the squares of `CELL` metres holding something. */
   private box = [0, 0, 0, 0];
+  private cells: P2[] = [];
 
   constructor() {
     const c = this.canvas;
@@ -54,18 +57,14 @@ export class BigMap {
     document.getElementById('map-in')!.addEventListener('click', () => this.zoom(1.5));
     document.getElementById('map-out')!.addEventListener('click', () => this.zoom(1 / 1.5));
     document.getElementById('map-me')!.addEventListener('click', () => this.state && this.moveTo(this.state.at.x, this.state.at.z));
-    new ResizeObserver(() => this.draw()).observe(c);
+    new ResizeObserver(() => (this.state ? this.moveTo(this.mid.x, this.mid.z) : this.draw())).observe(c);
   }
 
   /** Show this moment of the game, centred on the attendant. */
   show(state: MapState): void {
     this.state = state;
     this.scale = START;
-    this.box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const m of state.maps) for (const o of m.buildings) {
-      const b = boxOf(o, o.ring);
-      this.box = [Math.min(this.box[0], b[0]), Math.min(this.box[1], b[1]), Math.max(this.box[2], b[2]), Math.max(this.box[3], b[3])];
-    }
+    this.survey(state);
     this.moveTo(state.at.x, state.at.z);
   }
 
@@ -76,16 +75,75 @@ export class BigMap {
     return { x: (-n.z * dx - n.x * dy) / this.scale, z: (n.x * dx - n.z * dy) / this.scale };
   }
 
+  /** Metres east (x) and south (z) of a place on the map; `back` undoes it. */
+  private compass(p: P2): P2 {
+    const n = this.state!.north;
+    return { x: -n.z * p.x + n.x * p.z, z: -n.x * p.x - n.z * p.z };
+  }
+  private back(p: P2): P2 {
+    const n = this.state!.north;
+    return { x: -n.z * p.x - n.x * p.z, z: n.x * p.x - n.z * p.z };
+  }
+
+  private survey(state: MapState): void {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    const cells = new Map<string, P2>();
+    for (const m of state.maps) {
+      for (const p of [...m.buildings.map((o) => o.ring[0]), ...m.roads.flatMap((o) => o.pts)]) {
+        const c = this.compass(p);
+        b[0] = Math.min(b[0], c.x);
+        b[1] = Math.min(b[1], c.z);
+        b[2] = Math.max(b[2], c.x);
+        b[3] = Math.max(b[3], c.z);
+        const i = Math.round(c.x / CELL), k = Math.round(c.z / CELL);
+        cells.set(`${i},${k}`, { x: i * CELL, z: k * CELL });
+      }
+    }
+    this.box = b;
+    this.cells = [...cells.values()];
+  }
+
+  /** Zoomed out no further than the map fills the frame. */
+  private least(): number {
+    const [x0, z0, x1, z1] = this.box;
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    return x1 > x0 && z1 > z0 ? Math.min(MAX, Math.max(MIN, w / (x1 - x0), h / (z1 - z0))) : MIN;
+  }
+
+  /** Centre the view, but never past the edge of the streets that are loaded. */
   private moveTo(x: number, z: number): void {
     const [x0, z0, x1, z1] = this.box;
-    this.mid = x1 > x0 ? { x: Math.max(x0, Math.min(x1, x)), z: Math.max(z0, Math.min(z1, z)) } : { x, z };
+    this.scale = Math.max(this.scale, this.least());
+    this.mid = { x, z };
+    if (this.cells.length) {
+      const hw = this.canvas.clientWidth / 2 / this.scale, hh = this.canvas.clientHeight / 2 / this.scale;
+      const keep = (c: P2) => {
+        c.x = Math.max(x0 + hw, Math.min(x1 - hw, c.x));
+        c.z = Math.max(z0 + hh, Math.min(z1 - hh, c.z));
+      };
+      const c = this.compass(this.mid);
+      keep(c);
+      // Corners inside that box can still be empty: something stays near the middle.
+      let near = c, d = Infinity;
+      for (const q of this.cells) {
+        const e = Math.hypot(q.x - c.x, q.z - c.z);
+        if (e < d) [d, near] = [e, q];
+      }
+      const most = Math.max(CELL, Math.min(hw, hh) * 0.4);
+      if (d > most) {
+        c.x = near.x + ((c.x - near.x) * most) / d;
+        c.z = near.z + ((c.z - near.z) * most) / d;
+        keep(c);
+      }
+      this.mid = this.back(c);
+    }
     this.draw();
   }
 
   /** Zoom, keeping the point under (dx, dy) from the middle where it is. */
   private zoom(by: number, dx = 0, dy = 0): void {
     const a = this.toMap(dx, dy);
-    this.scale = Math.max(MIN, Math.min(MAX, this.scale * by));
+    this.scale = Math.max(this.least(), Math.min(MAX, this.scale * by));
     const b = this.toMap(dx, dy);
     this.moveTo(this.mid.x + a.x - b.x, this.mid.z + a.z - b.z);
   }
@@ -116,6 +174,7 @@ export class BigMap {
     };
     this.names(place, w, h);
     const u = 1.25;
+    for (const m of s.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
     for (const m of s.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', 8 * u);
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
