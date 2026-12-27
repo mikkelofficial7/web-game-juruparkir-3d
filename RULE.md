@@ -13,8 +13,8 @@ attendant) on real Jakarta streets taken from OpenStreetMap. You direct cars
 and motorbikes into bays, make sure they park neatly, collect the parking
 money, and keep the street calm enough that the authorities do not raid you.
 
-- Language of all in-game text: Indonesian (casual Jakarta tone). Code,
-  comments and docs: English.
+- In-game text is in Indonesian (casual Jakarta tone) and English, chosen with
+  ID/EN on the cover (section 11b). Code, comments and docs: English.
 - One shift lasts 5 real minutes and shows a clock running 08:00 to 17:00.
 - No account, no server, no downloads besides the map snapshot of the chosen
   street and the current weather.
@@ -31,6 +31,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
+| Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
 | Audio | Web Audio API (synthesised sounds); no voices |
 | Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
@@ -48,6 +49,7 @@ No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 | `src/geo` | Locations, Overpass client, OSM parser, projection, road graph, lot site finder, map tiles |
 | `src/world` | Everything drawn: buildings, roads, props, people, vehicles, carts, textures, materials, sky |
 | `src/ui` | HUD and menus |
+| `src/i18n` | The ID/EN switch and all English texts |
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/osm` | Start-area map snapshots |
@@ -777,9 +779,50 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - Clouds, light, visibility, falling rain (`src/world/Rain.ts`, one draw call) and
   its sound follow it. The part of the day still follows the device clock.
   It changes nothing in the rules: traffic, prices and reputation stay the same.
-- BMKG must be credited as the source: keep it in Jeda (beside the weather) and in
-  Tentang. The game calls the address BMKG's published API redirects to, since
+- BMKG must be credited as the source: keep it in
+  Tentang (not in Jeda). The game calls the address BMKG's published API redirects to, since
   browsers cannot follow that redirect; if the weather stops coming, look there first.
+
+---
+
+## 10c. Celebrations
+
+- Four holidays dress up the street: **Natal, Idul Fitri, Imlek, Hari Kemerdekaan**.
+  **Tahun Baru** (1 January) is only celebrated on the cover.
+  The dates come from `https://tanggalmerah.upset.dev/api/holidays?year=<year>`,
+  asked when the game opens; without an answer the list kept from last time counts,
+  and without that it is an ordinary day.
+- Each starts on its first date in the list (cuti bersama counts) and lasts
+  (`LASTS` in `src/geo/HolidayClient.ts`), that first day included:
+  Natal 5 days, Imlek 5, Kemerdekaan 2, Idul Fitri 14, Tahun Baru 1. When two overlap, the one
+  that began last is shown. Days follow the device's calendar.
+- The cover of the main menu gets an animation, no text: Natal a Christmas tree with
+  presents and a Santa hat on the title, Imlek lanterns, Idul Fitri ketupat,
+  Kemerdekaan red and white pennants, all 3D models with real light and shadows
+  (`src/ui/CoverArt.ts`, `CoverModels.ts`); Tahun Baru fireworks (`Fireworks.ts`).
+  Its canvas is separate from the game's and is released once the menu closes;
+  30 frames a second on phones; a still picture with less motion (then no fireworks).
+- What changes in the street (`src/world/Festive.ts`):
+  - half the street banners, two in three on buildings, and the billboards carry greetings;
+  - power poles and street lamps get ornaments, with strings between the poles and
+    across the narrow streets;
+  - umbul-umbul in the day's colours, and more of them on the main roads;
+  - a centrepiece on wide pavements, in parks and at the lot: Christmas tree, bedug,
+    kumquat tree with lanterns, or panjat pinang; at the lot it stands beside the
+    parking post, Imlek's on the very spot of the Christmas tree;
+  - the shift opens with a greeting.
+- Only looks: traffic, prices and reputation stay the same. Everything that
+  stands there on an ordinary day keeps its place.
+- To see one on any day, open the game with `?perayaan=natal`, `lebaran`, `imlek`,
+  `merdeka` or `tahunbaru`.
+- What they are made of: one shared material, `decor` (`src/world/DecorSkin.ts`), with a
+  stack of 18 painted pictures: pine needles, foil, gift wrap, satin, woven palm leaf,
+  lantern paper, wood, drum hide, roof tiles, cloth, leaves, red envelopes, palm trunk,
+  glazed pot and so on. The picture gives colour and relief; lanterns, stars and
+  crescents glow after dark. `made(get, 'wood')` picks one. They are 256×256
+  (128×128 in light mode) and only painted on a celebration.
+- Decorations must fit the budget in section 10.
+- Keep the credit for the dates in Tentang.
 
 ---
 
@@ -799,6 +842,26 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 
 ---
 
+## 11b. Languages
+
+- Indonesian or English, with the ID/EN switch at the top right of the cover.
+  It changes at once, without loading the map again.
+- Which one: `?lang=id` or `?lang=en` in the address, else the last choice
+  (`pas.lang`, shared with `/about-game`), else Indonesian. The browser's own
+  language is not used: many players here have an English browser, and search
+  engines should index the game in Indonesian.
+- The Indonesian text is the key. Code writes `t('Lompat')` or
+  `t('Tagih {x}', { x })`; `src/i18n/en.ts` holds the English. Text in
+  `index.html` is found by itself. Speech bubbles are translated where they are
+  shown (`HUD.bubbles`), so vendors and drivers keep plain Indonesian lines.
+- Text that stays on the page while the language changes goes through
+  `label(el, () => t(...))` or `onLanguage(...)`.
+- A text without English fails `npm test`.
+- Money reads `Rp 2.000` in Indonesian and `Rp 2,000` in English.
+- Signs, banners and carts painted in the street stay Indonesian, as do names.
+
+---
+
 ## 12. Saving
 
 | Key | Store | Holds |
@@ -807,6 +870,8 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 | `pas.location.v2` | localStorage | Chosen street id |
 | `pas.character.v1` | localStorage | Name and outfit |
 | `pas.summary.v1` | localStorage | Best and last results |
+| `pas.holidays.v1` | localStorage | This year's public holidays, for days without a connection |
+| `pas.lang` | localStorage | Language, `id` or `en` |
 | `pas.live.v1` | sessionStorage (installed game: localStorage) | The shift in progress (time, money, reputation, transactions) |
 | `parkir-osm-v1` | Cache API | Streamed map tiles |
 | `parkir-app-v1` | Cache API | The game's own files, for offline play (phones and tablets) |
@@ -836,7 +901,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
    console stays free of errors.
 3. Follow the light gameplay rules (section 10) for any texture or map work.
 4. Spawn and remove anything visible only out of view.
-5. Indonesian for in-game text, English for code and docs.
+5. In-game text in Indonesian with its English in `src/i18n/en.ts` (section 11b); English for code and docs.
 6. Original names only for brands and vehicles (Toyoda, Hondo, Indomerat, …).
 7. Update this file when a rule, price or number changes.
 8. A new location: follow the steps in section 3 (`LOCATIONS` and `KELURAHAN`).

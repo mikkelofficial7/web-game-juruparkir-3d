@@ -1,6 +1,7 @@
 // Fetching OSM data: bundled snapshot -> browser cache -> Overpass mirrors.
 // Everything is keyless and client-side, so no backend is needed.
 
+import { t } from '../i18n';
 import { GEO } from './GeoConfig';
 import type { GeoLocation, OsmExtract } from './types';
 import { LIGHT } from '../game/Light';
@@ -120,7 +121,7 @@ async function fetchOverpass(query: string, key: string, onStatus?: (msg: string
   const order = GEO.endpoints.map((_, k) => (lastGood + k) % GEO.endpoints.length);
   order.sort((a, b) => Number((restUntil.get(a) ?? 0) > now) - Number((restUntil.get(b) ?? 0) > now));
   for (const [k, i] of order.entries()) {
-    onStatus?.(k === 0 ? 'Ambil data peta…' : `Peta masih sibuk, coba server ${k + 1}…`);
+    onStatus?.(t(k === 0 ? 'Ambil data peta…' : 'Peta masih sibuk, coba server {n}…', { n: k + 1 }));
     try {
       const data = asExtract(await fetchJson(GEO.endpoints[i], { method: 'POST', body: new URLSearchParams({ data: query }) }, timeoutMs));
       lastGood = i;

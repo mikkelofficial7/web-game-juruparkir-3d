@@ -9,7 +9,8 @@ import { VEHICLE_DEFS } from '../game/Fleet';
 import { seededRandom } from '../geo/geometry2d';
 import { corners } from '../sim/obb';
 import type { CollisionWorld } from '../sim/CollisionWorld';
-import { decal, paintIndomerat } from './Brands';
+import { decal, GREETINGS, paintIndomerat } from './Brands';
+import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { buildBuilding, type Batches } from './BuildingBuilder';
 import type { Materials } from './Materials';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
@@ -128,16 +129,12 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   post('lamp', half - 0.7, -9.5, 0.12, { yaw: -Math.PI / 2 });
 
   booth(lot, out, world);
+  celebrate(lot, out, post, world);
   return g;
 }
 
-/**
- * A handful of loose traffic cones, set down where attendants leave them: along
- * the side walls, at the ends of the bay rows and of the island. Never where a
- * vehicle passes on its way through the lot or into any bay.
- */
-export function lotCones(lot: LotLayout, open: (x: number, z: number) => boolean): Array<{ x: number; z: number; yaw: number }> {
-  const rnd = seededRandom(Math.round(lot.width * 97 + lot.depth * 31));
+/** Points along the middle of every vehicle on its way through the lot and into each bay. */
+function sweptWay(lot: LotLayout): Array<{ x: number; z: number }> {
   const half = lot.width / 2;
   const swept: Array<{ x: number; z: number }> = [];
   const sweep = (t: PathTrack) => {
@@ -149,6 +146,18 @@ export function lotCones(lot: LotLayout, open: (x: number, z: number) => boolean
   };
   sweep(lot.main);
   for (const bay of lot.bays) sweep(planManoeuvre(lot, bay, VEHICLE_DEFS[bay.accepts === 'car' ? 'mpv' : 'scooter']).track);
+  return swept;
+}
+
+/**
+ * A handful of loose traffic cones, set down where attendants leave them: along
+ * the side walls, at the ends of the bay rows and of the island. Never where a
+ * vehicle passes on its way through the lot or into any bay.
+ */
+export function lotCones(lot: LotLayout, open: (x: number, z: number) => boolean): Array<{ x: number; z: number; yaw: number }> {
+  const rnd = seededRandom(Math.round(lot.width * 97 + lot.depth * 31));
+  const half = lot.width / 2;
+  const swept = sweptWay(lot);
   const spots: Array<{ x: number; z: number }> = [];
   for (let z = -1.2; z > -14.9; z -= 0.7) for (const x of [-half + 0.45, half - 0.45, -half + 0.65, half - 0.65, lot.backRow.x0 - 0.45, lot.backRow.x1 + 0.45]) spots.push({ x: x + (rnd() - 0.5) * 0.2, z: z + (rnd() - 0.5) * 0.4 });
   for (const z of [-0.6, -1.3, -2]) for (const x of [lot.island.x0 - 0.75, lot.island.x1 + 0.75]) spots.push({ x, z });
@@ -163,6 +172,35 @@ export function lotCones(lot: LotLayout, open: (x: number, z: number) => boolean
     out.push({ ...p, yaw: rnd() * 6 });
   }
   return out;
+}
+
+/** On a celebration: strings from the lamps to the shop, a greeting on the wall by the booth, and the centrepiece. */
+function celebrate(lot: LotLayout, out: Batches, post: (key: 'festive', x: number, z: number, r: number, o: { y: number }) => void, world: CollisionWorld): void {
+  if (!FESTIVE.now) return;
+  const half = lot.width / 2, front = lot.store.z1 + 1.5;
+  const mast: [number, number, number] = [lot.island.x0 - 0.2, 6.4, -0.5];
+  for (const x of [-STORE_HALF, 0, STORE_HALF]) festoon(out, mast, [x, 4.75, front], 0.3);
+  festoon(out, [half - 0.7, 6.4, -9.5], [STORE_HALF, 4.75, front], 0.3);
+  festoon(out, mast, [half - 0.7, 6.4, -9.5], 0.5);
+  decal(out('decals'), GREETINGS[FESTIVE.now][0], [-half + 0.215, 0.72, -10], [0, 0, -1], 3.8, 0.95);
+  const at = centreSpot(lot, CENTRE_RADIUS[FESTIVE.now], (x, z, r) => !world.blocked(x, z, r));
+  if (at) post('festive', at.x, at.z, CENTRE_RADIUS[FESTIVE.now] * 0.8, { y: world.paveAt(at.x, at.z) });
+}
+
+/** Where a piece of radius r can stand in the lot: clear of every vehicle's way and of the shop door, the closest such spot to the booth. */
+export function centreSpot(lot: LotLayout, r: number, open: (x: number, z: number, r: number) => boolean): { x: number; z: number } | null {
+  const swept = sweptWay(lot);
+  const b = boothAt(lot);
+  let best: { x: number; z: number; d: number } | null = null;
+  for (let x = -lot.width / 2 + r + 0.3; x <= lot.width / 2 - r - 0.3; x += 0.4) {
+    for (let z = lot.terrace.z0 + r; z <= -r - 0.5; z += 0.4) {
+      const d = Math.hypot(x - b.x, z - b.z);
+      if ((best && d >= best.d) || d < 3.5 + r || Math.hypot(x - lot.storeDoor.x, z - lot.storeDoor.z) < 2.5 + r) continue;
+      if (!open(x, z, r + 0.1) || swept.some((q) => Math.hypot(q.x - x, q.z - z) < r + 1.15)) continue;
+      best = { x, z, d };
+    }
+  }
+  return best;
 }
 
 /** The minimarket's roadside sign, readable from both directions. */

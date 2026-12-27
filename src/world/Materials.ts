@@ -6,6 +6,7 @@ import { createTextures } from './Textures';
 import { foliage, NIGHT, surface, tintGlow } from './SurfaceSkin';
 import { lampMaterial, paintMaterial, trimMaterial } from './MotorSkin';
 import { personSkin } from './PersonSkin';
+import { decorMaterial } from './DecorSkin';
 
 export function createMaterials() {
   const t = createTextures();
@@ -49,6 +50,8 @@ export function createMaterials() {
     // People: skin, cloth and hair worked out in the shader (see personSkin).
     skinned: personSkin(std({ roughness: 0.82 })),
     lamp: tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 })),
+    // Decorations of a celebration, in all their stuffs (see DecorSkin).
+    decor: decorMaterial(),
     // Light from lamps and shop fronts lying on the street; only seen after dark.
     pool: new THREE.MeshBasicMaterial({ map: t.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, visible: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -50 }),
     blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -60 }),

@@ -1,5 +1,6 @@
 // Works out what the attendant can do right now, including which bay to offer.
 
+import { t } from '../i18n';
 import { CONFIG } from './GameConfig';
 import type { ParkingBay, ParkingManager } from './ParkingManager';
 import type { Vehicle } from './Vehicle';
@@ -38,19 +39,19 @@ export class InteractionManager {
     }
     if (!v) {
       const g = this.vehicles.nearest(x, z, CONFIG.player.guideRange, (o) => o.canGuide);
-      return g ? { kind: 'guide', vehicle: g, label: 'Tahan: pandu masuk', bay: g.bay, canCycle: false } : null;
+      return g ? { kind: 'guide', vehicle: g, label: t('Tahan: pandu masuk'), bay: g.bay, canCycle: false } : null;
     }
     switch (v.needsAction()) {
       case 'direct': {
         const free = this.ranked(v);
-        if (!free.length) return { kind: 'refuse', vehicle: v, label: 'Penuh: suruh cari parkir lain', bay: null, canCycle: false };
+        if (!free.length) return { kind: 'refuse', vehicle: v, label: t('Penuh: suruh cari parkir lain'), bay: null, canCycle: false };
         const bay = free[this.offset % free.length];
-        return { kind: 'direct', vehicle: v, label: `Suruh ${v.def.label} ke ${bay.id}`, bay, canCycle: free.length > 1 };
+        return { kind: 'direct', vehicle: v, label: t('Suruh {x} ke {bay}', { x: t(v.def.label), bay: bay.id }), bay, canCycle: free.length > 1 };
       }
       case 'pay':
-        return { kind: 'pay', vehicle: v, label: `Tagih ${formatRupiah(v.def.fee)}`, bay: v.bay, canCycle: false };
+        return { kind: 'pay', vehicle: v, label: t('Tagih {x}', { x: formatRupiah(v.def.fee) }), bay: v.bay, canCycle: false };
       case 'fix':
-        return { kind: 'fix', vehicle: v, label: 'Suruh rapikan parkir', bay: v.bay, canCycle: false };
+        return { kind: 'fix', vehicle: v, label: t('Suruh rapikan parkir'), bay: v.bay, canCycle: false };
       default:
         return null;
     }

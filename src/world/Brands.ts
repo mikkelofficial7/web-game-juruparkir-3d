@@ -3,6 +3,7 @@
 // data so the altered sign can stand where the real shop does.
 
 import { VEHICLE_DEFS } from '../game/Fleet';
+import type { Holiday } from '../geo/HolidayClient';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -265,7 +266,85 @@ Object.assign(DECALS, {
   bnNikah: cloth('#7b1f52', 'TENDA & PELAMINAN', '#ffe9b8', 'Sewa untuk segala acara', '#ffffff'),
   bnServis: cloth('#0f3f36', 'SERVIS AC', '#ffffff', 'Cuci • Isi Freon • Bongkar Pasang', '#c8f26a'),
 });
-export type BannerKey = (typeof BANNERS)[number];
+/** Greetings hung out on the four celebrations (see Festive.ts). */
+export const GREETINGS = {
+  natal: ['fsNatal', 'fsNatal2'], lebaran: ['fsLebaran', 'fsLebaran2'], imlek: ['fsImlek', 'fsImlek2'], merdeka: ['fsMerdeka', 'fsMerdeka2'],
+} as const satisfies Record<Holiday, readonly [string, string]>;
+
+/** Small pictures for both ends of a greeting; r is half their height. */
+const MOTIF: Record<Holiday, (c: Ctx, r: number) => void> = {
+  natal: (c, r) => {
+    c.fillStyle = '#2fae5a';
+    for (const y of [-0.75, -0.3, 0.15]) {
+      c.beginPath();
+      c.moveTo(0, r * (y - 0.25));
+      c.lineTo(r * (0.55 + y * 0.35), r * (y + 0.55));
+      c.lineTo(-r * (0.55 + y * 0.35), r * (y + 0.55));
+      c.fill();
+    }
+    c.fillStyle = '#7a4a26';
+    c.fillRect(-r * 0.1, r * 0.7, r * 0.2, r * 0.25);
+    for (const [x, y] of [[0, -0.95], [-0.12, -0.35], [0.2, 0.05], [-0.25, 0.45]]) disc(c, x * r, y * r, r * 0.1, '#ffd400');
+  },
+  lebaran: (c, r) => {
+    c.save();
+    c.rotate(Math.PI / 4);
+    const k = (r * 1.2) / 4;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      c.fillStyle = (i + j) % 2 ? '#c9e05a' : '#4fae4a';
+      c.fillRect((i - 2) * k, (j - 2) * k, k + 0.5, k + 0.5);
+    }
+    c.restore();
+  },
+  imlek: (c, r) => {
+    c.fillStyle = '#ffd34d';
+    c.fillRect(-r * 0.3, -r * 0.75, r * 0.6, r * 1.45);
+    c.fillRect(-r * 0.05, -r, r * 0.1, r * 2);
+    c.fillStyle = '#ff5a3c';
+    c.beginPath();
+    c.ellipse(0, 0, r * 0.75, r * 0.58, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#ffd34d';
+    c.lineWidth = r * 0.06;
+    for (const k of [0.25, 0.75]) {
+      c.beginPath();
+      c.ellipse(0, 0, r * k, r * 0.58, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+  },
+  merdeka: (c, r) => {
+    c.fillStyle = '#e8d9a8';
+    c.fillRect(-r * 0.65, -r * 0.9, r * 0.1, r * 1.8);
+    c.fillStyle = '#d8121f';
+    c.fillRect(-r * 0.55, -r * 0.85, r * 1.15, r * 0.4);
+    c.fillStyle = '#ffffff';
+    c.fillRect(-r * 0.55, -r * 0.45, r * 1.15, r * 0.4);
+  },
+};
+const greeting = (day: Holiday, bg: string, top: () => string, topInk: string, line: string, ink: string, edge: string) => (c: Ctx, w: number, h: number) => {
+  cloth(bg, '', topInk, '', ink)(c, w, h);
+  band(c, w, h, 0, 0.07, edge);
+  band(c, w, h, 0.93, 1, edge);
+  text(c, top(), w / 2, h * 0.4, h * 0.36, topInk, '900 {}px "Arial Narrow", Arial, sans-serif', w * 0.67);
+  text(c, line, w / 2, h * 0.75, h * 0.17, ink, undefined, w * 0.67);
+  for (const x of [0.075, 0.925]) {
+    c.save();
+    c.translate(w * x, h * 0.5);
+    MOTIF[day](c, h * 0.36);
+    c.restore();
+  }
+};
+Object.assign(DECALS, {
+  fsNatal: greeting('natal', '#a8141c', () => 'SELAMAT NATAL', '#ffffff', 'Damai dan sukacita untuk semua', '#ffe08a', '#1b7a3d'),
+  fsNatal2: greeting('natal', '#12502f', () => 'SELAMAT HARI NATAL', '#ffe08a', 'Warga RT 05 / RW 03', '#ffffff', '#c4161c'),
+  fsLebaran: greeting('lebaran', '#0f6b3c', () => 'SELAMAT IDUL FITRI', '#ffe27a', 'Mohon maaf lahir dan batin', '#ffffff', '#f4c430'),
+  fsLebaran2: greeting('lebaran', '#f7f3df', () => 'MINAL AIDIN WAL FAIZIN', '#0f6b3c', 'Hati-hati di jalan, salam untuk keluarga', '#8a5a10', '#1f8a4c'),
+  fsImlek: greeting('imlek', '#c1121a', () => 'GONG XI FA CAI', '#ffd34d', 'Selamat Tahun Baru Imlek', '#ffffff', '#f4c430'),
+  fsImlek2: greeting('imlek', '#8f0c14', () => 'SELAMAT IMLEK', '#ffd34d', 'Sehat, bahagia, banyak rezeki', '#ffe9b0', '#f4c430'),
+  fsMerdeka: greeting('merdeka', '#c8101c', () => 'DIRGAHAYU INDONESIA', '#ffffff', 'Merdeka! Sekali merdeka tetap merdeka', '#ffe9b0', '#ffffff'),
+  fsMerdeka2: greeting('merdeka', '#f7f5ef', () => `HUT RI KE-${new Date().getFullYear() - 1945}`, '#c8101c', 'Lomba 17-an, ayo ikut!', '#222222', '#c8101c'),
+});
+export type BannerKey = (typeof BANNERS)[number] | (typeof GREETINGS)[Holiday][number];
 
 export type DecalKey = keyof typeof DECALS | BannerKey;
 

@@ -8,7 +8,8 @@ import type { CollisionWorld } from '../sim/CollisionWorld';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { StreetIndex } from './RoadBuilder';
-import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, REAR } from './Brands';
+import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, GREETINGS, REAR } from './Brands';
+import { FESTIVE } from './Festive';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
 import { gardenBush, type PropField, type PropKey } from './Props';
 
@@ -341,7 +342,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
   if (b.levels > 1 && L > 4 && rnd() < 0.3) {
     // Banner tied across the upper floor.
     const c = L * (0.3 + rnd() * 0.4), y = floor + 0.32;
-    pen.panel(out('decals', true), c - 1.5, c + 1.5, y, y + 0.72, 0.24, [1, 1, 1], decalUV(BANNERS[b.id % BANNERS.length]));
+    pen.panel(out('decals', true), c - 1.5, c + 1.5, y, y + 0.72, 0.24, [1, 1, 1], decalUV(FESTIVE.now && b.id % 3 ? GREETINGS[FESTIVE.now][b.id % 2] : BANNERS[b.id % BANNERS.length]));
     pen.box(out('trim', true), c - 1.5, c + 1.5, y, y + 0.72, 0.2, 0.232, rgb(0xd9d4c6));
   }
   pen.box(trim, L - 0.22, L + 0.02, 0, b.height, 0, 0.14, shade(base, 0.93));

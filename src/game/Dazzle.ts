@@ -20,13 +20,13 @@ export interface Dazzled {
   kind: DazzledKind;
 }
 
-const FIRST: Record<DazzledKind, readonly string[]> = {
+export const FIRST: Record<DazzledKind, readonly string[]> = {
   foot: ['Aduh, silau woi!', 'Eh, senternya jangan ke muka dong!', 'Silau, Bang! Apaan sih?', 'Woi, mata gue silau!', 'Bang, turunin senternya dong!', 'Ih, ngapain sih nyenter-nyenter?'],
   seller: ['Silau, Bang! Lagi jualan nih!', 'Aduh, jangan disenterin dong!', 'Bang, senternya ke bawah aja napa!', 'Mau beli apa mau nyenter?'],
   driver: ['Woi, silau! Lagi nyetir nih!', 'Silau, Bang! Bahaya tau!', 'Eh, jangan nyenter orang nyetir!', 'Matiin senternya, nggak kelihatan jalan!'],
   officer: ['Hei! Jangan senter petugas!', 'Turunkan senternya!', 'Silau! Arahkan ke bawah!'],
 };
-const AGAIN: Record<DazzledKind, readonly string[]> = {
+export const AGAIN: Record<DazzledKind, readonly string[]> = {
   foot: ['Dibilangin silau juga!', 'Masih aja! Nyebelin banget sih!', 'Iseng banget sih, Bang!', 'Udah dong, kesel nih lama-lama!'],
   seller: ['Udah dibilang silau! Ganggu orang jualan aja!', 'Masih aja disenterin, kesel nih!'],
   driver: ['Woi, matiin nggak tuh senter!', 'Masih aja nyenter! Kesel gue!'],

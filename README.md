@@ -66,6 +66,14 @@ board.
 
 The sky, light and rain follow [BMKG](https://www.bmkg.go.id/)'s forecast (no key) for the kelurahan the attendant is in, asked at the start of a shift and after every 30 minutes of play. Offline, the day is simply fair. BMKG must stay credited as the source.
 
+## Languages
+
+Indonesian or English, with the ID/EN switch on the cover (or `?lang=en` in the address). The English texts are in `src/i18n/en.ts`; `npm test` fails when one is missing. Signs in the street stay Indonesian.
+
+## Celebrations
+
+Around Natal (5 days), Imlek (5), Independence Day (2) and Idul Fitri (14) the street is dressed up: greetings on banners and billboards, ornaments on power poles and street lamps, strings across the streets, and a centrepiece in public places. The main menu's cover has an animation to match, and fireworks on 1 January. The dates come from [Tanggal Merah API](https://tanggalmerah.upset.dev/) (no key). To look at one on any other day, add `?perayaan=natal`, `lebaran`, `imlek`, `merdeka` or `tahunbaru` to the address.
+
 ## Fake brands
 
 Signs, cars, products and uniforms borrow the colours and layout of familiar Indonesian brands with the names tweaked (Indomerat, Toyoda Avanca, gojik). They're all in `src/world/Brands.ts`. When OSM has a real branch at a spot, the tweaked sign goes there; otherwise signs are picked at random. Nothing uses original logo files. They're still close to registered trademarks, so get legal advice before releasing this commercially.
@@ -104,6 +112,7 @@ src/
   world/   Rendering: roads, buildings, lot, props, vehicles, people, sky
   audio/   Synthesised sound
   ui/      HUD and menus
+  i18n/    Indonesian and English
 ```
 
 `geo/` and `sim/` don't import Three.js, so `npm test` runs them in Node. Gameplay knobs are in `game/GameConfig.ts`; coordinates only live in `geo/GeoConfig.ts`.

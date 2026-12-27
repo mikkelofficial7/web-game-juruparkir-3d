@@ -1,5 +1,5 @@
 // The weather now at a point on the map, from BMKG, Indonesia's weather service:
-// open data, no key, credited in Jeda and Tentang. It is a forecast in steps of
+// open data, no key, credited in Tentang. It is a forecast in steps of
 // 3 hours per kelurahan; the step closest to now counts. Only the attendant's
 // place in the game is looked up, never where the player is.
 
@@ -17,6 +17,8 @@ export type WeatherIcon = 'sun' | 'part' | 'cloud' | 'fog' | 'rain' | 'storm';
 export interface Weather {
   /** In BMKG's own words, such as "Hujan Ringan". */
   label: string;
+  /** BMKG's English for it. */
+  labelEn: string;
   /** The kelurahan it is for. */
   place: string;
   icon: WeatherIcon;
@@ -52,6 +54,7 @@ interface Step {
   t: number;
   tcc: number;
   weather_desc: string;
+  weather_desc_en?: string;
 }
 
 export function parseWeather(data: unknown, now: number): Weather {
@@ -64,7 +67,7 @@ export function parseWeather(data: unknown, now: number): Weather {
   const [s] = steps;
   const k = sky(s.weather_desc);
   const cover = Number.isFinite(s.tcc) ? Math.min(1, Math.max(0, s.tcc / 100)) : k.icon === 'sun' ? 0.1 : 0.7;
-  return { ...k, label: s.weather_desc, place: d?.lokasi?.desa ?? '', temp: Math.round(s.t), cover: k.rain ? Math.max(cover, 0.85) : cover, fog: k.icon === 'fog' };
+  return { ...k, label: s.weather_desc, labelEn: s.weather_desc_en || s.weather_desc, place: d?.lokasi?.desa ?? '', temp: Math.round(s.t), cover: k.rain ? Math.max(cover, 0.85) : cover, fog: k.icon === 'fog' };
 }
 
 export async function fetchWeather(at: { lat: number; lon: number }): Promise<Weather> {

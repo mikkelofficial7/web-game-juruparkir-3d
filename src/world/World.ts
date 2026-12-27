@@ -15,6 +15,7 @@ import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { decal } from './Brands';
 import { buildBuilding } from './BuildingBuilder';
+import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { buildLot } from './LotBuilder';
 import type { MaterialKey, Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
@@ -349,7 +350,7 @@ export class World {
       const { get, flush } = batches;
       this.within(layer, () => {
         this.ground(r, get('grass'), get('water'), get('trim'), get('ground'));
-        this.streetFurniture(r, roads, props, get('trim'), get('decals'));
+        this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
       });
       // Food stalls: some are open with their seller, the rest closed for now.
       // Each sells something else, and a place keeps its trade.
@@ -497,7 +498,7 @@ export class World {
   }
 
   /** Lamps, power poles with sagging cables, trees, bins, signs, greenery. */
-  private streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch): void {
+  private streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch, get: (key: MaterialKey) => MeshBatch): void {
     const { lot, road: frontRoad } = this.data;
     const { map, index } = reg;
     const rnd = seededRandom(77 + reg.layer * 131);
@@ -519,6 +520,8 @@ export class World {
       addSeats(this.collision, key, x, z, o.yaw ?? 0, s, o.y ?? 0);
     };
 
+    const spans: Array<[P2, P2]> = [];
+    const posts: Array<{ at: P2; k: (typeof roads.kerbs)[number]; wide: boolean }> = [];
     const runs = new Map<number, typeof roads.kerbs>();
     for (const k of roads.kerbs) {
       const l = runs.get(k.run);
@@ -560,7 +563,11 @@ export class World {
         }
         if (poles && k.s >= nextPole && !index.buildingAt(x, z)) {
           put('pole', x, z, 0.18, { yaw });
-          if (last && k.s - last.s < 45) this.cables(trim, last, { x, z, yaw });
+          if (last && k.s - last.s < 45) {
+            this.cables(trim, last, { x, z, yaw });
+            spans.push([last, { x, z }]);
+          }
+          posts.push({ at: { x, z }, k, wide });
           this.houseDrop(trim, { x, z, yaw }, k, index);
           last = { x, z, yaw, s: k.s };
           nextPole = k.s + 26 + rnd() * 7;
@@ -653,6 +660,56 @@ export class World {
       else if (c < (park ? 0.75 : 0.2)) put('palm', p.x, p.z, 0.2, o);
       else if (!park && c < 0.27) put('banana', p.x, p.z, 0.2, o);
       else put('shrub', p.x, p.z, 0, { ...o, scale: o.scale * 1.3 });
+    }
+
+    // On a celebration, last of all: the rest of the street stands where it always does.
+    const day = FESTIVE.now;
+    if (!day) return;
+    const luck = seededRandom(1708 + reg.layer * 37);
+    const clear = (x: number, z: number, r: number) => !nearLot(x, z) && index.isOpen(x, z, r) && !this.collision.blocked(x, z, r);
+    for (const [a, b] of spans) festoon(get, [a.x, 5.05, a.z], [b.x, 5.05, b.z]);
+    // Across the narrow streets, from every other pole to a bamboo on the far side.
+    posts.forEach(({ at, k, wide }, i) => {
+      if (wide || i % 2) return;
+      const w = k.road.width + 0.5;
+      const [x, z] = [at.x - k.nx * w, at.z - k.nz * w];
+      if (!clear(x, z, 0.12) || !free(x, z, 0.8)) return;
+      trim.tube([x, 0, z], [x, 5.3, z], 0.045, 0.03, 6, rgb(0xb59a62));
+      this.collision.addPost(x, z, 0.06);
+      take(x, z);
+      festoon(get, [at.x, 5.1, at.z], [x, 5.2, z], 0.3);
+    });
+    const r = CENTRE_RADIUS[day];
+    const centre = (x: number, z: number, yaw: number): boolean => {
+      if (!reg.contains({ x, z }) || !clear(x, z, r + 0.2) || !free(x, z, r + 1.2)) return false;
+      put('festive', x, z, r * 0.8, { yaw });
+      return true;
+    };
+    const banners = (['spanduk', 'spanduk2', 'spanduk3', 'spanduk4'] as PropKey[]).flatMap((k) => [...props.placements(k)]);
+    for (const ks of runs.values()) {
+      const c = ks[0].road.cls;
+      if (c !== 'primary' && c !== 'secondary' && c !== 'tertiary') continue;
+      let nextFlag = 3, nextCentre = 12 + luck() * 30;
+      for (const k of ks) {
+        const yaw = Math.atan2(-k.nx, -k.nz);
+        if (k.s >= nextCentre && centre(k.x + k.nx * 3.1, k.z + k.nz * 3.1, yaw)) nextCentre = k.s + 60 + luck() * 40;
+        const [x, z] = [k.x + k.nx * 0.3, k.z + k.nz * 0.3];
+        if (k.s < nextFlag || nearLot(x, z) || !free(x, z, 1.2)) continue;
+        // Never right in front of something worth looking at.
+        if ([...banners, ...props.placements('festive')].some((p) => Math.hypot(p.x - x, p.z - z) < 3.7)) continue;
+        props.add('flag', x, z, { yaw: yaw + 0.4 });
+        take(x, z);
+        nextFlag = k.s + 9;
+      }
+    }
+    for (const a of parks) {
+      const [xs, zs] = [a.ring.map((p) => p.x), a.ring.map((p) => p.z)];
+      const [x0, z0] = [Math.min(...xs), Math.min(...zs)];
+      const [w, d] = [Math.max(...xs) - x0, Math.max(...zs) - z0];
+      for (let i = 0, n = 0; i < 24 && n < 2; i++) {
+        const p = { x: x0 + luck() * w, z: z0 + luck() * d };
+        if (pointInPolygon(p, a.ring) && centre(p.x, p.z, luck() * 6)) n++;
+      }
     }
   }
 

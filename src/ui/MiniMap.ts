@@ -5,6 +5,7 @@
 // view and redrawn only after a walk or when more map has loaded; each frame
 // just turns that picture and puts the blips on top.
 
+import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
 import { arrow, BLIP, type BlipKind, burger, dot, jerrycan, LAND, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign } from './MapArt';
@@ -111,7 +112,7 @@ export class MiniMap {
 
     const n = onMap(v.north.x, v.north.z);
     const nl = Math.hypot(n[0], n[1]) || 1;
-    sign(g, (n[0] / nl) * (rim - 2 * u), (n[1] / nl) * (rim - 2 * u), 'U', '#0b0d10', 7 * u);
+    sign(g, (n[0] / nl) * (rim - 2 * u), (n[1] / nl) * (rim - 2 * u), t('U'), '#0b0d10', 7 * u);
 
     // The attendant: a white arrow, always in the middle.
     const [hx, hy] = onMap(Math.sin(v.heading), Math.cos(v.heading));

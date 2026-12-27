@@ -1,3 +1,5 @@
+import { language } from '../i18n';
+
 export const clamp = (v: number, lo: number, hi: number): number =>
   v < lo ? lo : v > hi ? hi : v;
 
@@ -15,7 +17,7 @@ export const damp = (a: number, b: number, lambda: number, dt: number): number =
   lerp(a, b, 1 - Math.exp(-lambda * dt));
 
 export function formatRupiah(n: number): string {
-  return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  return 'Rp ' + Math.round(n).toLocaleString(language() === 'en' ? 'en-US' : 'id-ID');
 }
 
 // minutes-since-midnight -> "HH:MM"

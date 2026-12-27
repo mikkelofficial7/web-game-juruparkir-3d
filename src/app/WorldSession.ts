@@ -1,6 +1,7 @@
 // Everything that belongs to one loaded location: static world, vehicles,
 // people, and their views. Rebuilt when the player picks another place.
 
+import { t as tr } from '../i18n';
 import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { loadTileExtract, pruneMapCache, tileCacheKey } from '../geo/OsmClient';
@@ -221,7 +222,7 @@ export class WorldSession {
       }
     }
     if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
-    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
+    this.streamNote = edge ? tr(this.fetching ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
   }
 
   private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {

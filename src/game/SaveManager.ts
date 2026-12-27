@@ -3,6 +3,7 @@
 
 import { INSTALLED, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
+import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
 import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
 import type { ParkingTransaction, Settings } from './types';
@@ -12,6 +13,7 @@ const SUMMARY_KEY = 'pas.summary.v1';
 const LOCATION_KEY = 'pas.location.v2';
 const CHARACTER_KEY = 'pas.character.v1';
 const LIVE_KEY = 'pas.live.v1';
+const HOLIDAYS_KEY = 'pas.holidays.v1';
 
 /**
  * A shift in progress, kept for this browser tab only (sessionStorage), so a
@@ -105,6 +107,24 @@ export const SaveManager = {
     }
   },
 
+  /** The public holidays of a year, as last fetched. */
+  loadHolidays(year: number): HolidayDate[] {
+    try {
+      const s = JSON.parse(localStorage.getItem(HOLIDAYS_KEY) ?? 'null') as { year: number; list: HolidayDate[] } | null;
+      return s?.year === year && Array.isArray(s.list) ? s.list : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveHolidays(year: number, list: HolidayDate[]): void {
+    try {
+      localStorage.setItem(HOLIDAYS_KEY, JSON.stringify({ year, list }));
+    } catch {
+      /* ignore */
+    }
+  },
+
   loadLive(): LiveShift | null {
     try {
       const raw = liveStore().getItem(LIVE_KEY);
@@ -125,7 +145,7 @@ export const SaveManager = {
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, 'pas.lang']);
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, HOLIDAYS_KEY, 'pas.lang']);
     let n = 0;
     try {
       for (const store of [localStorage, sessionStorage]) {

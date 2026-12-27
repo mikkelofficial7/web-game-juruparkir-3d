@@ -1,6 +1,6 @@
 // Headless checks of the geographic pipeline and the parking simulation.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { deviceOf, type DeviceSigns } from '../src/app/device';
 import { fitOf } from '../src/app/viewport';
@@ -12,6 +12,11 @@ import { BikeRide } from '../src/game/BikeRide';
 import { ParkedVehicle } from '../src/game/AreaParking';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
+import { EN } from '../src/i18n/en';
+import { AGAIN, FIRST } from '../src/game/Dazzle';
+import { FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
+import { SHOP_GOODS } from '../src/game/ShopGoods';
+import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
@@ -297,4 +302,58 @@ test('every location has its kelurahan in GeoConfig, for the weather', () => {
     assert.ok(near.some((k) => k[0] === kelurahanAt(l)), help);
     assert.ok(near.length >= 5, `${help}; only ${near.length} within 4 km`);
   }
+});
+
+test('holidays: Natal and Imlek last 5 days, Kemerdekaan 2, Idul Fitri 14, from the first day off', () => {
+  const list = parseHolidays({ data: [
+    ['2026-01-01', 'Tahun Baru 2026 Masehi'],
+    ['2026-02-16', 'Tahun Baru Imlek 2577 Kongzili'], ['2026-02-17', 'Tahun Baru Imlek 2577 Kongzili'],
+    ...[20, 21, 22, 23, 24].map((d) => [`2026-03-${d}`, 'Hari Raya Idul Fitri 1447 Hijriyah']),
+    ['2026-05-27', 'Hari Raya Idul Adha 1447 Hijriyah'], ['2026-06-16', 'Tahun Baru Islam 1448 Hijriyah'],
+    ['2026-08-17', 'Hari Kemerdekaan Republik Indonesia'],
+    ['2026-12-24', 'Hari Raya Natal'], ['2026-12-25', 'Hari Raya Natal'], ['besok', 'Hari Raya Natal'],
+  ].map(([date, name]) => ({ date, name })) });
+  const days = (kind: string) => Array.from({ length: 365 }, (_, i) => new Date(2026, 0, 1 + i, 23, 59)).filter((d) => holidayOn(list, d) === kind).map((d) => `${d.getMonth() + 1}/${d.getDate()}`);
+  assert.deepEqual(days('imlek'), ['2/16', '2/17', '2/18', '2/19', '2/20']);
+  assert.deepEqual(days('merdeka'), ['8/17', '8/18']);
+  assert.deepEqual(days('tahunbaru'), ['1/1'], 'not the Islamic or the Chinese one');
+  assert.deepEqual(days('natal'), ['12/24', '12/25', '12/26', '12/27', '12/28']);
+  const fitri = days('lebaran');
+  assert.deepEqual([fitri.length, fitri[0], fitri[13]], [14, '3/20', '4/2']);
+  assert.equal(holidayOn(list, new Date(2026, 11, 24, 0, 0)), 'natal', 'from midnight by the clock of the device');
+  // Imlek and Idul Fitri a day apart, as in 2029: the later one takes over.
+  const close = [{ date: '2029-02-13', name: 'Tahun Baru Imlek' }, { date: '2029-02-14', name: 'Idul Fitri' }];
+  assert.deepEqual([13, 14, 27, 28].map((d) => holidayOn(close, new Date(2029, 1, d))), ['imlek', 'lebaran', 'lebaran', null]);
+  assert.throws(() => parseHolidays({ success: false }));
+});
+
+test('every text a player reads has an English version', () => {
+  const missing = new Set<string>();
+  const need = (s: string) => s in EN || missing.add(s);
+  for (const v of VENDOR_TYPES) [v.label, ...v.shouts, ...(v.menu ? [v.menu.name] : [])].forEach(need);
+  [...FREE_PARKED, ...FREE_LEAVING, ...Object.values(FIRST).flat(), ...Object.values(AGAIN).flat()].forEach(need);
+  SHOP_GOODS.forEach((g) => need(g.name));
+  LOCATIONS.forEach((l) => need(l.label));
+
+  // Texts handed to t() in the code, also where it picks one of several.
+  for (const f of readdirSync('src', { recursive: true }) as string[]) {
+    if (!f.endsWith('.ts') || f.startsWith('i18n')) continue;
+    for (const [, inside] of readFileSync(`src/${f}`, 'utf8').matchAll(/(?<![\w.])(?:t|tr)\(((?:[^()']|'[^']*'|\([^()]*\))*)\)/g)) {
+      for (const [, s] of inside.replace(/=== '[^']*'/g, '').matchAll(/'([^']*[A-Za-z]{2}[^']*)'/g)) need(s);
+    }
+  }
+
+  // The page itself: everything between two tags, and what screen readers say.
+  const same = new Set(['Volume', 'Target', 'Shift', 'Mouse', 'Scroll', 'Esc', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
+  const html = readFileSync('index.html', 'utf8').split('<body>')[1].replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, '');
+  const texts = [...html.replace(/<[^>]*>/g, '\n\n').split('\n\n'), ...[...html.matchAll(/(?:aria-label|placeholder)="([^"]*)"/g)].map((m) => m[1])];
+  for (const raw of texts) {
+    const s = raw.replace(/&amp;/g, '&').replace(/&minus;/g, '−').replace(/\s+/g, ' ').trim();
+    if (/[A-Za-z]{2}/.test(s) && !/OpenStreetMap|^Rp /.test(s) && !same.has(s)) need(s);
+  }
+  assert.deepEqual([...missing], []);
+
+  // Whatever the code fills in must be there in both languages.
+  const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
+  for (const [id, en] of Object.entries(EN)) assert.equal(holes(en), holes(id), id);
 });

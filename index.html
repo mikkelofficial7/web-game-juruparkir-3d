@@ -165,11 +165,12 @@
 
     <!-- ===================== MAIN MENU ===================== -->
     <div id="screen-menu" class="screen">
-      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /><p id="menu-new"><b>Baru</b>Mendukung permainan mobile</p></div>
+      <div id="menu-art" aria-hidden="true"><img id="menu-gif" alt="" /><img id="menu-title" src="./title.webp" alt="" /><p id="menu-new"><b>Baru</b>Mendukung permainan mobile</p><div id="menu-festive" hidden></div></div>
       <script>
         // The "Baru" badge is news for 15 days from 27 December 2026.
         if (Date.now() >= Date.parse('2027-01-11T00:00:00+07:00')) document.getElementById('menu-new').remove();
       </script>
+      <div id="menu-lang" role="group" aria-label="Bahasa / Language"><button type="button" value="id" lang="id" aria-label="Bahasa Indonesia" aria-pressed="true">ID</button><button type="button" value="en" lang="en" aria-label="English" aria-pressed="false">EN</button></div>
       <div class="panel menu-panel">
         <h1 class="game-title sr-only">Dua Ribu Bang: <span>Jukir Simulator</span></h1>
         <p class="menu-place"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>Mangkal di: <strong id="menu-place-name">belum dipilih</strong><button id="btn-location" class="link-btn">Pilih jalan</button></p>
@@ -191,7 +192,7 @@
     <div id="screen-pause" class="screen hidden">
       <div class="panel">
         <h2>Permainan Dijeda</h2>
-        <p id="pause-weather" class="pause-weather" hidden>Cuaca: <b id="pause-weather-now"></b> · <a href="https://www.bmkg.go.id/" target="_blank" rel="noopener">Sumber: BMKG</a></p>
+        <p id="pause-weather" class="pause-weather" hidden>Cuaca: <b id="pause-weather-now"></b></p>
         <div class="menu-buttons">
           <button id="btn-resume" class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>Lanjut</button>
           <div class="menu-tiles">
@@ -375,11 +376,12 @@
         <p class="credits-text">
           Jalan, gedung, dan sekitarnya diambil dari peta
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL).<br />
-          Data prakiraan cuaca dari <a href="https://www.bmkg.go.id/" target="_blank" rel="noopener">BMKG</a> (Badan Meteorologi, Klimatologi, dan Geofisika).<br />
+          Sumber data prakiraan cuaca: <a href="https://www.bmkg.go.id/" target="_blank" rel="noopener">BMKG</a> (Badan Meteorologi, Klimatologi, dan Geofisika).<br />
+          Tanggal hari libur: <a href="https://tanggalmerah.upset.dev/" target="_blank" rel="noopener">Tanggal Merah API</a>.<br />
           Dibuat pakai Three.js, Vite, dan TypeScript. Semua model, tekstur, dan suara digenerate langsung dari kode.<br />
           Nama toko, merek, dan papan di sini cuma rekaan. Ini mainan, bukan panduan parkir beneran.<br />
           <a href="https://mikkelofficial7.github.io/" target="_blank" rel="noopener">Dibuat oleh Developer Indonesia</a><br />
-          <a href="./about-game">Sekilas info game ini</a>
+          <a id="link-about" href="./about-game">Sekilas info game ini</a>
         </p>
         <div class="menu-buttons">
           <button id="btn-credits-close" class="btn primary">Tutup</button>

@@ -1,7 +1,9 @@
 // Screens, menus, location choice, settings and the session summary.
 
+import type { Celebration } from '../geo/HolidayClient';
 import { install, installWay, watchInstall } from '../app/AppShell';
 import { TOUCH } from '../app/device';
+import { label, language, onLanguage, setLanguage, t, type Lang } from '../i18n';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
@@ -59,6 +61,7 @@ export class UIManager {
   constructor(private cb: UICallbacks) {
     this.settings = SaveManager.loadSettings();
     this.character = SaveManager.loadCharacter();
+    this.wireLanguage();
     this.wireButtons();
     this.wireSettings();
     this.wireLocations();
@@ -69,6 +72,21 @@ export class UIManager {
 
   getSettings(): Settings {
     return this.settings;
+  }
+
+  /** A celebration today: its animation on the cover. */
+  setCover(day: Celebration | null): void {
+    if (day || !this.$('menu-festive').hidden) void import('./CoverArt').then((m) => m.dressCover(this.$('menu-festive'), day, this.settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches));
+  }
+
+  /** ID/EN on the cover. */
+  private wireLanguage(): void {
+    const all = this.$('menu-lang').querySelectorAll<HTMLButtonElement>('button');
+    for (const b of all) b.addEventListener('click', () => setLanguage(b.value as Lang));
+    onLanguage(() => {
+      for (const b of all) b.setAttribute('aria-pressed', String(b.value === language()));
+      (this.$('link-about') as HTMLAnchorElement).href = `./about-game?lang=${language()}`;
+    });
   }
 
   private wireButtons(): void {
@@ -175,7 +193,7 @@ export class UIManager {
     const start = this.$('btn-start') as HTMLButtonElement;
     start.disabled = text !== null;
     start.classList.toggle('loading', text !== null);
-    this.$('btn-start-label').textContent = text ?? 'Mulai Main';
+    label(this.$('btn-start-label'), () => text ?? t('Mulai Main'));
     (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
   }
 
@@ -210,7 +228,7 @@ export class UIManager {
     // Buttons on a computer, a dropdown beside the name on phones and tablets.
     const timer = this.$('char-timer');
     const drop = this.$('char-timer-drop');
-    const timerText = (m: number) => (m ? `${m} menit` : 'Tanpa batas waktu');
+    const timerText = (m: number) => (m ? t('{n} menit', { n: m }) : t('Tanpa batas waktu'));
     const unfold = (on: boolean) => {
       timer.classList.toggle('open', on);
       drop.setAttribute('aria-expanded', String(on));
@@ -228,7 +246,7 @@ export class UIManager {
     });
     const pickTimer = (m: number) => {
       this.character = { ...this.character, minutes: m };
-      drop.textContent = timerText(m);
+      label(drop, () => timerText(m));
       for (const b of timer.querySelectorAll<HTMLButtonElement>('.timer-btn')) {
         const on = Number(b.dataset.minutes) === m;
         b.classList.toggle('selected', on);
@@ -241,7 +259,7 @@ export class UIManager {
       b.className = 'timer-btn';
       b.dataset.minutes = String(m);
       b.setAttribute('role', 'radio');
-      b.textContent = timerText(m);
+      label(b, () => timerText(m));
       b.addEventListener('click', () => {
         pickTimer(m);
         unfold(false);
@@ -263,15 +281,15 @@ export class UIManager {
 
     // Phones and tablets show one outfit group at a time, under three tabs.
     const tabs = OUTFIT_GROUPS.map((title, i) => {
-      const t = document.createElement('button');
-      t.type = 'button';
-      t.className = 'outfit-tab';
-      t.id = `outfit-tab-${i}`;
-      t.textContent = title;
-      t.setAttribute('role', 'tab');
-      t.setAttribute('aria-controls', `outfit-group-${i}`);
-      t.addEventListener('click', () => openTab(i));
-      return t;
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'outfit-tab';
+      tab.id = `outfit-tab-${i}`;
+      label(tab, () => t(title));
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-controls', `outfit-group-${i}`);
+      tab.addEventListener('click', () => openTab(i));
+      return tab;
     });
     const openTab = (n: number) => {
       tabs.forEach((t, i) => t.setAttribute('aria-selected', String(i === n)));
@@ -280,7 +298,7 @@ export class UIManager {
     const bar = document.createElement('div');
     bar.className = 'outfit-tabs';
     bar.setAttribute('role', 'tablist');
-    bar.setAttribute('aria-label', 'Kostum');
+    onLanguage(() => bar.setAttribute('aria-label', t('Kostum')));
     bar.append(...tabs);
 
     list.replaceChildren(bar, ...OUTFIT_GROUPS.map((title, group) => {
@@ -293,7 +311,7 @@ export class UIManager {
       }
       const heading = document.createElement('div');
       heading.className = 'outfit-group-title';
-      heading.textContent = title;
+      label(heading, () => t(title));
       const grid = document.createElement('div');
       grid.className = 'outfit-grid';
       for (const o of OUTFITS.filter((x) => x.group === group)) {
@@ -307,13 +325,13 @@ export class UIManager {
         sw.style.setProperty('--shirt', '#' + o.look.top.toString(16).padStart(6, '0'));
         const info = document.createElement('span');
         info.className = 'outfit-info';
-        const label = document.createElement('span');
-        label.className = 'outfit-label';
-        label.textContent = o.label;
+        const name = document.createElement('span');
+        name.className = 'outfit-label';
+        label(name, () => t(o.label));
         const attr = document.createElement('small');
         attr.className = 'outfit-attr';
-        attr.textContent = ATTRIBUTE_LABELS[o.attribute];
-        info.append(label, attr);
+        label(attr, () => t(ATTRIBUTE_LABELS[o.attribute]));
+        info.append(name, attr);
         b.append(sw, info);
         b.addEventListener('click', () => select(o.id));
         grid.append(b);
@@ -371,7 +389,7 @@ export class UIManager {
         const row = document.createElement('span');
         row.className = 'loc-item-row';
         const name = document.createElement('strong');
-        name.textContent = l.label;
+        label(name, () => t(l.label));
         row.append(UIManager.locationPin(), name);
         b.append(row);
         b.addEventListener('click', () => {
@@ -385,16 +403,16 @@ export class UIManager {
 
   setLocation(l: GeoLocation, notice: string): void {
     this.placed = true;
-    this.$('menu-place-name').textContent = l.label;
-    this.$('btn-location').textContent = 'Ganti jalan';
+    label(this.$('menu-place-name'), () => t(l.label));
+    label(this.$('btn-location'), () => t('Ganti jalan'));
     const n = this.$('menu-notice');
-    n.textContent = notice;
+    label(n, () => t(notice));
     n.classList.toggle('hidden', !notice);
   }
 
   setBest(revenue: number): void {
     const b = this.$('menu-best');
-    b.textContent = `Rekor Diri Sendiri: ${formatRupiah(revenue)}`;
+    label(b, () => t('Rekor Diri Sendiri: {x}', { x: formatRupiah(revenue) }));
     b.classList.toggle('hidden', revenue <= 0);
   }
 
@@ -429,8 +447,8 @@ export class UIManager {
 
   /** Ask before doing something that cannot be undone; Batal, Esc or a click outside leaves things as they are. */
   private confirm(title: string, yes: string, then: () => void): void {
-    this.$('confirm-title').textContent = title;
-    this.$('btn-confirm-yes').textContent = yes;
+    this.$('confirm-title').textContent = t(title);
+    this.$('btn-confirm-yes').textContent = t(yes);
     this.confirmed = then;
     this.openModal('modal-confirm');
     this.$('btn-confirm-no').focus(); // so Enter does not throw the shift away
@@ -508,14 +526,14 @@ export class UIManager {
       ['Mobil / motor', `${s.cars} / ${s.motorcycles}`, false],
       ['Kesalahan', String(s.incidents), s.incidents > 0],
       ['Nama baik', Math.round(s.reputation) + '%', false],
-      ['Target', s.targetCount > 0 ? `${s.targetStage}/${s.targetCount} tercapai (${formatRupiah(s.target)})` : 'Tanpa target', false],
+      ['Target', s.targetCount > 0 ? t('{a}/{b} tercapai ({x})', { a: s.targetStage, b: s.targetCount, x: formatRupiah(s.target) }) : t('Tanpa target'), false],
     ];
     const container = this.$('summary-rows');
     container.innerHTML = '';
     for (const [k, v, neg] of rows) {
       const row = document.createElement('div');
       row.className = 'result-row' + (neg ? ' negative' : '');
-      row.innerHTML = `<span>${k}</span><strong>${v}</strong>`;
+      row.innerHTML = `<span>${t(k)}</span><strong>${v}</strong>`;
       container.appendChild(row);
     }
 

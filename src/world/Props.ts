@@ -3,7 +3,10 @@
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
 import { VEHICLE_DEFS } from '../game/GameConfig';
-import { BANNERS, decal, FRONT, REAR } from './Brands';
+import type { Holiday } from '../geo/HolidayClient';
+import { BANNERS, decal, FRONT, GREETINGS, REAR } from './Brands';
+import { DECOR, paintDecor } from './DecorSkin';
+import { centrepiece, COLORS, dressPole, FESTIVE } from './Festive';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { CollisionWorld } from '../sim/CollisionWorld';
@@ -13,7 +16,7 @@ import { parkedBike } from './VehicleFactory';
 export type PropKey =
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
   | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal'
-  | 'treeWide' | 'weeds' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard';
+  | 'treeWide' | 'weeds' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
 
 type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
 const DARK = rgb(0x26282b);
@@ -215,8 +218,10 @@ function buildParts(): Record<PropKey, Part[]> {
       for (const x of [-1.45, 1.45]) t.tube([x, 0, 0], [x * 1.01, 2.75, 0], 0.028, 0.02, 5, rgb(0xb59a62));
       for (const x of [-1.4, 1.4]) for (const y of [1.72, 2.5]) t.tube([x, y, 0], [x * 1.04, y, 0], 0.012, 0.012, 3, DARK);
       t.box(0, 2.11, 0, 2.78, 0.78, 0.008, rgb(0xe9e4d6));
-      decal(g('decals'), BANNERS[i], [0, 2.11, 0.012], FRONT, 2.78, 0.78);
-      decal(g('decals'), BANNERS[i + 4], [0, 2.11, -0.012], REAR, 2.78, 0.78);
+      // Every other one carries the day's greeting.
+      const wish = FESTIVE.now && i % 2 === 0 ? GREETINGS[FESTIVE.now] : null;
+      decal(g('decals'), wish ? wish[i / 2] : BANNERS[i], [0, 2.11, 0.012], FRONT, 2.78, 0.78);
+      decal(g('decals'), wish ? wish[1 - i / 2] : BANNERS[i + 4], [0, 2.11, -0.012], REAR, 2.78, 0.78);
     });
   });
   def('billboard', (g) => {
@@ -226,6 +231,7 @@ function buildParts(): Record<PropKey, Part[]> {
     t.box(0, 0.2, 0, 0.7, 0.4, 0.7, rgb(0x8f8b82));
     t.box(0, 6.0, 0, 5.2, 2.5, 0.3, rgb(0x33363a), 0, { bottom: true });
     for (const s of [1, -1]) {
+      if (FESTIVE.now) decal(g('decals'), GREETINGS[FESTIVE.now][s > 0 ? 0 : 1], [0, 6.39, s * 0.17], s > 0 ? FRONT : REAR, 5.04, 1.56);
       [3, 7, 11].forEach((n, k) => {
         const i = s > 0 ? n : n + 8;
         const u = Math.floor(i / SIGN_ROWS) / SIGN_COLS, v = 1 - ((i % SIGN_ROWS) + 1) / SIGN_ROWS;
@@ -313,6 +319,7 @@ function buildParts(): Record<PropKey, Part[]> {
     t.box(0, 6.36, 1.3, 0.17, 0.08, 0.42, shade(STEEL, 0.7));
     g('lamp').box(0, 6.31, 1.32, 0.12, 0.035, 0.32, [1, 0.8, 0.5], 0, { bottom: true });
     light(g('pool'), 6.3, 1.32, 4.6, [1, 0.62, 0.28]);
+    dressPole(g, 0.17, 0.0081);
   });
   def('lamp', (g) => {
     const t = g('trim');
@@ -322,7 +329,9 @@ function buildParts(): Record<PropKey, Part[]> {
     g('lamp').box(0, 6.89, 1.78, 0.18, 0.04, 0.48, [1, 0.97, 0.88], 0, { bottom: true });
     t.box(0, 0.25, 0, 0.28, 0.5, 0.28, shade(STEEL, 0.75));
     light(g('pool'), 6.88, 1.78, 6.4, [1, 0.8, 0.52]);
+    dressPole(g, 0.09, 0.0053);
   });
+  def('festive', centrepiece);
   def('bin', (g) => {
     const t = g('trim');
     [[-0.5, 0x3a7d44], [0, 0xd9a92a], [0.5, 0xb8322a]].forEach(([x, c]) => {
@@ -400,13 +409,15 @@ function buildParts(): Record<PropKey, Part[]> {
     const t = g('trim');
     t.tube([0, 0, 0], [0.12, 3.4, 0], 0.025, 0.012, 5, rgb(0xbfa777));
     const n = 7;
+    const cloth = FESTIVE.now ? g('decor') : t;
+    if (FESTIVE.now) cloth.tag = DECOR.cloth;
     for (let i = 0; i < n; i++) {
       const y0 = 3.3 - i * 0.34, y1 = y0 - 0.34;
       const w = (y: number) => 0.1 + 0.42 * Math.sin(Math.PI * Math.min(1, (3.4 - y) / 2.6));
-      const c = i % 3 === 1 ? rgb(0xf2efe6) : [1, 1, 1].map((_, k) => rgb(0xc62b2b)[k]) as RGB;
+      const c = FESTIVE.now ? COLORS[FESTIVE.now][i % COLORS[FESTIVE.now].length] : i % 3 === 1 ? rgb(0xf2efe6) : rgb(0xc62b2b);
       for (const s of [0, 1]) {
         const q: Array<[number, number, number]> = [[0.05, y1, 0.02], [0.05 + w(y1), y1, 0.05], [0.05 + w(y0), y0, 0.02], [0.05, y0, 0.02]];
-        s ? t.quad(q[1], q[0], q[3], q[2], shade(c, 0.85)) : t.quad(q[0], q[1], q[2], q[3], c);
+        s ? cloth.quad(q[1], q[0], q[3], q[2], shade(c, 0.85)) : cloth.quad(q[0], q[1], q[2], q[3], c);
       }
     }
   });
@@ -435,8 +446,16 @@ function buildParts(): Record<PropKey, Part[]> {
   return P;
 }
 
-/** Geometry of every prop, in full or simplified for the distance. Built once. */
 const built: { near?: Record<PropKey, Part[]>; far?: Record<PropKey, Part[]> } = {};
+/** Dress the props for a celebration, or for an ordinary day; before the world is built. */
+export function decorate(day: Holiday | null): void {
+  if (FESTIVE.now === day) return;
+  FESTIVE.now = day;
+  if (day) paintDecor();
+  built.near = built.far = undefined;
+}
+
+/** Geometry of every prop, in full or simplified for the distance. Built once for each kind of day. */
 export function propParts(far: boolean): Record<PropKey, Part[]> {
   if (!far) return (built.near ??= buildParts());
   if (!built.far) {

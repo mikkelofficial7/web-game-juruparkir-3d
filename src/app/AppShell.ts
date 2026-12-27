@@ -3,6 +3,7 @@
 // the home screen, playing offline, full screen in landscape, the back button
 // and a screen that stays on. Computers use none of this.
 
+import { t } from '../i18n';
 import { INSTALLED, TOUCH } from './device';
 
 // --- Installing ---------------------------------------------------------
@@ -43,7 +44,7 @@ async function registerWorker(): Promise<void> {
   try {
     const reg = await sw.register('./sw.js');
     const storeAll = async () => (await sw.ready).active?.postMessage('store-all');
-    sw.addEventListener('message', (e) => e.data === 'stored' && toast('Siap dimainkan tanpa internet'));
+    sw.addEventListener('message', (e) => e.data === 'stored' && toast(t('Siap dimainkan tanpa internet')));
     window.addEventListener('appinstalled', () => void storeAll());
     if (INSTALLED) {
       void navigator.storage?.persist?.().catch(() => {});
@@ -134,7 +135,7 @@ export function onBack(handle: () => boolean): void {
   window.addEventListener('popstate', () => {
     if (guarded()) return; // forward
     if (handle()) guard();
-    else toast('Tekan sekali lagi buat keluar');
+    else toast(t('Tekan sekali lagi buat keluar'));
   });
 }
 

@@ -53,6 +53,13 @@ export class MeshBatch {
     this.mark.push(mark);
     return this.pos.length / 3 - 1;
   }
+  /** Repeat the picture `su` by `sv` times over everything added since vertex `from`. */
+  scaleUv(from: number, su: number, sv: number): void {
+    for (let i = from; i < this.vertexCount; i++) {
+      this.uv[i * 2] *= su;
+      this.uv[i * 2 + 1] *= sv;
+    }
+  }
   tri(a: number, b: number, c: number): void {
     this.idx.push(a, b, c);
   }

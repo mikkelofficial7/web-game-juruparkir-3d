@@ -2,17 +2,19 @@ import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
 import '../styles/touch.css';
+import { startLanguage, t } from '../i18n';
 import { setupShell } from './AppShell';
 import { TOUCH } from './device';
 import { windowReady } from './viewport';
 
+startLanguage();
 document.getElementById('boot')?.remove();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
 
 async function start(): Promise<void> {
   if (!canvas) {
-    document.body.innerHTML = '<p style="color:#fff;padding:2rem">Layar game tidak ditemukan.</p>';
+    document.body.innerHTML = `<p style="color:#fff;padding:2rem">${t('Layar game tidak ditemukan.')}</p>`;
     return;
   }
   document.body.classList.toggle('touch', TOUCH);
@@ -26,7 +28,7 @@ async function start(): Promise<void> {
     const errScreen = document.getElementById('screen-error');
     const errText = document.getElementById('error-text');
     if (errScreen && errText) {
-      errText.textContent = 'Game gagal dibuka. Coba muat ulang halaman.';
+      errText.textContent = t('Game gagal dibuka. Coba muat ulang halaman.');
       errScreen.classList.remove('hidden');
     }
   }

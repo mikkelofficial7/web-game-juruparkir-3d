@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { Weather, WeatherIcon } from '../geo/WeatherClient';
 import type { NotifyKind, SessionState } from '../game/types';
 import { formatRupiah, formatClock } from '../game/utils';
+import { label, language, onLanguage, t } from '../i18n';
 
 const NOTIF_ICONS: Record<NotifyKind, string> = {
   good: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
@@ -74,6 +75,7 @@ export class HUD {
   private dutyNotes = this.$('duty-notes'); // above the right-hand buttons, phones and tablets
 
   private last: Record<string, string | number> = {};
+  private weather: Weather | null = null;
   private bubbleLayer = this.$('bubbles');
   private bubbleEls = new Map<object, HTMLDivElement>();
 
@@ -98,9 +100,9 @@ export class HUD {
       const text = `${v.shout}|${v.type.label}`;
       if (el.dataset.text !== text) {
         el.dataset.text = text;
-        el.textContent = v.shout;
+        el.textContent = t(v.shout);
         const s = document.createElement('small');
-        s.textContent = v.type.label;
+        s.textContent = t(v.type.label);
         el.prepend(s);
       }
       const x = (this.v.x * 0.5 + 0.5) * window.innerWidth;
@@ -121,18 +123,27 @@ export class HUD {
     this.hud.setAttribute('aria-hidden', String(!v));
   }
 
+  constructor() {
+    // Everything is written again in the new language.
+    onLanguage(() => {
+      this.last = {};
+      this.setWeather(this.weather);
+    });
+  }
+
   /** Beside the clock and in Jeda; null (not known, no connection) hides it. */
   setWeather(w: Weather | null): void {
+    this.weather = w;
     const row = this.$('hud-weather');
     row.hidden = this.$('pause-weather').hidden = !w;
     if (!w) return;
-    const text = `${w.temp}° ${w.label}`;
+    const text = `${w.temp}° ${language() === 'en' ? w.labelEn : w.label}`;
     row.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WEATHER_ICONS[w.icon]}</svg><span>${text}</span>`;
     this.$('pause-weather-now').textContent = w.place ? `${text}, ${w.place}` : text;
   }
 
   setObjective(text: string): void {
-    this.objective.textContent = text;
+    label(this.objective, () => t(text));
   }
 
   setName(name: string): void {
@@ -156,11 +167,11 @@ export class HUD {
     const share = open ? 1 : left / s.duration;
     this.timerRing.style.strokeDashoffset = String(113.1 * (1 - share));
     this.timerDigits.textContent = open ? '∞' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    this.timerLabel.textContent = open ? 'tanpa batas waktu' : left === 0 ? 'waktu habis' : 'sisa waktu jaga';
+    this.timerLabel.textContent = t(open ? 'tanpa batas waktu' : left === 0 ? 'waktu habis' : 'sisa waktu jaga');
     this.timer.classList.toggle('open', open);
     this.timer.classList.toggle('warn', !open && left <= 60 && left > 30);
     this.timer.classList.toggle('danger', !open && left <= 30);
-    this.timer.setAttribute('aria-label', open ? 'Tanpa batas waktu' : `Sisa ${Math.floor(left / 60)} menit ${left % 60} detik`);
+    this.timer.setAttribute('aria-label', open ? t('Tanpa batas waktu') : t('Sisa {m} menit {s} detik', { m: Math.floor(left / 60), s: left % 60 }));
   }
 
   update(s: SessionState): void {
@@ -169,14 +180,14 @@ export class HUD {
     const part = dayPart(now.getHours());
     this.set(this.clock, 'clock', `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
     if (this.last.part !== part.key + now.getDay()) {
-      this.day.replaceChildren(HARI[now.getDay()], Object.assign(document.createElement('i'), { className: 'day-dot', textContent: ' · ' }), Object.assign(document.createElement('span'), { className: `day-part ${part.key}`, textContent: part.label }));
+      this.day.replaceChildren(t(HARI[now.getDay()]), Object.assign(document.createElement('i'), { className: 'day-dot', textContent: ' · ' }), Object.assign(document.createElement('span'), { className: `day-part ${part.key}`, textContent: t(part.label) }));
       this.last.part = part.key + now.getDay();
     }
     this.set(this.revenue, 'rev', formatRupiah(s.revenue));
     this.set(this.tx, 'tx', String(s.completedTransactions));
 
     // No timer, no target: the bar goes and the label says so.
-    this.set(this.goalText, 'goal', s.target > 0 ? formatRupiah(s.target) : 'tidak ada');
+    this.set(this.goalText, 'goal', s.target > 0 ? formatRupiah(s.target) : t('tidak ada'));
     this.goalFill.parentElement!.hidden = !(s.target > 0);
     // Which target of the ladder is being worked on ("2/5"); all done shows a tick.
     const done = s.targetCount > 0 && s.targetStage >= s.targetCount;

@@ -3,6 +3,7 @@
 
 import { fillScreen, keepAwake, onBack, whenIdle } from './AppShell';
 import { INSTALLED, TOUCH } from './device';
+import { t as tr } from '../i18n';
 import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
@@ -21,6 +22,10 @@ import { PlayerController } from '../game/PlayerController';
 import { SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
+import { GREETING, todaysHoliday } from '../game/Holiday';
+import { FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
+import { FESTIVE } from '../world/Festive';
+import { decorate } from '../world/Props';
 import { WeatherWatch } from '../game/WeatherWatch';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
@@ -41,53 +46,6 @@ import type { Seat, Spot } from '../sim/CollisionWorld';
 import type { Person } from '../game/PedestrianManager';
 import { Mover } from '../sim/Mover';
 import { circleVsObb } from '../sim/obb';
-
-/** Drivers at a lot left unattended, on parking for free. */
-const FREE_PARKED = [
-  'Wah, parkir gratis nih, lumayan banget!',
-  'Lho, nggak ada tukang parkir? Asik juga.',
-  'Wih, kali ini hemat uang parkir.',
-  'Tumben sepi, nggak ada yang minta duit.',
-  'Parkir sendiri aja, nggak perlu bayar.',
-  'Wah, kosong! Langsung parkir aja deh.',
-  'Rezeki banget, hari ini parkir gratis.',
-  'Mana abang parkirnya? Ah, gratis berarti.',
-  'Asik, nggak perlu siapin uang receh.',
-  'Wah, aman nih, nggak ada yang nagih.',
-  'Kebetulan banget, lagi nggak ada tukang parkir.',
-  'Lumayan, bisa hemat buat beli jajanan.',
-  'Wih, parkir gratis begini siapa yang nolak?',
-  'Langsung masuk aja, nggak ada yang jaga.',
-  'Alhamdulillah, nggak perlu bayar parkir hari ini.',
-  'Wah, parkir kosong dan gratis pula.',
-  'Enak nih, nggak perlu keluar uang tambahan.',
-  'Hoki banget, parkir tanpa bayar.',
-  'Nggak ada abang parkir, bebas deh.',
-  'Mantap, uang parkir bisa buat yang lain.'
-];
-
-const FREE_LEAVING = [
-  'Lumayan, uang parkirnya bisa disimpan.',
-  'Yuk, langsung cabut sebelum ada yang datang.',
-  'Wah, keluar juga nggak perlu bayar.',
-  'Hehe, hari ini sukses parkir gratis.',
-  'Gas pulang, dompet masih aman.',
-  'Asik, nggak keluar uang buat parkir.',
-  'Alhamdulillah, dari masuk sampai keluar gratis.',
-  'Mantap, hemat uang parkir lagi.',
-  'Yuk jalan, mumpung masih gratis.',
-  'Hehe, rezeki hari ini nggak bayar parkir.',
-  'Akhirnya bisa pulang tanpa bayar parkir.',
-  'Wih, gratis total sampai meninggalkan parkiran.',
-  'Oke, cabut! Uang receh masih utuh.',
-  'Lumayan banget, parkir gratis sampai akhir.',
-  'Gaskeun, nggak ada biaya parkir hari ini.',
-  'Wah, hoki nih, keluar tanpa ditagih.',
-  'Makasih parkirannya, dompet tetap selamat.',
-  'Cus, sebelum ada tukang parkir datang.',
-  'Beres, nggak perlu bayar sepeser pun.',
-  'Mantap, parkir gratis sampai jalan pulang.'
-];
 
 /** The black progress screen between Mulai Jaga and the shift. */
 const OPENING_MS = 3000;
@@ -170,7 +128,7 @@ export class GameApp {
     try {
       this.scene = new SceneManager(canvas);
     } catch {
-      this.ui.showError('Browser ini belum bisa menjalankan WebGL. Coba Chrome atau Firefox versi terbaru.');
+      this.ui.showError(tr('Browser ini belum bisa menjalankan WebGL. Coba Chrome atau Firefox versi terbaru.'));
       return;
     }
     this.mats = createMaterials();
@@ -186,6 +144,7 @@ export class GameApp {
       onBack(() => this.back());
       whenIdle(() => this.state === 'main-menu');
     }
+    void todaysHoliday().then((h) => this.ui.setCover(h));
     this.wire();
     this.applySettings(this.ui.getSettings());
 
@@ -242,7 +201,7 @@ export class GameApp {
       // Phones take the graphics from a game left in the background: open it again where it was.
       // Not when it happens right after opening, or that would go on forever.
       if (TOUCH && performance.now() > 30_000) location.reload();
-      else this.ui.showError('Grafisnya putus. Muat ulang halaman ya.');
+      else this.ui.showError(tr('Grafisnya putus. Muat ulang halaman ya.'));
     });
   }
 
@@ -292,17 +251,18 @@ export class GameApp {
       if (menu) this.ui.setBusy(text);
       else this.ui.setLoading(text);
     };
-    progress(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…');
+    progress(tr(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…'));
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
       const cast = Promise.all([loadCast(), loadModel(this.player.human.look.model!)]);
-      const data = await loadWorldData(l, CONFIG.lot.sizes, progress);
+      const [data, holiday] = await Promise.all([loadWorldData(l, CONFIG.lot.sizes, progress), todaysHoliday()]);
+      decorate(holiday === 'tahunbaru' ? null : holiday); // New Year is for the cover only
       // The people are fetched alongside the map; a slow connection does not hold up the game for long.
       await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
-      await s.prepare((f) => progress(`Nyusun jalanan… ${Math.round(f * 100)}%`));
+      await s.prepare((f) => progress(tr('Nyusun jalanan… {p}%', { p: Math.round(f * 100) })));
       return s;
     };
     try {
@@ -324,7 +284,7 @@ export class GameApp {
         if (!next) {
           this.ui.setBusy(null);
           this.state = 'error';
-          this.ui.showError('Gagal muat lokasi. Cek koneksi internet, terus coba lagi.');
+          this.ui.showError(tr('Gagal muat lokasi. Cek koneksi internet, terus coba lagi.'));
           return;
         }
       }
@@ -457,6 +417,7 @@ export class GameApp {
     this.input.clear();
     this.hud.clearNotifications();
     this.hud.setObjective(CONFIG.session.objective);
+    if (FESTIVE.now) this.hud.notify(tr(GREETING[FESTIVE.now]), 'good');
     this.hud.setVisible(true);
     this.ui.showScreen(null);
     this.input.setEnabled(true);
@@ -487,8 +448,8 @@ export class GameApp {
     this.targetStage++;
     this.audio.fanfare(true);
     this.hud.notify(this.targetStage < t.length
-      ? `Target ${this.targetStage} tercapai! Target berikutnya ${formatRupiah(t[this.targetStage])}.`
-      : `Semua ${t.length} target tercapai!`, 'good');
+      ? tr('Target {n} tercapai! Target berikutnya {x}.', { n: this.targetStage, x: formatRupiah(t[this.targetStage]) })
+      : tr('Semua {n} target tercapai!', { n: t.length }), 'good');
   }
 
   /** Back into the shift that was on before the page was reloaded. */
@@ -617,7 +578,7 @@ export class GameApp {
       reputation: this.reputation,
     });
     this.ui.showSummary({
-      title: this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : stage >= targets.length ? 'Semua target tercapai!' : reached ? `${stage} dari ${targets.length} target tercapai` : 'Jamnya habis',
+      title: tr(this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : stage >= targets.length ? 'Semua target tercapai!' : reached ? '{a} dari {b} target tercapai' : 'Jamnya habis', { a: stage, b: targets.length }),
       rating,
       revenue: this.economy.revenue,
       transactions: this.economy.completedTransactions,
@@ -652,18 +613,18 @@ export class GameApp {
     const col = this.session!.world.collision;
     const { x, z } = pl.position;
     const bike = this.session!.bikeNear(x, z);
-    if (bike) return { kind: 'ride', ride: bike.ride, label: `Naik ${bike.label}` };
+    if (bike) return { kind: 'ride', ride: bike.ride, label: tr('Naik {x}', { x: tr(bike.label) }) };
     const seat = col.freeSeat(x, z, 1.4);
-    if (seat) return { kind: 'sit', seat, label: 'Duduk' };
+    if (seat) return { kind: 'sit', seat, label: tr('Duduk') };
     const bin = col.postNear(x, z, 0.9, ['bin']);
-    if (bin) return { kind: 'kick', spot: bin, label: 'Tendang tong sampah' };
-    if (this.session!.coneNear(x, z)) return { kind: 'cone', label: 'Tendang kerucut parkir' };
+    if (bin) return { kind: 'kick', spot: bin, label: tr('Tendang tong sampah') };
+    if (this.session!.coneNear(x, z)) return { kind: 'cone', label: tr('Tendang kerucut parkir') };
     const tree = col.postNear(x, z, 0.9, GameApp.TREES);
-    if (tree) return { kind: 'lean', spot: tree, label: 'Bersandar di pohon' };
+    if (tree) return { kind: 'lean', spot: tree, label: tr('Bersandar di pohon') };
     const pole = col.postNear(x, z, 0.9, GameApp.POLES);
-    if (pole) return { kind: 'lean', spot: pole, label: 'Bersandar di tiang' };
+    if (pole) return { kind: 'lean', spot: pole, label: tr('Bersandar di tiang') };
     const wall = col.wallNear(x, z, 0.9);
-    if (wall) return { kind: 'lean', spot: wall, label: 'Bersandar di tembok' };
+    if (wall) return { kind: 'lean', spot: wall, label: tr('Bersandar di tembok') };
     return null;
   }
 
@@ -741,14 +702,14 @@ export class GameApp {
   private buy(f: { name: string; price: number; thank: () => void }): void {
     // Bought with the money collected so far.
     if (this.economy.revenue < f.price) {
-      this.hud.notify(`Uangnya kurang: perlu ${formatRupiah(f.price)}, baru ada ${formatRupiah(this.economy.revenue)}.`, 'warn');
+      this.hud.notify(tr('Uangnya kurang: perlu {x}, baru ada {y}.', { x: formatRupiah(f.price), y: formatRupiah(this.economy.revenue) }), 'warn');
       return;
     }
     this.economy.revenue -= f.price;
     this.boughtAt = this.elapsed;
     this.player.gesture('interact', 0.9);
     this.audio.coins();
-    this.hud.notify(`Beli ${f.name}: -${formatRupiah(f.price)}`, 'warn');
+    this.hud.notify(tr('Beli {x}: -{p}', { x: tr(f.name), p: formatRupiah(f.price) }), 'warn');
     // The seller stops, waves and says thanks in a bubble.
     f.thank();
   }
@@ -769,7 +730,7 @@ export class GameApp {
       this.stallTarget = null;
       this.player.gesture('interact', 0.9, v.position);
       this.audio.coins();
-      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (dapet tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
+      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` ${tr('(dapet tip {x})', { x: formatRupiah(txn.tip) })}` : ''}`, 'good');
       return;
     }
     if (!t) {
@@ -788,7 +749,7 @@ export class GameApp {
       this.adjustReputation(CONFIG.reputation.refused);
       this.player.gesture('stop', 1.2, at);
       this.audio.whistle(false);
-      this.hud.notify(`${v.def.label} disuruh cari parkir lain.`, 'warn');
+      this.hud.notify(tr('{x} disuruh cari parkir lain.', { x: tr(v.def.label) }), 'warn');
     } else if (t.kind === 'fix') {
       v.fixParking();
       this.player.gesture('direct', 1.4, at);
@@ -804,7 +765,7 @@ export class GameApp {
       this.adjustReputation(CONFIG.reputation.goodPayment);
       this.player.gesture('interact', 0.9, at);
       this.audio.coins();
-      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` (dapet tip ${formatRupiah(txn.tip)})` : ''}`, 'good');
+      this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` ${tr('(dapet tip {x})', { x: formatRupiah(txn.tip) })}` : ''}`, 'good');
     }
   }
 
@@ -822,7 +783,7 @@ export class GameApp {
         this.adjustReputation(perfect ? R.perfectPark : R.goodPark);
         this.session!.parkingResult(v.bay!, true);
         this.audio.parked(perfect);
-        this.hud.notifyDuty(perfect ? `${v.bay!.id}: rapi banget!` : `${v.bay!.id}: lumayan rapi.`, 'good');
+        this.hud.notifyDuty(tr(perfect ? '{bay}: rapi banget!' : '{bay}: lumayan rapi.', { bay: v.bay!.id }), 'good');
         break;
       }
       case 'misparked': {
@@ -831,21 +792,21 @@ export class GameApp {
         this.session!.parkingResult(v.bay!, false);
         this.audio.bad();
         const why = v.check?.faults.includes('out-of-bounds') ? 'kelewatan garis' : v.check?.faults.includes('collision') ? 'nempel kendaraan lain' : 'miring';
-        this.hud.notifyDuty(`${v.bay!.id}: ${why}.`, 'warn');
+        this.hud.notifyDuty(`${v.bay!.id}: ${tr(why)}.`, 'warn');
         break;
       }
       case 'angryLeave':
         this.incidents++;
         this.audio.horn(v.axle.x, v.axle.z, v.def.type === 'motorcycle');
         this.adjustReputation(R.angryLeave);
-        this.hud.notifyDuty(`${v.def.label} kabur, capek nunggu.`, 'bad');
+        this.hud.notifyDuty(tr('{x} kabur, capek nunggu.', { x: tr(v.def.label) }), 'bad');
         this.adjustRisk(CONFIG.risk.perAngryLeave);
         break;
       case 'unpaid':
         this.incidents++;
         this.adjustReputation(R.unpaid);
         this.audio.bad();
-        this.hud.notifyDuty(`${v.def.label} pergi nggak bayar.`, 'bad');
+        this.hud.notifyDuty(tr('{x} pergi nggak bayar.', { x: tr(v.def.label) }), 'bad');
         this.adjustRisk(CONFIG.risk.perUnpaid);
         break;
       default:
@@ -880,7 +841,7 @@ export class GameApp {
     if (this.callTimer <= 0) {
       this.callTimer = 1.05;
       const e = v.lateralError;
-      this.hud.callout(left < 0.6 ? 'Hop!' : Math.abs(e) > 0.1 ? (e > 0 ? 'Kiri… kiri…' : 'Kanan… kanan…') : 'Terus… terus…');
+      this.hud.callout(tr(left < 0.6 ? 'Hop!' : Math.abs(e) > 0.1 ? (e > 0 ? 'Kiri… kiri…' : 'Kanan… kanan…') : 'Terus… terus…'));
       this.audio.whistle(left >= 0.6);
     }
   }
@@ -992,11 +953,11 @@ export class GameApp {
     }
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
 
-    if (s.ride.bike) this.hud.showPrompt(s.ride.atHome ? 'Balikin ke tempatnya' : 'Turun', false, false, 'P');
+    if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : 'Turun'), false, false, 'P');
     else if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
-    else if (this.stallTarget) this.hud.showPrompt(`Tagih ${formatRupiah(this.stallTarget.fee)}`, false, false);
-    else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(this.player.seat ? 'Berdiri' : 'Berhenti bersandar', false, false, 'P');
-    else if (this.food) this.hud.showPrompt(`Beli ${this.food.name} seharga ${formatRupiah(this.food.price)}`, false, false, 'P');
+    else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
+    else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(tr(this.player.seat ? 'Berdiri' : 'Berhenti bersandar'), false, false, 'P');
+    else if (this.food) this.hud.showPrompt(tr('Beli {x} seharga {p}', { x: tr(this.food.name), p: formatRupiah(this.food.price) }), false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
     this.touch?.update(this.flashlight.on);
@@ -1079,7 +1040,7 @@ export class GameApp {
     this.onDuty = near;
     this.session!.vehicles.attended = near;
     this.hud.setDuty(near);
-    if (!silent) this.hud.notifyDuty(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.', near ? 'good' : 'warn');
+    if (!silent) this.hud.notifyDuty(tr(near ? 'Balik jaga parkir.' : 'Lahan ditinggal: jadi parkir gratis.'), near ? 'good' : 'warn');
   }
 
   private syncHud(): void {
