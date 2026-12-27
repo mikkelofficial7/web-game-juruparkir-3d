@@ -14,7 +14,7 @@ const vertex = /* glsl */ `
 const fragment = /* glsl */ `
   varying vec3 vDir;
   uniform vec3 sun, zenith, horizon, ground, sunColor;
-  uniform float time, clouds, gain;
+  uniform float time, clouds, gain, cover;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -35,9 +35,9 @@ const fragment = /* glsl */ `
     if (clouds > 0.0 && d.y > 0.02) {
       vec2 uv = d.xz / (d.y + 0.16) * 1.15 + time * 0.004;
       float n = fbm(uv);
-      float m = smoothstep(0.5, 0.78, n) * smoothstep(0.02, 0.2, d.y);
+      float m = smoothstep(mix(0.5, 0.12, cover), mix(0.78, 0.5, cover), n) * smoothstep(0.02, 0.2, d.y);
       float lit = clamp(0.75 + (n - fbm(uv + sun.xz * 0.12)) * 2.2, 0.55, 1.15);
-      c = mix(c, vec3(0.93, 0.94, 0.96) * lit, m * 0.82 * clouds);
+      c = mix(c, mix(vec3(0.93, 0.94, 0.96), horizon * 1.05, cover * 0.8) * lit, m * 0.82 * clouds);
     }
     if (d.y < 0.0) c = mix(horizon, ground, smoothstep(0.0, -0.12, d.y));
     gl_FragColor = vec4(c * gain, 1.0);
@@ -63,6 +63,7 @@ export class SkyDome extends THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMateri
           time: { value: 0 },
           clouds: { value: 1 },
           gain: { value: 1 },
+          cover: { value: 0 },
         },
       }),
     );

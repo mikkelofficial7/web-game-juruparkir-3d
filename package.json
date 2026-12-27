@@ -6,10 +6,11 @@
   "description": "Play a parking attendant on real Jakarta streets, built from OpenStreetMap data",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/build-sw.mjs",
     "preview": "vite preview",
     "test": "esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/sim.test.mjs --log-level=warning && node --test-reporter=spec node_modules/.tmp/sim.test.mjs",
-    "osm": "node scripts/fetch-osm.mjs"
+    "osm": "node scripts/fetch-osm.mjs",
+    "kelurahan": "node scripts/fetch-kelurahan.mjs"
   },
   "dependencies": {
     "three": "0.160.0"

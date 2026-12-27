@@ -39,7 +39,9 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | `R` | Snap camera behind you |
 | `Esc` | Pause |
 
-On a phone or tablet, hold it sideways: arrows sit at the bottom left, and buttons for run, jump, both actions, flashlight, camera and pause at the bottom right. Run keeps going after one tap. Drag to look around, pinch to zoom.
+On a phone or tablet, hold it sideways: arrows sit at the bottom left, and buttons for run, jump, both actions, flashlight, camera and pause at the bottom right. Run keeps going after one tap. Drag to look around, pinch to zoom. The phone's back button pauses or closes a popup.
+
+**Pasang** on the main menu puts the game on the home screen, where it opens full screen and works offline. On an iPhone, use Share → Add to Home Screen. This needs the built site (`npm run build`) over HTTPS or on `localhost`; `npm run dev` has no offline mode.
 
 ## How it plays
 
@@ -60,6 +62,10 @@ too, and pedestrians hurry or run across the street when a car comes.
 The standing food stalls sell a mix of the same trades (22 of them), each with
 that trade's cart, sign, item and price; closed ones are covered with a TUTUP
 board.
+## Weather
+
+The sky, light and rain follow [BMKG](https://www.bmkg.go.id/)'s forecast (no key) for the kelurahan the attendant is in, asked at the start of a shift and after every 30 minutes of play. Offline, the day is simply fair. BMKG must stay credited as the source.
+
 ## Fake brands
 
 Signs, cars, products and uniforms borrow the colours and layout of familiar Indonesian brands with the names tweaked (Indomerat, Toyoda Avanca, gojik). They're all in `src/world/Brands.ts`. When OSM has a real branch at a spot, the tweaked sign goes there; otherwise signs are picked at random. Nothing uses original logo files. They're still close to registered trademarks, so get legal advice before releasing this commercially.
@@ -68,7 +74,7 @@ Signs, cars, products and uniforms borrow the colours and layout of familiar Ind
 
 Three addresses in Jakarta: Kemang - Jaksel (Jl. Kemang Raya), Cengkareng - Jakbar (Jl. Nurul Amal Raya) and Kelapa Gading - Jakut (Jl. Boulevard Raya). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
 
-Edit `src/geo/GeoConfig.ts` and run `npm run osm` to change them.
+To add one, edit `src/geo/GeoConfig.ts`: the place itself in `LOCATIONS`, and the kelurahan around it in `KELURAHAN` (for the weather). `npm run osm -- <id>` fetches its map, `npm run kelurahan -- <id> <kecamatan codes>` prints the kelurahan rows. The full steps are in `RULE.md`, section 3.
 
 Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on suitable land next to a real street and may replace a few buildings there.
 

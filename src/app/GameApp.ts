@@ -1,13 +1,15 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
-import { TOUCH } from './device';
+import { fillScreen, keepAwake, onBack, whenIdle } from './AppShell';
+import { INSTALLED, TOUCH } from './device';
 import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
+import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
 import { outfitById, type CharacterData } from '../game/Character';
@@ -19,6 +21,7 @@ import { PlayerController } from '../game/PlayerController';
 import { SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
+import { WeatherWatch } from '../game/WeatherWatch';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
@@ -140,13 +143,18 @@ export class GameApp {
   /** What drivers say out loud at a lot with nobody minding it. */
   private remarks: Array<{ vehicle: Vehicle; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   private clock = new THREE.Clock();
+  /** The real weather where the attendant stands. */
+  private weather = new WeatherWatch(
+    () => fetchWeather(this.session!.data.frame.geo(this.player.position)),
+    (w) => this.setWeather(w),
+  );
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ui = new UIManager({
       onBegin: () => void this.begin(),
-      onStart: () => this.startSession(),
+      onStart: () => this.again(),
       onResume: () => this.resume(),
-      onRestart: () => this.startSession(),
+      onRestart: () => this.again(),
       onMap: () => this.session && this.bigMap.show(this.mapState(true)),
       onMenu: () => this.toMenu(),
       onRetry: () => void this.load(this.wanted ?? SaveManager.loadLocation()),
@@ -173,7 +181,11 @@ export class GameApp {
     this.hud.setName(character.name);
     this.cam = new CameraController(this.scene.camera);
     this.input = new InputManager(canvas);
-    if (TOUCH) this.touch = new TouchControls(canvas, this.input);
+    if (TOUCH) {
+      this.touch = new TouchControls(canvas, this.input);
+      onBack(() => this.back());
+      whenIdle(() => this.state === 'main-menu');
+    }
     this.wire();
     this.applySettings(this.ui.getSettings());
 
@@ -214,16 +226,34 @@ export class GameApp {
     };
     this.input.onRecenter = () => this.cam.recenter(this.player.heading);
     this.input.onBlur = () => this.pause();
-    document.addEventListener('visibilitychange', () => document.hidden && this.pause());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      this.saveLive(); // a phone may close the game from here on without another word
+      this.pause();
+    });
     window.addEventListener('pagehide', () => this.audio.setActive(false));
     window.addEventListener('resize', () => this.checkViewport());
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
+      this.saveLive();
       this.state = 'error';
       this.input.setEnabled(false);
       this.audio.setActive(false);
-      this.ui.showError('Grafisnya putus. Muat ulang halaman ya.');
+      // Phones take the graphics from a game left in the background: open it again where it was.
+      // Not when it happens right after opening, or that would go on forever.
+      if (TOUCH && performance.now() > 30_000) location.reload();
+      else this.ui.showError('Grafisnya putus. Muat ulang halaman ya.');
     });
+  }
+
+  /** The phone's back button; false when there is nothing left to go back from. */
+  private back(): boolean {
+    if (this.ui.closeOpenModal()) return true;
+    if (this.menuJedaOpen || this.state === 'paused') this.resume();
+    else if (this.state === 'playing') this.pause();
+    else if (this.state === 'session-complete') this.toMenu();
+    else return this.state === 'loading';
+    return true;
   }
 
   private applySettings(s: Settings): void {
@@ -236,6 +266,12 @@ export class GameApp {
     const outfit = outfitById(c.outfit);
     this.player.setLook(outfit.look, outfit.tag, outfit.attribute, c.name);
     this.hud.setName(c.name);
+  }
+
+  private setWeather(w: Weather | null): void {
+    this.scene.setWeather(w);
+    this.audio.setRain(w?.rain ?? 0);
+    this.hud.setWeather(w);
   }
 
   private checkViewport(): void {
@@ -300,6 +336,8 @@ export class GameApp {
     if (next) {
       this.session?.dispose();
       this.session = next;
+      this.weather.forget();
+      this.setWeather(null);
       this.warm = 0;
       next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
       next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
@@ -312,8 +350,10 @@ export class GameApp {
     }
     this.ui.setBusy(null);
     this.ui.setLocation(this.session!.data.location, notice);
-    if (live && used.id === live.location) this.resumeShift(live);
-    else {
+    if (live && used.id === live.location) {
+      this.resumeShift(live);
+      if (INSTALLED) this.pause(); // opened again, maybe much later: the player says when
+    } else {
       this.toMenu();
       this.ui.ready();
     }
@@ -380,13 +420,21 @@ export class GameApp {
   /** From the menu: about 3 s of black with a progress bar, then the shift. */
   private async begin(): Promise<void> {
     if (!this.session || this.state !== 'main-menu') return;
+    void fillScreen(); // while the tap still counts
     this.state = 'loading'; // nothing moves or counts down yet
     this.ui.showScreen(null);
+    void this.weather.check(); // known by the time the street shows
     await this.ui.opening(OPENING_MS);
     if ((this.state as string) !== 'loading') return; // the graphics gave out meanwhile
     this.startSession();
     this.checkViewport();
     if (document.hidden) this.pause();
+  }
+
+  /** Main Ulang and Main Lagi: straight in, without the black screen. */
+  private again(): void {
+    this.startSession();
+    if (this.session) void this.weather.check();
   }
 
   private startSession(): void {
@@ -457,6 +505,7 @@ export class GameApp {
     this.incidents = live.incidents;
     this.flashlight.on = !!live.flashlight;
     this.player.place(live.x, live.z, live.heading);
+    void this.weather.check();
     this.cam.snapTo(this.player.position, live.heading + Math.PI);
     this.updateDuty(true);
     // A fresh page: tidy what earlier play left in browser storage, so it stays light.
@@ -504,6 +553,7 @@ export class GameApp {
       return;
     }
     if (this.state !== 'paused') return;
+    void fillScreen();
     this.state = 'playing';
     this.ui.showScreen(null);
     this.input.setEnabled(true);
@@ -850,12 +900,14 @@ export class GameApp {
 
     // Whatever led here: the street is silent unless a shift is being played.
     this.audio.setActive(this.state === 'playing');
+    if (TOUCH) keepAwake(this.state === 'playing');
     // The cover hides the street behind the menu: draw a moment of it, so all
     // is compiled before the shift starts, then rest.
     if (this.state === 'loading' || (this.state === 'main-menu' && this.warm > 1.5)) return;
     this.warm += dt;
     if (this.state === 'playing') {
       this.play(dt);
+      this.weather.update(Math.min(raw, 1)); // real seconds, also when frames run long
       this.scene.adapt(raw);
     } else if (this.state !== 'paused') {
       this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;

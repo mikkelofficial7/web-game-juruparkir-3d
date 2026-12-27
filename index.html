@@ -9,6 +9,12 @@
     <meta name="theme-color" content="#121822" />
     <link rel="canonical" href="%SITE%/" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <!-- On the home screen of an iPhone or iPad; the manifest is added on phones and tablets by AppShell.ts. -->
+    <link rel="apple-touch-icon" href="./icons/apple-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Dua Ribu Bang" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Dua Ribu Bang: Jukir Simulator" />
     <meta property="og:title" content="Dua Ribu Bang: Jukir Simulator | Game Parkir 3D di Browser" />
@@ -36,7 +42,7 @@
     <script>
       // The game cover from the very first moment, except when a shift resumes.
       try {
-        if (!sessionStorage.getItem('pas.live.v1')) document.getElementById('boot').className = 'art';
+        if (!sessionStorage.getItem('pas.live.v1') && !localStorage.getItem('pas.live.v1')) document.getElementById('boot').className = 'art';
       } catch (e) {}
     </script>
     <canvas id="game-canvas"></canvas>
@@ -64,6 +70,7 @@
               <div id="hud-clock" class="clock-time">08:00</div>
               <div id="hud-day" class="clock-sub">Senin</div>
             </div>
+            <div id="hud-weather" class="clock-weather" hidden></div>
             <div id="hud-name" class="clock-name"></div>
           </div>
           <p id="hud-objective" class="objective-text"></p>
@@ -173,6 +180,7 @@
             <button id="btn-settings" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Setelan</button>
             <button id="btn-keys" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>Kontrol</button>
             <button id="btn-credits" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/></svg>Tentang</button>
+            <button id="btn-install" class="btn ghost hidden"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11M7.5 10.500 12 15l4.500-4.500"/><path d="M4.500 16v3a1.500 1.500 0 0 0 1.500 1.500h12a1.500 1.500 0 0 0 1.500-1.500v-3"/></svg>Pasang</button>
           </div>
         </div>
         <p id="menu-best" class="menu-best hidden"></p>
@@ -183,6 +191,7 @@
     <div id="screen-pause" class="screen hidden">
       <div class="panel">
         <h2>Permainan Dijeda</h2>
+        <p id="pause-weather" class="pause-weather" hidden>Cuaca: <b id="pause-weather-now"></b> · <a href="https://www.bmkg.go.id/" target="_blank" rel="noopener">Sumber: BMKG</a></p>
         <div class="menu-buttons">
           <button id="btn-resume" class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>Lanjut</button>
           <div class="menu-tiles">
@@ -348,7 +357,7 @@
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor &amp; sepeda yang diparkir, beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-light"/></svg></b></dt><dd>Senter: tekan sekali nyala, tekan lagi mati</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cam"/></svg></b></dt><dd>Kamera balik ke belakang</dd></div>
-          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-esc"/></svg></b></dt><dd>Jeda</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-esc"/></svg></b></dt><dd>Jeda. Tombol kembali di HP Android juga bisa</dd></div>
           <div class="key-row"><dt><i>Geser layar</i></dt><dd>Lihat sekeliling</dd></div>
           <div class="key-row"><dt><i>Cubit dua jari</i></dt><dd>Perbesar / perkecil</dd></div>
           <div class="key-row"><dt><i>Ganti tempat</i></dt><dd>Sentuh tulisannya di bawah layar buat pilih tempat parkir lain</dd></div>
@@ -366,6 +375,7 @@
         <p class="credits-text">
           Jalan, gedung, dan sekitarnya diambil dari peta
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL).<br />
+          Data prakiraan cuaca dari <a href="https://www.bmkg.go.id/" target="_blank" rel="noopener">BMKG</a> (Badan Meteorologi, Klimatologi, dan Geofisika).<br />
           Dibuat pakai Three.js, Vite, dan TypeScript. Semua model, tekstur, dan suara digenerate langsung dari kode.<br />
           Nama toko, merek, dan papan di sini cuma rekaan. Ini mainan, bukan panduan parkir beneran.<br />
           <a href="https://mikkelofficial7.github.io/" target="_blank" rel="noopener">Dibuat oleh Developer Indonesia</a><br />
@@ -373,6 +383,21 @@
         </p>
         <div class="menu-buttons">
           <button id="btn-credits-close" class="btn primary">Tutup</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== INSTALL (iPhone and iPad; Android asks by itself) ===================== -->
+    <div id="modal-install" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="install-title">
+      <div class="modal-panel">
+        <h3 id="install-title">Pasang di layar utama</h3>
+        <ol class="install-steps">
+          <li>Sentuh tombol <b>Bagikan</b> <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14.500V3M8 6.500 12 2.500l4 4"/><path d="M8.500 10H6v11h12V10h-2.500"/></svg> di browser kamu.</li>
+          <li>Pilih <b>Tambahkan ke Layar Utama</b>.</li>
+          <li>Buka gamenya dari ikon baru: layar penuh, dan bisa dimainkan tanpa internet.</li>
+        </ol>
+        <div class="menu-buttons">
+          <button id="btn-install-close" class="btn primary">Tutup</button>
         </div>
       </div>
     </div>
@@ -431,6 +456,7 @@
       <div class="panel">
         <h2 id="toosmall-title">Layar terlalu kecil</h2>
         <p class="subtitle" id="toosmall-text">Perbesar jendela browser dulu, minimal 640×480.</p>
+        <div class="menu-buttons"><button id="btn-turn" class="btn primary hidden">Miringkan &amp; layar penuh</button></div>
       </div>
     </div>
 

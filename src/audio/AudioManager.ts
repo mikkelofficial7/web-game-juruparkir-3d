@@ -30,6 +30,8 @@ export class AudioManager {
   private bed!: GainNode; // city hum and engines, only heard in play
   private world!: GainNode; // horns, bells and the like; replaced when play stops, so none is left over
   private noise!: AudioBuffer;
+  private rainGain: GainNode | null = null;
+  private rain = 0;
   private voices: Voice[] = [];
   private volume = 0.8;
   private active = false;
@@ -83,6 +85,17 @@ export class AudioManager {
       lfo.start();
       n.connect(f).connect(g).connect(this.bed);
     }
+    // Rain on the street and the roofs, silent until it rains.
+    const wet = c.createBiquadFilter();
+    wet.type = 'highpass';
+    wet.frequency.value = 900;
+    const soft = c.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 6500;
+    this.rainGain = c.createGain();
+    this.rainGain.gain.value = 0;
+    this.loop().connect(wet).connect(soft).connect(this.rainGain).connect(this.bed);
+    this.setRain(this.rain);
     for (let i = 0; i < VOICES; i++) {
       const gain = c.createGain();
       gain.gain.value = 0;
@@ -105,6 +118,12 @@ export class AudioManager {
   setVolume(v: number): void {
     this.volume = clamp(v / 100, 0, 1) ** 1.5;
     if (this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
+  }
+
+  /** 0 (dry) to 1 (pouring); heard with the rest of the street. */
+  setRain(k: number): void {
+    this.rain = k;
+    if (this.ctx) this.rainGain?.gain.setTargetAtTime(k * 0.07, this.ctx.currentTime, 0.8);
   }
 
   /** Jeda: the whole audio engine stops, until unfrozen. */

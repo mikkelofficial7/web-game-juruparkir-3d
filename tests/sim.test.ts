@@ -12,7 +12,7 @@ import { BikeRide } from '../src/game/BikeRide';
 import { ParkedVehicle } from '../src/game/AreaParking';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
-import { LOCATIONS } from '../src/geo/GeoConfig';
+import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
 import { buildWorldData } from '../src/geo/WorldSource';
@@ -23,6 +23,8 @@ import { CollisionWorld } from '../src/sim/CollisionWorld';
 import { PedestrianManager } from '../src/game/PedestrianManager';
 import { DynamicWorld } from '../src/sim/Mover';
 import { corners, obbOverlap, type OBB } from '../src/sim/obb';
+import { kelurahanAt, parseWeather } from '../src/geo/WeatherClient';
+import { WEATHER_EVERY, WEATHER_RETRY, WeatherWatch } from '../src/game/WeatherWatch';
 import { validateParking } from '../src/sim/ParkingValidator';
 
 const worlds = LOCATIONS.map((l) => buildWorldData(l, JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), CONFIG.lot.sizes));
@@ -252,5 +254,47 @@ test('standing stalls mix the walking vendors\' trades, all with something to ea
     const deal = stallTrades(seededRandom(seed));
     const got = Array.from({ length: STALL_TYPES.length }, () => deal().id);
     assert.equal(new Set(got).size, got.length);
+  }
+});
+
+test('weather: asked at the start and after every 30 minutes of play, sooner after a failure', async () => {
+  const at = Date.parse('2026-12-27T10:00:00Z');
+  const step = (datetime: string, weather_desc: string, tcc = 40) => ({ datetime, weather_desc, tcc, t: 27.4 });
+  const now = (words: string) => parseWeather({ lokasi: { desa: 'Bangka' }, data: [{ cuaca: [[step('2026-12-27T06:00:00Z', 'Cerah'), step('2026-12-27T09:00:00Z', words)], [step('2026-12-27T12:00:00Z', 'Kabut')]] }] }, at);
+  assert.deepEqual(['Cerah', 'Cerah Berawan', 'Berawan', 'Hujan Petir', 'Udara Kabur'].map((w) => now(w).icon), ['sun', 'part', 'cloud', 'storm', 'fog']);
+  assert.ok(now('Cerah').rain === 0 && now('Hujan Ringan').rain < now('Hujan Sedang').rain && now('Hujan Sedang').rain < now('Hujan Lebat').rain);
+  assert.ok(now('Hujan Lebat').cover >= 0.85 && now('Cerah').temp === 27 && now('Cerah').place === 'Bangka');
+  assert.throws(() => parseWeather({ error: true }, at));
+  assert.throws(() => parseWeather({ data: [{ cuaca: [[step('2026-12-26T09:00:00Z', 'Cerah')]] }] }, at), 'an old forecast is not the weather now');
+  let asked = 0, shown = 0, fail = false;
+  const settle = () => new Promise((r) => setTimeout(r));
+  const w = new WeatherWatch(async () => { asked++; if (fail) throw new Error('offline (test)'); return now('Berawan'); }, () => shown++);
+  await w.check();
+  for (let t = 0; t < WEATHER_EVERY - 1; t++) w.update(1);
+  assert.equal(asked, 1);
+  fail = true;
+  w.update(1);
+  await settle();
+  assert.deepEqual([asked, shown], [2, 1]);
+  fail = false;
+  for (let t = 0; t < WEATHER_RETRY; t++) w.update(1);
+  await settle();
+  assert.deepEqual([asked, shown], [3, 2]);
+  // An answer for a place already left is dropped.
+  const late = w.check();
+  w.forget();
+  await late;
+  assert.equal(shown, 2);
+});
+
+test('every location has its kelurahan in GeoConfig, for the weather', () => {
+  assert.equal(new Set(KELURAHAN.map((k) => k[0])).size, KELURAHAN.length, 'a kelurahan is listed twice');
+  for (const l of LOCATIONS) {
+    const help = `${l.id}: add its kelurahan to KELURAHAN in src/geo/GeoConfig.ts (RULE.md, section 3)`;
+    const near = KELURAHAN.filter((k) => Math.hypot(k[2] - l.lat, k[3] - l.lon) * 110.6 < 4.1);
+    const parts = l.address.split(',').map((part) => part.trim());
+    assert.ok(near.some((k) => parts.includes(k[1])), `${help}; the one in its address is missing`);
+    assert.ok(near.some((k) => k[0] === kelurahanAt(l)), help);
+    assert.ok(near.length >= 5, `${help}; only ${near.length} within 4 km`);
   }
 });

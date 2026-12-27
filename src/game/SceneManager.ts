@@ -6,6 +6,8 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { TOUCH } from '../app/device';
+import type { Weather } from '../geo/WeatherClient';
+import { Rain } from '../world/Rain';
 import { SkyDome } from '../world/SkyDome';
 import { CONFIG } from './GameConfig';
 import type { Quality } from './types';
@@ -49,6 +51,8 @@ export class SceneManager {
   readonly sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private sky = new SkyDome();
+  private rain = new Rain();
+  private weather: Pick<Weather, 'cover' | 'rain' | 'fog'> = { cover: 0, rain: 0, fog: false };
   private pmrem: THREE.PMREMGenerator;
   private env: THREE.WebGLRenderTarget | null = null;
   private envMinutes = -999;
@@ -80,7 +84,7 @@ export class SceneManager {
     this.sun.shadow.normalBias = 0.035;
     this.scene.add(this.hemi, this.sun, this.sun.target);
 
-    this.scene.add(this.sky);
+    this.scene.add(this.sky, this.rain);
 
     window.addEventListener('resize', this.resize);
     this.setTime(CONFIG.clock.startMinutes);
@@ -102,8 +106,7 @@ export class SceneManager {
     cam.near = 1;
     cam.far = 190;
     cam.updateProjectionMatrix();
-    this.fog.far = o.far;
-    this.fog.near = o.far * 0.24;
+    this.setHaze();
     this.camera.far = o.far + 60;
     this.composer?.dispose();
     this.composer = null;
@@ -130,6 +133,21 @@ export class SceneManager {
       this.composer = c;
     }
     this.resize();
+  }
+
+  /** How far one sees: less in rain, least in fog. */
+  private setHaze(): void {
+    const { rain, fog } = this.weather;
+    const far = QUALITY[this.quality].far;
+    this.fog.far = far * (fog ? 0.28 : 1 - rain * 0.35);
+    this.fog.near = this.fog.far * (fog ? 0.02 : 0.24 - rain * 0.14);
+  }
+
+  /** The real weather, or null when it is not known: a fair day. */
+  setWeather(w: Weather | null): void {
+    this.weather = w ?? { cover: 0, rain: 0, fog: false };
+    this.setHaze();
+    this.envMinutes = -999; // relight now
   }
 
   /** The part of the day on the device: sore = dusk, malam = night, else daylight. */
@@ -187,6 +205,18 @@ export class SceneManager {
       this.hemi.groundColor.setHex(0x3a3530);
       this.renderer.toneMappingExposure = 0.95;
     }
+    // Cloud: a greyer, flatter sky and a softer sun; rain darkens it all.
+    const { cover, rain, fog } = this.weather;
+    const grey = Math.max(clamp((cover - 0.4) / 0.6, 0, 1), fog ? 1 : 0);
+    for (const c of [u.zenith.value, u.horizon.value] as THREE.Color[]) {
+      const l = (c.r * 0.3 + c.g * 0.55 + c.b * 0.15) * (c === u.zenith.value ? 1.45 : 1);
+      c.lerp(new THREE.Color(l * 0.96, l, l * 1.05), grey * 0.85).multiplyScalar(1 - rain * 0.3);
+    }
+    (u.sunColor.value as THREE.Color).multiplyScalar(1 - grey * 0.95);
+    this.sun.intensity *= 1 - grey * (0.55 + rain * 0.25);
+    this.hemi.intensity *= 1 + grey * (0.35 - rain * 0.35);
+    u.cover.value = grey;
+    this.rain.set(rain, this.dark === 'night' ? 0.4 : this.dark === 'dusk' ? 0.65 : 1);
     this.fog.color.copy(u.horizon.value as THREE.Color).multiplyScalar(this.dark === 'night' ? 0.4 : 0.96);
 
     // Refresh image-based light from the sky.
@@ -250,6 +280,7 @@ export class SceneManager {
     if (!paused) this.skyTime += Math.min(0.1, (now - this.lastRender) / 1000);
     this.lastRender = now;
     this.sky.material.uniforms.time.value = this.skyTime;
+    this.rain.move(this.skyTime);
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }

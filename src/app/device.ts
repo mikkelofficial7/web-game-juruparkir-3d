@@ -47,3 +47,10 @@ function thisDevice(): Device {
 
 /** Played with fingers: on-screen buttons, landscape only. */
 export const TOUCH = typeof window !== 'undefined' && thisDevice() !== 'computer';
+
+/**
+ * Opened from its icon on the home screen instead of in a browser. Read once at
+ * the start: filling the screen from a browser tab looks the same later on.
+ */
+export const INSTALLED = TOUCH && (matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
+  || (navigator as { standalone?: boolean }).standalone === true);

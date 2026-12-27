@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Dua Ribu Bang: Jukir Simulator",
+  "short_name": "Dua Ribu Bang",
+  "description": "Game simulator parkir 3D. Jadi juru parkir di jalanan Jakarta: arahkan mobil dan motor, tagih uang parkirnya.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#121822",
+  "theme_color": "#121822",
+  "categories": ["games"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [{ "src": "./share.jpg", "sizes": "1200x630", "type": "image/jpeg", "label": "Dua Ribu Bang: Jukir Simulator" }]
+}

@@ -2,6 +2,7 @@ import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
 import '../styles/touch.css';
+import { setupShell } from './AppShell';
 import { TOUCH } from './device';
 import { windowReady } from './viewport';
 
@@ -15,6 +16,7 @@ async function start(): Promise<void> {
     return;
   }
   document.body.classList.toggle('touch', TOUCH);
+  setupShell();
   await windowReady();
   try {
     const { GameApp } = await import('./GameApp');

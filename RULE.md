@@ -17,7 +17,7 @@ money, and keep the street calm enough that the authorities do not raid you.
   comments and docs: English.
 - One shift lasts 5 real minutes and shows a clock running 08:00 to 17:00.
 - No account, no server, no downloads besides the map snapshot of the chosen
-  street.
+  street and the current weather.
 
 ---
 
@@ -27,11 +27,12 @@ money, and keep the street calm enough that the authorities do not raid you.
 |---|---|
 | Language | TypeScript ~5.4 (strict), ES modules |
 | 3D | three.js 0.160.0 (WebGL, `MeshStandardMaterial`, instancing) |
-| Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`) |
+| Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`, then `scripts/build-sw.mjs`) |
 | Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
+| Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Audio | Web Audio API (synthesised sounds); no voices |
-| Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles) |
+| Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
 No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
@@ -50,7 +51,7 @@ No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/osm` | Start-area map snapshots |
-| `scripts` | `fetch-osm.mjs` (snapshot refresher) |
+| `scripts` | `fetch-osm.mjs` (snapshot refresher), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
@@ -75,6 +76,21 @@ Rules:
   lot, preferring lively frontages (buildings around and across the street).
 - Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
 
+**Rule: adding or moving a location always updates `src/geo/GeoConfig.ts` in both
+places, `LOCATIONS` and `KELURAHAN`.** Do all of this in the same change:
+1. `LOCATIONS`: id, label, street text, coordinates, snapshot path and the full
+   address, with the kelurahan spelled as BMKG does.
+2. `npm run osm -- <id>` for its map snapshot.
+3. `KELURAHAN`: every kelurahan within about 4 km, or the weather there is that of
+   another part of town. `npm run kelurahan -- <id> <kecamatan codes>` prints the
+   rows to paste; give the kecamatan of the place and those around it.
+4. The table above and "Places and map data" in `README.md`.
+5. `npm test`: it fails when the kelurahan in the address is not in the table, or
+   fewer than five are within 4 km. Then start a shift there and check Jeda shows
+   that kelurahan, or a direct neighbour (the closest centre counts).
+
+When a location is removed, remove its snapshot and the kelurahan only it used.
+
 ---
 
 ## 4. Starting a shift
@@ -97,7 +113,8 @@ Rules:
    confirmation first, since the running shift is lost; after a finished shift
    they do not.
    On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
-   row of three tiles under it, 30% see-through, each with an inline SVG icon.
+   row of three tiles under it (a fourth, Pasang, on phones and tablets that can
+   install the game), 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched, it fills the window and is cropped
    from the centre. The title is a separate picture (`public/title.webp`) laid
    over it, so the crop never cuts it. Beside "Jukir Simulator" sits a badge:
@@ -116,7 +133,8 @@ Rules:
    **Window** (`src/app/viewport.ts`): it must be at least as wide as it is high,
    and on a computer at least 640×480. Otherwise a notice shows and the game is
    not fetched; it opens by itself once the window fits. On a phone or tablet
-   the notice asks to turn it sideways. Made too tall or small during play, the
+   the notice asks to turn it sideways; on Android a button there does it, in
+   full screen. Made too tall or small during play, the
    game pauses behind the notice.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
@@ -157,7 +175,8 @@ Rules:
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.
 6. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
-   clears old caches; the map is rebuilt in the background.
+   clears old caches; the map is rebuilt in the background. The installed game
+   also resumes after the phone closed it (`localStorage`), and waits in Jeda.
 
 ---
 
@@ -192,7 +211,7 @@ or control is added or changed, do all of this in the same change:
   Antre, then the Nama baik and Razia meters.
 - Map, parking card and notes sit at the top left; money and target at the top
   right, with the clock card to their left (only time, weekday, part of the
-  day and name).
+  day, weather and name; below 800 px wide the weather is a picture and degrees).
 - Right below the right-hand buttons: what to do (the shift's task, or "Parkir
   gratis…" away from the lot; `.duty-card`). Right above them,
   stacked, at most two: "Balik jaga parkir.", "Lahan ditinggal…" and how
@@ -271,9 +290,39 @@ Rules:
 - Bottom right, top to bottom: notes, the bay card (Mobil, Motor, Antre masuk,
   Nama baik, Risiko razia; only while at the main lot, up to 7 m past its
   edges), then "Tekan ESC untuk jeda" in plain white text.
-- There is no fullscreen game mode. Losing pointer lock pauses.
+- No fullscreen game mode on a computer (phones and tablets: section 5b).
+  Losing pointer lock pauses.
 - Pause freezes everything: vehicles, people, clouds, the clock, and all
   sound (the audio context is suspended).
+
+---
+
+## 5b. As an app on phones and tablets
+
+Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
+`src/app/sw.js`, `public/manifest.webmanifest`, `public/icons`.
+
+- **Installing**: Pasang on the main menu. Android's browser asks; on an iPhone or
+  iPad a popup explains the share menu, since Safari cannot be asked. Hidden
+  when the browser offers neither, and in the installed game (`INSTALLED`).
+- **Screen**: the installed game opens full screen in landscape. In an Android
+  browser Mulai Jaga and Lanjut do the same. Safari on an iPhone allows neither.
+  The screen stays on while a shift is played, not in menus or Jeda.
+- **Back button or gesture**: closes a popup, else pauses, resumes, or goes from
+  the result to the menu. On the menu it says "Tekan sekali lagi buat keluar".
+- **Offline**: the service worker serves the game's files from `parkir-app-v1`,
+  each under a hash of its content. Opening the game stores the page, code and
+  still pictures (about 1.5 MB); streets and people are stored when used. The installed
+  game stores everything 15 s after opening (about 11 MB, not with Data Saver).
+  Map tiles beyond the start area need a connection unless visited before.
+- **New versions** download in the background, only the changed files, and take
+  over when the game is out of sight on its main menu or fully closed. Never
+  reload during a shift.
+- If the phone takes the graphics away in the background, the page reloads and
+  the shift resumes.
+- The service worker exists only in a build: test with `npm run build` and
+  `npm run preview`. A new file in `public` that is not part of the game goes in `SKIP`
+  in `scripts/build-sw.mjs`.
 
 ---
 
@@ -711,9 +760,32 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 
 ---
 
+## 10b. Weather
+
+- BMKG's forecast for the kelurahan the attendant is in: the closest centre in
+  `KELURAHAN` (`src/geo/GeoConfig.ts`) to their place on the map (`WorldFrame.geo`).
+  A new start place needs its kelurahan added there (steps in section 3). Never the player's own
+  location: no permission is asked.
+- The forecast has steps of 3 hours; the one closest to now counts.
+- Asked at the start of every shift (Mulai Jaga, Main Ulang, Main Lagi, a resumed
+  shift), then after every 30 minutes **of play** (`WEATHER_EVERY`,
+  `src/game/WeatherWatch.ts`); Jeda and the menu do not count. After a failure
+  again in 2 minutes. Without an answer the day is fair and nothing is shown.
+- Shown beside the clock and in Jeda: degrees and BMKG's own words
+  (Cerah, Cerah Berawan, Berawan, Kabut, Hujan Ringan, Hujan Petir…); Jeda adds the
+  kelurahan. Picture and rain are read from those words.
+- Clouds, light, visibility, falling rain (`src/world/Rain.ts`, one draw call) and
+  its sound follow it. The part of the day still follows the device clock.
+  It changes nothing in the rules: traffic, prices and reputation stay the same.
+- BMKG must be credited as the source: keep it in Jeda (beside the weather) and in
+  Tentang. The game calls the address BMKG's published API redirects to, since
+  browsers cannot follow that redirect; if the weather stops coming, look there first.
+
+---
+
 ## 11. Audio
 
-- Engine, horn, whistle, coins, parked chime, bin bang, ambient street.
+- Engine, horn, whistle, coins, parked chime, bin bang, ambient street, rain.
 - **Nobody has a voice**: sellers, drivers and passers-by speak in bubbles only.
   No speech synthesis, no synthesised calls, no murmur. Sellers keep the sound of
   their trade (`vendorSound`), vehicles their engines and horns.
@@ -735,8 +807,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 | `pas.location.v2` | localStorage | Chosen street id |
 | `pas.character.v1` | localStorage | Name and outfit |
 | `pas.summary.v1` | localStorage | Best and last results |
-| `pas.live.v1` | sessionStorage | The shift in progress (time, money, reputation, transactions) |
+| `pas.live.v1` | sessionStorage (installed game: localStorage) | The shift in progress (time, money, reputation, transactions) |
 | `parkir-osm-v1` | Cache API | Streamed map tiles |
+| `parkir-app-v1` | Cache API | The game's own files, for offline play (phones and tablets) |
 
 ---
 
@@ -766,3 +839,4 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 5. Indonesian for in-game text, English for code and docs.
 6. Original names only for brands and vehicles (Toyoda, Hondo, Indomerat, …).
 7. Update this file when a rule, price or number changes.
+8. A new location: follow the steps in section 3 (`LOCATIONS` and `KELURAHAN`).

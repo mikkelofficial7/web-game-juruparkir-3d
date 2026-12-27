@@ -221,7 +221,7 @@ export class WorldSession {
       }
     }
     if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
-    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
+    this.streamNote = edge ? (this.fetching ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
   }
 
   private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {

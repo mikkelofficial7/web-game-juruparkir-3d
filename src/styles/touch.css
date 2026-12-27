@@ -75,6 +75,8 @@
 .touch .clock-time { font-size: 20px; }
 .touch .clock-row { flex-direction: column; align-items: flex-start; gap: 3px; }
 .touch .clock-sub { font-size: 11px; }
+.touch .clock-weather { font-size: 11px; gap: 3px; margin-top: 3px; }
+.touch .clock-weather svg { width: 14px; height: 14px; }
 .touch .clock-name { font-size: 11px; max-width: 100px; margin-top: 3px; }
 .touch .objective-text { font-size: 10.5px; line-height: 1.3; }
 .touch .money-card { min-width: 172px; }
@@ -214,6 +216,8 @@
   .touch .clock-card { padding: 7px 9px; }
   .touch .clock-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .touch .day-dot { display: none; }
+  .touch .clock-weather { max-width: 78px; }
+  .touch .clock-weather span { overflow: hidden; width: 3ch; } /* the degrees; the picture says the rest, Jeda has it in words */
   .touch .clock-name { max-width: 68px; }
   .touch .money-card { width: 182px; min-width: 0; }
 }
@@ -242,3 +246,18 @@
   .touch #duty-notes { gap: 3px; }
   .touch #duty-notes .notif { padding: 2px 9px 2px 5px; }
 }
+
+/* The installed game and its messages (src/app/AppShell.ts). */
+.touch .menu-tiles:has(#btn-install:not(.hidden)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#app-toast {
+  position: fixed; z-index: 2000; left: 50%; bottom: calc(var(--b) + 10px); transform: translate(-50%, 12px);
+  padding: 9px 16px; border-radius: 999px;
+  background: rgba(12, 16, 24, 0.94); border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 13.5px; font-weight: 600; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
+}
+#app-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.reduced-motion #app-toast { transition: none; }
+.install-steps { padding-left: 1.3em; margin-bottom: 14px; font-size: 15px; line-height: 1.6; }
+.install-steps li + li { margin-top: 6px; }
+.install-steps .ico { width: 20px; height: 20px; vertical-align: -4px; }

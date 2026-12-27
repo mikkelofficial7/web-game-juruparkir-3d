@@ -4,6 +4,7 @@
 
 import { TOUCH } from '../app/device';
 import * as THREE from 'three';
+import type { Weather, WeatherIcon } from '../geo/WeatherClient';
 import type { NotifyKind, SessionState } from '../game/types';
 import { formatRupiah, formatClock } from '../game/utils';
 
@@ -12,6 +13,17 @@ const NOTIF_ICONS: Record<NotifyKind, string> = {
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v6"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>',
   warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.01"/></svg>',
   bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+};
+
+const CLOUD = '<path d="M7 17.500a4 4 0 0 1-.4-7.980 5.500 5.500 0 0 1 10.600-.7A4.400 4.400 0 0 1 17 17.500Z"/>';
+const HIGH = '<path d="M7 14a3.600 3.600 0 0 1-.4-7.180 5 5 0 0 1 9.700-.6A4 4 0 0 1 16.500 14Z"/>';
+const WEATHER_ICONS: Record<WeatherIcon, string> = {
+  sun: '<circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/>',
+  part: '<path d="M15.500 3v1.500M21 8.500h-1.500M19.600 4.400l-1.100 1.100M18.800 11.200A3.800 3.800 0 0 0 12.200 7"/><path d="M6.500 19.500a3.600 3.600 0 0 1-.3-7.180 5 5 0 0 1 9.600-.4A3.900 3.900 0 0 1 15.500 19.500Z"/>',
+  cloud: CLOUD,
+  fog: HIGH + '<path d="M4 17.500h16M6.500 21h11"/>',
+  rain: HIGH + '<path d="M8 17l-1.200 3.500M12.500 17l-1.200 3.500M17 17l-1.200 3.500"/>',
+  storm: HIGH + '<path d="M12.800 15.500 10 19h3.500L11 22.500"/>',
 };
 
 const MAX_NOTIFS = 3;
@@ -107,6 +119,16 @@ export class HUD {
   setVisible(v: boolean): void {
     this.hud.classList.toggle('hidden', !v);
     this.hud.setAttribute('aria-hidden', String(!v));
+  }
+
+  /** Beside the clock and in Jeda; null (not known, no connection) hides it. */
+  setWeather(w: Weather | null): void {
+    const row = this.$('hud-weather');
+    row.hidden = this.$('pause-weather').hidden = !w;
+    if (!w) return;
+    const text = `${w.temp}° ${w.label}`;
+    row.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WEATHER_ICONS[w.icon]}</svg><span>${text}</span>`;
+    this.$('pause-weather-now').textContent = w.place ? `${text}, ${w.place}` : text;
   }
 
   setObjective(text: string): void {

@@ -46,6 +46,11 @@ export class WorldFrame {
     return { i: Math.round(p.x / TILE.size), j: Math.round(p.z / TILE.size) };
   }
 
+  /** A point of the lot frame as latitude/longitude. */
+  geo(lot: P2): { lat: number; lon: number } {
+    return this.proj.toGeo(this.fromLot(lot));
+  }
+
   /** Centre of a tile as latitude/longitude. */
   centre(t: TileKey): { lat: number; lon: number } {
     return this.proj.toGeo({ x: t.i * TILE.size, z: t.j * TILE.size });

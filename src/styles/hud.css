@@ -48,6 +48,9 @@
 .day-part.sore::before { content: '🌇'; }
 .day-part.malam { color: #aebdff; background: rgba(120, 140, 255, 0.18); }
 .day-part.malam::before { content: '🌙'; }
+.clock-weather { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; font-weight: 600; color: #cfe3ff; white-space: nowrap; }
+.clock-weather[hidden] { display: none; }
+.clock-weather svg { width: 17px; height: 17px; flex: none; }
 .clock-name { font-size: 12px; font-weight: 700; color: var(--accent); margin-top: 2px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objective-text { font-size: 13px; line-height: 1.4; color: #d7dde8; }
 

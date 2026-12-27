@@ -1,6 +1,7 @@
 // The game needs a window that is at least as wide as it is high, and not tiny.
 // A phone or tablet only has to be held sideways (landscape).
 
+import { canFillScreen, fillScreen } from './AppShell';
 import { TOUCH } from './device';
 
 export type Fit = 'ok' | 'tall' | 'small';
@@ -18,6 +19,9 @@ export function checkWindow(): boolean {
   if (fit !== 'ok' && TOUCH) {
     document.getElementById('toosmall-title')!.textContent = 'Miringkan layarnya';
     document.getElementById('toosmall-text')!.textContent = 'Game ini dimainkan dengan layar mendatar (landscape). Putar HP atau tablet kamu.';
+    const turn = document.getElementById('btn-turn')!;
+    turn.classList.toggle('hidden', !canFillScreen());
+    turn.onclick = () => void fillScreen();
   } else if (fit !== 'ok') {
     document.getElementById('toosmall-title')!.textContent = fit === 'tall' ? 'Layar kurang lebar' : 'Layar terlalu kecil';
     document.getElementById('toosmall-text')!.textContent = fit === 'tall'

@@ -1,7 +1,7 @@
 // LocalStorage for settings + the latest session summary (spec §10.5).
 // No accounts, no sensitive data, small payloads only.
 
-import { TOUCH } from '../app/device';
+import { INSTALLED, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
@@ -15,7 +15,8 @@ const LIVE_KEY = 'pas.live.v1';
 
 /**
  * A shift in progress, kept for this browser tab only (sessionStorage), so a
- * page refresh goes straight back into play instead of the main menu.
+ * page refresh goes straight back into play instead of the main menu. The
+ * installed game keeps it in localStorage: a phone closes apps in the background.
  */
 export interface LiveShift {
   location: string;
@@ -31,6 +32,8 @@ export interface LiveShift {
   incidents: number;
   flashlight?: boolean;
 }
+
+const liveStore = (): Storage => (INSTALLED ? localStorage : sessionStorage);
 
 export const DEFAULT_SETTINGS: Settings = {
   volume: 80,
@@ -104,7 +107,7 @@ export const SaveManager = {
 
   loadLive(): LiveShift | null {
     try {
-      const raw = sessionStorage.getItem(LIVE_KEY);
+      const raw = liveStore().getItem(LIVE_KEY);
       const s = raw ? (JSON.parse(raw) as LiveShift) : null;
       return s && LOCATIONS.some((l) => l.id === s.location) && [s.x, s.z, s.timeRemaining].every(Number.isFinite) ? s : null;
     } catch {
@@ -114,7 +117,7 @@ export const SaveManager = {
 
   saveLive(s: LiveShift): void {
     try {
-      sessionStorage.setItem(LIVE_KEY, JSON.stringify(s));
+      liveStore().setItem(LIVE_KEY, JSON.stringify(s));
     } catch {
       /* ignore */
     }
@@ -141,7 +144,7 @@ export const SaveManager = {
 
   clearLive(): void {
     try {
-      sessionStorage.removeItem(LIVE_KEY);
+      liveStore().removeItem(LIVE_KEY);
     } catch {
       /* ignore */
     }
