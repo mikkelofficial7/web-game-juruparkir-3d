@@ -2,7 +2,7 @@
 
 <img src="docs/screenshot.jpg" width="500" alt="The attendant directs an arriving SUV into the minimarket car park">
 
-Served in [https://juru-parkir-game.netlify.app/](https://juru-parkir-game.netlify.app/)
+Served in [https://juru-parkir-game.pages.dev/](https://juru-parkir-game.pages.dev/)
 
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. A round radar shows the streets around you. No tutorial, no hint panel — you just figure it out.
 
@@ -72,13 +72,20 @@ Edit `src/geo/GeoConfig.ts` and run `npm run osm` to change them.
 
 Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on suitable land next to a real street and may replace a few buildings there.
 
-## Deploying to Netlify
+## Deploying to Cloudflare Pages (free plan)
 
-`netlify.toml` already has the build command, publish folder, Node version, headers and redirect. Import the repo in Netlify and hit Deploy, or run `netlify deploy --build --prod`. You can also `npm run build` and drag `dist/` onto <https://app.netlify.com/drop> — drop `dist/`, not the project folder, since the source needs building first.
+In the Cloudflare dashboard, create a Pages project connected to this repo: framework preset none, build command `npm run build`, output directory `dist`. Each push to `main` then updates the site. The Node version comes from `.nvmrc`; headers, redirects and the page for unknown addresses are in `public/_headers`, `public/_redirects` and `public/404.html`.
+
+Without GitHub: `npx wrangler login` once, then
+
+```
+SITE_URL=https://juru-parkir-game.pages.dev npm run build
+npx wrangler pages deploy dist --project-name juru-parkir-game
+```
 
 ## Search engines and ads
 
-The build fills in full page addresses from Netlify's own `URL` (or set `SITE_URL`) and writes `sitemap.xml` and `robots.txt`. After the first deploy, submit `/sitemap.xml` in Google Search Console. Keywords and ad texts for Google Ads are in `docs/SEM.md`.
+The build fills in full page addresses from the address Cloudflare Pages gives (set `SITE_URL` when using your own domain or building on your computer) and writes `sitemap.xml` and `robots.txt`. After the first deploy, submit `/sitemap.xml` in Google Search Console. Keywords and ad texts for Google Ads are in `docs/SEM.md`.
 
 ## Code layout
 

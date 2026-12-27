@@ -3,13 +3,16 @@ import { defineConfig, type Plugin } from 'vite';
 const PAGES = ['index.html', 'about-game.html'];
 
 /**
- * Search engines want full addresses. SITE_URL, or the URL that Netlify sets by
- * itself, fills them in and adds the sitemap; without either, tags that need an
- * address are left out rather than pointing to a wrong one.
+ * Search engines want full addresses. SITE_URL, or the address that Cloudflare
+ * Pages gives while building, fills them in and adds the sitemap; without either,
+ * tags that need an address are left out rather than pointing to a wrong one.
  */
 function seo(): Plugin {
   const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-  const site = (env.SITE_URL || env.URL || '').replace(/\/+$/, '');
+  // Cloudflare gives the address of this one build (abc123.name.pages.dev); the
+  // site itself is the part after the first dot.
+  const pages = (env.CF_PAGES_URL || '').replace(/^https:\/\/[^./]+\.([^./]+\.pages\.dev)/, 'https://$1');
+  const site = (env.SITE_URL || pages).replace(/\/+$/, '');
   return {
     name: 'seo',
     transformIndexHtml: {

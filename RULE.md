@@ -32,7 +32,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
 | Audio | Web Audio API (synthesised sounds); no voices |
 | Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles) |
-| Hosting | Static site on Netlify (`netlify.toml`: publish `dist`, Node 22) |
+| Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
 No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 `npm run osm` (or `npm run osm -- <location id>`).
@@ -746,9 +746,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   and of the landing page `about-game.html` (`/about-game`), which holds both
   languages with an ID/EN switch (`?lang=id`, `?lang=en`; else the last choice,
   else the browser's language). Change both languages together. The two former
-  page addresses redirect to it (`netlify.toml`).
-- Full addresses come from `%SITE%` (`vite.config.ts`): `SITE_URL`, else the
-  `URL` Netlify sets. The build then also writes `sitemap.xml` and `robots.txt`.
+  page addresses redirect to it (`public/_redirects`).
+- Full addresses come from `%SITE%` (`vite.config.ts`): `SITE_URL`, else
+  Cloudflare's `CF_PAGES_URL` without its build prefix. The build then also writes `sitemap.xml` and `robots.txt`.
 - Only true claims, in text people can see: no hidden keywords, invented
   ratings or player numbers, and no real brand names.
 - `public/share.jpg` (1200×630) is the picture shown when a link is shared.
