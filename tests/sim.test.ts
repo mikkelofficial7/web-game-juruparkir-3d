@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { DataUtils } from 'three';
 import { deviceOf, type DeviceSigns } from '../src/app/device';
 import { fitOf } from '../src/app/viewport';
 import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
@@ -30,6 +31,7 @@ import { DynamicWorld } from '../src/sim/Mover';
 import { corners, obbOverlap, type OBB } from '../src/sim/obb';
 import { kelurahanAt, parseWeather } from '../src/geo/WeatherClient';
 import { WEATHER_EVERY, WEATHER_RETRY, WeatherWatch } from '../src/game/WeatherWatch';
+import { houseMark } from '../src/world/CrackTexture';
 import { validateParking } from '../src/sim/ParkingValidator';
 
 const worlds = LOCATIONS.map((l) => buildWorldData(l, JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), CONFIG.lot.sizes));
@@ -365,4 +367,15 @@ test('of the public transport only taxis ever park', () => {
     for (const w of worlds) assert.ok(w.lot.bays.some((b) => roomFor(VEHICLE_DEFS[k], b)), `${k} has a bay at ${w.location.id}`);
   }
   for (const k of ['angkot', 'jaklinko', 'bajaj']) assert.ok(!free(k) && VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].weight > 0, k);
+});
+
+test('house wall marks stay apart from other walls and survive half floats', () => {
+  for (let id = 0; id < 7; id++) {
+    for (const below of [0, 0.01, 1.1, 3.4, 14.99, 40]) {
+      const m = DataUtils.fromHalfFloat(DataUtils.toHalfFloat(houseMark(id, below)));
+      assert.ok(m > 1.5, 'read as a house');
+      assert.equal(Math.floor(m / 16), id + 1, 'keeps its shift');
+      assert.ok(Math.abs((m % 16) - 0.5 - Math.min(15, below)) < 0.07, 'keeps its distance from the roof');
+    }
+  }
 });

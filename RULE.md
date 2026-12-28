@@ -629,6 +629,11 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   paint, rain-streaked and mouldy walls, earth and old cement instead of lawn
   on open land, mossy roof tiles, rusty sheet metal, guiding blocks on the
   pavements.
+- Every house (`use: 'house'` without a shop in it; no other building) has
+  finely cracked walls: thin, short, faint cracks and small clefts, as colour
+  only (no relief, no bare brick, nothing wide or black). One
+  tiling picture made at startup (`src/world/CrackTexture.ts`), shifted per
+  house and wall direction; `houseMark` tells the shader which walls get it.
 - Windows hold curtains, rooms, office blinds or security bars (tralis), also
   worked out in the shader.
 - Street props: angsana trees, weeds, parked motorbikes in front of shops

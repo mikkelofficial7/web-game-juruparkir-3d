@@ -9,6 +9,7 @@ import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { StreetIndex } from './RoadBuilder';
 import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, GREETINGS, REAR } from './Brands';
+import { houseMark } from './CrackTexture';
 import { FESTIVE } from './Festive';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
 import { gardenBush, type PropField, type PropKey } from './Props';
@@ -98,14 +99,16 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     if (best && best.gap < 40) best.front = true;
   }
 
+  // Only homes have cracked walls; a house with a shop in it is kept up.
+  const below = (m: number) => (b.use === 'house' && !shop ? houseMark(b.id, m) : -m);
   for (const w of walls) {
     const pen = new WallPen(w);
     const uv = [w.len / 5, 0, 0, 0, 0, b.height / 5, w.len / 5, b.height / 5];
     const flipped = [0, 0, uv[0], 0, uv[0], uv[5], 0, uv[5]];
     // Grime at the foot of the wall doubles as cheap ambient occlusion.
     const foot = Math.min(1.1, b.height * 0.3);
-    pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.72), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base, -(b.height - 0.01), -(b.height - foot));
-    pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03), -(b.height - foot), -0.01);
+    pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.72), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base, below(b.height - 0.01), below(b.height - foot));
+    pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03), below(b.height - foot), below(0.01));
     if (!w.exposed || w.len < 1.6) continue;
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
     else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world, index, place);

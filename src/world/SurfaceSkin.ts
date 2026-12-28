@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
+import { CRACK_TILE, crackTexture } from './CrackTexture';
 
 /** 0 by day, 1 at night: windows, lamps and pools of light follow it. */
 export const NIGHT = { value: 0 };
@@ -49,6 +50,7 @@ function noiseTexture(): THREE.DataTexture {
   return t;
 }
 let noise: THREE.DataTexture | null = null;
+let cracks: THREE.DataTexture | null = null;
 
 export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior';
 
@@ -170,7 +172,8 @@ const BODY: Record<Surface, string> = {
       // Paint renewed in one spot, never quite the same shade.
       col = mix(col, col * 1.1, smoothstep(0.60, 0.62, a.b) * 0.7);
       // Rain runs down from the roof edge: long dark streaks, black mould near the top.
-      float top = vMark < 0.0 ? -vMark : 9.0;
+      bool house = vMark > 1.5;
+      float top = house ? mod(vMark, 16.0) - 0.5 : vMark < 0.0 ? -vMark : 9.0;
       float run = smoothstep(0.50, 0.82, s.r) * (0.30 + 0.70 * exp(-top * 0.34)) + smoothstep(0.62, 0.85, s.g) * 0.28;
       col = mix(col, col * vec3(0.44, 0.42, 0.38), clamp(run, 0.0, 1.0) * 0.72);
       float mould = smoothstep(0.42, 0.75, b.r + 0.55 * exp(-top * 1.3) - 0.22);
@@ -181,6 +184,12 @@ const BODY: Record<Surface, string> = {
       // Hairline cracks.
       float crack = (1.0 - smoothstep(0.0, 0.02, abs(b.b - 0.5))) * smoothstep(0.62, 0.74, a.g) * (1.0 - smoothstep(12.0, 30.0, length(vW - cameraPosition)));
       col *= 1.0 - crack * 0.28;
+      if (house) {
+        // Fine cracks and small clefts in the paint, each house with its own.
+        float k = floor(vMark / 16.0);
+        float w = texture2D(uCracks, q / ${CRACK_TILE.toFixed(1)} + vec2(k * 0.37 + vWN.x * 0.23, k * 0.61 + vWN.z * 0.31)).r;
+        col *= 1.0 - w * 0.62;
+      }
       diffuseColor.rgb = col;
     } else {
       // Flat roofs: stained screed, dried puddles.
@@ -281,9 +290,12 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
   noise ??= noiseTexture();
   const uNoise = { value: noise };
   const panes = kind === 'glass';
+  const walls = kind === 'plaster';
+  if (walls) cracks ??= crackTexture();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNoise = uNoise;
     sh.uniforms.uNight = NIGHT;
+    if (walls) sh.uniforms.uCracks = { value: cracks };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW;\nvarying vec3 vWN;\nvarying float vMark;${panes ? '\nvarying vec2 vUvPane;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -300,7 +312,7 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
     ${panes ? 'vUvPane = uv;' : ''}
   }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${HEAD}`)
+      .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n{${BODY[kind]}\n}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (sfRough >= 0.0) roughnessFactor = sfRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sfGlow;');
