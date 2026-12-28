@@ -49,6 +49,8 @@ export const CONFIG = {
 
   /** Taxis and bajaj waiting at the parking of each famous place, within `spread` metres of it. */
   ranks: { each: 4, reach: 170, spread: 110 },
+  /** Working at a blue P other than the main lot: metres from its bays. */
+  posts: { reach: 14 },
 
   /** A driver sounds the horn only after standing stuck this long (s), and again each time as long. */
   hornAfter: 8,

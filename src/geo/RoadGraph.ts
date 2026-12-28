@@ -21,9 +21,10 @@ export class RoadGraph {
   readonly edges: Edge[] = [];
   private out = new Map<number, DirectedEdge[]>();
 
-  constructor(roads: Road[]) {
+  /** `least`: the narrowest street with traffic both ways. */
+  constructor(roads: Road[], least = 5) {
     const use = new Map<number, number>();
-    const drivable = roads.filter((r) => r.drivable && r.width >= (r.oneway ? 3.2 : 5));
+    const drivable = roads.filter((r) => r.drivable && r.width >= (r.oneway ? Math.min(3.2, least) : least));
     for (const r of drivable) {
       r.nodeIds.forEach((id, i) => use.set(id, (use.get(id) ?? 0) + (i === 0 || i === r.nodeIds.length - 1 ? 2 : 1)));
     }

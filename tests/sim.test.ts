@@ -12,6 +12,7 @@ import { ParkingManager } from '../src/game/ParkingManager';
 import { TrafficManager } from '../src/game/TrafficManager';
 import { BikeRide } from '../src/game/BikeRide';
 import { AreaParking, ParkedVehicle } from '../src/game/AreaParking';
+import { bayBox, BIKE, CAR, clearOf, planBays } from '../src/game/PostPlan';
 import { laneOf } from '../src/game/Scare';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
@@ -50,7 +51,7 @@ import { centroid } from '../src/geo/geometry2d';
 import { addLandmarks, LANDMARKS, measured, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
 import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
 import { Surroundings } from '../src/geo/Surroundings';
-import { famousSpots, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
+import { famousSpots, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
 import { TRANSIT } from '../src/geo/TransitData';
 import type { Building, MapData } from '../src/geo/types';
 import { buildBuilding } from '../src/world/BuildingBuilder';
@@ -706,16 +707,92 @@ test('public transport also stands in ordinary parking areas, now and then', () 
   assert.ok(hub > 0.35, `${hub.toFixed(2)} at a famous place`);
 });
 
-test('every place with parking has its P: mapped areas, famous places, minimarkets, parks, food halls', () => {
+test('a blue P is a real parking lot only, and the attendant can work at it', () => {
+  const NONE = new Set(['school', 'church', 'temple', 'government', 'police', 'fire']);
   for (const { l, map } of wide) {
     const spots = parkingSpots(map), signs = parkingSigns([map], []);
     const near = (p: { x: number; z: number }, d: number) => signs.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < d);
-    for (const a of map.areas) if (a.kind === 'parking') assert.ok(near(spots.find((s) => s.mapped && Math.min(...a.ring.map((q) => Math.hypot(q.x - s.x, q.z - s.z))) < 120)!, 41), l.id);
-    const at = (p: { x: number; z: number }) => map.buildings.find((b) => pointInPolygon(p, b.ring))?.look?.kind ?? '';
-    for (const p of map.pois) if (p.kind === 'convenience' || p.hall) assert.ok(near(p.at, 71) || ['station', 'halte', 'terminal', 'bridge'].includes(at(p.at)), `${l.id}: minimarket or food hall ${p.name}`);
-    for (const s of spots) assert.ok(s.mapped || map.pois.some((p) => p.at.x === s.x && p.at.z === s.z) || !map.buildings.some((b) => !b.open && pointInPolygon(s, b.ring)), `${l.id}: a P inside a building`);
+    for (const s of spots.filter(isOfficial)) assert.ok(near(s, 41), `${l.id}: a lot without its P`);
+    // Every P is a mapped public car park or the lot of a place with customers.
+    for (const s of signs) {
+      const of = spots.find((o) => o.x === s.x && o.z === s.z)!;
+      assert.ok(of.mapped ? !of.closed : of.own, `${l.id}: a P without a lot`);
+      assert.ok(of.mapped || !NONE.has(of.building?.facility ?? '') && of.building?.use !== 'mosque', `${l.id}: ${of.building?.name}`);
+    }
     for (const a of signs) assert.ok(!signs.some((b) => b !== a && Math.hypot(a.x - b.x, a.z - b.z) < 24), `${l.id}: signs on top of each other`);
+    const own = (test: (b: Building) => boolean) => map.buildings.filter((b) => !b.landmark && !b.open && test(b));
+    assert.ok(own((b) => !!b.hotel).length > 0, `${l.id}: no hotel`);
+    for (const b of own((x) => !!x.hotel || (!!x.lead && x.facility === 'mall'))) {
+      // Unless no street comes near it.
+      const at = spots.find((s) => s.building === b);
+      if (at) assert.ok(near(at, 41), `${l.id}: ${b.name}`);
+    }
+
+    // Room for vehicles at nearly all of them, each bay with a way in that touches nothing.
+    const col = new CollisionWorld();
+    for (const b of map.buildings) if (!b.open) col.addPolygon(b.ring, b.height);
+    const g = { map, index: new StreetIndex(map), walkways: [], routes: [], stalls: [], closedStalls: [], fuel: [] };
+    const cars = new StreetCars(col, new DynamicWorld(), () => g, () => false);
+    const lots = spots.filter((s) => isOfficial(s) && !s.area);
+    let work = 0;
+    for (const s of lots) {
+      const bays = planBays(s, g, col, (b) => cars.room(g, b));
+      if (bays.length) work++;
+      for (const b of bays) {
+        const def = b.moto ? BIKE : CAR;
+        for (const q of b.way.path) {
+          assert.ok(clearOf(col, bodyAt(q, def)), `${l.id}: the way in goes through a wall`);
+          assert.ok(!bays.some((o) => o !== b && o.moto === b.moto && obbOverlap(bodyAt(q, def), { ...bayBox(o), hw: 0.3, hl: 0.8 })), `${l.id}: the way in crosses a bay`);
+        }
+        const end = b.way.path[b.way.path.length - 1], mid = bodyAt(end, def);
+        assert.ok(Math.hypot(mid.x - b.x, mid.z - b.z) < 0.1 && Math.cos(mid.h - b.h) > 0.99, 'ends in the bay');
+      }
+    }
+    assert.ok(work >= lots.length * 0.85, `${l.id}: ${work} of ${lots.length} lots can be used`);
   }
+});
+
+test('a visit at another P: drives in, waits for the sign, parks, comes back, pays and leaves', () => {
+  const { map } = wide[0];
+  const col = new CollisionWorld(), dyn = new DynamicWorld();
+  for (const b of map.buildings) if (!b.open) col.addPolygon(b.ring, b.height);
+  const g = { map, index: new StreetIndex(map), walkways: [], routes: [], stalls: [], closedStalls: [], fuel: [] };
+  const cars = new StreetCars(col, dyn, () => g, () => false);
+  const spot = parkingSpots(map).filter((s) => s.own).find((s) => planBays(s, g, col, (b) => cars.room(g, b)).length > 4)!;
+  const areas = new AreaParking(col, dyn, () => false, seededRandom(4), () => false, { spots: () => [spot], ground: () => g, room: (q, b, inArea) => cars.room(q, b, inArea) });
+  // Watching the whole street in front: whatever moves there has to drive.
+  dyn.canVanish = (x, z) => Math.hypot(x - spot.x, z - spot.z) > 26;
+  const run = (seconds: number, sign: boolean, until = () => false) => {
+    for (let t = 0; t < seconds && !until(); t += 1 / 30) {
+      dyn.movers = areas.vehicles;
+      dyn.people = areas.people;
+      areas.update(1 / 30, spot);
+      if (sign) for (const c of areas.asking) areas.direct(c);
+      for (const c of areas.cars) {
+        const n = c.phase;
+        const was = seen.get(c) ?? seen.set(c, [n]).get(c)!;
+        if (was[was.length - 1] !== n) was.push(n);
+      }
+    }
+  };
+  const seen = new Map<(typeof areas.cars)[number], string[]>();
+  run(90, false, () => areas.asking.length > 0);
+  assert.ok(areas.asking.length > 0, 'somebody waits to be waved in');
+  const c = areas.asking[0], post = areas.postAt(spot, 40)!;
+  assert.ok(post.incoming > 0 && post.car.total + post.motorcycle.total > 4);
+  const p = c.v.position;
+  assert.equal(areas.askingNear(p.x, p.z, 3.4), c);
+  run(160, true, () => c.phase === 'ready');
+  assert.deepEqual(seen.get(c), ['coming', 'asking', 'parking', 'out', 'parked', 'back', 'ready']);
+  assert.ok(Math.hypot(c.v.position.x - c.bay.x, c.v.position.z - c.bay.z) < 0.4, 'stands in its bay');
+  assert.ok(areas.unpaid.includes(c) && areas.payable(c.v.position.x, c.v.position.z, 3.4) === c && areas.fee(c) >= 1000);
+  areas.pay(c);
+  assert.ok(!areas.unpaid.includes(c));
+  run(90, true, () => !areas.cars.includes(c));
+  assert.ok(!areas.cars.includes(c), `drives off (${seen.get(c)!.join(' > ')})`);
+  assert.deepEqual(seen.get(c)!.slice(-3), ['aboard', 'leaving', 'going']);
+  // No two vehicles in one another at the bays.
+  for (const a of areas.vehicles) for (const b of areas.vehicles) if (a !== b && a.parkedLike && b.parkedLike) assert.ok(!obbOverlap(a.body(-0.05), b.body(-0.05)));
 });
 
 test('taxis and bajaj wait at famous places, and most public transport passes by them', () => {

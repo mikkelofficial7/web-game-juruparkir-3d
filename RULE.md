@@ -68,6 +68,7 @@ scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
 |---|---|---|---|
 | `langsat` | Taman Langsat - Jaksel | Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130 | `Langsat I` |
 | `monas` | Monas - Jakpus | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (beside the IRTI car park) |
+| `centralpark` | Central Park - Jakbar | Jl. Letjen S. Parman Kav.28, Tanjung Duren Selatan, Grogol Petamburan, Jakarta Barat 11470 | any: an unnamed street of the mall's grounds, by its car park |
 | `ancol` | Ancol - Jakut | Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430 | any: an unnamed street of the grounds, between two car parks |
 | `blokm` | Blok M - Jaksel | Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160 | `Melawai Raya` |
 | `glodok` | Glodok - Jakbar | Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180 | `Hayam Wuruk` |
@@ -81,7 +82,7 @@ Rules:
 - Each location has a snapshot `public/osm/<id>.json` (`GEO.radius`, 500 m), ready
   before play. An open one also has `public/osm/<id>-around.json`: the map from
   there out to `GEO.reach` (1200 m), loaded once play has begun.
-- `closed: true` takes a place off the list (Blok M, Glodok, Kemang, Cengkareng,
+- `closed: true` takes a place off the list (Ancol, Blok M, Glodok, Kemang, Cengkareng,
   Kelapa Gading). No new shift starts there and a saved choice falls back to the first place; a shift in
   progress goes on.
 - The first entry is the default. An unknown saved id falls back to it.
@@ -93,7 +94,8 @@ Rules:
 - **An open place starts at an official parking area** (`beside: true`): the lot goes
   to the frontage nearest to the point, within 45 m of a public parking area mapped
   in OSM, and **never takes a building away**. Blok M and Glodok have no such spot
-  within 200 m of their parking, so Taman Langsat and Ancol took their place.
+  within 200 m of their parking, so Taman Langsat and Ancol took their place. Ancol
+  gave way to Central Park, which has far more parking lots around it (162 Ps within 1.2 km, against 28).
 - A saved shift knows where its lot was (`lotKey`). When an update has moved the lot,
   money and time stay, and the attendant starts at the lot again.
 - Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
@@ -274,7 +276,7 @@ or control is added or changed, do all of this in the same change:
 | Mouse | Look (pointer lock) |
 | Wheel | Zoom |
 | R | Camera back behind the attendant |
-| **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, other parking areas), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
+| **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, every other blue P), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
 | E (hold) | Guide a driver into the bay |
 | Q | Choose another bay |
 | **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
@@ -287,7 +289,7 @@ Rules:
 - E is for parking only and always does a parking act. P is for everything
   else.
 - Prompt priority on screen: parking action (E) → collect at a stall or other
-  parking area (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
+  P (E) → wave a waiting vehicle in at another P (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
   kick (P).
 - **Driving (P)**: any parked car, motorbike or bicycle whose owner is away can
   be taken: at the main lot, in other parking areas and in
@@ -322,14 +324,21 @@ Rules:
   taxis, bajaj, angkot and Jeklungko; everywhere else 20% (`CONFIG.traffic.hubShare`,
   `elsewhere`). In mapped parking areas away from famous places 15% of the car bays
   (`otherBays`) have one of the four. Taxis, angkot and Jeklungko cannot be driven.
-- **Blue P on both maps** (`src/geo/ParkingSpots.ts`): every parking area mapped in
-  OSM, and every place that has parking of its own though none is mapped: famous
-  places, malls, markets, hospitals, schools, places of worship, police and
-  government offices, food halls, minimarkets and parks over 1500 m². Those stand
-  between the front and the nearest street. Signs keep 25 m apart.
+- **A blue P on the maps is a real parking lot where the attendant can work**
+  (`src/geo/ParkingSpots.ts`, `isOfficial`), never just a place where vehicles stand:
+  - every public parking area mapped in OSM, outline or point (not `access=private|no`);
+  - the lot of a place that runs one for its customers: minimarkets and
+    supermarkets, malls, markets, food halls, restaurants with a building of
+    their own over 120 m², hotels, hospitals, parking buildings, and the famous
+    places that are one of these (`SERVING`).
+
+  A minimarket inside a building over 1500 m² has no lot of its own. Schools,
+  offices, places of worship, police and parks have a P only if a parking area is
+  mapped there. Signs keep 25 m apart. Once the streets around it are built, a lot
+  where no vehicle fits loses its P. The work itself: "Working at another P", section 6.
 - **A blue P right beside the star of a famous place** means it has an official parking
   area: one mapped in OSM by its grounds and not `access=private|no` (`famousMark`).
-  Without one, only the P on the forecourt shows.
+  Without one, a mall or the like still has the P of its own lot; others have none.
 - **A page reload never takes away the vehicle being driven**: same model, colour,
   plate, spot and direction, at a standstill (`loans` in `LiveShift`). Vehicles
   left standing elsewhere are kept too. After a reload their own place may be
@@ -356,8 +365,9 @@ Rules:
 - **Radar** (`src/ui/MiniMap.ts`): round map in the bottom-left corner, ahead
   is up, white arrow = the attendant. Blue **P** = the main lot, **U** = north
   (utara); both stay on the rim when far. A slightly smaller blue **P** marks
-  every other parking area with bays while it is on the map (one per part if
-  the area is long or split by a road). A red disc with a white jerrycan marks
+  every other parking lot the attendant can work at (one per part if
+  the area is long or split by a road). There too a yellow dot waits to be waved in
+  and a green one is ready to pay. A red disc with a white jerrycan marks
   a filling station (OSM `amenity=fuel`) that stands in the game with its
   canopy and pumps. A green badge with a white mosque marks every masjid
   and musholla (badge a bit smaller under 200 m²); churches and temples are not
@@ -443,6 +453,26 @@ re-park themselves after 3 s and leave without paying. Drivers remark on it
 ("Wah, parkir gratis nih, lumayan banget!"). Coming back puts the attendant on
 duty again, silently.
 
+### Working at another P
+
+Every other blue P works like the main lot, without its clock, reputation or raid
+risk (`src/game/AreaParking.ts`, bays and ways in by `src/game/PostPlan.ts`):
+
+- Bays: up to 28 in a mapped parking area, those a vehicle can drive into from
+  the street first; up to 4 for cars and 3 for motorbikes in front of a place. A
+  bay never blocks a street, a pavement, a stall or the way into another bay, and
+  other parked vehicles keep off them.
+- With the attendant within 30 m of a bay a vehicle drives up every **6–12 s** (up to
+  90 m: 14–34 s), at most 2 at a time, always from out of view. It waits in the
+  street (yellow dot); **E waves it in** ("Suruh {x} parkir"). After **14 s**, or with nobody
+  within 25 m, it goes in by itself.
+- The driver walks to the door of the place, stays **14–34 s**, comes back and
+  waits **10 s** to pay (green dot, "Tagih"), then backs out and drives off, paid or not.
+- Within 14 m of a bay (`CONFIG.posts.reach`) the parking card shows this P's free and
+  taken bays and the queue. The money counts towards the target.
+- Where nobody looks, vehicles also just come and go. In lots that are not
+  public they only stand: no P, nothing to collect.
+
 ---
 
 ## 7. Price definitions
@@ -460,14 +490,14 @@ Every model has its own fee in `src/game/Fleet.ts`; by group:
 | SUVs, crossovers, Inova, Ekspander, sedan | 6.000 |
 | Fortuna, Pajera, CR-W | 7.000 |
 
-The Bluberd taxis (blue, white, black) park like any other car in the main lot, but never in
-other parking areas or beside places.
+The Bluberd taxis (blue, white, black) park like any other car in the main lot; in other
+parking areas they stand among the public transport (section 5), and pay the same.
 
 Traffic-only vehicles (angkot, bajaj, trucks, buses, police, army, and the
 pickups longer than a bay) never use the lot. Trucks, buses and patrols have
 fee 0.
 
-### 7.2 Street rate (food stalls and other parking areas)
+### 7.2 Street rate (food stalls and the other Ps)
 
 The vehicle's own fee; when that is 0 (trucks and the like): **Rp 2.000** for
 a motorbike, **Rp 5.000** for a car.

@@ -33,7 +33,7 @@ Double-clicking `index.html` won't work — browsers block modules and map files
 | Mouse | Look around (click to capture, or drag) |
 | Wheel | Zoom |
 | `Space` | Jump |
-| `E` | Assign a bay, collect payment (also from cars at food stalls and in other parking areas), tell a car to re-park |
+| `E` | Assign a bay, collect payment (also from cars at food stalls and at every other blue P), tell a car to re-park |
 | Hold `E` | Talk a driver into the bay |
 | `Q` | Try another bay |
 | `P` | Ride a parked motorbike or bicycle (`W`/`S` go and brake, `A`/`D` steer, `Shift` faster, `P` to get off), buy food at a cart or stall (paid from the money collected), sit on a bench or stool, lean on a tree or wall, kick a rubbish bin or a traffic cone (again to stop) |
@@ -48,6 +48,8 @@ On a phone or tablet, hold it sideways: arrows sit at the bottom left, and butto
 ## How it plays
 
 Cars roll in from the street and wait at the entrance. Point them at a bay, then guide them in if they need it — some park crooked or over the line and you have to fix it. Customers go into the shop, come back and pay; quick, tidy work gets tips. Long waits and skipped payments hurt your reputation and push up the raid risk. Hit 100% and the session ends.
+
+Every other blue **P** on the map is a parking lot you can work at as well: public car parks, minimarkets, malls, markets, restaurants, hotels and hospitals. Vehicles drive in from the street (yellow dot), you wave them in with `E`, and collect when the driver is back (green dot).
 
 
 ### Street life
@@ -105,7 +107,7 @@ Signs, cars, products and uniforms borrow the colours and layout of familiar Ind
 
 ## Places and map data
 
-Three addresses in Jakarta are open, each beside an official parking area and without taking any building away: Taman Langsat - Jaksel (Jl. Langsat I, near Blok M), Monas - Jakpus (Jl. Medan Merdeka Selatan, by the IRTI car park), and Ancol - Jakut (near Sea World). Five earlier ones are no longer offered: Blok M, Glodok, Kemang, Cengkareng and Kelapa Gading. Their OSM snapshots are in `public/osm/`, so no map API key is needed; for the open ones the map ships out to 1200 m. Any map downloaded beyond that is kept in the browser, so a place visited before loads without the map servers. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
+Three addresses in Jakarta are open, each beside an official parking area and without taking any building away: Taman Langsat - Jaksel (Jl. Langsat I, near Blok M), Monas - Jakpus (Jl. Medan Merdeka Selatan, by the IRTI car park), and Central Park - Jakbar (by the car park of Central Park Mall, with more parking lots around it than any other landmark). Six earlier ones are no longer offered: Ancol, Blok M, Glodok, Kemang, Cengkareng and Kelapa Gading. Their OSM snapshots are in `public/osm/`, so no map API key is needed; for the open ones the map ships out to 1200 m. Any map downloaded beyond that is kept in the browser, so a place visited before loads without the map servers. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
 
 To add one, edit `src/geo/GeoConfig.ts`: the place itself in `LOCATIONS`, and the kelurahan around it in `KELURAHAN` (for the weather). `npm run osm -- <id>` fetches its map, `npm run kelurahan -- <id> <kecamatan codes>` prints the kelurahan rows. The full steps are in `RULE.md`, section 3.
 

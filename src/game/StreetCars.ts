@@ -71,7 +71,14 @@ export class StreetCars {
     private rnd: () => number = Math.random,
     /** The parking of the famous places on the whole map. */
     private famous: () => readonly ParkingSpot[] = () => [],
+    /** Bays of the Ps and the ways into them: left free. */
+    private reserved: (b: OBB) => boolean = () => false,
   ) {}
+
+  /** Open ground for a bay: nothing solid, no pavement or street, no way people or traffic take. */
+  room(g: StreetGround, b: OBB, inArea = false): boolean {
+    return this.free(g, b, 0, inArea);
+  }
 
   reset(): void {
     this.vehicles = [];
@@ -279,8 +286,8 @@ export class StreetCars {
   }
 
   /** Room for this body, its middle at least `apart` from the others standing here. */
-  private free(g: StreetGround, b: OBB, apart = CONFIG.streetCars.apart): boolean {
-    if (this.vehicles.some((v) => Math.hypot(v.position.x - b.x, v.position.z - b.z) < apart)) return false;
+  private free(g: StreetGround, b: OBB, apart = CONFIG.streetCars.apart, inArea = false): boolean {
+    if (this.vehicles.some((v) => Math.hypot(v.position.x - b.x, v.position.z - b.z) < apart) || this.reserved(b)) return false;
     // Points all over the body, its edge included.
     const spots: P2[] = [];
     const rows = Math.ceil(b.hl / 0.45);
@@ -294,7 +301,7 @@ export class StreetCars {
       if (road && road.edge < 0.2) return false;
     }
     const parking = g.map.areas.filter((a) => a.kind === 'parking');
-    if ([...corners(b), b].some((p) => parking.some((a) => pointInPolygon(p, a.ring)))) return false;
+    if (!inArea && [...corners(b), b].some((p) => parking.some((a) => pointInPolygon(p, a.ring)))) return false;
     if (g.map.clear?.some((r) => pointInPolygon(b, r))) return false; // squares and gardens of the famous places
     const reach = b.hl + 7;
     for (const k of this.keep(g).query(b.x - reach, b.z - reach, b.x + reach, b.z + reach)) if (circleVsObb(k.x, k.z, k.r, b)) return false;

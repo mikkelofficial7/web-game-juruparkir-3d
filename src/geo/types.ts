@@ -77,6 +77,7 @@ export interface Building {
   facility?: Facility;
   /** A food hall. */
   hall?: true;
+  hotel?: true;
   /** The main building of a hospital or facility, with the entrance and the signs. */
   lead?: boolean;
   /** Colours mapped by hand (`building:colour`, `roof:colour`), as 0xrrggbb. */

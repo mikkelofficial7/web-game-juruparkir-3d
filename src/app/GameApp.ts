@@ -34,6 +34,7 @@ import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { TrafficVehicle } from '../game/TrafficManager';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
+import type { AreaCar, Post } from '../game/AreaParking';
 import { TouchControls } from '../ui/TouchControls';
 import { HUD } from '../ui/HUD';
 import { Dazzle } from '../game/Dazzle';
@@ -85,6 +86,9 @@ export class GameApp {
   private elapsed = 0;
   private target: InteractionTarget | null = null;
   /** A car stopped at a street food stall whose parking money can be collected. */
+  /** A vehicle in the street by another P, waiting to be waved in. */
+  private askTarget: AreaCar | null = null;
+  private atPost: Post | null = null;
   private stallTarget: { v: Mover; fee: number; where: string; pay: () => void } | null = null;
   /** Food on sale within reach, when nothing about parking needs doing. */
   private food: { name: string; price: number; thank: () => void } | null = null;
@@ -783,6 +787,14 @@ export class GameApp {
     const t = this.target;
     const s = this.session;
     if (this.state !== 'playing' || !s || this.player.riding) return; // hands on the bars
+    if (!t && this.askTarget) {
+      const v = this.askTarget.v;
+      s.areas.direct(this.askTarget);
+      this.askTarget = null;
+      this.player.gesture('direct', 1.5, v.position);
+      this.audio.whistle();
+      return;
+    }
     if (!t && this.stallTarget) {
       // Parking money from a car at a food stall or in another parking area, as at the lot.
       const st = this.stallTarget;
@@ -983,13 +995,14 @@ export class GameApp {
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
     this.target = this.player.seat || this.player.riding ? null : s.interaction.find(p.x, p.z);
-    this.stallTarget = null;
+    this.stallTarget = this.askTarget = null;
     if (!this.target && !this.player.seat && !this.player.riding) {
       const range = CONFIG.player.interactRange;
       const visit = s.stops.payable(p.x, p.z, range);
       const car = visit ? null : s.areas.payable(p.x, p.z, range);
       if (visit) this.stallTarget = { v: visit.v, fee: s.stops.fee(visit), where: 'warung', pay: () => s.stops.pay(visit) };
       else if (car) this.stallTarget = { v: car.v, fee: s.areas.fee(car), where: 'parkiran', pay: () => s.areas.pay(car) };
+      else this.askTarget = s.areas.askingNear(p.x, p.z, range);
     }
     this.food = !this.player.riding && !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
     this.chore = this.findChore();
@@ -1016,6 +1029,7 @@ export class GameApp {
 
     if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : this.player.inCab ? 'Keluar' : 'Turun'), false, false, 'P');
     else if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
+    else if (this.askTarget) this.hud.showPrompt(tr('Suruh {x} parkir', { x: tr(this.askTarget.v.def.label) }), false, false);
     else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(tr(this.player.seat ? 'Berdiri' : 'Berhenti bersandar'), false, false, 'P');
     else if (this.food) this.hud.showPrompt(tr('Beli {x} seharga {p}', { x: tr(this.food.name), p: formatRupiah(this.food.price) }), false, false, 'P');
@@ -1075,6 +1089,7 @@ export class GameApp {
     const s = this.session!;
     const blips: Blip[] = s.world.openStalls.map((f) => ({ x: f.x, z: f.z, kind: 'food' }));
     for (const v of [...s.stops.unpaid, ...s.areas.unpaid]) blips.push({ ...flat(v.v.position), kind: 'pay' });
+    for (const c of s.areas.asking) blips.push({ ...flat(c.v.position), kind: 'direct' });
     if (this.onDuty) for (const v of s.vehicles.vehicles) {
       const kind = v.needsAction();
       if (kind) blips.push({ ...flat(v.position), kind, far: true });
@@ -1116,6 +1131,8 @@ export class GameApp {
     const p = this.player.position;
     const m = 7; // metres past the lot's edges before it counts as left
     const near = Math.abs(p.x) < lot.width / 2 + m && p.z > -lot.depth - m && p.z < lot.roadZ + m;
+    this.atPost = near ? null : this.session!.areas.postAt(p, CONFIG.posts.reach);
+    this.hud.setPost(!!this.atPost);
     if (near === this.onDuty && !silent) return;
     this.onDuty = near;
     this.session!.vehicles.attended = near;
@@ -1131,9 +1148,9 @@ export class GameApp {
       targetStage: this.targetStage,
       targetCount: this.targets.length,
       completedTransactions: this.economy.completedTransactions,
-      cars: s.parking.capacity('car'),
-      motorcycles: s.parking.capacity('motorcycle'),
-      incoming: s.vehicles.incoming,
+      cars: this.atPost?.car ?? s.parking.capacity('car'),
+      motorcycles: this.atPost?.motorcycle ?? s.parking.capacity('motorcycle'),
+      incoming: this.atPost?.incoming ?? s.vehicles.incoming,
       incidents: this.incidents,
       reputation: this.reputation,
       risk: this.risk,

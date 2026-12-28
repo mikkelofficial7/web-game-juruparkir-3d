@@ -39,8 +39,12 @@ export const LOCATIONS: GeoLocation[] = [
     address: 'Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110',
   },
   {
-    // An unnamed street of the Ancol grounds, between two of its car parks.
-    id: 'ancol', label: 'Ancol - Jakut', street: '', lat: -6.127415, lon: 106.840669, snapshot: 'osm/ancol.json', around: 'osm/ancol-around.json', beside: true, fresh: true,
+    // An unnamed street of the mall's grounds, by its car park.
+    id: 'centralpark', label: 'Central Park - Jakbar', street: '', lat: -6.176843, lon: 106.792037, snapshot: 'osm/centralpark.json', around: 'osm/centralpark-around.json', beside: true, fresh: true,
+    address: 'Jl. Letjen S. Parman Kav.28, Tanjung Duren Selatan, Grogol Petamburan, Jakarta Barat 11470',
+  },
+  {
+    id: 'ancol', label: 'Ancol - Jakut', street: '', lat: -6.127415, lon: 106.840669, snapshot: 'osm/ancol.json', beside: true, closed: true,
     address: 'Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430',
   },
   {
@@ -200,4 +204,18 @@ export const KELURAHAN: ReadonlyArray<readonly [code: string, name: string, lat:
   ['31.71.06.1002', 'Pegangsaan', -6.202, 106.8481],
   ['31.71.08.1001', 'Johar Baru', -6.1857, 106.857],
   ['31.71.07.1002', 'Bendungan Hilir', -6.2086, 106.809],
+  ['31.73.02.1005', 'Tanjung Duren Selatan', -6.1794, 106.7886],
+  ['31.73.02.1002', 'Tanjung Duren Utara', -6.1728, 106.7833],
+  ['31.73.07.1004', 'Jatipulo', -6.1788, 106.8038],
+  ['31.73.07.1005', 'Kemanggisan', -6.1899, 106.7914],
+  ['31.73.07.1003', 'Kota Bambu Utara', -6.1836, 106.8034],
+  ['31.73.07.1006', 'Kota Bambu Selatan', -6.1873, 106.8034],
+  ['31.73.05.1005', 'Duri Kepa', -6.1761, 106.7739],
+  ['31.73.07.1002', 'Slipi', -6.194, 106.8014],
+  ['31.73.07.1001', 'Palmerah', -6.201, 106.7895],
+  ['31.73.05.1001', 'Kebon Jeruk', -6.195, 106.7721],
+  ['31.73.02.1007', 'Wijaya Kusuma', -6.1548, 106.7759],
+  ['31.73.05.1007', 'Kedoya Selatan', -6.1825, 106.7604],
+  ['31.73.05.1006', 'Kedoya Utara', -6.1686, 106.761],
+  ['31.73.05.1002', 'Sukabumi Utara', -6.2088, 106.7776],
 ];

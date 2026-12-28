@@ -6,7 +6,7 @@ import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
 import { readTile } from '../geo/MapStore';
-import { famousSpots, officialParking, parkingSigns, type ParkingSpot } from '../geo/ParkingSpots';
+import { famousSpots, isOfficial, officialParking, parkingSigns, parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { LandmarkId } from '../geo/Landmarks';
 import { Surroundings } from '../geo/Surroundings';
 import { fetchTileExtract } from '../geo/OsmClient';
@@ -126,17 +126,19 @@ export class WorldSession {
     this.traffic.hubs = data.map.landmarks ?? [];
     this.stops = new StallStops(this.world.collision, this.dynamic);
     const lot = data.lot;
-    this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2, Math.random,
-      (p) => this.traffic.hubs.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < h.reach + 60));
-    this.areas.addAreas('start', data.map.areas);
     const grounds = new WeakMap<Region, StreetGround>();
-    this.streetCars = new StreetCars(this.world.collision, this.dynamic, (p) => {
+    const groundAt = (p: P2): StreetGround | null => {
       const r = this.world.builtAt(p);
       if (!r) return null;
       let g = grounds.get(r);
       if (!g) grounds.set(r, (g = { ...r, routes: [...data.routes, ...r.routes], flags: r.props.placements('flag') }));
       return g;
-    }, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots());
+    };
+    this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2, Math.random,
+      (p) => this.traffic.hubs.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < h.reach + 60),
+      { spots: () => this.lots(), ground: groundAt, room: (g, b, inArea) => this.streetCars.room(g, b, inArea) });
+    this.areas.addAreas('start', data.map.areas);
+    this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
   }
@@ -384,12 +386,22 @@ export class WorldSession {
     return this.famous!.official;
   }
 
-  private signs: { maps: readonly MapData[]; laid: number; all: boolean; at: P2[] } | null = null;
+  private posts: { maps: readonly MapData[]; at: ParkingSpot[] } | null = null;
+  /** The real parking lots without a mapped outline: minimarkets' forecourts and lots mapped as a point. */
+  private lots(): readonly ParkingSpot[] {
+    const maps = this.world.maps, f = this.posts;
+    if (!f || f.maps.length !== maps.length || f.maps.some((m, i) => m !== maps[i])) {
+      this.posts = { maps, at: maps.flatMap((m) => parkingSpots(m).filter((s) => isOfficial(s) && !s.area)) };
+    }
+    return this.posts!.at;
+  }
+
+  private signs: { maps: readonly MapData[]; laid: number; empty: number; all: boolean; at: P2[] } | null = null;
   /** Where the maps show a blue P. */
   parkingSigns(all: boolean): P2[] {
-    const maps = this.world.maps, laid = this.areas.places(all), s = this.signs;
-    if (!s || s.laid !== laid.length || s.all !== all || s.maps.length !== maps.length || s.maps.some((m, i) => m !== maps[i])) {
-      this.signs = { maps, laid: laid.length, all, at: parkingSigns(maps, laid) };
+    const maps = this.world.maps, laid = this.areas.places(all), empty = this.areas.empties, s = this.signs;
+    if (!s || s.laid !== laid.length || s.empty !== empty || s.all !== all || s.maps.length !== maps.length || s.maps.some((m, i) => m !== maps[i])) {
+      this.signs = { maps, laid: laid.length, empty, all, at: parkingSigns(maps, laid, (p) => this.areas.isEmpty(p)) };
     }
     return this.signs!.at;
   }

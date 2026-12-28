@@ -1,7 +1,10 @@
 // Where people park at the places on the map: the parking areas mapped in
 // OpenStreetMap, and for places that have parking of their own but none mapped
-// (few are, in Jakarta) the ground between the front and the street. Each is a
-// blue P on the maps; taxis and bajaj wait at those of the famous places.
+// (few are, in Jakarta) the ground between the front and the street. Only the
+// real parking lots are a blue P on the maps, and work for the attendant: the
+// public ones mapped, and those of the places that run one for their customers
+// (minimarkets, malls, markets, food places, hotels, hospitals). At the others
+// vehicles only stand; taxis and bajaj wait at those of the famous places.
 
 import { centroid, closestOnSegment, dist, Grid, pointInPolygon, signedArea, type P2 } from './geometry2d';
 import type { LandmarkId } from './Landmarks';
@@ -12,6 +15,10 @@ export interface ParkingSpot extends P2 {
   mapped: boolean;
   /** Mapped, but not for the public. */
   closed?: true;
+  /** Mapped with its outline (AreaParking lays it out); otherwise a point. */
+  area?: true;
+  /** The lot of a place that runs one for its customers. */
+  own?: true;
   /** The building it is for. */
   building?: Building;
   /** The famous place it is for. */
@@ -23,6 +30,19 @@ const PARKED_AT = new Set(['mall', 'market', 'school', 'church', 'temple', 'gove
 const TRANSIT = new Set(['station', 'halte', 'terminal', 'bridge']);
 /** A park smaller than this (m²) is a patch of green, without parking. */
 const PARK = 1500;
+/** A minimarket in a building larger than this (m²) is inside a mall or an office, without a lot of its own. */
+const OWN_LOT = 1500;
+
+/** A real parking lot, open to the public: a blue P. */
+export const isOfficial = (s: ParkingSpot): boolean => (s.mapped ? !s.closed : !!s.own);
+
+/** Kinds of place with a parking lot for their customers. A smaller restaurant (m²) has none. */
+const SERVES = new Set(['mall', 'market', 'parking']);
+const RESTAURANT = 120;
+const runsLot = (b: Building): boolean => !!b.hall || !!b.hotel || b.look?.kind === 'mall' || b.look?.kind === 'hospital'
+  || (!!b.lead && (!!b.hospital || SERVES.has(b.facility ?? ''))) || (b.facility === 'restaurant' && Math.abs(signedArea(b.ring)) > RESTAURANT);
+/** Famous places that are a mall, market, hospital or somewhere to eat. */
+const SERVING = new Set<LandmarkId>(['grandindonesia', 'plazaindonesia', 'sarinah', 'senayancity', 'pacificplace', 'centralpark', 'kemangvillage', 'pim', 'pim2', 'pim3', 'blokm', 'pasarbaru', 'chillax', 'mbloc', 'cove', 'pantjoran', 'hutankota', 'rscm']);
 
 const made = new WeakMap<MapData, ParkingSpot[]>();
 
@@ -69,7 +89,7 @@ function work(map: MapData): ParkingSpot[] {
   const near = (p: P2, d: number) => out.find((o) => dist(o, p) < d);
   for (const a of map.areas) if (a.kind === 'parking' && a.ring.length >= 3) {
     const c = centroid(a.ring);
-    out.push({ ...(pointInPolygon(c, a.ring) ? c : a.ring[0]), mapped: true, closed: a.closed });
+    out.push({ ...(pointInPolygon(c, a.ring) ? c : a.ring[0]), mapped: true, area: true, closed: a.closed });
   }
   for (const p of map.pois) if (p.kind === 'parking' && !near(p.at, 45)) out.push({ ...p.at, mapped: true, closed: p.closed });
   for (const p of map.landmarks ?? []) {
@@ -83,27 +103,35 @@ function work(map: MapData): ParkingSpot[] {
     // Large grounds reach the street somewhere; otherwise the street nearest to its middle.
     const spots = rings.map((r) => front(r, 60)).filter((q): q is P2 => !!q).sort((a, b) => dist(a, p) - dist(b, p));
     const at = spots.find((q) => !rings.some((r) => pointInPolygon(q, r))) ?? spots[0];
-    if (at) out.push({ ...at, mapped: false, landmark: p.id });
+    if (at) out.push({ ...at, mapped: false, landmark: p.id, ...(SERVING.has(p.id) && { own: true as const }) });
     // In the middle of wide grounds (Monas): see famousSpots.
   }
-  const add = (b: Building, apart: number) => {
+  const add = (b: Building, apart: number, own?: true) => {
     const at = b.open ? null : front(b.ring, 40);
-    if (at && !near(at, apart)) out.push({ ...at, mapped: false, building: b });
+    if (at && !(own ? out.some((o) => isOfficial(o) && dist(o, at) < apart) : near(at, apart))) out.push({ ...at, mapped: false, building: b, ...(own && { own }) });
   };
+  // The minimarkets first: theirs is a real lot, whatever stands beside it.
+  const shops = map.pois.filter((p) => p.kind === 'convenience' || p.hall)
+    .map((p) => ({ p, b: [...walls.query(p.at.x - 8, p.at.z - 8, p.at.x + 8, p.at.z + 8)].find((q) => pointInPolygon(p.at, q.ring)) }))
+    .filter(({ b }) => !(b?.look && TRANSIT.has(b.look.kind))); // a kiosk in a station
+  const ownLot = ({ p, b }: (typeof shops)[number]) => p.kind === 'convenience' && !b?.landmark && (!b || Math.abs(signedArea(b.ring)) < OWN_LOT);
+  for (const s of shops) if (ownLot(s)) {
+    if (s.b) add(s.b, 25, true);
+    // No room before its door, or no building mapped: at the shop itself.
+    if (!out.some((o) => isOfficial(o) && dist(o, s.p.at) < 45)) out.push({ ...s.p.at, mapped: false, own: true, building: s.b });
+  }
+  for (const b of map.buildings) if (!b.landmark && runsLot(b)) add(b, 30, true);
   for (const b of map.buildings) {
-    if (b.landmark || (b.look && TRANSIT.has(b.look.kind))) continue;
-    if (b.hall || (b.lead && (b.look || b.hospital || (b.facility && PARKED_AT.has(b.facility)))) || (b.use === 'mosque' && Math.abs(signedArea(b.ring)) > 250)) add(b, 45);
+    if (b.landmark || runsLot(b) || (b.look && TRANSIT.has(b.look.kind))) continue;
+    if ((b.lead && (b.look || b.hospital || (b.facility && PARKED_AT.has(b.facility)))) || (b.use === 'mosque' && Math.abs(signedArea(b.ring)) > 250)) add(b, 45);
   }
   for (const a of map.areas) if (a.kind === 'park' && Math.abs(signedArea(a.ring)) > PARK) {
     const at = front(a.ring, 30);
     if (at && !near(at, 60)) out.push({ ...at, mapped: false });
   }
-  for (const p of map.pois) if (p.kind === 'convenience' || p.hall) {
-    const b = [...walls.query(p.at.x - 8, p.at.z - 8, p.at.x + 8, p.at.z + 8)].find((q) => pointInPolygon(p.at, q.ring));
-    if (b?.look && TRANSIT.has(b.look.kind)) continue; // a kiosk in a station
-    if (b) add(b, 25);
-    // No room mapped before its door, or a shop somewhere in a big building: at the shop itself.
-    if (!near(p.at, 45)) out.push({ ...p.at, mapped: false, building: b });
+  for (const s of shops) if (!ownLot(s)) {
+    if (s.b) add(s.b, 25);
+    if (!near(s.p.at, 45)) out.push({ ...s.p.at, mapped: false, building: s.b });
   }
   return out;
 }
@@ -139,12 +167,13 @@ export function officialParking(maps: readonly MapData[]): Set<LandmarkId> {
   return out;
 }
 
-/** The P signs for several stretches of map together, clear of those already there. */
-export function parkingSigns(maps: readonly MapData[], have: readonly P2[]): P2[] {
+/** The P signs for several stretches of map together: real parking lots only, clear of those already there. `none`: known to have no room. */
+export function parkingSigns(maps: readonly MapData[], have: readonly P2[], none: (p: P2) => boolean = () => false): P2[] {
   const grid = new Grid<P2>(50), out: P2[] = [];
   const put = (p: P2) => { out.push(p); grid.insert(p, p.x, p.z, p.x, p.z); };
   have.forEach(put);
-  for (const s of [...famousSpots(maps).filter((q) => !q.mapped), ...maps.flatMap((m) => [...parkingSpots(m)])]) {
+  for (const s of maps.flatMap((m) => parkingSpots(m).filter(isOfficial))) {
+    if (none(s)) continue;
     const d = s.mapped ? 40 : 25;
     if (![...grid.query(s.x - d, s.z - d, s.x + d, s.z + d)].some((o) => dist(o, s) < d)) put(s);
   }

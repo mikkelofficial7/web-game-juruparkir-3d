@@ -291,6 +291,11 @@ export class HUD {
     this.hud.classList.toggle('off-duty', !on);
   }
 
+  /** Working at another blue P: its bays, instead of the note that the lot is free parking. */
+  setPost(on: boolean): void {
+    this.hud.classList.toggle('at-post', on);
+  }
+
   callout(text: string): void {
     this.calloutEl.textContent = text;
     this.calloutEl.classList.remove('hidden');
