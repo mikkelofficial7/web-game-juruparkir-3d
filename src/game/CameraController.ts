@@ -68,7 +68,7 @@ export class CameraController {
     this.right.set(-this.forward.z, 0, this.forward.x);
   }
 
-  update(dt: number, p: THREE.Vector3, heading: number, speed: number, world: CollisionWorld, movers: readonly Mover[], riding = false): void {
+  update(dt: number, p: THREE.Vector3, heading: number, speed: number, world: CollisionWorld, movers: readonly Mover[], riding = false, further = 0): void {
     const c = CONFIG.camera;
     this.idle += dt;
     if (this.goal !== null) {
@@ -97,7 +97,7 @@ export class CameraController {
     const tz = from.z + this.right.z * side;
     const cp = Math.cos(this.pitch);
     const dir = { x: -this.forward.x * cp, y: Math.sin(this.pitch), z: -this.forward.z * cp };
-    const L = this.distance;
+    const L = this.distance + further; // a car needs more room
     let free = world.raycast({ x: tx, y: from.y, z: tz }, { x: tx + dir.x * L, y: from.y + dir.y * L, z: tz + dir.z * L }) * L;
     // Tall vehicles also block the view; low ones are looked over.
     for (const m of movers) {

@@ -224,11 +224,11 @@ test('a borrowed bike steers, never enters walls or cars, and goes back to its p
   car.axle = { x: 12, z: 0, h: 0 };
   const movers = [bike, car];
   assert.equal(BikeRide.near(0.8, 0.5, movers), bike);
-  assert.equal(BikeRide.near(12, -1.2, movers), null, 'cars are not ridden');
+  assert.equal(BikeRide.near(12, -1.2, movers), car, 'a parked car can be driven');
   const ride = new BikeRide();
   const go = (seconds: number, throttle: number, turn: number) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
-      ride.update(1 / 60, throttle, turn, true, world, movers, [], []);
+      ride.update(1 / 60, throttle, turn, world, movers, [], []);
       assert.ok(!obbOverlap(bike.body(-0.08), car.body()), 'inside the car');
       for (const c of corners(bike.body(-0.08))) assert.ok(c.z < 30 || Math.abs(c.x) > 20, 'inside the wall');
     }
@@ -462,4 +462,23 @@ test('work in steps gives the same cart lines, and stops when its time is up', (
   assert.ok(n > 3);
   assert.deepEqual(r.value, cartLines(raw, col, () => false));
   assert.equal(advance(cartPlan(raw, col, () => false), 0), false);
+});
+
+test('a borrowed car never enters walls or other vehicles, and its driver door is on the right', () => {
+  const world = new CollisionWorld();
+  world.addRect(-20, 30, 20, 31, 4);
+  const car = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv);
+  const other = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv);
+  other.axle = { x: 1.2, z: 15, h: 0 };
+  const ride = new BikeRide();
+  ride.mount(car);
+  for (let t = 0; t < 10; t += 1 / 60) {
+    ride.update(1 / 60, 1, 0, world, [car, other], [], []);
+    assert.ok(!obbOverlap(car.body(-0.12), other.body(-0.12)), 'inside the other car');
+    for (const c of corners(car.body(-0.2))) assert.ok(c.z < 30, 'inside the wall');
+  }
+  assert.ok(car.axle.z > 8, 'drove up to the car in the way');
+  car.axle = { x: 0, z: 0, h: 0 };
+  // Heading +z, the right-hand side is -x.
+  assert.ok(ride.stepOff(car, world, [car]).x < 0);
 });

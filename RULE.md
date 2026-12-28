@@ -217,6 +217,11 @@ or control is added or changed, do all of this in the same change:
 - Bottom right, pictures only: flashlight, camera to the back, pause / run, jump,
   Action 2 (= P), Action (= E, can be held to guide). The button for what is on
   offer lights up.
+- **Driving**: bottom left only the left and right arrows, on the same line as
+  the horn button. Bottom right only flashlight (two wheels), horn (a trumpet),
+  and two drilled pedals: brake (wide, hold to reverse) and gas (tall), drawn
+  like the other buttons (see-through body, white line), orange while pressed. The line at the bottom says "Turun" / "Keluar" and is tapped
+  to get out; a small pause button sits in it, since the grid has none.
 - Run: one tap keeps running ahead; left/right steer. It ends with another tap,
   the down arrow, either action button or a pause. Jump, flashlight and camera
   do not end it.
@@ -255,7 +260,7 @@ or control is added or changed, do all of this in the same change:
 | **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, other parking areas), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
 | E (hold) | Guide a driver into the bay |
 | Q | Choose another bay |
-| **P** | Non-parking action: **ride a parked motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
+| **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
 | **O** | Flashlight on / off |
 | Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
 | In Jeda: M, C, S, R, Q | Peta, Kontrol, Setelan, Ulang Jaga, Menu Utama |
@@ -267,16 +272,24 @@ Rules:
 - Prompt priority on screen: parking action (E) → collect at a stall or other
   parking area (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
   kick (P).
-- **Riding (P)**: any parked two-wheeler whose owner is away can be taken, at
-  the main lot, in other parking areas and in front of shops and houses (not one with its rider on it, nor
-  one stopped at a food stall). W/S go and brake/back up, A/D steer, Shift
-  faster; bicycles go at half speed and make no engine sound. P gets off,
-  braking first. E and Space do nothing on the bike. The baton, stick or flag
-  is put away while riding. The bike never passes through walls, vehicles,
-  carts or people.
-- The owner waits in the shop meanwhile. Getting off within 2.2 m of the
-  bike's place puts it back there; left elsewhere for 20 s, it goes back by
-  itself once neither place is in view. Numbers in `CONFIG.ride`.
+- **Driving (P)**: any parked car, motorbike or bicycle whose owner is away can
+  be taken: at the main lot, in other parking areas and, for two wheels, in
+  front of shops and houses (not one with its rider on it, nor one stopped at a
+  food stall; public transport and passing traffic never stop to be taken). On
+  a computer: W or ↑ gas, S or ↓ brake then reverse, A/D or ←/→ steer, **Shift
+  horn** (bell on a bicycle), P gets out, braking first. One speed: cars 18 m/s
+  (65 km/h), motorbikes 12.5 (45), bicycles half that and silent. E and Space do
+  nothing. The baton, stick or flag is put away; in a car the attendant is not
+  seen, there is no flashlight and the camera stands further back. Nothing
+  drives through walls, vehicles, carts or people.
+- The **speed dial** (`src/ui/Speedometer.ts`, 0–200 km/h, blue up to the
+  speed, red from 160) shows for motorbikes and cars, not bicycles: bottom right
+  above the parking and reputation card on computers, above the steering arrows
+  on phones and tablets.
+- The owner waits meanwhile. Getting out within 2.2 m of the vehicle's place
+  puts it back there; left elsewhere for 20 s, it goes back by itself once
+  neither place is in view. A car's driver gets out on the right, a rider to
+  the left. Numbers in `CONFIG.ride`.
 - **Flashlight (O)** (`src/game/Flashlight.ts`): in the left hand, day or night,
   also while walking, sitting or leaning; points where the player looks, up to
   about 55° aside. On a bike it shines straight ahead. Off when a shift starts;

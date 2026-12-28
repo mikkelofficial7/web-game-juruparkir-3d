@@ -1,4 +1,4 @@
-// The attendant on a borrowed two-wheeler: which one can be taken, how it
+// The attendant on a borrowed bike or car: which one can be taken, how it
 // drives, and how it gets back to its owner. Pure simulation; drawing is in
 // world/VehicleView.ts and the rider's pose in PlayerController.
 
@@ -20,6 +20,8 @@ interface Loan {
   settle: { from: Pose; t: number } | null;
 }
 
+const CORNER = 0.16; // radius of a car's corner circles
+
 export class BikeRide {
   /** The bike being ridden now, if any. */
   bike: Mover | null = null;
@@ -30,12 +32,11 @@ export class BikeRide {
   /** Bikes away from their place, ridden or left standing. */
   readonly loans = new Map<Mover, Loan>();
 
-  /** The nearest parked two-wheeler whose owner is away, within reach of a point. */
+  /** The nearest parked vehicle whose owner is away, within reach of a point. */
   static near(x: number, z: number, bikes: readonly Mover[]): Mover | null {
     let best: Mover | null = null;
     let bd = CONFIG.ride.reach;
     for (const m of bikes) {
-      if (m.def.type !== 'motorcycle') continue;
       const push = circleVsObb(x, z, CONFIG.ride.reach, m.body());
       if (!push) continue;
       const d = CONFIG.ride.reach - Math.hypot(push.x, push.z);
@@ -82,7 +83,9 @@ export class BikeRide {
     const r = CONFIG.player.radius;
     const side = b.hw + r + 0.08, back = b.hl + r + 0.08;
     const at = (u: number, v: number) => ({ x: b.x + Math.cos(b.h) * u + Math.sin(b.h) * v, z: b.z - Math.sin(b.h) * u + Math.cos(b.h) * v });
-    const spots = [at(side, -0.2), at(-side, -0.2), at(0, -back), at(0, back)];
+    // A car's driver sits on the right in Indonesia; a rider gets off to the left.
+    const first = m.def.type === 'motorcycle' ? side : -side;
+    const spots = [at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
     return spots.find((p) => !world.blocked(p.x, p.z, r) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
@@ -121,14 +124,15 @@ export class BikeRide {
    * right, -1 left. The bike is three circles along its length against walls,
    * vehicles, carts and people, so it never passes through any of them.
    */
-  update(dt: number, throttle: number, turn: number, fast: boolean, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
+  update(dt: number, throttle: number, turn: number, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
     this.bumped.length = 0;
     const m = this.bike;
     if (!m || dt <= 0) return;
     const c = CONFIG.ride;
     const pedal = !!m.def.pedal;
     if (this.stopping) throttle = 0;
-    const top = (fast ? c.fast : c.speed) * (pedal ? c.pedal : 1);
+    const car = m.def.type !== 'motorcycle';
+    const top = car ? c.car : c.speed * (pedal ? c.pedal : 1);
     let v = m.v;
     const toward = (goal: number, rate: number) => (v = v < goal ? Math.min(goal, v + rate * dt) : Math.max(goal, v - rate * dt));
     if (throttle > 0) toward(top, v < 0 ? c.brake : v > top ? c.coast : c.accel * (pedal ? 0.6 : 1));
@@ -144,13 +148,18 @@ export class BikeRide {
     const from = m.axle;
     const h = wrapAngle(from.h + (v / L) * Math.tan(m.steer) * dt);
     const p = { x: from.x + Math.sin(h) * v * dt, z: from.z + Math.cos(h) * v * dt, h };
-    const r = c.radius;
-    const offs = [r - m.def.rearOverhang, m.def.length / 2 - m.def.rearOverhang, m.frontLen - r];
-    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + 3).map((o) => o.body());
+    // Circles along its length, as wide as the vehicle: three for a bike, more for a car.
+    const r = car ? m.def.width / 2 : c.radius;
+    const first = r - m.def.rearOverhang, last = m.frontLen - r;
+    const n = car ? Math.max(2, Math.ceil((last - first) / (r * 0.7)) + 1) : 3;
+    const parts = Array.from({ length: n }, (_, i) => ({ u: 0, d: first + ((last - first) * i) / (n - 1), r }));
+    // A car is square at the corners, where the round circles stop short.
+    if (car) for (const u of [-r + CORNER, r - CORNER]) for (const d of [CORNER - m.def.rearOverhang, m.frontLen - CORNER]) parts.push({ u, d, r: CORNER });
+    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => o.body());
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
-      for (const d of offs) {
-        const at = { x: p.x + Math.sin(h) * d, z: p.z + Math.cos(h) * d };
+      for (const { u, d, r } of parts) {
+        const at = { x: p.x + Math.sin(h) * d + Math.cos(h) * u, z: p.z + Math.cos(h) * d - Math.sin(h) * u };
         const q = { ...at };
         for (const b of [...near, ...carts]) {
           const push = circleVsObb(q.x, q.z, r, b);

@@ -41,12 +41,12 @@ export const CONFIG = {
     startReputation: 50,
   },
 
-  /** The attendant on a borrowed motorbike or bicycle (m, m/s, m/s²). */
+  /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
     reach: 0.95, // from the attendant to the bike's body, to get on
-    speed: 8,
-    fast: 12.5, // with Shift
+    speed: 12.5,
     pedal: 0.5, // bicycles: this share of those speeds
+    car: 18,
     accel: 4,
     brake: 8.5,
     coast: 2.2,

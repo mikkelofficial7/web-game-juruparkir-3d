@@ -470,8 +470,10 @@ export class PlayerController {
     this.human.sitAt = seat.y;
   }
 
-  /** Riding a borrowed bike: seated on it, hands on the bars. */
+  /** Riding a borrowed bike, or driving a car. */
   riding = false;
+  /** Inside a car: not seen, and no flashlight. */
+  inCab = false;
 
   /** Sit where the bike's saddle is this frame; `saddle` places the body and tells how to sit. */
   rideOn(saddle: (at: THREE.Object3D) => Human['mount'] | null, heading: number): void {
@@ -494,9 +496,25 @@ export class PlayerController {
     this.human.update(0, 0);
   }
 
-  /** Off the bike, standing at (x, z). */
+  /** At the wheel of the car whose middle is at (x, z). */
+  drive(x: number, z: number, heading: number): void {
+    if (!this.riding) {
+      this.stopLeaning();
+      if (this.seat) this.standUp();
+      this.riding = this.inCab = true;
+      this.vel.set(0, 0);
+      this.y = this.vy = this.floor = 0;
+      this.human.air = false;
+    }
+    this.position.set(x, 0, z);
+    this.heading = heading;
+    this.human.group.visible = false;
+  }
+
+  /** Off the bike or out of the car, standing at (x, z). */
   getOff(x: number, z: number): void {
-    this.riding = false;
+    this.riding = this.inCab = false;
+    this.human.group.visible = true;
     if (this.held) this.held.prop.visible = true;
     this.human.pose = 'stand';
     this.human.group.rotation.set(0, 0, 0);

@@ -88,6 +88,8 @@ export class GameApp {
   private guiding: Vehicle | null = null;
   private callTimer = 0;
   private hornCooldown = 0;
+  /** When the attendant's own horn last sounded. */
+  private honkedAt = -1e9;
   private announced = new WeakSet<Vehicle>();
   private menuTime = 0;
   /** Seconds the current map has been drawn. */
@@ -168,13 +170,14 @@ export class GameApp {
     this.input.onAction = () => this.act();
     this.input.onCycle = () => this.session?.interaction.cycle();
     this.input.onLight = () => {
-      if (this.state !== 'playing') return;
+      if (this.state !== 'playing' || this.player.inCab) return;
       this.flashlight.on = !this.flashlight.on;
       this.audio.torch(this.flashlight.on);
     };
     this.input.onJump = () => {
       if (this.state === 'playing' && !this.player.riding && this.player.jump()) this.audio.jump();
     };
+    this.input.onHorn = () => this.honk();
     this.player.onLand = (k) => this.audio.land(k);
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
@@ -614,7 +617,7 @@ export class GameApp {
     const col = this.session!.world.collision;
     const { x, z } = pl.position;
     const bike = this.session!.bikeNear(x, z);
-    if (bike) return { kind: 'ride', ride: bike.ride, label: tr('Naik {x}', { x: tr(bike.label) }) };
+    if (bike) return { kind: 'ride', ride: bike.ride, label: tr(bike.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(bike.label) }) };
     const seat = col.freeSeat(x, z, 1.4);
     if (seat) return { kind: 'sit', seat, label: tr('Duduk') };
     const bin = col.postNear(x, z, 0.9, ['bin']);
@@ -673,25 +676,45 @@ export class GameApp {
   }
 
   private getOn(ride: () => void): void {
+    this.input.running = false;
     ride();
     this.sitOnBike();
     this.cam.recenter(this.player.heading);
   }
 
-  /** Keep the attendant in the saddle of the bike as it is drawn this frame. */
+  /** The horn, or a bicycle's bell, of what the attendant is driving. */
+  private honk(): void {
+    const m = this.session?.ride.bike;
+    if (this.state !== 'playing' || !m || performance.now() - this.honkedAt < 500) return;
+    this.honkedAt = performance.now();
+    if (m.def.pedal) this.audio.vendorSound(m.axle.x, m.axle.z, 'bell');
+    else this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+  }
+
+  /** Buttons and dial for what is being driven, or back to walking. */
+  private showDrive(): void {
+    const m = this.session!.ride.bike;
+    const kind = !m ? null : m.def.pedal ? 'bicycle' : m.def.type === 'motorcycle' ? 'moto' : 'car';
+    this.hud.setDrive(kind, m ? Math.abs(m.v) * 3.6 : 0);
+  }
+
+  /** Keep the attendant in the saddle, or at the wheel, of what is drawn this frame. */
   private sitOnBike(): void {
     const s = this.session!;
     const bike = s.ride.bike;
     const view = bike && s.viewOf(bike);
-    if (view) this.player.rideOn((at) => view.saddle(at), bike.axle.h);
+    if (!view) return;
+    if (bike.def.type === 'motorcycle') return this.player.rideOn((at) => view.saddle(at), bike.axle.h);
+    const middle = bike.position;
+    this.player.drive(middle.x, middle.z, bike.axle.h);
   }
 
-  /** Riding: W/S to go and brake, A/D to steer, Shift for faster. */
+  /** Driving: W/S to go and brake, A/D to steer, Shift for the horn. */
   private driveBike(dt: number, people: Person[]): void {
     const s = this.session!;
     const ride = s.ride;
     const move = this.input.getMoveVector();
-    ride.update(dt, Math.sign(move.y), Math.sign(move.x), move.sprint, s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
+    ride.update(dt, Math.sign(move.y), Math.sign(move.x), s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
     for (const o of ride.bumped) s.people.bump(o as Person, this.player.position);
     if (!ride.stopping || Math.abs(ride.bike!.v) > 0.15) return;
     const at = ride.stepOff(ride.bike!, s.world.collision, s.dynamic.movers);
@@ -933,8 +956,9 @@ export class GameApp {
     this.sitOnBike();
     this.flashlight.update(dt, this.player, this.scene.camera);
     this.dazzle(dt);
-    this.cam.update(dt, p, this.player.heading, s.ride.bike ? s.ride.bike.v : this.player.speed, s.world.collision, s.dynamic.movers, this.player.riding);
-    this.player.human.group.visible = this.cam.tooClose ? false : true;
+    this.cam.update(dt, p, this.player.heading, s.ride.bike ? s.ride.bike.v : this.player.speed, s.world.collision, s.dynamic.movers, this.player.riding, this.player.inCab ? s.ride.bike!.def.length - 1.5 : 0);
+    this.player.human.group.visible = !this.cam.tooClose && !this.player.inCab;
+    this.showDrive();
     this.scene.follow(p.x, p.z);
 
     if (this.onDuty) this.risk = Math.max(0, this.risk - CONFIG.risk.decayPerSecond * dt);
@@ -954,7 +978,7 @@ export class GameApp {
     }
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
 
-    if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : 'Turun'), false, false, 'P');
+    if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : this.player.inCab ? 'Keluar' : 'Turun'), false, false, 'P');
     else if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(tr(this.player.seat ? 'Berdiri' : 'Berhenti bersandar'), false, false, 'P');

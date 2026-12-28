@@ -137,6 +137,7 @@
 /* Kontrol: pictures of the buttons. */
 .tc { display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 28%; border: 1.5px solid rgba(255, 255, 255, 0.34); background: #28303c; color: #fff; font-size: 12px; font-weight: 800; }
 .tc svg { width: 58%; height: 58%; }
+.tc svg:has([href='#i-brake'], [href='#i-gas']) { width: 74%; height: 84%; }
 .touch .key-row { padding: 7px 0; }
 .touch .key-row dt { flex-basis: 184px; gap: 6px; }
 .touch .key-row dt i { font-weight: 700; color: var(--text); }
@@ -273,3 +274,31 @@
 .install-steps { padding-left: 1.3em; margin-bottom: 14px; font-size: 15px; line-height: 1.6; }
 .install-steps li + li { margin-top: 6px; }
 .install-steps .ico { width: 20px; height: 20px; vertical-align: -4px; }
+
+/* ---------------- Driving (src/ui/HUD.ts sets data-drive) ----------------
+   Left: only the steering arrows, the dial above them. Right: flashlight (two
+   wheels), horn, brake and gas; the pedals are two rows tall. */
+#touch #tc-horn, #touch #tc-brake, #touch #tc-gas, #prompt-pause { display: none; }
+#hud[data-drive] #tc-run, #hud[data-drive] #tc-jump, #hud[data-drive] #tc-act, #hud[data-drive] #tc-act2,
+#hud[data-drive] #tc-cam, #hud[data-drive] #tc-esc, #hud[data-drive='car'] #tc-light { display: none; }
+#hud[data-drive] #tc-horn, #hud[data-drive] #tc-brake, #hud[data-drive] #tc-gas { display: grid; }
+#hud[data-drive] #touch-grid { grid-template-rows: repeat(2, var(--key)); }
+#hud[data-drive] #tc-light { grid-area: 2 / 1; }
+#hud[data-drive] #tc-horn { grid-area: 2 / 2; }
+#hud[data-drive] #tc-brake { grid-area: 1 / 3 / 3 / 4; height: auto; }
+#hud[data-drive] #tc-gas { grid-area: 1 / 4 / 3 / 5; height: auto; }
+/* The pedals are pedal-shaped buttons, standing on the line of the horn button:
+   the drawing is the button, in the same see-through body and white line. */
+#touch #tc-brake, #touch #tc-gas { border: 0; border-radius: 0; background: none; align-items: end; }
+#touch #tc-brake svg, #touch #tc-gas svg { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; }
+#touch #tc-brake svg { width: 112%; }
+#tc-brake use, #tc-gas use { pointer-events: none; }
+#touch #tc-brake.held, #touch #tc-gas.held { background: none; transform: none; --pedal-fill: rgba(255, 127, 17, 0.75); }
+#touch #tc-brake.held svg, #touch #tc-gas.held svg { transform: scale(0.95); }
+/* The arrows stand on the same line as the horn button. */
+#hud[data-drive] #touch-pad { bottom: calc(var(--b) - var(--key)); }
+#hud[data-drive] #touch-pad .up, #hud[data-drive] #touch-pad .down { visibility: hidden; }
+.touch .speedo { position: absolute; left: var(--l); bottom: calc(var(--b) + var(--key) + 8px); width: calc(var(--key) * 3); }
+.touch #hud[data-drive] #prompt { pointer-events: auto; touch-action: none; cursor: pointer; }
+.touch #hud[data-drive] #prompt #prompt-pause { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1.5px solid rgba(255, 255, 255, 0.34); border-radius: 50%; background: rgba(255, 255, 255, 0.14); color: #fff; padding: 0; }
+#prompt-pause svg { width: 18px; height: 18px; }

@@ -2,6 +2,7 @@
 // change. The radar draws itself (MiniMap.ts). Deliberately no
 // tutorial or hint panels.
 
+import { Speedometer } from './Speedometer';
 import { TOUCH } from '../app/device';
 import * as THREE from 'three';
 import type { Weather, WeatherIcon } from '../geo/WeatherClient';
@@ -267,6 +268,22 @@ export class HUD {
   mapNote(text: string): void {
     if (this.mapNoteEl.textContent !== text) this.mapNoteEl.textContent = text;
     this.mapNoteEl.classList.toggle('hidden', !text);
+  }
+
+  private speedo = new Speedometer();
+  private driving: string | null = null;
+
+  /** Driving: the buttons for it (phones and tablets) and the dial; a bicycle has none. */
+  setDrive(kind: 'moto' | 'bicycle' | 'car' | null, kmh: number): void {
+    if (!this.speedo.el.parentElement) {
+      if (TOUCH) this.hud.append(this.speedo.el);
+      else this.hud.querySelector('.capacity-card')!.before(this.speedo.el); // above the reputation card
+    }
+    this.speedo.set(kind && kind !== 'bicycle' ? kmh : null);
+    if (this.driving === kind) return;
+    this.driving = kind;
+    if (kind) this.hud.dataset.drive = kind;
+    else delete this.hud.dataset.drive;
   }
 
   /** Off duty: no clock, reputation or raid risk, as the lot is free parking. */

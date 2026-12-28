@@ -15,6 +15,8 @@ export class InputManager {
   /** O: flashlight on or off. */
   onLight: (() => void) | null = null;
   onJump: (() => void) | null = null;
+  /** Shift, or the horn button: only heard while driving. */
+  onHorn: (() => void) | null = null;
   onCycle: (() => void) | null = null;
   onPause: (() => void) | null = null;
   onRecenter: (() => void) | null = null;
@@ -24,6 +26,8 @@ export class InputManager {
   pad = { x: 0, y: 0 };
   /** The on-screen run button: keeps running ahead until something else is done. */
   running = false;
+  /** The on-screen pedals, while driving. */
+  pedals = { gas: false, brake: false };
 
   private _enabled = false;
   private unlockedAt = -1e9;
@@ -59,6 +63,7 @@ export class InputManager {
     this.keys.clear();
     this.pad = { x: 0, y: 0 };
     this.running = false;
+    this.pedals = { gas: false, brake: false };
     this.lookDX = this.lookDY = this.zoomDelta = 0;
     this.looking = false;
   }
@@ -75,6 +80,8 @@ export class InputManager {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) y -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
+    if (this.pedals.gas) y = 1;
+    if (this.pedals.brake) y = -1; // the brake wins
     const len = Math.hypot(x, y);
     if (len > 1) {
       x /= len;
@@ -138,6 +145,7 @@ export class InputManager {
     if (e.code === 'KeyE' && !this.keys.has(e.code)) this.onInteract?.();
     if (e.code === 'KeyP' && !this.keys.has(e.code)) this.onAction?.();
     if (e.code === 'KeyO' && !e.repeat) this.onLight?.();
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) this.onHorn?.(); // on foot Shift runs
     if (e.code === 'Space' && !e.repeat) this.onJump?.();
     if (e.code === 'KeyQ' && !e.repeat) this.onCycle?.();
     if (e.code === 'KeyR' && !e.repeat) this.onRecenter?.();

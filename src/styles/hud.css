@@ -266,3 +266,17 @@
   font-weight: 600;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); /* readable over bright ground */
 }
+
+/* The speed dial while driving (src/ui/Speedometer.ts). */
+.speedo { width: clamp(180px, 30vh, 260px); margin-bottom: 8px; pointer-events: none; }
+.speedo svg { display: block; width: 100%; fill: none; }
+.speedo .face { fill: rgba(8, 11, 17, 0.82); }
+.speedo .track { stroke: rgba(255, 255, 255, 0.2); stroke-width: 8; }
+.speedo .red { stroke: #ff2a1f; stroke-width: 9; filter: drop-shadow(0 0 4px #ff2a1f); }
+.speedo .blue { stroke: #1fb2ff; stroke-width: 9; filter: drop-shadow(0 0 4px #1fb2ff); }
+.speedo .ticks { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.5; }
+.speedo text { fill: #fff; text-anchor: middle; font-style: italic; font-weight: 800; }
+.speedo .labels text { font-size: 15px; }
+.speedo .digits { font-size: 52px; }
+.speedo .unit { font-size: 15px; font-weight: 700; }
+.speedo .base { stroke: rgba(190, 215, 255, 0.7); stroke-width: 2; }

@@ -65,8 +65,9 @@ export class Flashlight {
   update(dt: number, player: PlayerController, camera: THREE.Camera): void {
     const riding = player.riding;
     const { human } = player;
-    this.power = damp(this.power, this.on ? 1 : 0, 22, dt);
-    if (!this.on && this.power < 0.01) this.power = 0;
+    const lit = this.on && !player.inCab;
+    this.power = damp(this.power, lit ? 1 : 0, 22, dt);
+    if (!lit && this.power < 0.01) this.power = 0;
 
     camera.getWorldDirection(dir);
     const rel = Math.atan2(dir.x, dir.z) - player.heading;

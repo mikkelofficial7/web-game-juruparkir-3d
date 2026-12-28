@@ -333,17 +333,17 @@ export class WorldSession {
     }
   }
 
-  /** The parked bike the attendant could get on here: its owner away, or left standing by the attendant. */
-  bikeNear(x: number, z: number): { label: string; ride: () => void } | null {
+  /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
+  bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
     const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended];
     const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
-    if (m) return { label: m.def.label, ride: () => this.ride.mount(m) };
+    if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.
     const spot = this.world.collision.postNear(x, z, 0.8, ['motor', 'scooter']);
     if (!spot) return null;
     const key = spot.kind === 'motor' ? 'underbone' : 'scooter';
     const def = VEHICLE_DEFS[key];
-    return { label: def.label, ride: () => {
+    return { label: def.label, car: false, ride: () => {
       const taken = this.world.takeProp(spot.kind as 'motor' | 'scooter', spot.x, spot.z);
       if (!taken) return;
       const bike = new ParkedVehicle(key, def);

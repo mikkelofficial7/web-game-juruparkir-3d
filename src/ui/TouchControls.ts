@@ -47,7 +47,9 @@ export class TouchControls {
       const x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (r.top + r.height / 2 - e.clientY) / (r.height / 2);
       const d = Math.hypot(x, y);
       if (d < 0.16) return this.steer(0, 0);
-      this.steer(Math.abs(x) / d > 0.38 ? Math.sign(x) : 0, Math.abs(y) / d > 0.38 ? Math.sign(y) : 0);
+      // Driving: the arrows only steer; the pedals go and stop.
+      const drive = !!this.$('hud').dataset.drive;
+      this.steer(Math.abs(x) / d > 0.38 ? Math.sign(x) : 0, !drive && Math.abs(y) / d > 0.38 ? Math.sign(y) : 0);
     };
     pad.addEventListener('pointerdown', (e) => {
       if (!input.enabled || this.padFinger !== null) return;
@@ -92,6 +94,19 @@ export class TouchControls {
     on('tc-act2', () => input.press('KeyP'), () => input.release('KeyP'));
     on('tc-light', () => input.onLight?.());
     on('tc-cam', () => input.onRecenter?.());
+    on('tc-horn', () => input.onHorn?.());
+    on('tc-brake', () => (input.pedals.brake = true), () => (input.pedals.brake = false));
+    on('tc-gas', () => (input.pedals.gas = true), () => (input.pedals.gas = false));
+    // While driving, the line at the bottom gets off, and pauses: there are no buttons for it.
+    this.$('prompt').addEventListener('click', () => {
+      if (!this.$('hud').dataset.drive || !input.enabled) return;
+      input.press('KeyP');
+      input.release('KeyP');
+    });
+    this.$('prompt-pause').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (input.enabled) input.onPause?.();
+    });
     // On release: otherwise the same tap would land on the popup that opens under the finger.
     this.$('tc-esc').addEventListener('click', () => input.enabled && input.onPause?.());
     this.$('prompt-cycle').addEventListener('pointerdown', () => input.enabled && input.onCycle?.());
