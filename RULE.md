@@ -244,10 +244,7 @@ or control is added or changed, do all of this in the same change:
 - Phones up to about 6.1 inch (at most 860×400 CSS pixels): notes at 11px.
 - Kontrol explains these buttons instead of the keys. Picture quality starts at
   Rendah until the player changes it; "Kurangi animasi" is not shown.
-- Phones and tablets have their own three picture levels (`MOBILE` in
-  `src/game/SceneManager.ts`): Rendah 0.6, Sedang 1.0, Tinggi 1.7 million pixels
-  (tablets 1.4 times that), views of 170 / 230 / 310 m, smaller shadows, no
-  ambient occlusion. Resolution still drops by itself when frames run long.
+- Phones and tablets have their own version of the four graphics presets (10a).
 
 | Key | Action |
 |---|---|
@@ -273,8 +270,8 @@ Rules:
   parking area (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
   kick (P).
 - **Driving (P)**: any parked car, motorbike or bicycle whose owner is away can
-  be taken: at the main lot, in other parking areas and, for two wheels, in
-  front of shops and houses (not one with its rider on it, nor one stopped at a
+  be taken: at the main lot, in other parking areas and in
+  front of shops and houses, motorbikes as well as cars (not one with its rider on it, nor one stopped at a
   food stall; public transport and passing traffic never stop to be taken). On
   a computer: W or ↑ gas, S or ↓ brake then reverse, A/D or ←/→ steer, **Shift
   horn** (bell on a bicycle; section 11), P gets out, braking first. One speed: cars 18 m/s
@@ -282,6 +279,14 @@ Rules:
   nothing. The baton, stick or flag is put away; in a car the attendant is not
   seen, there is no flashlight and the camera stands further back. Nothing
   drives through walls, vehicles, carts or people.
+- **Cars beside the streets** (`src/game/StreetCars.ts`): about 9 private cars
+  stand within 150 m, two of them within 60 m at the start of a shift, at new
+  places every time, for the attendant to drive. Their owners never come, so
+  there is no fee. They stand off the carriageway along small streets (no
+  primary or secondary roads), along the kerb or backed in with the nose to the
+  street: never in the lot, a parking area or a filling station, on a pavement or
+  a walkway, by a food stall or shop counter, or where traffic turns. New ones
+  appear, and old ones go, only out of sight. Numbers in `CONFIG.streetCars`.
 - The **speed dial** (`src/ui/Speedometer.ts`, 0–200 km/h, blue up to the
   speed, red from 160) shows for motorbikes and cars, not bicycles: bottom right
   above the parking and reputation card on computers, above the steering arrows
@@ -829,9 +834,9 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   never more than 4096×2048.
 - Detail that needs no texture belongs in a shader worked out from the
   geometry (as `src/world/MotorSkin.ts` does for vehicles and `CartSkin.ts` for carts).
-- Light mode (`src/game/Light.ts`: 4 GB of memory or less, the Low quality
-  setting, Low or Medium on a phone or tablet, or Data Saver) halves every texture larger than 256×256 and lowers
-  anisotropy from 8 to 4. Paint at full size; `make()` downscales.
+- `make()` paints at full size and keeps the texture at the share of the graphics
+  preset (10a): 0.5, 0.75 (0.6 on phones) or 1. With 4 GB of memory or less, or
+  Data Saver, never more than 0.5.
 
 **Map data**
 - The start area ships as a snapshot (`public/osm/*.json`, gzipped, cached for
@@ -871,6 +876,89 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - `SceneManager.warm` prepares every city material and texture before play.
 - Draw people within `SEE` = 150 m. Drop map tiles beyond `STREAM.dropAt`
   (900 m).
+
+---
+
+## 10a. Graphics presets
+
+Four presets, chosen in Setelan > Kualitas gambar. All numbers are in one table,
+`src/game/Graphics.ts`; nothing else decides by preset name.
+
+**1. LOW (Rendah): performance priority.** For entry-level phones and devices with
+little GPU power or memory. Half-size textures, simple lighting and small
+shadows, a blurred sky in reflections, no post-processing, few weeds and early
+simplification of props and facades, the shortest view. Aims at a stable frame
+rate, low memory use and a long battery life.
+
+**2. MEDIUM (Sedang): balanced.** For mid-range phones and everyday laptops.
+Standard textures, basic moving shadows, moderate reflections, standard detail,
+a medium view. Balances picture, frame rate and use of the device.
+
+**3. HIGH (Tinggi): enhanced picture.** For flagship phones, gaming laptops and
+capable computers. Full textures, detailed shadows, clear reflections, dense
+detail and plants, a long view, ambient occlusion on computers. Picture first,
+as long as it stays smooth.
+
+**4. ULTRA: best picture.** For premium gaming phones and PCs with a powerful
+graphics card. Full textures at the greatest sharpness, the finest and widest
+shadows, more lamp light, the sharpest reflections with clouds in them, extra
+plants, the most detail, the longest view; on computers also finer ambient
+occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
+
+| Computer / phone and tablet | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Pixels per CSS pixel, at most | 1 / 1.5 | 1.5 / 2 | 2 / 2.5 | 3 (at least 1.5) / 3 |
+| Pixels in all, phones (tablets x1.4) | 0.6 M | 1.0 M | 1.7 M | 2.6 M |
+| Texture size | 0.5 | 0.75 / 0.6 | 1 | 1 |
+| Anisotropy | 2 | 4 | 8 | 16 |
+| Shadow map (px) | 1024 | 2048 / 1536 | 4096 / 2048 | 8192 / 4096 |
+| Shadow reach (m) | 26 / 20 | 38 / 26 | 48 / 36 | 70 / 46 |
+| View (m) | 230 / 170 | 330 / 230 | 420 / 310 | 480 / 400 |
+| Facade detail up to (m) | 55 / 45 | 75 / 60 | 100 / 80 | 150 / 110 |
+| Reach of prop detail | 0.6 / 0.5 | 0.85 / 0.7 | 1 / 0.85 | 1.5 / 1.2 |
+| Weeds | 35% | 70% | 100% | 200% / 150% |
+| Street lamps with real light | 2 / 1 | 3 / 2 | 4 / 3 | 6 / 4 |
+| Sky in reflections | blurred | soft | clear | sharpest, with clouds |
+| Ambient occlusion (samples) | no | no | 12 / no | 20 / no |
+| Glow | no | no | no | yes / no |
+
+Performance profile, measured at the start of a shift in Kemang on an Apple M2 Pro
+(computer 1440x810 at 1x; "phone" is a simulated 844x390 screen on the same Mac,
+so real phones are slower):
+
+| Computer / simulated phone | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Pixels drawn (million) | 1.2 / 0.6 | 1.2 / 1.0 | 1.2 / 1.7 | 2.6 / 2.6 |
+| Draw calls | 654 / 629 | 758 / 718 | 1665 / 800 | 2018 / 975 |
+| Triangles (million) | 1.1 / 0.9 | 1.5 / 1.3 | 3.4 / 1.4 | 4.2 / 1.9 |
+| Time per frame (ms) | 7.7 / 6.9 | 7.9 / 6.9 | 14.1 / 9.8 | 36.6 / 11.3 |
+
+Rules:
+- **Every preset stays distinct**: each value is at least that of the preset below,
+  and view, shadow reach, detail, plants and lamps always rise (`npm test`).
+- **Fitted to the device** (`fitted`): whatever is chosen, shadows stay within the
+  largest texture the device allows (and 4096 px under 8 GB, 2048 px at 4 GB or
+  less), anisotropy within its limit, and ambient occlusion and glow are left out
+  without high-range buffers or with 4 GB or less. Resolution also drops by itself
+  when frames run long, and comes back.
+- **Recommended** (`recommend`): from the name of the graphics chip, memory and
+  processor cores, as far as the browser tells. That card carries the label
+  "Disarankan". Browsers that do not tell get Medium. It is only a suggestion:
+  every preset can be chosen on every device.
+- A new player starts on Medium on a computer (Low when that is recommended) and
+  on Low on a phone or tablet. Ultra is never chosen by itself.
+- **Same game in every preset**: traffic, people, vendors, collision, how far
+  people are seen, money and time never depend on it. Only plants nobody can bump
+  into (weeds) are thinned; anything solid is always drawn within 45 m.
+- Setelan shows a grid of four cards with the picture of `favicon.svg`, softer for
+  lower presets, and below it for the chosen one: its aim, the devices it suits,
+  bars out of four for quality, graphics load, and battery and heat, and the
+  warning that higher quality uses more battery and warms the device.
+- Everything changes at once except textures, which are painted before play: they
+  follow the next time the game is opened, and Setelan says so.
+- Reflections show the sky, not the street. Master textures are the largest there
+  are: Ultra shows them sharper, not larger.
+- A new visual effect gets a value in the table for all four presets.
 
 ---
 
@@ -1011,7 +1099,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 
 | Key | Store | Holds |
 |---|---|---|
-| `pas.settings.v1` | localStorage | Settings (quality low/medium/high, sensitivity, volume, …) |
+| `pas.settings.v1` | localStorage | Settings (quality low/medium/high/ultra, sensitivity, volume, …) |
 | `pas.location.v2` | localStorage | Chosen street id |
 | `pas.character.v1` | localStorage | Name and outfit |
 | `pas.summary.v1` | localStorage | Best and last results |

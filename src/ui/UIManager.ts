@@ -8,6 +8,8 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import type { GeoLocation } from '../geo/types';
 import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
+import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
+import { LIGHT } from '../game/Light';
 import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
 import { loadModel } from '../world/Cast';
@@ -153,13 +155,13 @@ export class UIManager {
     const sens = this.$('set-sens') as HTMLInputElement;
     const inv = this.$('set-invert') as HTMLInputElement;
     const red = this.$('set-reduced') as HTMLInputElement;
-    const qual = this.$('set-quality') as HTMLSelectElement;
+    const qual = [...this.$('set-quality').querySelectorAll('input')];
 
     vol.value = String(this.settings.volume);
     sens.value = String(this.settings.sensitivity);
     inv.checked = this.settings.invertY;
     red.checked = this.settings.reducedMotion;
-    qual.value = this.settings.quality;
+    for (const q of qual) q.checked = q.value === this.settings.quality;
 
     const commit = () => {
       this.settings = {
@@ -167,13 +169,43 @@ export class UIManager {
         sensitivity: Number(sens.value),
         invertY: inv.checked,
         reducedMotion: red.checked,
-        quality: qual.value as Quality,
+        quality: (qual.find((q) => q.checked)?.value ?? this.settings.quality) as Quality,
       };
       SaveManager.saveSettings(this.settings);
       this.applyReducedMotion();
       this.cb.onSettingsChange(this.settings);
+      this.describeQuality();
     };
-    for (const el of [vol, sens, inv, red, qual]) el.addEventListener('input', commit);
+    for (const el of [vol, sens, inv, red, ...qual]) el.addEventListener('input', commit);
+    onLanguage(() => this.describeQuality());
+  }
+
+  /** The renderer has looked at the device: mark the preset that suits it, and start a weak one on Low. */
+  hardwareKnown(): void {
+    if (!SaveManager.hasSettings() && recommend(GRAPHICS.hardware!) === 'low') {
+      this.settings.quality = 'low';
+      for (const i of this.$('set-quality').querySelectorAll('input')) i.checked = i.value === 'low';
+    }
+    this.describeQuality();
+  }
+
+  /** What the chosen graphics preset gives and costs, and which one suits this device. */
+  describeQuality(): void {
+    const q = this.settings.quality, a = ABOUT[q];
+    this.$('quality-aim').textContent = `${t(a.aim)}.`;
+    this.$('quality-device').textContent = t('Cocok untuk {x}.', { x: t(a.device) });
+    for (const k of ['picture', 'load', 'power'] as const) {
+      const el = this.$(`quality-${k}`);
+      el.setAttribute('aria-label', `${a[k]}/4`);
+      el.replaceChildren(...[1, 2, 3, 4].map((n) => {
+        const bar = document.createElement('i');
+        bar.className = n <= a[k] ? 'on' : '';
+        return bar;
+      }));
+    }
+    this.$('quality-reopen').hidden = !LIGHT.reopen(q);
+    const best = GRAPHICS.hardware && recommend(GRAPHICS.hardware);
+    for (const i of this.$('set-quality').querySelectorAll('input')) i.parentElement!.querySelector('em')!.hidden = i.value !== best;
   }
 
   // --- Locations: a plain text list, no map ------------------------------

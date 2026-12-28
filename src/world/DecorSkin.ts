@@ -370,7 +370,7 @@ const sheet = { value: null as THREE.DataArrayTexture | null };
 /** Paints the pictures, once; call before anything wearing them is drawn. */
 export function paintDecor(): void {
   if (sheet.value) return;
-  const size = LIGHT.textures ? 128 : 256;
+  const size = LIGHT.small ? 128 : 256;
   const kinds = Object.keys(DECOR) as DecorKind[];
   const data = new Uint8Array(size * size * 4 * kinds.length);
   const canvas = (n: number): Ctx => {
@@ -400,7 +400,7 @@ export function paintDecor(): void {
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = LIGHT.textures ? 2 : 4;
+  t.anisotropy = LIGHT.small ? 2 : 4;
   t.needsUpdate = true;
   sheet.value = t;
 }

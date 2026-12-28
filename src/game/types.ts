@@ -71,7 +71,7 @@ export type AppState = 'loading' | 'main-menu' | 'playing' | 'paused' | 'session
 
 export type NotifyKind = 'info' | 'good' | 'warn' | 'bad';
 
-export type Quality = 'low' | 'medium' | 'high';
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
   volume: number; // 0..100

@@ -1,6 +1,7 @@
 // LocalStorage for settings + the latest session summary (spec §10.5).
 // No accounts, no sensitive data, small payloads only.
 
+import { QUALITIES } from './Graphics';
 import { INSTALLED, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
@@ -59,9 +60,20 @@ export const SaveManager = {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS, ...(TOUCH ? { quality: 'low' as const } : {}) }; // phones: smooth first
       // Hidden options must not stay "on" from an earlier visit: invert-Y, and less motion on phones and tablets.
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), invertY: false, ...(TOUCH ? { reducedMotion: false } : {}) };
+      const saved = JSON.parse(raw) as Settings;
+      if (!QUALITIES.includes(saved.quality)) saved.quality = TOUCH ? 'low' : 'medium';
+      return { ...DEFAULT_SETTINGS, ...saved, invertY: false, ...(TOUCH ? { reducedMotion: false } : {}) };
     } catch {
       return { ...DEFAULT_SETTINGS };
+    }
+  },
+
+  /** Whether the player ever changed a setting. */
+  hasSettings(): boolean {
+    try {
+      return localStorage.getItem(SETTINGS_KEY) !== null;
+    } catch {
+      return false;
     }
   },
 

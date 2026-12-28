@@ -14,6 +14,9 @@ import { ParkedVehicle } from '../src/game/AreaParking';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
 import { EN } from '../src/i18n/en';
+import { StreetIndex } from '../src/world/RoadBuilder';
+import { StreetCars } from '../src/game/StreetCars';
+import { ABOUT, fitted, QUALITIES, recommend, type Hardware } from '../src/game/Graphics';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
@@ -21,7 +24,7 @@ import { CAST } from '../src/world/People';
 import { SHOP_GOODS } from '../src/game/ShopGoods';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
-import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
+import { polygonsOverlap, seededRandom, type P2, pointInPolygon } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
 import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
 import { buildTileMap, TILE, WorldFrame } from '../src/geo/Tiles';
@@ -499,4 +502,55 @@ test('every line on the street is recorded in the voices that say it', () => {
   }
   assert.deepEqual(['boy', 'girl', 'grandpa', 'grandma', 'grandmaHijab', 'sweater', 'ojek', 'woman'].map(voiceOfModel), ['boy', 'girl', 'grandpa', 'grandma', 'grandma', 'woman', 'man', 'woman']);
   assert.deepEqual(CAST.filter((m) => !BY_MODEL[m]), [], 'models without a voice (src/audio/Voices.ts)');
+});
+
+test('cars left beside the streets stand clear of roads, walls, parking areas and each other', () => {
+  for (const w of worlds) {
+    const col = new CollisionWorld();
+    for (const b of w.map.buildings) col.addPolygon(b.ring, b.height);
+    const index = new StreetIndex(w.map);
+    const ground = { map: w.map, index, walkways: [], routes: w.routes, stalls: [], closedStalls: [], fuel: [] };
+    const inLot = (p: { x: number; z: number }) => Math.abs(p.x) < w.lot.width / 2 && p.z > -w.lot.depth && p.z < w.lot.roadZ;
+    const dyn = new DynamicWorld();
+    const cars = new StreetCars(col, dyn, () => ground, inLot);
+    cars.update(0.1, { x: 0, z: 0 });
+    assert.ok(cars.vehicles.length >= 5, `${w.location.id}: ${cars.vehicles.length} cars`);
+    for (const v of cars.vehicles) {
+      assert.ok(v.def.type !== 'motorcycle' && !v.def.driver && !v.def.heavy, v.def.label);
+      for (const p of corners(v.body())) {
+        assert.ok(!col.blocked(p.x, p.z, 0.3) && !inLot(p), 'in a wall or the lot');
+        assert.ok(!index.nearestRoad(p.x, p.z, 0.1), 'on the road');
+        assert.ok(!w.map.areas.some((a) => a.kind === 'parking' && pointInPolygon(p, a.ring)), 'in a parking area');
+      }
+      assert.ok(!cars.vehicles.some((o) => o !== v && obbOverlap(o.body(), v.body())));
+    }
+    // Left far behind they are let go, but never one the attendant has taken.
+    const [kept] = cars.vehicles;
+    kept.borrowed = true;
+    cars.update(1, { x: 5000, z: 5000 });
+    assert.ok(cars.vehicles.includes(kept) && cars.vehicles.every((v) => v === kept || Math.hypot(v.axle.x - 5000, v.axle.z - 5000) < 200));
+  }
+});
+
+test('graphics presets rise step by step, fit the device, and one is recommended', () => {
+  const pc: Hardware = { touch: false, gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080)', memory: 8, cores: 16, maxTexture: 16384, maxAnisotropy: 16, floatBuffers: true };
+  const phone: Hardware = { ...pc, touch: true, gpu: 'Adreno (TM) 740', cores: 8 };
+  for (const h of [pc, phone]) {
+    const all = QUALITIES.map((q) => fitted(q, h));
+    for (let i = 1; i < all.length; i++) {
+      const [a, b] = [all[i - 1], all[i]];
+      for (const k of ['dpr', 'pixels', 'shadow', 'textures', 'ao'] as const) assert.ok(b[k] >= a[k], k);
+      for (const k of ['shadowRange', 'far', 'anisotropy', 'lamps', 'weeds', 'props', 'facades'] as const) assert.ok(b[k] > a[k], `${k} of ${QUALITIES[i]}`);
+      assert.ok(b.mirrorBlur < a.mirrorBlur);
+    }
+  }
+  // What a device cannot do is left out, whatever is chosen.
+  const weak = fitted('ultra', { ...pc, memory: 4, maxTexture: 4096, maxAnisotropy: 2 });
+  assert.ok(weak.shadow <= 2048 && weak.anisotropy === 2 && weak.textures <= 0.5 && !weak.ao && !weak.bloom);
+  assert.ok(!fitted('ultra', { ...pc, floatBuffers: false }).ao);
+  const says = (gpu: string, touch = false, more: Partial<Hardware> = {}) => recommend({ ...pc, gpu, touch, ...more });
+  assert.deepEqual(['NVIDIA GeForce RTX 4080', 'NVIDIA GeForce RTX 3050', 'Apple M2 Pro', 'Apple M3 Max', 'Intel(R) UHD Graphics 620', 'Google SwiftShader', ''].map((g) => says(g)), ['ultra', 'high', 'high', 'ultra', 'medium', 'low', 'medium']);
+  assert.deepEqual(['Adreno (TM) 830', 'Adreno (TM) 740', 'Adreno (TM) 650', 'Adreno (TM) 610', 'Mali-G715', 'Mali-G78', 'Mali-G52', 'Apple GPU'].map((g) => says(g, true)), ['ultra', 'high', 'medium', 'low', 'high', 'medium', 'low', 'medium']);
+  assert.equal(says('NVIDIA GeForce RTX 4080', false, { memory: 4 }), 'low');
+  for (const q of QUALITIES) for (const s of [ABOUT[q].name, ABOUT[q].aim, ABOUT[q].device]) assert.ok(s in EN, s);
 });

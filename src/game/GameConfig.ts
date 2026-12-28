@@ -41,6 +41,9 @@ export const CONFIG = {
     startReputation: 50,
   },
 
+  /** Cars left beside small streets, free to drive (metres from the player). */
+  streetCars: { count: 9, reach: 150, near: 2, nearReach: 60, drop: 200, apart: 14 },
+
   /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
     reach: 0.95, // from the attendant to the bike's body, to get on

@@ -16,13 +16,13 @@ export function make(w: number, h: number, seed: number, paint: Paint, opts: { r
   c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   paint(ctx, w, h, seededRandom(seed));
-  // Light gameplay: painted at full size (so every layout is the same), kept
-  // at half size: a quarter of the GPU memory and upload time.
+  // Painted at full size (so every layout is the same), kept at the size of the
+  // graphics preset: half size is a quarter of the GPU memory and upload time.
   let out = c;
-  if (LIGHT.textures && w * h > 256 * 256) {
+  if (LIGHT.share < 1 && w * h > 256 * 256) {
     out = document.createElement('canvas');
-    out.width = w >> 1;
-    out.height = h >> 1;
+    out.width = Math.round(w * LIGHT.share);
+    out.height = Math.round(h * LIGHT.share);
     const o = out.getContext('2d')!;
     o.imageSmoothingQuality = 'high';
     o.drawImage(c, 0, 0, out.width, out.height);
@@ -30,7 +30,7 @@ export function make(w: number, h: number, seed: number, paint: Paint, opts: { r
   const t = new THREE.CanvasTexture(out);
   if (opts.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (opts.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = LIGHT.textures ? 4 : 8;
+  t.anisotropy = LIGHT.anisotropy;
   return t;
 }
 

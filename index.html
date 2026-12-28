@@ -289,14 +289,45 @@
           <span>Kurangi animasi</span>
           <input id="set-reduced" type="checkbox" />
         </label>
-        <label class="setting-row">
-          <span>Kualitas gambar</span>
-          <select id="set-quality">
-            <option value="low">Rendah</option>
-            <option value="medium">Sedang</option>
-            <option value="high">Tinggi</option>
-          </select>
-        </label>
+        <div class="setting-row stacked">
+          <span id="quality-label">Kualitas gambar</span>
+          <div id="set-quality" class="quality-grid" role="radiogroup" aria-labelledby="quality-label">
+            <label class="quality-card q-low">
+              <input type="radio" name="set-quality" value="low" />
+              <img src="./favicon.svg" alt="" width="64" height="64" />
+              <span>Rendah</span>
+              <em hidden>Disarankan</em>
+            </label>
+            <label class="quality-card q-medium">
+              <input type="radio" name="set-quality" value="medium" />
+              <img src="./favicon.svg" alt="" width="64" height="64" />
+              <span>Sedang</span>
+              <em hidden>Disarankan</em>
+            </label>
+            <label class="quality-card q-high">
+              <input type="radio" name="set-quality" value="high" />
+              <img src="./favicon.svg" alt="" width="64" height="64" />
+              <span>Tinggi</span>
+              <em hidden>Disarankan</em>
+            </label>
+            <label class="quality-card q-ultra">
+              <input type="radio" name="set-quality" value="ultra" />
+              <img src="./favicon.svg" alt="" width="64" height="64" />
+              <span>Ultra</span>
+              <em hidden>Disarankan</em>
+            </label>
+          </div>
+          <div class="quality-about" aria-live="polite">
+            <p><strong id="quality-aim"></strong> <span id="quality-device"></span></p>
+            <dl>
+              <div><dt>Kualitas</dt><dd id="quality-picture"></dd></div>
+              <div><dt>Beban grafis</dt><dd id="quality-load"></dd></div>
+              <div><dt>Baterai &amp; panas</dt><dd id="quality-power"></dd></div>
+            </dl>
+            <p id="quality-reopen" hidden>Tekstur ikut berubah setelah game dibuka lagi.</p>
+            <p class="quality-warn">Makin tinggi kualitasnya, makin boros baterai dan makin panas perangkatnya.</p>
+          </div>
+        </div>
       </div>
     </div>
 

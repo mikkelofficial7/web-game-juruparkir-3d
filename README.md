@@ -69,6 +69,28 @@ board.
 
 The sky, light and rain follow [BMKG](https://www.bmkg.go.id/)'s forecast (no key) for the kelurahan the attendant is in, asked at the start of a shift and after every 30 minutes of play. Offline, the day is simply fair. BMKG must stay credited as the source.
 
+## Graphics presets
+
+Setelan > Kualitas gambar has four presets. The one that suits your device is marked
+"Disarankan" (recommended), from its graphics chip, memory and processor; you can choose
+any of them.
+
+| Preset | For | What you get |
+|---|---|---|
+| **Low** (Rendah): performance priority | Entry-level phones, little memory | Half-size textures, simple light and shadows, minimal reflections, fewer plants, short view. Stable frame rate, saves battery |
+| **Medium** (Sedang): balanced | Mid-range phones, everyday laptops | Standard textures, basic shadows, moderate reflections, medium view |
+| **High** (Tinggi): enhanced picture | Flagship phones, gaming laptops, capable computers | Full textures, detailed shadows, clear reflections, dense detail, long view, ambient occlusion on computers |
+| **Ultra**: best picture | Premium gaming phones, PCs with a powerful graphics card | Sharpest textures, widest shadows, extra plants and detail, longest view; on computers also glow and finer ambient occlusion |
+
+- Higher presets use more battery and make the device warmer.
+- What a device cannot do or hold is lowered or left out by itself, and the resolution drops
+  when frames run long.
+- The game plays the same in every preset; only the picture differs.
+- Textures follow the next time the game is opened, everything else changes at once.
+
+The exact values and measurements are in section 10a of [RULE.md](RULE.md); the code is
+`src/game/Graphics.ts`.
+
 ## Languages
 
 Indonesian or English, with the ID/EN switch on the cover (or `?lang=en` in the address). The English texts are in `src/i18n/en.ts`; `npm test` fails when one is missing. Signs in the street stay Indonesian.

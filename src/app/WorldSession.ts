@@ -16,6 +16,7 @@ import { PedestrianManager, Person } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
 import { StallStops } from '../game/StallStops';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
+import { StreetCars, type StreetGround } from '../game/StreetCars';
 import { Vehicle } from '../game/Vehicle';
 import { BikeRide } from '../game/BikeRide';
 import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
@@ -72,6 +73,8 @@ export class WorldSession {
   readonly stops: StallStops;
   /** Parked cars in the map's other parking areas. */
   readonly areas: AreaParking;
+  /** Cars standing beside the smaller streets, free to drive. */
+  readonly streetCars: StreetCars;
   /** The attendant on a borrowed bike. */
   readonly ride = new BikeRide();
   readonly interaction: InteractionManager;
@@ -107,6 +110,14 @@ export class WorldSession {
     const lot = data.lot;
     this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2);
     this.areas.addAreas('start', data.map.areas);
+    const grounds = new WeakMap<Region, StreetGround>();
+    this.streetCars = new StreetCars(this.world.collision, this.dynamic, (p) => {
+      const r = this.world.builtAt(p);
+      if (!r) return null;
+      let g = grounds.get(r);
+      if (!g) grounds.set(r, (g = { ...r, routes: [...data.routes, ...r.routes], flags: r.props.placements('flag') }));
+      return g;
+    }, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12);
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
   }
@@ -335,13 +346,14 @@ export class WorldSession {
     this.ride.reset();
     this.stops.reset();
     this.areas.reset();
+    this.streetCars.reset();
     this.traffic.populate();
     this.people.populate();
     this.syncMovers();
   }
 
   private syncMovers(): void {
-    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles];
+    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles];
     // A borrowed bike outlives the map tile it was parked on, while it can be seen.
     for (const [m, loan] of this.ride.loans) {
       if (this.dynamic.movers.includes(m)) continue;
@@ -352,7 +364,7 @@ export class WorldSession {
 
   /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
   bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
-    const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended];
+    const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles];
     const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
     if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.
@@ -404,6 +416,7 @@ export class WorldSession {
     this.traffic.update(dt);
     this.stops.update(dt, this.traffic.vehicles, player);
     this.areas.update(dt, player);
+    this.streetCars.update(dt, player);
     this.ride.updateLoans(dt, this.dynamic.canVanish);
     this.syncMovers();
     this.traffic.focus = player;

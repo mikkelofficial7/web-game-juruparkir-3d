@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LIGHT } from '../game/Light';
 
-const DROPS = LIGHT.textures ? 2200 : 5000;
+const DROPS = LIGHT.small ? 2200 : 5000;
 
 export class Rain extends THREE.LineSegments<THREE.BufferGeometry, THREE.ShaderMaterial> {
   constructor() {

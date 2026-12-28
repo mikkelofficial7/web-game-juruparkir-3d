@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { stallTrades, type VendorType } from '../game/VendorTypes';
 import { VendorCartView } from './VendorCart';
 import { centroid, dist, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
+import { GRAPHICS, type Preset } from '../game/Graphics';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Building, MapData } from '../geo/types';
 import { streetRoutes, type WorldData } from '../geo/WorldSource';
@@ -29,7 +30,6 @@ import { NIGHT, WIND } from './SurfaceSkin';
 
 export const WORLD = {
   chunk: 46,
-  detailDistance: 90,
   /** Past the longest view, a block is not even looked at. */
   solidDistance: 540,
   /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
@@ -110,7 +110,7 @@ export class World {
   private floor: THREE.Mesh;
   private drawn: PropRenderer;
   /** After dark a few real lights follow the nearest street lamps, so people and cars are lit too. */
-  private lamps = Array.from({ length: 4 }, () => new THREE.PointLight(0xffc27a, 0, 17, 1.6));
+  private lamps = Array.from({ length: 6 }, () => new THREE.PointLight(0xffc27a, 0, 17, 1.6));
 
   constructor(
     private data: WorldData,
@@ -163,6 +163,13 @@ export class World {
   /** Filling stations, everywhere loaded. */
   get fuel(): P2[] {
     return [this.start, ...this.tiles.values()].flatMap((r) => r.fuel);
+  }
+
+  /** The finished stretch of map at a point; null where houses are still going up. */
+  builtAt(p: P2): Region | null {
+    const r = [this.start, ...this.tiles.values()].find((q) => q.ready && q.contains(p));
+    const near = WORLD.chunk / 2 + 25; // a house reaches past its block
+    return r && r.chunks.every((c) => c.solid || Math.abs(c.cx - p.x) > near || Math.abs(c.cz - p.z) > near) ? r : null;
   }
 
   /** Tiles that are loaded or loading. */
@@ -253,6 +260,11 @@ export class World {
       }
     }
     WIND.value += dt;
+    if (this.preset !== GRAPHICS.now) {
+      this.preset = GRAPHICS.now; // another one chosen: sort everything again
+      this.drawn.touch();
+      this.lodTimer = 0;
+    }
     this.drawn.update(viewer, all.map((r) => r.props));
     this.lodTimer -= dt;
     if (this.lodTimer > 0) return;
@@ -260,12 +272,13 @@ export class World {
     for (const r of all) for (const c of r.chunks) {
       const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
       if (c.solid) c.solid.visible = d < WORLD.solidDistance;
-      if (c.detail) c.detail.visible = d < WORLD.detailDistance;
+      if (c.detail) c.detail.visible = d < GRAPHICS.now.facades;
     }
     for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z));
     this.lightLamps(viewer, all);
   }
 
+  private preset: Preset | null = null;
   private work: { region: Region; steps: Steps } | null = null;
 
   /** Setup of new tiles first, then the block nearest to the viewer. */
@@ -312,7 +325,8 @@ export class World {
   /** Move the few real lights to the lamps closest to the viewer, fading in and out at the change-over. */
   private lightLamps(viewer: P2, all: Region[]): void {
     const on = NIGHT.value > 0;
-    for (const l of this.lamps) l.visible = on;
+    const lit = GRAPHICS.now.lamps;
+    this.lamps.forEach((l, i) => (l.visible = on && i < lit));
     if (!on) return;
     const near: Array<{ x: number; z: number; y: number; d: number }> = [];
     for (const r of all) {
@@ -325,9 +339,9 @@ export class World {
       }
     }
     near.sort((a, b) => a.d - b.d);
-    const edge = near[this.lamps.length]?.d ?? 45;
+    const edge = near[lit]?.d ?? 45;
     this.lamps.forEach((l, i) => {
-      const p = near[i];
+      const p = i < lit ? near[i] : undefined;
       if (p) l.position.set(p.x, p.y, p.z);
       l.intensity = p ? 85 * NIGHT.value * Math.min(1, Math.max(0, (edge - p.d) / 6)) : 0;
     });

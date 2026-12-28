@@ -130,6 +130,7 @@ export class GameApp {
 
     try {
       this.scene = new SceneManager(canvas);
+      this.ui.hardwareKnown();
     } catch {
       this.ui.showError(tr('Browser ini belum bisa menjalankan WebGL. Coba Chrome atau Firefox versi terbaru.'));
       return;

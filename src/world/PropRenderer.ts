@@ -3,6 +3,7 @@
 // version stands in; small things past their range are not drawn at all.
 
 import * as THREE from 'three';
+import { GRAPHICS } from '../game/Graphics';
 import type { Materials } from './Materials';
 import { propParts, type PropField, type PropKey } from './Props';
 
@@ -10,6 +11,8 @@ import { propParts, type PropField, type PropKey } from './Props';
 const BIG: [number, number] = [46, 400];
 const MID: [number, number] = [32, 190];
 const SMALL: [number, number] = [24, 105];
+/** Things with a body stay drawn wherever the player could walk or drive into them. */
+const TOUCHABLE = 45;
 const RANGE: Record<PropKey, [number, number]> = {
   treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
   bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: MID, bollard: SMALL, signNoPark: MID, signParking: MID,
@@ -66,10 +69,12 @@ class Slot {
       this.meshes.push(mesh);
     }
   }
-  push(m: Float32Array, at: number, tint: number): void {
+  /** `aside`: this far from its place (m), for a second one beside it. */
+  push(m: Float32Array, at: number, tint: number, aside = 0): void {
     const i = this.count++;
     const o = i * 16;
     for (let k = 0; k < 16; k++) this.matrix[o + k] = m[at + k];
+    if (aside) this.matrix[o + 12] += aside;
     this.color[i * 3] = this.color[i * 3 + 1] = this.color[i * 3 + 2] = tint;
     const c = bikeColor(m[at + 12], m[at + 14]);
     this.body.set([c.r, c.g, c.b], i * 3);
@@ -101,10 +106,18 @@ export class PropRenderer {
     if (!this.dirty && Math.hypot(viewer.x - this.at.x, viewer.z - this.at.z) < 2.5) return;
     this.dirty = false;
     this.at = { x: viewer.x, z: viewer.z };
+    const { props, weeds, far } = GRAPHICS.now;
     const keys = new Set<PropKey>(this.slots.keys());
     for (const f of fields) for (const k of f.keys()) keys.add(k);
     for (const key of keys) {
-      const [near, end] = RANGE[key];
+      const [full, most] = RANGE[key];
+      const near = full * props;
+      // Trees, poles and lamps are seen as far as the view goes, in every preset.
+      const end = RANGE[key] === BIG ? Math.max(most * Math.min(1, props), Math.min(most, far)) : Math.max(TOUCHABLE, most * props);
+      // Weeds are the only plants nobody can bump into, so only they are thinned out.
+      const share = key === 'weeds' ? weeds : 1;
+      const copies = Math.ceil(share);
+      const kept = (x: number, z: number, copy: number) => share - copy >= 1 || Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 < share - copy;
       let n = 0, m = 0;
       const lists = fields.map((f) => f.list(key)).flatMap((l) => (l ? [l] : []));
       const n2 = near * near, e2 = end * end;
@@ -113,8 +126,9 @@ export class PropRenderer {
         for (let i = 0; i < l.tint.length; i++) {
           const dx = mm[i * 16 + 12] - viewer.x, dz = mm[i * 16 + 14] - viewer.z;
           const d = dx * dx + dz * dz;
-          if (d < n2) n++;
-          else if (d < e2) m++;
+          if (d >= e2) continue;
+          if (d < n2) n += copies;
+          else m += copies;
         }
       }
       let s = this.slots.get(key);
@@ -126,8 +140,8 @@ export class PropRenderer {
         for (let i = 0; i < l.tint.length; i++) {
           const dx = mm[i * 16 + 12] - viewer.x, dz = mm[i * 16 + 14] - viewer.z;
           const d = dx * dx + dz * dz;
-          if (d < n2) s[0].push(mm, i * 16, l.tint[i]);
-          else if (d < e2) s[1].push(mm, i * 16, l.tint[i]);
+          if (d >= e2) continue;
+          for (let c = 0; c < copies; c++) if (kept(mm[i * 16 + 12], mm[i * 16 + 14], c)) s[d < n2 ? 0 : 1].push(mm, i * 16, l.tint[i], c * 0.22);
         }
       }
       s[0].flush();

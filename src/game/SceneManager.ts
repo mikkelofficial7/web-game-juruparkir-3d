@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { TOUCH } from '../app/device';
@@ -12,38 +13,14 @@ import { MeshBatch } from '../world/MeshBatch';
 import { Rain } from '../world/Rain';
 import { SkyDome } from '../world/SkyDome';
 import { CONFIG } from './GameConfig';
+import { GRAPHICS, type Preset } from './Graphics';
 import type { Quality } from './types';
 import { clamp, lerp } from './utils';
 
-interface Level {
-  /** Most screen pixels drawn per CSS pixel. */
-  dpr: number;
-  /** Most pixels drawn in all: phones range from 1x to 4x screens. */
-  pixels: number;
-  shadow: number;
-  shadowRange: number;
-  ao: boolean;
-  far: number;
-}
-
-const COMPUTER: Record<Quality, Level> = {
-  low: { dpr: 1, pixels: Infinity, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
-  medium: { dpr: 1.5, pixels: Infinity, shadow: 2048, shadowRange: 38, ao: false, far: 330 },
-  high: { dpr: 2, pixels: Infinity, shadow: 4096, shadowRange: 48, ao: true, far: 420 },
-};
-// Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
-// smaller shadows, and no ambient occlusion (it draws the street twice more).
-const MOBILE: Record<Quality, Level> = {
-  low: { dpr: 1.5, pixels: 0.6e6, shadow: 1024, shadowRange: 20, ao: false, far: 170 },
-  medium: { dpr: 2, pixels: 1e6, shadow: 1024, shadowRange: 26, ao: false, far: 230 },
-  high: { dpr: 2.5, pixels: 1.7e6, shadow: 2048, shadowRange: 36, ao: false, far: 310 },
-};
-const QUALITY = TOUCH ? MOBILE : COMPUTER;
-
 /** Pixel ratio for a window of w x h; tablets (larger windows) get 1.4 times the budget. */
-function ratio(o: Level, w: number, h: number): number {
+function ratio(o: Preset, w: number, h: number): number {
   const budget = o.pixels * (w * h > 6e5 ? 1.4 : 1);
-  return Math.min(window.devicePixelRatio, o.dpr, Math.sqrt(budget / (w * h)));
+  return Math.min(Math.max(window.devicePixelRatio, o.least), o.dpr, Math.sqrt(budget / (w * h)));
 }
 
 export class SceneManager {
@@ -59,7 +36,6 @@ export class SceneManager {
   private env: THREE.WebGLRenderTarget | null = null;
   private envMinutes = -999;
   private composer: EffectComposer | null = null;
-  private quality: Quality = 'medium';
   private scale = 1; // adaptive resolution
   private slow = 0;
   private fast = 0;
@@ -76,6 +52,7 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.look();
 
     this.scene.fog = this.fog;
     // The root never moves. Left on, it would force every matrix in the city to be worked out each frame.
@@ -96,10 +73,10 @@ export class SceneManager {
   }
 
   setQuality(q: Quality): void {
-    this.quality = q;
+    GRAPHICS.use(q);
     this.scale = 1;
     this.slow = this.fast = 0;
-    const o = QUALITY[q];
+    const o = GRAPHICS.now;
     const s = this.sun.shadow;
     s.mapSize.set(o.shadow, o.shadow);
     s.map?.dispose();
@@ -111,38 +88,63 @@ export class SceneManager {
     cam.far = 190;
     cam.updateProjectionMatrix();
     this.setHaze();
+    this.envMinutes = -999; // its own mirror of the sky
     this.camera.far = o.far + 60;
     this.composer?.dispose();
     this.composer = null;
-    if (o.ao) {
+    if (o.ao || o.bloom) {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       const c = new EffectComposer(this.renderer, target);
       c.addPass(new RenderPass(this.scene, this.camera));
-      const ao = new GTAOPass(this.scene, this.camera, 1, 1);
-      ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 12 });
-      ao.blendIntensity = 0.85;
-      // Alpha-tested foliage and the sky dome would be drawn solid in the
-      // normal prepass, so they are left out of the occlusion buffer.
-      const pass = ao as unknown as { overrideVisibility(): void; _visibilityCache: Map<THREE.Object3D, boolean> };
-      const base = pass.overrideVisibility.bind(ao);
-      pass.overrideVisibility = () => {
-        base();
-        this.scene.traverse((n) => {
-          const m = (n as THREE.Mesh).material as THREE.Material | undefined;
-          if (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || n === this.sky)) n.visible = false;
-        });
-      };
-      c.addPass(ao);
+      if (o.ao) c.addPass(this.occlusion(o.ao));
+      // Only what is brighter than white glows: lamps, lit signs, the sun on chrome.
+      if (o.bloom) c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 1.1));
       c.addPass(new OutputPass());
       this.composer = c;
     }
     this.resize();
   }
 
+  /** Soft contact shadows in corners and under things. */
+  private occlusion(samples: number): GTAOPass {
+    const ao = new GTAOPass(this.scene, this.camera, 1, 1);
+    ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples });
+    ao.blendIntensity = 0.85;
+    // Alpha-tested foliage and the sky dome would be drawn solid in the
+    // normal prepass, so they are left out of the occlusion buffer.
+    const pass = ao as unknown as { overrideVisibility(): void; _visibilityCache: Map<THREE.Object3D, boolean> };
+    const base = pass.overrideVisibility.bind(ao);
+    pass.overrideVisibility = () => {
+      base();
+      this.scene.traverse((n) => {
+        const m = (n as THREE.Mesh).material as THREE.Material | undefined;
+        if (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || n === this.sky)) n.visible = false;
+      });
+    };
+    return ao;
+  }
+
+  /** What this device can do, for fitting the presets to it. */
+  private look(): void {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+    GRAPHICS.detect({
+      touch: TOUCH,
+      gpu: String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''),
+      memory: nav.deviceMemory,
+      cores: nav.hardwareConcurrency || 4,
+      maxTexture: this.renderer.capabilities.maxTextureSize,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
+      floatBuffers: !!(gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')),
+      saveData: !!nav.connection?.saveData,
+    });
+  }
+
   /** How far one sees: less in rain, least in fog. */
   private setHaze(): void {
     const { rain, fog } = this.weather;
-    const far = QUALITY[this.quality].far;
+    const far = GRAPHICS.now.far;
     this.fog.far = far * (fog ? 0.28 : 1 - rain * 0.35);
     this.fog.near = this.fog.far * (fog ? 0.02 : 0.24 - rain * 0.14);
   }
@@ -227,14 +229,14 @@ export class SceneManager {
     const s = new THREE.Scene();
     const parent = this.sky.parent;
     s.add(this.sky);
-    u.clouds.value = 0;
+    u.clouds.value = GRAPHICS.now.mirrorClouds ? 0.6 : 0;
     u.gain.value = 0.8;
     // Haze and sunlit streets whiten the light that reaches shaded walls.
     const zen = (u.zenith.value as THREE.Color).clone();
     (u.zenith.value as THREE.Color).lerp(this.dark === 'day' ? new THREE.Color(0.52, 0.53, 0.55) : zen, this.dark === 'day' ? 0.62 : 0);
     (u.ground.value as THREE.Color).setRGB(0.36, 0.32, 0.26).multiplyScalar(this.dark === 'night' ? 0.2 : this.dark === 'dusk' ? 0.5 : 1);
     if (this.dark !== 'day') u.gain.value = this.dark === 'night' ? 0.25 : 0.5;
-    const next = this.pmrem.fromScene(s, 0.03);
+    const next = this.pmrem.fromScene(s, GRAPHICS.now.mirrorBlur);
     u.clouds.value = this.dark === 'night' ? 0.25 : this.dark === 'dusk' ? 0.6 : 1;
     u.gain.value = this.dark === 'night' ? 0.35 : this.dark === 'dusk' ? 0.7 : 1;
     u.zenith.value.copy(zen);
@@ -263,7 +265,7 @@ export class SceneManager {
 
   /** Keep the shadow frustum centred ahead of the viewer, snapped to texels. */
   follow(x: number, z: number): void {
-    const o = QUALITY[this.quality];
+    const o = GRAPHICS.now;
     const texel = (o.shadowRange * 2) / o.shadow;
     const fwd = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const c = new THREE.Vector3(x, 0, z).addScaledVector(fwd, o.shadowRange * 0.45);
@@ -308,7 +310,7 @@ export class SceneManager {
   private resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = ratio(QUALITY[this.quality], w, h) * this.scale;
+    const dpr = ratio(GRAPHICS.now, w, h) * this.scale;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
