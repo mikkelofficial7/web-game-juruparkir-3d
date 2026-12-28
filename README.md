@@ -90,21 +90,26 @@ Map data © OpenStreetMap contributors, ODbL. Missing building heights are guess
 
 ## Deploying to Cloudflare Pages (free plan)
 
-In the Cloudflare dashboard, create a Pages project connected to this repo: framework preset none, build command `npm run build`, output directory `dist`. Each push to `main` then updates the site. The Node version comes from `.nvmrc`; headers, redirects and the page for unknown addresses are in `public/_headers`, `public/_redirects` and `public/404.html`.
+Each push to `main` runs `.github/workflows/deploy.yml` (GitHub Actions): tests, build, then two uploads. If a test or the build fails, nothing is published. It can also be started by hand from the repository's **Actions** tab.
 
-Without GitHub: `npx wrangler login` once, then
+| Env | Address | Cloudflare branch |
+|---|---|---|
+| `PROD` | https://juru-parkir-game.pages.dev/ | `release` |
+| `DEV` | https://main.juru-parkir-game.pages.dev/ | `main` |
 
-For deploying `PROD` env
+One-time setup:
+- The Pages project's production branch is `release` (a label only; no git branch of that name is needed).
+- In the GitHub repository, **Settings → Secrets and variables → Actions**, add `CLOUDFLARE_API_TOKEN` (permission: Account → Cloudflare Pages → Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+
+To deploy from your computer instead: `npx wrangler login` once, then
+
 ```
 SITE_URL=https://juru-parkir-game.pages.dev npm run build
 npx wrangler pages deploy dist --project-name juru-parkir-game --branch release
-```
-
-For deploying `DEV` env
-```
-SITE_URL=https://juru-parkir-game.pages.dev npm run build
 npx wrangler pages deploy dist --project-name juru-parkir-game --branch main
 ```
+
+The Node version comes from `.nvmrc`; headers, redirects and the page for unknown addresses are in `public/_headers`, `public/_redirects` and `public/404.html`.
 
 ## Search engines and ads
 

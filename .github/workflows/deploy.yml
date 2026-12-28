@@ -1,0 +1,39 @@
+# Every push to main publishes the game to both Cloudflare Pages addresses.
+# The project's production branch is "release" (a label only, not a git branch):
+#   --branch release -> https://juru-parkir-game.pages.dev/
+#   --branch main    -> https://main.juru-parkir-game.pages.dev/  (preview)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push waits for the running one, so uploads never cross.
+concurrency:
+  group: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          SITE_URL: https://juru-parkir-game.pages.dev
+      - name: Production
+        run: npx --yes wrangler@4.177.0 pages deploy dist --project-name juru-parkir-game --branch release
+      - name: Preview
+        run: npx --yes wrangler@4.177.0 pages deploy dist --project-name juru-parkir-game --branch main
