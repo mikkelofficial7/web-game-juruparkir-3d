@@ -3,7 +3,7 @@
 
 import { fillScreen, keepAwake, onBack, whenIdle } from './AppShell';
 import { INSTALLED, TOUCH } from './device';
-import { t as tr } from '../i18n';
+import { language, t as tr } from '../i18n';
 import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
@@ -24,6 +24,7 @@ import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
 import { FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
+import { ASK, PAY } from '../game/SmallTalk';
 import { FESTIVE } from '../world/Festive';
 import { decorate } from '../world/Props';
 import { WeatherWatch } from '../game/WeatherWatch';
@@ -40,7 +41,7 @@ import { MiniMap } from '../ui/MiniMap';
 import { UIManager } from '../ui/UIManager';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
-import { SEE, WorldSession } from './WorldSession';
+import { SEE, WorldSession, type Bubble } from './WorldSession';
 import { loadCast, loadModel } from '../world/Cast';
 import type { Seat, Spot } from '../sim/CollisionWorld';
 import type { Person } from '../game/PedestrianManager';
@@ -101,7 +102,7 @@ export class GameApp {
   /** The attendant is at the lot; away from it the lot is free parking. */
   private onDuty = true;
   /** What drivers say out loud at a lot with nobody minding it. */
-  private remarks: Array<{ vehicle: Vehicle; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+  private remarks: Array<{ vehicle: Mover; x: number; z: number; vendor: Bubble }> = [];
   private clock = new THREE.Clock();
   /** The real weather where the attendant stands. */
   private weather = new WeatherWatch(
@@ -307,7 +308,16 @@ export class GameApp {
       next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
       next.cones.onKnock = (x, z, force) => this.state === 'playing' && this.audio.cone(x, z, force * 0.7);
       next.people.onShout = (p) => {
-        if (this.state === 'playing') this.audio.vendorSound(p.x, p.z, p.vendor!.type.sound);
+        if (this.state !== 'playing') return;
+        const v = p.vendor!;
+        this.audio.vendorSound(p.x, p.z, v.type.sound);
+        next.onSpeak!(p, next.voiceOf(p), v);
+        v.shoutIn = Math.max(v.shoutIn, v.shoutLeft + 1.5); // never over their own words
+      };
+      next.onSpeak = (at, voice, bubble) => {
+        if (this.state !== 'playing') return;
+        // The bubble stays until the words are out.
+        bubble.shoutLeft = Math.max(bubble.shoutLeft, this.audio.speak(at, voice, bubble.shout, language()) + 0.3);
       };
       SaveManager.saveLocation(used);
       this.placePlayer();
@@ -427,6 +437,7 @@ export class GameApp {
     this.input.setEnabled(true);
     this.audio.unlock();
     this.audio.setActive(true);
+    this.audio.prepareSpeech(language());
     this.state = 'playing';
     this.syncHud();
   }
@@ -752,6 +763,7 @@ export class GameApp {
       st.pay();
       this.stallTarget = null;
       this.player.gesture('interact', 0.9, v.position);
+      this.remark(v, PAY);
       this.audio.coins();
       this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` ${tr('(dapet tip {x})', { x: formatRupiah(txn.tip) })}` : ''}`, 'good');
       return;
@@ -787,6 +799,7 @@ export class GameApp {
       v.pay(this.elapsed);
       this.adjustReputation(CONFIG.reputation.goodPayment);
       this.player.gesture('interact', 0.9, at);
+      this.remark(v, PAY);
       this.audio.coins();
       this.hud.notify(`+${formatRupiah(txn.amount + txn.tip)}${txn.tip ? ` ${tr('(dapet tip {x})', { x: formatRupiah(txn.tip) })}` : ''}`, 'good');
     }
@@ -955,6 +968,7 @@ export class GameApp {
     this.sitOnBike();
     this.flashlight.update(dt, this.player, this.scene.camera);
     this.dazzle(dt);
+    if (!s.ride.bike) s.chat(dt, p);
     this.cam.update(dt, p, this.player.heading, s.ride.bike ? s.ride.bike.v : this.player.speed, s.world.collision, s.dynamic.movers, this.player.riding, this.player.inCab ? s.ride.bike!.def.length - 1.5 : 0);
     this.player.human.group.visible = !this.cam.tooClose && !this.player.inCab;
     this.showDrive();
@@ -965,6 +979,7 @@ export class GameApp {
       if (!this.onDuty || v.status !== 'waiting' || this.announced.has(v)) continue;
       this.announced.add(v);
       this.audio.arrival();
+      this.remark(v, ASK);
     }
     // Drivers held up by the attendant standing in the way sound the horn.
     this.hornCooldown -= dt;
@@ -1033,12 +1048,13 @@ export class GameApp {
   }
 
   /** A driver says one of `lines`, in a bubble over their head. */
-  private remark(v: Vehicle, lines: readonly string[]): void {
+  private remark(v: Mover, lines: readonly string[]): void {
     if (this.remarks.some((r) => r.vehicle === v)) return;
     const shout = lines[Math.floor(Math.random() * lines.length)];
     const label = v.def.driver ?? (v.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi mobil');
     const r = { vehicle: v, x: v.axle.x, z: v.axle.z, vendor: { shout, shoutLeft: 3.2, type: { label } } };
     this.remarks.push(r);
+    this.session!.onSpeak?.(r, this.session!.voiceOf(v), r.vendor);
   }
 
   /** Keep remark bubbles over the person who said them, until they fade. */
@@ -1046,7 +1062,7 @@ export class GameApp {
     const s = this.session!;
     for (const r of this.remarks) {
       r.vendor.shoutLeft -= dt;
-      const c = s.people.customers.get(r.vehicle);
+      const c = s.people.customers.get(r.vehicle as Vehicle);
       const at = c && c.person.visible && (c.person.x || c.person.z) ? c.person : r.vehicle.axle;
       r.x = at.x;
       r.z = at.z;

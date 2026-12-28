@@ -10,6 +10,8 @@ import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
+import { THANKS } from '../game/SmallTalk';
+import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { PedestrianManager, Person } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
 import { StallStops } from '../game/StallStops';
@@ -20,7 +22,7 @@ import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, policeLook, soldierLook } from '../world/Human';
-import { joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
+import { driverLook, joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
@@ -48,6 +50,16 @@ const STREAM = {
 /** People and carts are drawn this far away (m); nothing is removed nearer while in view. */
 export const SEE = 150;
 
+/** What someone is saying, shown over their head. */
+export interface Bubble {
+  shout: string;
+  shoutLeft: number;
+  type: { label: string };
+}
+
+const CHAT_REACH = 3.6; // metres
+const CHAT_REST = 90; // seconds before the same person talks again
+
 const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'entering', 'parking', 'misparked', 'departing', 'leaving']);
 
 export class WorldSession {
@@ -63,6 +75,8 @@ export class WorldSession {
   /** The attendant on a borrowed bike. */
   readonly ride = new BikeRide();
   readonly interaction: InteractionManager;
+  /** Somebody opens their mouth: `at` moves along with them. */
+  onSpeak: ((at: { x: number; z: number }, voice: Voice, bubble: Bubble) => void) | null = null;
   people!: PedestrianManager;
   /** Wet prints left by anyone who came through water. */
   readonly footprints = new Footprints();
@@ -138,8 +152,9 @@ export class WorldSession {
       return {
         ...s.trade.menu!, thank: () => {
           s.thanks = 3;
-          s.bubble.shout = 'Terima kasih sudah beli';
+          s.bubble.shout = THANKS;
           s.bubble.shoutLeft = 2.6;
+          this.onSpeak?.(s, voiceOfModel(s.human?.look.model), s.bubble);
         },
       };
     }
@@ -151,7 +166,9 @@ export class WorldSession {
       return {
         ...good, thank: () => {
           this.sold.set(key, (this.sold.get(key) ?? 0) + 1);
-          this.shopTalk.push({ x: sh.x, z: sh.z, vendor: { shout: 'Terima kasih sudah beli', shoutLeft: 2.6, type: { label: 'Warung' } } });
+          const talk = { x: sh.x, z: sh.z, vendor: { shout: THANKS, shoutLeft: 2.6, type: { label: 'Warung' } } };
+          this.shopTalk.push(talk);
+          this.onSpeak?.(talk, Math.floor(Math.abs(sh.x + sh.z)) % 2 ? 'man' : 'woman', talk.vendor); // always the same keeper
         },
       };
     }
@@ -413,26 +430,72 @@ export class WorldSession {
     return m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m);
   }
 
+  /** Everyone out on foot and in sight, with what to call them. */
+  private onFoot(): Array<[Person, string]> {
+    const all: Array<[Person, string]> = this.people.walkers.map((w) => [w, w.uniform === 'police' ? 'Polisi' : w.uniform ? 'Tentara' : w.jogger ? 'Pelari' : 'Pejalan kaki']);
+    for (const c of this.people.customers.values()) all.push([c.person, 'Pelanggan']);
+    for (const p of [...this.stops.people, ...this.areas.people]) all.push([p, 'Pelanggan']);
+    return all.filter(([p]) => p.visible && (p.x || p.z));
+  }
+
+  /**
+   * The voice that goes with whoever is seen. A driver nobody has seen on foot
+   * yet is 35; a customer at the lot is going to get out, so theirs is known.
+   */
+  voiceOf(who: Person | Mover): Voice {
+    if (who instanceof Person) {
+      return voiceOfModel((this.special.get(who)?.human ?? this.humans.get(who))?.look.model ?? (who.vendor?.type.female ? 'woman' : 'man'));
+    }
+    if (who.def.patrol) return 'man';
+    const v = voiceOfModel(driverLook(who).model);
+    return who instanceof Vehicle || this.gotOut.has(who) ? v : younger(v);
+  }
+  private gotOut = new WeakSet<Mover>();
+
+  private chatIn = 6;
+  private chatted = new WeakMap<Person, number>();
+  private clock = 0;
+
+  /** Now and then someone walking past the attendant says a word. */
+  chat(dt: number, player: { x: number; z: number }): void {
+    this.clock += dt;
+    this.chatIn -= dt;
+    if (this.chatIn > 0) return;
+    this.chatIn = 0.5;
+    let best: [Person, string] | null = null;
+    let bd = CHAT_REACH;
+    for (const f of this.onFoot()) {
+      const p = f[0];
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d >= bd || p.vendor || p.jogger || p.startled > 0 || this.clock < (this.chatted.get(p) ?? 0)) continue;
+      if (this.complaints.some((c) => c.who === p)) continue;
+      [best, bd] = [f, d];
+    }
+    if (!best) return;
+    const lines = chatFor(this.voiceOf(best[0]), !!best[0].uniform);
+    this.say(best[0], lines[Math.floor(Math.random() * lines.length)], best[1]);
+    this.chatted.set(best[0], this.clock + CHAT_REST);
+    this.chatIn = 9 + Math.random() * 14;
+  }
+
   /** Everyone a flashlight can annoy, with how they complain. */
   dazzled(): Array<Dazzled & { complain: (line: string, from: { x: number; z: number }) => void }> {
     const out: ReturnType<WorldSession['dazzled']> = [];
-    const person = (p: Person, label: string) => {
-      if (!p.visible || (!p.x && !p.z)) return;
+    for (const [p, label] of this.onFoot()) {
       out.push({
         who: p, at: p, kind: p.uniform ? 'officer' : p.vendor ? 'seller' : 'foot',
         complain: (line, from) => {
           this.people.dazzle(p, from, line);
-          if (!p.vendor) this.say(p, line, label);
+          if (p.vendor) this.onSpeak?.(p, this.voiceOf(p), p.vendor);
+          else this.say(p, line, label);
         },
       });
-    };
-    for (const w of this.people.walkers) person(w, w.uniform === 'police' ? 'Polisi' : w.uniform ? 'Tentara' : w.jogger ? 'Pelari' : 'Pejalan kaki');
-    for (const c of this.people.customers.values()) person(c.person, 'Pelanggan');
-    for (const p of [...this.stops.people, ...this.areas.people]) person(p, 'Pelanggan');
+    }
     for (const s of this.sellers) if (s.human) {
       out.push({ who: s, at: s, kind: 'seller', complain: (line) => {
         s.bubble.shout = line;
         s.bubble.shoutLeft = 2.8;
+        this.onSpeak?.(s, voiceOfModel(s.human?.look.model), s.bubble);
       } });
     }
     for (const m of this.dynamic.movers) if (!m.ridden && !m.borrowed && this.aboard(m)) {
@@ -444,9 +507,11 @@ export class WorldSession {
   private complaints: Array<{ who: Person | Mover; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
 
   /** A speech bubble that stays over whoever said it. */
-  private say(who: Person | Mover, shout: string, label: string): void {
+  say(who: Person | Mover, shout: string, label: string): void {
     this.complaints = this.complaints.filter((c) => c.who !== who);
-    this.complaints.push({ who, x: 0, z: 0, vendor: { shout, shoutLeft: 2.8, type: { label } } });
+    const vendor = { shout, shoutLeft: 2.8, type: { label } };
+    this.complaints.push({ who, x: 0, z: 0, vendor });
+    this.onSpeak?.(who instanceof Person ? who : who.axle, this.voiceOf(who), vendor);
     this.followComplaints(0);
   }
 
@@ -506,10 +571,8 @@ export class WorldSession {
     }
 
     const people = new Set<Person>(this.people.walkers);
-    const drivers = new Set<Person>();
     for (const c of this.people.customers.values()) {
       people.add(c.person);
-      drivers.add(c.person);
     }
     for (const p of this.stops.people) people.add(p);
     for (const p of this.areas.people) people.add(p);
@@ -529,8 +592,11 @@ export class WorldSession {
       if (!h) {
         if (p.uniform) h = new Human(p.uniform === 'police' ? policeLook(Math.random) : soldierLook(Math.random), this.mats.skinned, this.mats.decals);
         else {
-          const i = this.pool.findIndex((x) => this.riders.has(x) === p.rider && !(x.look.child && drivers.has(p)));
-          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(p.rider ? riderLook(Math.random) : walkerLook(Math.random, drivers.has(p)), this.mats.skinned, this.mats.decals);
+          // A driver looks the same every time they are seen; anyone else will do.
+          const mine = p.of && driverLook(p.of);
+          if (p.of) this.gotOut.add(p.of);
+          const i = this.pool.findIndex((x) => (mine ? x.look.model === mine.model && x.look.bag === mine.bag : this.riders.has(x) === p.rider));
+          h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(mine ?? (p.rider ? riderLook(Math.random) : walkerLook(Math.random)), this.mats.skinned, this.mats.decals);
           if (i < 0) h.wearBag(this.mats.bag);
           if (p.rider) this.riders.add(h);
         }

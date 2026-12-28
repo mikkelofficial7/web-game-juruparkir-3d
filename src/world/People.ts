@@ -2,6 +2,7 @@
 // riders and two sellers. Clothes are described here and sewn in Human.ts.
 
 import type { BagKind } from './Bags';
+import type { VehicleDef } from '../game/GameConfig';
 import type { HumanLook } from './Human';
 
 /** Fabric patterns drawn by the person shader (numbers are its surface kinds). */
@@ -59,7 +60,7 @@ function dealer(cast: Record<string, HumanLook>): (rnd: () => number) => HumanLo
     return left.splice(Math.floor(rnd() * left.length), 1)[0];
   };
 }
-const dealRider = dealer(RIDERS);
+const dealRider = dealer({ ...RIDERS, sweater: WALKERS.sweater, navyTee: WALKERS.navyTee });
 
 /** The bags that suit each walker; children carry a schoolbag, elders with a stick a small one. */
 const BAGS: Record<string, BagKind[]> = {
@@ -88,9 +89,26 @@ export function joggerLook(rnd: () => number): HumanLook {
   return vary(pick([WALKERS.navyTee, WALKERS.youngMan, WALKERS.polo, WALKERS.boy, WALKERS.sweater], rnd), rnd);
 }
 
-/** A rider: app-based taxi, touring jacket, or peci and T-shirt (`bicycle`: no helmet). */
+/** A rider: app-based taxi, touring jacket, peci and T-shirt, or a woman in everyday clothes (`bicycle`: no helmet). */
 export function riderLook(rnd: () => number, bicycle = false): HumanLook {
   return bicycle ? RIDERS.peci : dealRider(rnd);
+}
+
+const drivers = new WeakMap<object, HumanLook>();
+/**
+ * Who drives this vehicle: the same person in the saddle, on foot and in their
+ * voice. Grandparents only drive private cars.
+ */
+export function driverLook(v: { def: VehicleDef }): HumanLook {
+  let l = drivers.get(v);
+  if (!l) {
+    const d = v.def;
+    l = d.type === 'motorcycle' || d.trike ? riderLook(Math.random, !!d.pedal || !!d.trike)
+      : d.driver || d.heavy ? vary(pick([WALKERS.youngMan, WALKERS.polo, WALKERS.navyTee, WALKERS.sweater, WALKERS.hijabNavy], Math.random), Math.random)
+        : walkerLook(Math.random, true);
+    drivers.set(v, l);
+  }
+  return l;
 }
 
 export function sellerLook(rnd: () => number, female = false): HumanLook {

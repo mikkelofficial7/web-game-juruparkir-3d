@@ -32,7 +32,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
-| Audio | Web Audio API (synthesised sounds, recorded horns); no voices |
+| Audio | Web Audio API (synthesised sounds, recorded horns and voices) |
 | Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
@@ -295,8 +295,8 @@ Rules:
   about 55° aside. On a bike it shines straight ahead. Off when a shift starts;
   a page reload keeps it as it was.
 - **Flashlight in the face** (`src/game/Dazzle.ts`): anyone in the beam for
-  0.3 s, up to 15 m away and not behind a wall, complains in a speech bubble
-  (no voice), more sharply the next time (after 7-10 s). People on foot stop,
+  0.3 s, up to 15 m away and not behind a wall, complains aloud and in a
+  speech bubble, more sharply the next time (after 7-10 s). People on foot stop,
   turn and put their hands up; carts stop; drivers also honk. Nobody in a
   parked, empty vehicle reacts. Reputation and raid risk do not change.
 - **Radar** (`src/ui/MiniMap.ts`): round map in the bottom-left corner, ahead
@@ -465,7 +465,7 @@ promptness; at stalls and other areas a random 0.5–0.8.
   bought.
 - 1.5 s before the next purchase is offered.
 - After a sale the seller stops for 3 s, turns to the attendant, waves and
-  says "Terima kasih sudah beli" (speech bubble only).
+  says "Terima kasih sudah beli" (aloud and in a speech bubble).
 
 ### 7.6 Warung counters (shop-houses)
 
@@ -589,8 +589,8 @@ else 1; a raid gives 1.
 
 ### Vendors
 - 30 trades (bakso, sate, nasi goreng, jamu, …), each with its own
-  Indonesian-style cart (gerobak) and hawker calls every 2–6 s, as a speech
-  bubble with the sound of the trade (bell, bowl, bamboo block…), no voice.
+  Indonesian-style cart (gerobak) and hawker calls every 2–6 s, aloud and as
+  a speech bubble, with the sound of the trade (bell, bowl, bamboo block…).
 - Carts: every trade has **its own gerobak**, built for what it sells, never one
   cabinet with another sign: sate in a Madurese boat, mie ayam in varnished
   teak, roti in a tall glass box, kerupuk in painted tins, gas in an iron rack
@@ -795,6 +795,7 @@ and corner posts.
   and soldiers have their own models, a police rider with a helmet too. `model`
   in the look names the file. Do not go back to random clothes. Real brands' names and logos stay out.
 
+  Two of the women on foot (sweater, navy tee) also ride motorcycles.
 - **Bags**: every walker comes in two versions, without a bag and with one, dealt
   equally (`dealWalkers` in `People.ts`). `BAGS` there says who wears the charcoal
   canvas backpack and who the cream crossbody bag, never both; a new walker needs
@@ -940,10 +941,39 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 ## 11. Audio
 
 - Engine, horn, whistle, coins, parked chime, bin bang, ambient street, rain.
-- **Nobody has a voice**: sellers, drivers and passers-by speak in bubbles only.
-  No speech synthesis, no synthesised calls, no murmur. Sellers keep the sound of
-  their trade (`vendorSound`), vehicles their engines and horns.
-- Horns are the only recordings (`public/sfx`), for the attendant and traffic
+- **Everybody on the street has a voice**; only the attendant has none. Whatever
+  stands in a speech bubble is also said aloud, in the language of the game, and
+  the bubble stays until the words are out. Six voices (`src/audio/Voices.ts`),
+  chosen by the figure that is seen:
+  | Voice | Who |
+  |---|---|
+  | boy, girl (12) | the two children |
+  | man, woman (35) | sellers, riders, all drivers, other adults; officers are men |
+  | grandpa, grandma (75) | the elderly on foot, and the driver of a private car when that is who gets out of it |
+- A driver is one person (`driverLook`): the same in the saddle, on foot and in
+  their voice. A driver in traffic whom nobody has seen on foot sounds 35.
+- Drivers ask for a place on arriving and say a word on paying. Someone passing
+  within 3.6 m says a word every 9-23 s, the same person at most every 90 s
+  (`src/game/SmallTalk.ts`).
+- **Every new person gets a voice, always**: whenever someone is added (selling,
+  walking, driving, riding, on patrol or anything else), in the same change:
+  1. give the model its voice in `BY_MODEL` (`src/audio/Voices.ts`), by the
+     person's sex and age, from the six above;
+  2. give them something to say, in Indonesian and in `src/i18n/en.ts`, and add
+     the lines to `voiceLines()` for every voice that can say them;
+  3. show it in a bubble and say it through `onSpeak` (`WorldSession.say` does both);
+  4. run `scripts/make-voices.py` and keep the new files in `public/voice`.
+  `npm test` fails for a model without a voice and for a listed line without a
+  recording.
+- Heard from where the speaker is, up to 42 m; at most three people at once;
+  someone's new words replace their old ones.
+- The voices are made once on a computer with an AI speech model (Supertonic 3) by
+  `scripts/make-voices.py` into `public/voice`: one file per voice and language
+  plus `index.json`. Nothing is synthesised while playing. **After adding or
+  changing a spoken line, in either language, run it again**; `npm test` fails for
+  a line without a recording. Files are fetched when a shift starts; until then,
+  or without a connection, there are only bubbles.
+- Horns are recordings too (`public/sfx`), for the attendant and traffic
   alike: `bicycle.mp3` for bicycles (its first ring), `truck.mp3` for trucks and
   buses (more than four wheels, `heavy`), `car-bike.mp3` for everything else.
   Pressing again restarts the attendant's own.

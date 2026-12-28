@@ -6,7 +6,7 @@ import { damp } from '../game/utils';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
 import { Human, policeLook } from './Human';
-import { riderLook } from './People';
+import { driverLook } from './People';
 import { NIGHT } from './SurfaceSkin';
 import type { VehicleFactory } from './VehicleFactory';
 
@@ -67,7 +67,7 @@ export class VehicleView {
       (mover.def.type === 'motorcycle' ? this.chassis : this.group).add(w);
     });
     if (parts.seat) {
-      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : riderLook(Math.random, !!mover.def.pedal || !!mover.def.trike);
+      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : driverLook(mover);
       this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
       this.rider.pose = 'ride';
       if (parts.ride) this.rider.mount = parts.ride;

@@ -214,6 +214,7 @@ export class StallStops {
     let dine = false;
     for (let i = 0; i < n; i++) {
       const person = new Person(v.def.type === 'motorcycle');
+      if (i === 0) person.of = v;
       person.x = door.x;
       person.z = door.z;
       person.h = Math.atan2(st.x - door.x, st.z - door.z);

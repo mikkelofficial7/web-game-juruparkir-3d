@@ -262,6 +262,7 @@ export class AreaParking {
         const p = { x: door.x + Math.sin(a) * d, z: door.z + Math.cos(a) * d };
         if (this.collision.blocked(p.x, p.z, 0.4) || !this.world.canVanish(p.x, p.z)) continue;
         const person = new Person(c.v.def.type === 'motorcycle');
+        person.of = c.v;
         person.x = p.x;
         person.z = p.z;
         person.h = Math.atan2(door.x - p.x, door.z - p.z);

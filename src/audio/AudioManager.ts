@@ -1,9 +1,11 @@
-// All sound is synthesised with Web Audio, so nothing has to be downloaded.
-// People have no voice: what they say is shown in speech bubbles only.
+// Sound is synthesised with Web Audio, except the horns (public/sfx) and what
+// people say (public/voice), which are recordings.
 
 import type { Mover } from '../sim/Mover';
 import { clamp } from '../game/utils';
 import type { VendorSound } from '../game/VendorTypes';
+import type { Lang } from '../i18n';
+import { VOICES as SPEAKERS, type Voice as Speaker } from './Voices';
 
 interface Voice {
   mover: Mover | null;
@@ -29,6 +31,19 @@ type HornKind = 'bicycle' | 'car-bike' | 'truck';
 const HORN_SECONDS: Record<HornKind, number> = { bicycle: 1.2, 'car-bike': 1.9, truck: 1.5 };
 const HORN_LOUDNESS = 0.8;
 
+const SPEECH_LOUDNESS = 0.85;
+const TALKERS = 3; // more people at once is a babble
+const KEEP = 40; // spoken lines kept ready to play
+/** Where each line is in its pack: first byte, bytes, seconds. */
+type SpeechIndex = Record<Lang, Record<Speaker, Record<string, [number, number, number]>>>;
+interface Talk {
+  at: { x: number; z: number };
+  until: number;
+  gain: GainNode;
+  pan: StereoPannerNode;
+  source: AudioBufferSourceNode;
+}
+
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -47,6 +62,11 @@ export class AudioManager {
   private frozen = false;
   private horns: Partial<Record<HornKind, { buffer: AudioBuffer; from: number }>> = {};
   private ownHorn: AudioBufferSourceNode | null = null;
+  private speech: SpeechIndex | null = null;
+  private index: Promise<SpeechIndex> | null = null;
+  private packs = new Map<string, ArrayBuffer | 'loading'>();
+  private said = new Map<string, AudioBuffer>();
+  private talks: Talk[] = [];
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock(): void {
@@ -176,6 +196,7 @@ export class AudioManager {
     const c = this.ctx;
     if (!c || !this.active) return;
     const now = c.currentTime;
+    this.followTalks(now);
     const near = movers
       .filter((m) => !m.parkedLike || m.ridden)
       .map((m) => ({ m, d: Math.hypot(m.axle.x - ear.x, m.axle.z - ear.z) }))
@@ -425,6 +446,98 @@ export class AudioManager {
       }
     }
   }
+
+  /**
+   * Someone says a line, heard from where they are (`at` moves with them).
+   * Returns how long it takes, 0 when it is not heard: too far, too many
+   * talking already, or not fetched yet.
+   */
+  speak(at: { x: number; z: number }, who: Speaker, line: string, lang: Lang): number {
+    const c = this.ctx;
+    if (!c || !this.active || Math.hypot(at.x - this.ear.x, at.z - this.ear.z) > RANGE) return 0;
+    const pack = this.pack(lang, who);
+    const clip = this.speech?.[lang][who][line];
+    if (!pack || !clip) return 0;
+    this.talks = this.talks.filter((t) => t.until > c.currentTime);
+    const same = this.talks.find((t) => t.at === at);
+    if (same) {
+      same.source.stop(); // new words of the same person replace the old
+      this.talks.splice(this.talks.indexOf(same), 1);
+    }
+    if (this.talks.length >= TALKERS) return 0;
+    const source = c.createBufferSource();
+    const gain = c.createGain();
+    const pan = c.createStereoPanner();
+    const s = this.spatial(at.x, at.z);
+    gain.gain.value = SPEECH_LOUDNESS * s.gain;
+    pan.pan.value = s.pan;
+    source.connect(gain).connect(pan).connect(this.world);
+    const talk: Talk = { at, until: c.currentTime + clip[2] + 0.1, gain, pan, source };
+    this.talks.push(talk);
+    const world = this.world;
+    void this.words(c, pack, `${lang}-${who}:${line}`, clip).then((b) => {
+      // Play may have stopped, or they said something else, while it was unpacked.
+      if (!b || this.world !== world || !this.active || !this.talks.includes(talk)) return;
+      source.buffer = b;
+      source.start();
+    });
+    return clip[2];
+  }
+
+  /** Everyone talking is heard from where they are now. */
+  private followTalks(now: number): void {
+    this.talks = this.talks.filter((t) => t.until > now);
+    for (const t of this.talks) {
+      const s = this.spatial(t.at.x, t.at.z);
+      t.gain.gain.setTargetAtTime(SPEECH_LOUDNESS * s.gain, now, 0.08);
+      t.pan.pan.setTargetAtTime(s.pan, now, 0.08);
+    }
+  }
+
+  private async words(c: AudioContext, pack: ArrayBuffer, key: string, [from, bytes]: [number, number, number]): Promise<AudioBuffer | null> {
+    let b = this.said.get(key);
+    if (!b) {
+      try {
+        b = await c.decodeAudioData(pack.slice(from, from + bytes));
+      } catch {
+        return null;
+      }
+    }
+    this.said.delete(key);
+    this.said.set(key, b); // the latest last
+    if (this.said.size > KEEP) this.said.delete(this.said.keys().next().value!);
+    return b;
+  }
+
+  /** Everything one voice can say in one language; fetched the first time it is wanted. */
+  private pack(lang: Lang, who: Speaker): ArrayBuffer | null {
+    const key = `${lang}-${who}`;
+    const have = this.packs.get(key);
+    if (have) return have === 'loading' ? null : have;
+    this.packs.set(key, 'loading');
+    const get = async (f: string): Promise<Response> => {
+      const r = await fetch(`./voice/${f}`);
+      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+      return r;
+    };
+    void (async () => {
+      try {
+        this.index ??= get('index.json').then((r) => r.json() as Promise<SpeechIndex>);
+        this.speech = await this.index;
+        this.packs.set(key, await (await get(`${key}.mp3`)).arrayBuffer());
+      } catch {
+        if (!this.speech) this.index = null;
+        setTimeout(() => this.packs.delete(key), 20_000); // no connection: bubbles only, and another try later
+      }
+    })();
+    return null;
+  }
+
+  /** Fetch the voices ahead of the first words. */
+  prepareSpeech(lang: Lang): void {
+    for (const who of SPEAKERS) this.pack(lang, who);
+  }
+
   /** A traffic cone knocking on something: a dull, hollow plastic thud and a scrape. */
   cone(x: number, z: number, force: number): void {
     const s = this.spatial(x, z);

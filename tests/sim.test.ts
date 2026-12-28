@@ -16,6 +16,8 @@ import type { Vehicle } from '../src/game/Vehicle';
 import { EN } from '../src/i18n/en';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
+import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
+import { CAST } from '../src/world/People';
 import { SHOP_GOODS } from '../src/game/ShopGoods';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
@@ -481,4 +483,20 @@ test('a borrowed car never enters walls or other vehicles, and its driver door i
   car.axle = { x: 0, z: 0, h: 0 };
   // Heading +z, the right-hand side is -x.
   assert.ok(ride.stepOff(car, world, [car]).x < 0);
+});
+
+test('every line on the street is recorded in the voices that say it', () => {
+  const index = JSON.parse(readFileSync('public/voice/index.json', 'utf8'));
+  const lines = voiceLines();
+  for (const lang of ['id', 'en']) for (const v of VOICES) {
+    const size = readFileSync(`public/voice/${lang}-${v}.mp3`).length;
+    for (const l of lines[v]) {
+      assert.ok(l in EN, `no English: ${l}`);
+      const clip = index[lang][v][l];
+      assert.ok(clip, `not recorded (run scripts/make-voices.py): ${lang} ${v}: ${l}`);
+      assert.ok(clip[1] > 1000 && clip[2] > 0.3 && clip[2] < 8 && clip[0] + clip[1] <= size, `${lang} ${v}: ${l}`);
+    }
+  }
+  assert.deepEqual(['boy', 'girl', 'grandpa', 'grandma', 'grandmaHijab', 'sweater', 'ojek', 'woman'].map(voiceOfModel), ['boy', 'girl', 'grandpa', 'grandma', 'grandma', 'woman', 'man', 'woman']);
+  assert.deepEqual(CAST.filter((m) => !BY_MODEL[m]), [], 'models without a voice (src/audio/Voices.ts)');
 });

@@ -61,6 +61,8 @@ export class Person {
   patrolLeft = 0;
   /** A vendor just paid: seconds left of standing still, waving thanks. */
   thanks = 0;
+  /** The vehicle this person drives. */
+  of: Mover | null = null;
   private spin = 0; // rad/s
   constructor(readonly rider = false) {}
 
@@ -1047,7 +1049,7 @@ export class PedestrianManager {
       let c = this.customers.get(v);
       v.customerHeld = false;
       if (v.status === 'parked' || v.status === 'customer-returning' || v.status === 'awaiting-payment') {
-        if (!c) this.customers.set(v, (c = { person: new Person(v.def.type === 'motorcycle'), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0 }));
+        if (!c) this.customers.set(v, (c = { person: Object.assign(new Person(v.def.type === 'motorcycle'), { of: v }), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0 }));
         const p = c.person;
         p.startled = Math.max(0, p.startled - dt);
         const before = { x: p.x, z: p.z };

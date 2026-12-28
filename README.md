@@ -8,7 +8,7 @@ Served in (DEV) [https://main.juru-parkir-game.pages.dev/](https://main.juru-par
 
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. A round radar shows the streets around you. No tutorial, no hint panel — you just figure it out.
 
-Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Streets, vehicles, textures and sounds are generated in code; only the people are model files (`public/cast`: about 4 MB for the street, plus one 0.3 MB file for the attendant's chosen outfit).
+Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Streets, vehicles, textures and sounds are generated in code; only the people are model files (`public/cast`: about 4 MB for the street, plus one 0.3 MB file for the attendant's chosen outfit), and horns and voices are recordings (`public/sfx`, `public/voice`).
 
 The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to taxis, angkot, bajaj, tipper trucks and coaches, all with altered names. Each type has its own details and surfaces: tread and spokes, headlamps, grilles, wooden or steel truck beds, painted tailgates, tarpaulins. Orange cones stand around the parking lot and the other parking areas.
 
@@ -56,8 +56,9 @@ Thirty kinds of street vendor (tukang bakso, sayur, siomay, sate, roti keliling,
 tahu bulat, rongsok and the rest) push their own carts along the pavements and
 call out what they sell every 2 to 6 seconds, with a speech bubble and their
 trade's sound (a spoon on a bowl, a bamboo block, a jingle…). Six are out at a
-time; one that wanders off comes back as another trade. The calls are text only:
-nobody in the game has a spoken voice. The trades are listed in `src/game/VendorTypes.ts` and
+time; one that wanders off comes back as another trade. The calls are
+spoken too, like everything else people on the street say (`public/voice`, recorded with
+`scripts/make-voices.py`). The trades are listed in `src/game/VendorTypes.ts` and
 their carts are built in `src/world/VendorCart.ts`, one design per trade, with
 surfaces from `CartSkin.ts` and painted panels from `CartArt.ts`. Joggers run the pavements
 too, and pedestrians hurry or run across the street when a car comes.
@@ -124,7 +125,7 @@ src/
   sim/     Lot layout, paths, steering, collision, parking validation
   game/    Vehicles, traffic, pedestrians, player, camera, input, economy
   world/   Rendering: roads, buildings, lot, props, vehicles, people, sky
-  audio/   Synthesised sound
+  audio/   Sound and voices
   ui/      HUD and menus
   i18n/    Indonesian and English
 ```
