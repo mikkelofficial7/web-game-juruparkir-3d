@@ -374,7 +374,7 @@ Every model has its own fee in `src/game/Fleet.ts`; by group:
 | SUVs, crossovers, Inova, Ekspander, sedan | 6.000 |
 | Fortuna, Pajera, CR-W | 7.000 |
 
-The BlueBurd taxis (blue, white, black) park like any other car.
+The Bluberd taxis (blue, white, black) park like any other car.
 
 Traffic-only vehicles (angkot, bajaj, trucks, buses, police, army, and the
 pickups longer than a bay) never use the lot. Trucks, buses and patrols have
@@ -511,10 +511,10 @@ else 1; a raid gives 1.
   transport and the courier, police and army versions. **Names are always
   altered.**
 - **Public transport** has black on yellow number plates (`yellowPlate`):
-  - *Taksi BlueBurd*: a Vius saloon in blue, white or black, with the firm's
+  - *Taksi Bluberd*: a Vius saloon in blue, white or black, with the firm's
     bird and name on the doors and a domed roof sign, lit after dark. The only
     one that parks, in the lot, in the other areas and at food stalls.
-  - *Angkot Jakarta* (plain orange, no route number) and *Angkot Jaklinko* (white over
+  - *Angkot Jakarta* (plain orange, no route number) and *Angkot Jeklungko* (white over
     blue, roof sign, side door open on the kerb side onto a real cabin).
   - *Bajaj*: blue three-wheeler with an open cabin and its driver at the
     handlebars, at most 9 m/s, sounding like a scooter (`trike`,

@@ -342,11 +342,11 @@ export const EN: Record<string, string> = {
 
   // --- Vehicles with a descriptive name (the others are names only) ---
   'Angkot Jakarta': 'Jakarta angkot minibus',
-  'Angkot Jaklinko': 'Jaklinko feeder minibus',
+  'Angkot Jeklungko': 'Jeklungko feeder minibus',
   'Bajaj': 'Bajaj three-wheeler',
-  'Taksi BlueBurd': 'BlueBurd Taxi',
-  'Taksi BlueBurd Putih': 'BlueBurd Taxi, white',
-  'Taksi BlueBurd Hitam': 'BlueBurd Taxi, black',
+  'Taksi Bluberd': 'Bluberd Taxi',
+  'Taksi Bluberd Putih': 'Bluberd Taxi, white',
+  'Taksi Bluberd Hitam': 'Bluberd Taxi, black',
   'Truk Indomerat': 'Indomerat Truck',
   'Truk J&D': 'J&D Truck',
   'Patroli Polisi': 'Police Patrol',

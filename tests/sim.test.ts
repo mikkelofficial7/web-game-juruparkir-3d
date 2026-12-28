@@ -366,7 +366,7 @@ test('of the public transport only taxis ever park', () => {
     assert.ok(free(k) && !VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].fee > 0 && VEHICLE_DEFS[k].patience > 0, k);
     for (const w of worlds) assert.ok(w.lot.bays.some((b) => roomFor(VEHICLE_DEFS[k], b)), `${k} has a bay at ${w.location.id}`);
   }
-  for (const k of ['angkot', 'jaklinko', 'bajaj']) assert.ok(!free(k) && VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].weight > 0, k);
+  for (const k of ['angkot', 'jeklungko', 'bajaj']) assert.ok(!free(k) && VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].weight > 0, k);
 });
 
 test('house wall marks stay apart from other walls and survive half floats', () => {

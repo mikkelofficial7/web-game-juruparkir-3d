@@ -280,9 +280,9 @@ const chromeRing = (c: Ctx, rx: number, ry: number, wide: number) => {
 };
 export const DECALS = {
   route: plain('BLOK M – CIPETE', '#15181c', undefined, 0.5),
-  taxi: withMark(burdMark, 'BlueBurd', '#173fa0', 0.48, 0.66), taxiW: withMark(burdMark, 'BlueBurd', '#f2f4f6', 0.48, 0.66),
-  taxiName: plain('BlueBurd', '#173fa0', `700 {}px ${ROUND}`, 0.92), taxiMark: square(burdMark),
-  jaklinko: withMark(linkoMark, 'Jaklinko', '#1450b4', 0.42, 0.74), jaklinkoName: plain('Jaklinko', '#1450b4', `700 {}px ${ROUND}`, 0.9),
+  taxi: withMark(burdMark, 'Bluberd', '#173fa0', 0.48, 0.66), taxiW: withMark(burdMark, 'Bluberd', '#f2f4f6', 0.48, 0.66),
+  taxiName: plain('Bluberd', '#173fa0', `700 {}px ${ROUND}`, 0.92), taxiMark: square(burdMark),
+  jeklungko: withMark(linkoMark, 'Jeklungko', '#1450b4', 0.42, 0.74), jeklungkoName: plain('Jeklungko', '#1450b4', `700 {}px ${ROUND}`, 0.9),
   bajaiName: plain('BAJAI', '#f4f6f7', `900 {}px ${SANS}`, 0.95),
   // The city's shield, simplified: the monument between rice and cotton.
   kota: square((c, r) => {

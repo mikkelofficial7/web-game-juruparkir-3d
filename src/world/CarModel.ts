@@ -51,8 +51,8 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
   const big = !!k.truck || !!k.bus;
   const cabW = hw * (k.cabWidth ?? 1);
   glass.tag = k.belt[0]; // seats show through at this height
-  if (d.livery === 'jaklinko') paint.tag = PAINT.duo;
-  const van = d.livery === 'angkot' || d.livery === 'jaklinko';
+  if (d.livery === 'jeklungko') paint.tag = PAINT.duo;
+  const van = d.livery === 'angkot' || d.livery === 'jeklungko';
 
   // --- The shell's surface --------------------------------------------------
   const cowlZ = zf - k.hood;
@@ -514,7 +514,7 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
     for (const s of [-1, 1]) trim.tube([s * hw * 0.55, 0.4, zf + 0.04], [s * hw * 0.55, 0.9, zf + 0.04], 0.028, 0.028, 7, DARK, true);
   }
   if (van) {
-    const jak = d.livery === 'jaklinko';
+    const jak = d.livery === 'jeklungko';
     // Gutter along the roof, pressed ribs over it, rail of the sliding door.
     for (const s of [-1, 1]) {
       const rail = [0, 0.2, 0.4, 0.6, 0.8, 1].map((q) => { const z = lerp(tf - 0.02, tr + 0.02, q); return [s * (wt + 0.024), roofAt(z) - 0.045, z] as V3; });
@@ -532,16 +532,16 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
     }
     if (jak) {
       for (const s of [-1, 1]) {
-        written(s, 'jaklinko', 1.04, 0.85, 0.62, 0.155);
-        written(s, 'jaklinko', -0.83, 0.95, 0.72, 0.18);
+        written(s, 'jeklungko', 1.04, 0.85, 0.62, 0.155);
+        written(s, 'jeklungko', -0.83, 0.95, 0.72, 0.18);
       }
-      bent(rear, -1, 'jaklinko', 0, 0.93, 0.7, 0.175);
+      bent(rear, -1, 'jeklungko', 0, 0.93, 0.7, 0.175);
       // Lit board on the front of the roof.
       const z0 = tf - 0.22, y0 = roofAt(z0) + 0.03;
       roofSign(lamp, [[0.37, 0.022], [0.365, 0.06], [0.33, 0.16], [0.31, 0.178], [0, 0.182]], y0, z0, 0.075);
       trim.box(0, y0 + 0.01, z0, 0.76, 0.028, 0.16, rgb(0x1560c0));
-      decal(decals, 'jaklinkoName', [0, y0 + 0.1, z0 + 0.078], FRONT, 0.52, 0.125);
-      decal(decals, 'jaklinkoName', [0, y0 + 0.1, z0 - 0.078], REAR, 0.52, 0.125);
+      decal(decals, 'jeklungkoName', [0, y0 + 0.1, z0 + 0.078], FRONT, 0.52, 0.125);
+      decal(decals, 'jeklungkoName', [0, y0 + 0.1, z0 - 0.078], REAR, 0.52, 0.125);
     }
   }
   if (open) {

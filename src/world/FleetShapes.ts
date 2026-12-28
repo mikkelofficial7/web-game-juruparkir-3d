@@ -445,7 +445,7 @@ export const FLEET_SHAPES: Record<string, CarLook> = {
   },
   taxi: vius,
   angkot: futura,
-  jaklinko: { ...futura, bumper: { ...futura.bumper!, color: undefined }, doors: [1.4, 0.48, -0.36], doorway: [0.48, -0.36],
+  jeklungko: { ...futura, bumper: { ...futura.bumper!, color: undefined }, doors: [1.4, 0.48, -0.36], doorway: [0.48, -0.36],
     pillars: [[0, 0.025, 0, 0.04, 'k'], [0.09, 0.098, 0.05, 0.058, 'k'], [0.262, 0.323, 0.27, 0.323, 'b'], [0.574, 0.6, 0.574, 0.6, 'b'], [0.935, 1, 0.953, 1, 'b']] },
 
   // Trucks

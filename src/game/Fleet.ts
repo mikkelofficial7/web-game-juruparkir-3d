@@ -17,7 +17,7 @@ export interface VehicleDef extends VehicleBodySpec {
   skill: number; // 0..1, how well the driver parks unaided
   colors: number[];
   weight: number; // spawn frequency weight
-  livery?: 'taxi' | 'indomerat' | 'jnd' | 'police' | 'army' | 'angkot' | 'jaklinko' | 'bajaj' | 'bus';
+  livery?: 'taxi' | 'indomerat' | 'jnd' | 'police' | 'army' | 'angkot' | 'jeklungko' | 'bajaj' | 'bus';
   trafficOnly?: boolean; // never in a parking bay
   /** Only ever seen driving: does not even pull up at a food stall. */
   noStop?: boolean;
@@ -169,12 +169,12 @@ const service = (key: string, base: string, more: Partial<VehicleDef>) => {
 const taxi = (key: string, label: string, color: number, weight: number) => service(key, 'mpv', {
   label, model: 'taxi', livery: 'taxi', badge: ['VIUS', ''], colors: [color], weight, yellowPlate: true, driver: 'Sopir taksi',
   trafficOnly: false, fee: 5000, patience: 32, skill: 0.72, ...spec(4410, 1700, 1475, 2550, 895, 4.2) });
-taxi('taxi', 'Taksi BlueBurd', 0x2f8cf0, 1.4);
-taxi('taxiWhite', 'Taksi BlueBurd Putih', WHITE, 0.7);
-taxi('taxiBlack', 'Taksi BlueBurd Hitam', 0x101113, 0.6);
+taxi('taxi', 'Taksi Bluberd', 0x2f8cf0, 1.4);
+taxi('taxiWhite', 'Taksi Bluberd Putih', WHITE, 0.7);
+taxi('taxiBlack', 'Taksi Bluberd Hitam', 0x101113, 0.6);
 const VAN = { yellowPlate: true, noStop: true, driver: 'Sopir angkot', ...spec(3720, 1560, 1825, 1970, 870, 4.3) };
 service('angkot', 'pickup', { ...VAN, label: 'Angkot Jakarta', model: 'angkot', livery: 'angkot', colors: [0xff6a08], weight: 1.8 });
-service('jaklinko', 'pickup', { ...VAN, label: 'Angkot Jaklinko', model: 'jaklinko', livery: 'jaklinko', badge: ['', ''], colors: [WHITE], weight: 1.8 });
+service('jeklungko', 'pickup', { ...VAN, label: 'Angkot Jeklungko', model: 'jeklungko', livery: 'jeklungko', badge: ['', ''], colors: [WHITE], weight: 1.8 });
 service('bajaj', 'pickup', { label: 'Bajaj', model: 'bajaj', livery: 'bajaj', badge: ['', ''], colors: [0x0f74ea], weight: 2.2, trike: true, yellowPlate: true, noStop: true, driver: 'Sopir bajaj', ...spec(2635, 1300, 1700, 2000, 230, 2.9) });
 service('truck', 'canter74', { label: 'Truk Indomerat', model: 'canterBox', livery: 'indomerat', colors: [WHITE], weight: 0.8, height: 2.75 });
 service('courier', 'dutro130', { label: 'Truk J&D', model: 'dutroBox', livery: 'jnd', colors: [WHITE], weight: 0.8, height: 2.75 });
