@@ -66,8 +66,10 @@ scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
 
 | id | Menu label | Address | Lot street (OSM name contains) |
 |---|---|---|---|
+| `langsat` | Taman Langsat - Jaksel | Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130 | `Langsat I` |
+| `monas` | Monas - Jakpus | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (beside the IRTI car park) |
+| `ancol` | Ancol - Jakut | Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430 | any: an unnamed street of the grounds, between two car parks |
 | `blokm` | Blok M - Jaksel | Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160 | `Melawai Raya` |
-| `monas` | Monas - Jakpus | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (facing the Monas park) |
 | `glodok` | Glodok - Jakbar | Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180 | `Hayam Wuruk` |
 | `kemang` | Kemang - Jaksel | Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730 | `Kemang Raya` |
 | `cengkareng` | Cengkareng - Jakbar | Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730 | `Masjid Nurul Amal` (the OSM name of the main Nurul Amal road) |
@@ -76,13 +78,24 @@ scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
 Rules:
 - OSM has no house numbers here, so each point is the right stretch of the
   street (same RW); the lot is placed on that street near the point.
-- Each location has a snapshot `public/osm/<id>.json` (500 m radius).
+- Each location has a snapshot `public/osm/<id>.json` (`GEO.radius`, 500 m), ready
+  before play. An open one also has `public/osm/<id>-around.json`: the map from
+  there out to `GEO.reach` (1200 m), loaded once play has begun.
+- `closed: true` takes a place off the list (Blok M, Glodok, Kemang, Cengkareng,
+  Kelapa Gading). No new shift starts there and a saved choice falls back to the first place; a shift in
+  progress goes on.
 - The first entry is the default. An unknown saved id falls back to it.
 - `fresh: true` puts a "Baru" badge on a new place in the list. It shows for
   exactly as long as the "Baru" badge on the cover (one date, in `index.html`).
 - The lot site finder (`SiteFinder.findSite`) picks a frontage on a road whose
   name contains the street text, at least 5 m wide, with no street crossing the
   lot, preferring lively frontages (buildings around and across the street).
+- **An open place starts at an official parking area** (`beside: true`): the lot goes
+  to the frontage nearest to the point, within 45 m of a public parking area mapped
+  in OSM, and **never takes a building away**. Blok M and Glodok have no such spot
+  within 200 m of their parking, so Taman Langsat and Ancol took their place.
+- A saved shift knows where its lot was (`lotKey`). When an update has moved the lot,
+  money and time stay, and the attendant starts at the lot again.
 - Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
 
 **Rule: adding or moving a location always updates `src/geo/GeoConfig.ts` in both
@@ -119,8 +132,8 @@ When a location is removed, remove its snapshot and the kelurahan only it used.
    its panel; there is no Tutup button.
    Jeda and every other popup, the result and the error screens share one look
    (`src/styles/dialogs.css`): see-through dark glass with a blurred back, a thin
-   orange edge, capitals on titles and buttons, the main button in striped
-   glowing orange and the others outlined. The main menu keeps its own.
+   orange edge, capitals on titles and buttons, the main button in one
+   plain glowing orange, no stripes or gradient, and the others outlined. The main menu keeps its own.
    Jeda shows: the badge "Jaga berjalan", the title "Dijeda", place · device
    time (computers only) · weather; Lanjut Jaga; four tiles Peta, Kontrol,
    Setelan and Ulang Jaga (red); Balik ke Menu Utama; the shift overview
@@ -197,7 +210,7 @@ When a location is removed, remove its snapshot and the kelurahan only it used.
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.
 6. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
-   clears old caches; the map is rebuilt in the background. The installed game
+   clears what older versions stored (never the saved map); the map is rebuilt in the background. The installed game
    also resumes after the phone closed it (`localStorage`), and waits in Jeda.
 
 ---
@@ -297,11 +310,26 @@ Rules:
 - **Vehicles by places** (same file, `CONFIG.placeCars`): up to 14 within 150 m,
   at most 3 at each hospital, filling station, school, mall, place of worship,
   office, police station, station or famous place. **Every kind in `Fleet.ts`
-  except taxis and angkot**: also trucks, buses, bajaj, bicycles, police and army,
+  except taxis and angkot** (taxis: see the next point): also trucks, buses, bajaj, bicycles, police and army,
   each kind coming up before any repeats. They stand on open ground beside the
   building with a clear way to a street, not before the middle of a long front
   (the doors) nor on the squares of famous places. No fee. A place without room
   has fewer, or none. A police car's lights flash only with someone in it.
+- **Taxis and bajaj wait at every famous place** (`CONFIG.ranks`, `fillRanks`): up to 4
+  on open ground within 110 m of its parking, and in half the car bays of a mapped
+  parking area there. A bajaj can be driven, a taxi cannot. **Most public transport
+  passes famous places**: on streets within 60 m of one, 45% of the traffic is
+  taxis, bajaj, angkot and Jeklungko; everywhere else 20% (`CONFIG.traffic.hubShare`,
+  `elsewhere`). In mapped parking areas away from famous places 15% of the car bays
+  (`otherBays`) have one of the four. Taxis, angkot and Jeklungko cannot be driven.
+- **Blue P on both maps** (`src/geo/ParkingSpots.ts`): every parking area mapped in
+  OSM, and every place that has parking of its own though none is mapped: famous
+  places, malls, markets, hospitals, schools, places of worship, police and
+  government offices, food halls, minimarkets and parks over 1500 m². Those stand
+  between the front and the nearest street. Signs keep 25 m apart.
+- **A blue P right beside the star of a famous place** means it has an official parking
+  area: one mapped in OSM by its grounds and not `access=private|no` (`famousMark`).
+  Without one, only the P on the forecourt shows.
 - **A page reload never takes away the vehicle being driven**: same model, colour,
   plate, spot and direction, at a standstill (`loans` in `LiveShift`). Vehicles
   left standing elsewhere are kept too. After a reload their own place may be
@@ -323,7 +351,7 @@ Rules:
 - **Flashlight in the face** (`src/game/Dazzle.ts`): anyone in the beam for
   0.3 s, up to 15 m away and not behind a wall, complains aloud and in a
   speech bubble, more sharply the next time (after 7-10 s). People on foot stop,
-  turn and put their hands up; carts stop; drivers also honk. Nobody in a
+  turn and put their hands up; carts stop. Nobody in a
   parked, empty vehicle reacts. Reputation and raid risk do not change.
 - **Radar** (`src/ui/MiniMap.ts`): round map in the bottom-left corner, ahead
   is up, white arrow = the attendant. Blue **P** = the main lot, **U** = north
@@ -372,8 +400,9 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
 - **Offline**: the service worker serves the game's files from `parkir-app-v1`,
   each under a hash of its content. Opening the game stores the page, code and
   still pictures (about 1.5 MB); streets and people are stored when used. The installed
-  game stores everything 15 s after opening (about 11 MB, not with Data Saver).
-  Map tiles beyond the start area need a connection unless visited before.
+  game stores everything 15 s after opening (about 31 MB unpacked, not with Data Saver).
+  The map works offline out to 1200 m round an open start place and wherever the
+  player has been; elsewhere it needs a connection.
 - **New versions** download in the background, only the changed files, and take
   over when the game is out of sight on its main menu or fully closed. Never
   reload during a shift.
@@ -871,8 +900,15 @@ and corner posts.
 ### Player body
 - Whoever drove a car in and pays for it is always an adult; children only walk.
 - The attendant is solid to people and vehicles. Bumping a person: a surprise
-  gesture and a quick step aside. Bumping a moving vehicle: it stops and honks
-  (again every 2.5–4 s) until the attendant moves 0.7 m away.
+  gesture and a quick step aside.
+- **The attendant's horn makes people get out of the way** (`src/game/Scare.ts`,
+  `honked`): heard 10 to 30 m ahead, further at speed (a bicycle bell 6 to 14 m), not
+  through walls. Everyone near starts, hands up, looking round. Walkers, joggers,
+  patrols, customers and people at stalls who are in the way then run to the nearer
+  side with room, let the vehicle by (4 s at most) and go on; who sits right in the way gets up first.
+  Stall sellers step aside and come back. A cart is steered off its line and pushed on
+  faster, or held back when it was about to cross. Other drivers' horns do not do this.
+- Bumping a moving vehicle: it stops, without a horn, until the attendant moves 0.7 m away.
 - Gates and walls block; jumping climbs short objects.
 
 ---
@@ -900,9 +936,24 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 **Map data**
 - The start area ships as a snapshot (`public/osm/*.json`, gzipped, cached for
   a day). Never fetch the start area from Overpass at load.
-- Beyond the start, load the map in 400 m tiles (`src/geo/Tiles.ts`), one
-  request at a time, cached in the Cache API (`parkir-osm-v1`); prune old
-  tiles on a fresh page.
+- Beyond the start, the map comes in 400 m tiles (`src/geo/Tiles.ts`), known out to
+  1200 m round the player (`STREAM.reach`), always looked for in this order:
+  1. saved in the browser (`src/geo/MapStore.ts`, Cache API `parkir-osm-v1`), also
+     put together from tiles saved from another start place;
+  2. shipped with the game (`src/geo/Surroundings.ts`, the `-around` file);
+  3. the map servers, one request at a time, only within `STREAM.loadAt`.
+  A tile at the rim of the shipped map shows what is known and gets the rest from
+  the servers at 520 m (`completeAt`), out of view.
+- **A tile once downloaded is kept for good.** Never prune by distance or age: only
+  when the browser is out of room do the oldest go, and entries of an older form.
+  Not localStorage: it holds about 5 MB in all, one dense tile up to 1 MB.
+- Far tiles are map only. They are built in 3D once within the longest view of the
+  preset + 80 m (at least 330 m), and taken down past 900 m (`razeAt`). Building all
+  1200 m doubled the memory (485 to 1158 MB at Glodok; now 600) for nothing in view.
+  People, traffic and sellers live in tiles within 330 m (`liveAt`).
+- A building with a street through its outline stands over it on columns
+  (`raiseOverStreets`, drawn by `skybridge`): `building=bridge`, `layer` 1 or more,
+  or a real street clearly passing through. Never put it on the road.
 - Ask Overpass only for tags the game draws, with `out geom qt`.
 - Overpass mirrors (`GEO.endpoints`): maps.mail.ru first, then overpass-api.de,
   overpass.kumi.systems, overpass.private.coffee. A mirror that refuses (429)
@@ -933,8 +984,8 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   still too. Leave `matrixAutoUpdate` off on the scene root, or everything is
   worked out again each frame.
 - `SceneManager.warm` prepares every city material and texture before play.
-- Draw people within `SEE` = 150 m. Drop map tiles beyond `STREAM.dropAt`
-  (900 m).
+- Draw people within `SEE` = 150 m. Take down built tiles beyond
+  `STREAM.razeAt` (900 m); forget map-only ones beyond `dropAt` (1400 m).
 
 ---
 
@@ -1120,6 +1171,9 @@ Rules:
   changing a spoken line, in either language, run it again**; `npm test` fails for
   a line without a recording. Files are fetched when a shift starts; until then,
   or without a connection, there are only bubbles.
+- **Drivers sound the horn only after standing stuck for 8 s**, and again every 8 s
+  (`CONFIG.hornAfter`, `hoot` in `GameApp`): not when bumped, dazzled or leaving
+  angry, nor while waiting for the attendant. The attendant's own horn sounds at will.
 - Horns are recordings too (`public/sfx`), for the attendant and traffic
   alike: `bicycle.mp3` for bicycles (its first ring), `truck.mp3` for trucks and
   buses (more than four wheels, `heavy`), `car-bike.mp3` for everything else.
@@ -1165,7 +1219,7 @@ Rules:
 | `pas.holidays.v1` | localStorage | This year's public holidays, for days without a connection |
 | `pas.lang` | localStorage | Language, `id` or `en` |
 | `pas.live.v1` | sessionStorage (installed game: localStorage) | The shift in progress (time, money, reputation, transactions) |
-| `parkir-osm-v1` | Cache API | Streamed map tiles |
+| `parkir-osm-v1` | Cache API | Every map tile downloaded, kept for good |
 | `parkir-app-v1` | Cache API | The game's own files, for offline play (phones and tablets) |
 
 ---

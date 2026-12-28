@@ -8,7 +8,7 @@ import { TRANSIT } from './TransitData';
 import type { Building, BuildingUse, Facility, MapData } from './types';
 
 const USE: Record<Look['kind'], BuildingUse> = {
-  tower: 'office', mall: 'commercial', church: 'civic', mosque: 'mosque', temple: 'civic', university: 'civic', school: 'civic', hospital: 'civic', police: 'civic', club: 'commercial', station: 'civic', halte: 'civic', terminal: 'civic',
+  tower: 'office', mall: 'commercial', church: 'civic', mosque: 'mosque', temple: 'civic', university: 'civic', school: 'civic', hospital: 'civic', police: 'civic', bridge: 'civic', club: 'commercial', station: 'civic', halte: 'civic', terminal: 'civic',
 };
 const FACILITY: Partial<Record<Look['kind'], Facility>> = { mall: 'mall', church: 'church', temple: 'temple', university: 'school', school: 'school', police: 'police' };
 const size = (b: Building) => Math.abs(signedArea(b.ring));

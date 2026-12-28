@@ -21,7 +21,7 @@ import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
 import { pruneMaps } from '../geo/MapStore';
-import { SaveManager, type LiveShift } from '../game/SaveManager';
+import { lotKey, SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
@@ -32,6 +32,7 @@ import { decorate } from '../world/Props';
 import { WeatherWatch } from '../game/WeatherWatch';
 import type { AppState, Settings } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
+import type { TrafficVehicle } from '../game/TrafficManager';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
 import { TouchControls } from '../ui/TouchControls';
 import { HUD } from '../ui/HUD';
@@ -91,6 +92,8 @@ export class GameApp {
   private guiding: Vehicle | null = null;
   private callTimer = 0;
   private hornCooldown = 0;
+  /** How long each driver had been stuck when they last sounded the horn. */
+  private hooted = new WeakMap<Mover, number>();
   /** When the attendant's own horn last sounded. */
   private honkedAt = -1e9;
   private announced = new WeakSet<Vehicle>();
@@ -337,14 +340,14 @@ export class GameApp {
     this.checkViewport();
   }
 
-  /** Vehicles the attendant walked into: where the attendant stood, and when to honk next. */
-  private held = new Map<Mover, { x: number; z: number; honk: number }>();
+  /** Vehicles the attendant walked into, and where the attendant stood. */
+  private held = new Map<Mover, { x: number; z: number }>();
 
   /**
-   * Walking into a moving vehicle stops it: the driver honks and waits, and
+   * Walking into a moving vehicle stops it: the driver waits, and
    * only drives on once the attendant has stepped off from where they bumped it.
    */
-  private holdBumped(dt: number): void {
+  private holdBumped(): void {
     const s = this.session!;
     const p = this.player.position;
     for (const m of s.dynamic.movers) {
@@ -352,20 +355,13 @@ export class GameApp {
       if (Math.abs(m.axle.x - p.x) > 8 || Math.abs(m.axle.z - p.z) > 8) continue;
       if (!circleVsObb(p.x, p.z, CONFIG.player.radius + 0.12, m.body())) continue;
       m.held = true;
-      this.held.set(m, { x: p.x, z: p.z, honk: 2.2 + Math.random() });
-      this.audio.horn(m.axle.x, m.axle.z, m.def);
+      this.held.set(m, { x: p.x, z: p.z });
     }
     for (const [m, h] of this.held) {
       const gone = !s.dynamic.movers.includes(m);
       if (gone || Math.hypot(p.x - h.x, p.z - h.z) > 0.7) {
         m.held = false;
         this.held.delete(m);
-        continue;
-      }
-      h.honk -= dt;
-      if (h.honk <= 0) {
-        h.honk = 2.5 + Math.random() * 1.5;
-        this.audio.horn(m.axle.x, m.axle.z, m.def);
       }
     }
   }
@@ -507,7 +503,9 @@ export class GameApp {
     this.incidents = live.incidents;
     this.flashlight.on = !!live.flashlight;
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
-    if (!this.askedSpot || this.askedSpot === live.spot) {
+    // After an update that moved the lot, saved positions mean nothing: start at the lot.
+    const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
+    if (!moved && (!this.askedSpot || this.askedSpot === live.spot)) {
       this.player.place(live.x, live.z, live.heading);
       this.session!.bringBack(live.loans);
       this.sitOnBike();
@@ -536,7 +534,7 @@ export class GameApp {
     if (!s || (this.state !== 'playing' && this.state !== 'paused')) return;
     const p = this.player.position;
     SaveManager.saveLive({
-      location: s.data.location.id, x: p.x, z: p.z, heading: this.player.heading,
+      location: s.data.location.id, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
@@ -731,6 +729,7 @@ export class GameApp {
     if (this.state !== 'playing' || !m || performance.now() - this.honkedAt < 500) return;
     this.honkedAt = performance.now();
     this.audio.horn(m.axle.x, m.axle.z, m.def, true);
+    this.session!.honked(m);
   }
 
   /** Buttons and dial for what is being driven, or back to walking. */
@@ -865,7 +864,6 @@ export class GameApp {
       }
       case 'angryLeave':
         this.incidents++;
-        this.audio.horn(v.axle.x, v.axle.z, v.def);
         this.adjustReputation(R.angryLeave);
         this.hud.notifyDuty(tr('{x} kabur, capek nunggu.', { x: tr(v.def.label) }), 'bad');
         this.adjustRisk(CONFIG.risk.perAngryLeave);
@@ -979,7 +977,7 @@ export class GameApp {
     if (s.ride.bike) this.driveBike(dt, bodies);
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
     if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
-    this.holdBumped(dt);
+    this.holdBumped();
     // The attendant leaves wet prints too after stepping through water (not mid-jump).
     if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.wetAt(p.x, p.z), dt);
 
@@ -1013,15 +1011,7 @@ export class GameApp {
       this.audio.arrival();
       this.remark(v, ASK);
     }
-    // Drivers held up by the attendant standing in the way sound the horn.
-    this.hornCooldown -= dt;
-    if (this.hornCooldown <= 0) {
-      const m = s.dynamic.movers.find((x) => !x.parkedLike && x.blockedFor > 2 && Math.hypot(x.position.x - p.x, x.position.z - p.z) < 4.2);
-      if (m && !(m as Partial<Vehicle>).needsAction?.()) {
-        this.audio.horn(m.axle.x, m.axle.z, m.def);
-        this.hornCooldown = 5;
-      }
-    }
+    this.hoot(dt);
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
 
     if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : this.player.inCab ? 'Keluar' : 'Turun'), false, false, 'P');
@@ -1041,7 +1031,26 @@ export class GameApp {
     if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
   }
 
-  /** Whoever the flashlight is pointed at complains; drivers sound the horn as well. */
+  /** The only time drivers sound the horn: stuck for `hornAfter` seconds, and again after as long. Never two at once. */
+  private hoot(dt: number): void {
+    this.hornCooldown -= dt;
+    const p = this.player.position;
+    for (const m of this.session!.dynamic.movers) {
+      if (m.blockedFor < CONFIG.hornAfter) {
+        this.hooted.delete(m);
+        continue;
+      }
+      if (this.hornCooldown > 0 || m.parkedLike || m.ridden || m.borrowed || m.blockedFor - (this.hooted.get(m) ?? 0) < CONFIG.hornAfter) continue;
+      // Not stuck: waiting for the attendant, or at the end of its road.
+      if ((m as Partial<Vehicle>).needsAction?.() || (m as Partial<TrafficVehicle>).done) continue;
+      if (Math.hypot(m.axle.x - p.x, m.axle.z - p.z) > 70) continue;
+      this.hooted.set(m, m.blockedFor);
+      this.hornCooldown = 1.5;
+      this.audio.horn(m.axle.x, m.axle.z, m.def);
+    }
+  }
+
+  /** Whoever the flashlight is pointed at complains. */
   private dazzle(dt: number): void {
     const s = this.session!;
     const { shine } = this.flashlight;
@@ -1049,7 +1058,6 @@ export class GameApp {
     const r = this.dazzled.update(dt, shine, all, s.world.collision);
     if (!r) return;
     all.find((t) => t.who === r.hit.who)!.complain(r.line, this.player.position);
-    if (r.hit.who instanceof Mover) this.audio.horn(r.hit.at.x, r.hit.at.z, r.hit.who.def);
   }
 
   /** The round map: streets, the lot, cars that need the attendant, open food stalls. */
@@ -1075,7 +1083,7 @@ export class GameApp {
     const [o, n] = [frame.toLot({ x: 0, z: 0 }), frame.toLot({ x: 0, z: -1 })];
     return {
       at: flat(this.player.position), heading: this.player.heading, north: { x: n.x - o.x, z: n.z - o.z },
-      maps: s.world.maps, lot, blips, parking: s.areas.places(all), fuel: s.world.fuel,
+      maps: s.world.maps, lot, blips, parking: s.parkingSigns(all), official: s.officialParking, fuel: s.world.fuel,
     };
   }
 

@@ -8,7 +8,7 @@
 import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BLIP, type BlipKind, burger, cityOf, dot, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, star, TRANSIT_COLOUR } from './MapArt';
+import { arrow, BLIP, type BlipKind, burger, cityOf, dot, famousMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -97,7 +97,7 @@ export class MiniMap {
     }
     for (const m of v.maps) for (const q of landmarksOf(m)) {
       const at = place(q, false);
-      if (at) star(g, at[0], at[1], 9 * u);
+      if (at) famousMark(g, at[0], at[1], 9 * u, v.official.has(q.id));
     }
     for (const a of v.parking) {
       const at = place(a, false);

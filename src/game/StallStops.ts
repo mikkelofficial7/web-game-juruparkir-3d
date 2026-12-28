@@ -7,6 +7,7 @@ import type { P2 } from '../geo/geometry2d';
 import type { CollisionWorld, Seat } from '../sim/CollisionWorld';
 import type { DynamicWorld } from '../sim/Mover';
 import type { Stall } from '../world/World';
+import { flee } from './Scare';
 import { Person } from './PedestrianManager';
 import type { TrafficVehicle } from './TrafficManager';
 
@@ -245,6 +246,12 @@ export class StallStops {
     d.t += dt;
     p.startled = Math.max(0, p.startled - dt);
     p.dodge = null; // no stepping aside on the way to a meal: just a flinch
+    if (p.scare && d.phase !== 'in') {
+      flee(p, dt, this.collision, this.world);
+      // Back to the cart after it, for who stood there.
+      if (d.phase === 'eat') [d.phase, d.t] = ['go', 0];
+      return;
+    }
     if (d.phase === 'in') return;
     if (d.phase === 'eat') {
       if (d.seat) {

@@ -47,6 +47,12 @@ export const CONFIG = {
   /** Vehicles of every kind left by hospitals, filling stations, schools and other places, free to drive. */
   placeCars: { count: 14, reach: 150, each: 3, most: 6, clearRun: 22 },
 
+  /** Taxis and bajaj waiting at the parking of each famous place, within `spread` metres of it. */
+  ranks: { each: 4, reach: 170, spread: 110 },
+
+  /** A driver sounds the horn only after standing stuck this long (s), and again each time as long. */
+  hornAfter: 8,
+
   /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
     reach: 0.95, // from the attendant to the bike's body, to get on
@@ -92,7 +98,11 @@ export const CONFIG = {
 
   spawn: { first: 2, minInterval: 5.5, maxInterval: 10.5, maxQueue: 3, dwellMin: 14, dwellMax: 34, paymentPatience: 10 },
 
-  traffic: { vehicles: 13, bikeShare: 0.55, pedestrians: 19, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4 },
+  traffic: { vehicles: 13, bikeShare: 0.55, pedestrians: 19, joggerShare: 0.15, vendors: 6, pedestrianRange: 95, spawnGap: 1.4,
+    /** Share of taxis, bajaj and angkot in the traffic where a street passes a famous place (within `hubReach` m), and elsewhere. */
+    hubShare: 0.45, elsewhere: 0.2, hubReach: 60,
+    /** Share of the car bays in a mapped parking area taken by taxis and bajaj at a famous place, and by any public transport elsewhere. */
+    hubBays: 0.5, otherBays: 0.15 },
 
   economy: { targetBonusRatio: 0.2, maxTip: 2000 },
 

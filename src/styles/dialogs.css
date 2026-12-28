@@ -22,12 +22,12 @@
 .dlg-x:hover, .dlg-x:focus-visible { color: #fff; border-color: var(--accent); }
 .dlg-bar .dlg-x { margin: -6px -8px 0 0; }
 
-/* Buttons: the main one in striped, glowing orange; the others outlined glass. */
+/* Buttons: the main one in one plain, glowing orange; the others outlined glass. */
 .dlg .btn { display: flex; align-items: center; justify-content: center; gap: 10px; text-transform: uppercase; letter-spacing: 0.02em; font-weight: 800; }
 .dlg .btn.primary, .dlg .btn.primary:hover:not(:disabled) {
   color: #fff;
   border: 1px solid #ffa04a;
-  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0 12px, transparent 12px 24px), linear-gradient(90deg, #ff6500, #ff8400);
+  background: #ff7600;
   box-shadow: 0 0 22px rgba(255, 127, 17, 0.45);
 }
 .dlg .btn.primary:hover:not(:disabled), .dlg .btn.primary:focus-visible { filter: brightness(1.1); }
@@ -45,7 +45,7 @@
 .panel.pause-panel { max-width: 540px; max-height: 100%; overflow-y: auto; padding: 26px 26px 0; display: flex; flex-direction: column; gap: 16px; }
 .pause-panel > * { flex: none; }
 .pause-head { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.pause-badge { padding: 5px 14px; border-radius: 99px; background: repeating-linear-gradient(135deg, rgba(255, 170, 40, 0.22) 0 8px, rgba(255, 170, 40, 0.1) 8px 16px); color: #ffab3d; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.pause-badge { padding: 5px 14px; border-radius: 99px; background: rgba(255, 170, 40, 0.16); color: #ffab3d; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 .pause-head h2 { font-size: 40px; font-weight: 900; line-height: 1; }
 .pause-meta { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; }
 .pause-meta > span:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
@@ -60,8 +60,6 @@
 
 .dlg .resume { position: relative; min-height: 74px; font-size: 22px; border-radius: 13px; }
 .dlg .resume svg { width: 24px; height: 24px; }
-/* On a computer the stripes show at the two ends only. */
-body:not(.touch) .dlg .resume, body:not(.touch) .dlg .resume:hover:not(:disabled) { background: linear-gradient(90deg, transparent, #ff7600 24%, #ff7a00 76%, transparent), repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 12px, transparent 12px 24px), linear-gradient(90deg, #ff6200, #ff8800); }
 .resume .hk, .quit .hk { position: absolute; right: 22px; }
 
 .pause-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }

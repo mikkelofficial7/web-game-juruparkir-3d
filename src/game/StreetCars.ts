@@ -3,8 +3,10 @@
 // parking area. A few are kept around the player; new ones come out of sight.
 // Others, of every kind but taxis and angkot, stand by hospitals, filling
 // stations, schools, malls and the like, with a clear way out to a street.
+// At the famous places taxis and bajaj wait for passengers.
 
 import { centroid, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
+import { parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { MapData } from '../geo/types';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { DynamicWorld } from '../sim/Mover';
@@ -16,7 +18,7 @@ import type { TrafficRoute } from './TrafficManager';
 
 /** The stretch of map a car could stand on. */
 export interface StreetGround {
-  map: Pick<MapData, 'areas' | 'buildings' | 'clear'>;
+  map: MapData;
   index: StreetIndex;
   walkways: P2[][];
   routes: TrafficRoute[];
@@ -43,6 +45,9 @@ for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
   PLACE_KEYS[d.type === 'motorcycle' ? 'bike' : d.length > 5.5 ? 'big' : 'car'].push(key);
 }
 
+/** What waits at a famous place, as often as it is listed. */
+const RANK = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
+
 const SMALL = new Set(['residential', 'living', 'tertiary']);
 
 export class StreetCars {
@@ -51,6 +56,7 @@ export class StreetCars {
   private next = 0;
   private places = new WeakMap<StreetGround, Place[]>();
   private placeOf = new WeakMap<ParkedVehicle, Place>();
+  private rankOf = new WeakMap<ParkedVehicle, string>();
   /** Kinds still to come, shuffled: every one turns up before any comes again. */
   private decks: Record<Size, string[]> = { big: [], car: [], bike: [] };
   private keeps = new WeakMap<StreetGround, Grid<Keep>>();
@@ -63,6 +69,8 @@ export class StreetCars {
     /** The main lot and its frontage. */
     private inLot: (p: P2) => boolean,
     private rnd: () => number = Math.random,
+    /** The parking of the famous places on the whole map. */
+    private famous: () => readonly ParkingSpot[] = () => [],
   ) {}
 
   reset(): void {
@@ -76,6 +84,11 @@ export class StreetCars {
     return this.placeOf.has(v);
   }
 
+  /** Whether it waits for passengers at a famous place. */
+  onRank(v: ParkedVehicle): boolean {
+    return this.rankOf.has(v);
+  }
+
   update(dt: number, player: P2): void {
     const c = CONFIG.streetCars;
     const far = (v: ParkedVehicle) => Math.hypot(v.axle.x - player.x, v.axle.z - player.z) > c.drop;
@@ -86,11 +99,13 @@ export class StreetCars {
     this.next = 0.5;
     if (this.filling) {
       // A shift starts with some within a short walk.
+      this.fillRanks(player, 400);
       this.fill(player, c.near, c.nearReach, 1500);
       this.fill(player, c.count, c.reach, 1500);
       this.fillPlaces(player, 1500);
       this.filling = false;
     } else {
+      this.fillRanks(player, 10);
       this.fill(player, c.count, c.reach, 8);
       this.fillPlaces(player, 12);
     }
@@ -98,7 +113,7 @@ export class StreetCars {
 
   /** Try random spots within `reach` until `count` cars stand there. */
   private fill(player: P2, count: number, reach: number, tries: number): void {
-    let n = this.vehicles.filter((v) => !this.byPlace(v) && Math.hypot(v.axle.x - player.x, v.axle.z - player.z) < reach).length;
+    let n = this.vehicles.filter((v) => !this.byPlace(v) && !this.onRank(v) && Math.hypot(v.axle.x - player.x, v.axle.z - player.z) < reach).length;
     for (; n < count && tries > 0; tries--) {
       const a = this.rnd() * Math.PI * 2;
       const d = 8 + Math.sqrt(this.rnd()) * (reach - 8);
@@ -132,18 +147,49 @@ export class StreetCars {
     return this.free(g, v.body()) && (this.filling || this.world.canVanish(x, z)) ? v : null;
   }
 
+  /** Taxis and bajaj by the parking of every famous place near the player, `tries` spots for each. */
+  private fillRanks(player: P2, tries: number): void {
+    const c = CONFIG.ranks;
+    for (const spot of this.famous()) {
+      if (Math.hypot(spot.x - player.x, spot.z - player.z) > c.reach) continue;
+      let n = this.vehicles.filter((v) => this.rankOf.get(v) === spot.landmark).length;
+      for (let i = 0; i < tries && n < c.each; i++) {
+        // From the spot outward: the nearest open ground is taken first.
+        const a = this.rnd() * Math.PI * 2, d = this.rnd() * (this.filling ? 6 + (c.spread * i) / tries : c.spread);
+        const x = spot.x + Math.sin(a) * d, z = spot.z + Math.cos(a) * d;
+        if (!this.filling && !this.world.canVanish(x, z)) continue;
+        const g = this.groundAt({ x, z }), road = g?.index.nearestRoad(x, z, 30, (r) => r.drivable);
+        if (!g || !road) continue;
+        const key = RANK[Math.floor(this.rnd() * RANK.length)], def = VEHICLE_DEFS[key];
+        const h = Math.atan2(road.x - x, road.z - z) + (this.rnd() < 0.6 ? Math.PI / 2 : 0); // along the street, or its nose to it
+        const centre = def.length / 2 - def.rearOverhang;
+        const v = new ParkedVehicle(key, def, this.rnd);
+        v.axle = { x: x - Math.sin(h) * centre, z: z - Math.cos(h) * centre, h };
+        if (!this.wayOut({ x, z }, road, def.width / 2) || !this.free(g, v.body(), 0)) continue;
+        this.rankOf.set(v, spot.landmark!);
+        this.vehicles.push(v);
+        this.world.movers.push(v);
+        n++;
+      }
+    }
+  }
+
+  /** The ground here and around: the next map tile may start across the street. */
+  private groundsBy(p: P2): Set<StreetGround> {
+    const out = new Set<StreetGround>();
+    for (const x of [-100, 0, 100]) for (const z of [-100, 0, 100]) {
+      const g = this.groundAt({ x: p.x + x, z: p.z + z });
+      if (g) out.add(g);
+    }
+    return out;
+  }
+
   private fillPlaces(player: P2, tries: number): void {
     const c = CONFIG.placeCars;
     const near = (p: P2) => Math.hypot(p.x - player.x, p.z - player.z) < c.reach;
     let n = this.vehicles.filter((v) => this.byPlace(v) && near(v.axle)).length;
     if (n >= c.count) return;
-    // The ground here and around: the next map tile may start across the street.
-    const grounds = new Set<StreetGround>();
-    for (const x of [-100, 0, 100]) for (const z of [-100, 0, 100]) {
-      const g = this.groundAt({ x: player.x + x, z: player.z + z });
-      if (g) grounds.add(g);
-    }
-    const all = [...grounds].flatMap((g) => this.placesOf(g).filter((p) => near(p.c)).map((place) => ({ g, place })));
+    const all = [...this.groundsBy(player)].flatMap((g) => this.placesOf(g).filter((p) => near(p.c)).map((place) => ({ g, place })));
     if (!all.length) return;
     const each = Math.max(c.each, Math.min(c.most, Math.ceil(c.count / all.length))); // few places: more at each
     for (; n < c.count && tries > 0; tries--) {
@@ -161,7 +207,8 @@ export class StreetCars {
   private placesOf(g: StreetGround): Place[] {
     let list = this.places.get(g);
     if (!list) {
-      list = g.map.buildings.filter((b) => !b.open && (b.hospital || b.facility || b.mark || b.look || b.landmark || VISITED.has(b.use)))
+      const own = new Set(parkingSpots(g.map).map((s) => s.building)); // minimarkets and food halls too
+      list = g.map.buildings.filter((b) => !b.open && (own.has(b) || b.hospital || b.facility || b.mark || b.look || b.landmark || VISITED.has(b.use)))
         .map((b) => ({ c: centroid(b.ring), ring: b.ring }));
       list.push(...g.fuel.map((c) => ({ c, ring: null })));
       this.places.set(g, list);

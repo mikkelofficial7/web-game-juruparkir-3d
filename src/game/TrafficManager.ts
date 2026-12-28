@@ -2,6 +2,7 @@
 // and overtaking vehicles queued at the kerb when the other lane is clear.
 
 import { CONFIG, VEHICLE_DEFS, pickVehicleKey, type VehicleDef } from './GameConfig';
+import { isPublic } from './Fleet';
 import { Mover, type DynamicWorld } from '../sim/Mover';
 import { bodyAt } from '../sim/LotLayout';
 import { obbOverlap, type Pose } from '../sim/obb';
@@ -146,6 +147,8 @@ export class TrafficManager {
   vehicles: TrafficVehicle[] = [];
   /** Where the player is; new cars only start on routes near it. */
   focus: { x: number; z: number } | null = null;
+  /** The famous places on the map now: most public transport passes by them. */
+  hubs: ReadonlyArray<{ x: number; z: number; reach: number }> = [];
   private timer = 0;
   private reach = new Map<TrafficRoute, { x: number; z: number }[]>();
 
@@ -219,11 +222,17 @@ export class TrafficManager {
     const f = this.focus;
     const pool = f ? this.routes.filter((r) => this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes;
     if (!pool.length) return null;
-    let r = this.rnd() * pool.reduce((s, x) => s + x.weight, 0);
-    const route = pool.find((x) => (r -= x.weight) <= 0) ?? pool[0];
+    // Taxis, bajaj and angkot go where the passengers are.
+    const { hubShare, elsewhere, hubReach } = CONFIG.traffic;
+    const near = f ? this.hubs.filter((h) => Math.hypot(h.x - f.x, h.z - f.z) < h.reach + 400) : this.hubs;
+    const past = forced || !near.length ? [] : pool.filter((x) => this.samples(x).some((p) => near.some((h) => Math.hypot(p.x - h.x, p.z - h.z) < h.reach + hubReach)));
+    const service = !forced && this.rnd() < (past.length ? hubShare : elsewhere);
+    const from = service && past.length ? past : pool;
+    let r = this.rnd() * from.reduce((s, x) => s + x.weight, 0);
+    const route = from.find((x) => (r -= x.weight) <= 0) ?? from[0];
     // Jakarta traffic: more motorbikes than anything else.
     const bike = this.rnd() < CONFIG.traffic.bikeShare;
-    const key = forced ?? pickVehicleKey((d) => (d.type === 'motorcycle') === bike && route.speed >= (d.minRoad ?? 0), this.rnd());
+    const key = forced ?? pickVehicleKey((d) => (service ? isPublic(d) : !isPublic(d) && (d.type === 'motorcycle') === bike) && route.speed >= (d.minRoad ?? 0), this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
     // Never pop up in view: the asked-for spot, else a few others along the
     // route that the player cannot see (and not too far away).

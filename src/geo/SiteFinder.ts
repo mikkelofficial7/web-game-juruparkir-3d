@@ -26,7 +26,7 @@ const SIDEWALK = 1.7;
 const MIN_FRONT_WIDTH = 6.4; // two cars must be able to pass outside the lot
 const CLASS_COST: Partial<Record<Road['cls'], number>> = { tertiary: 0, secondary: 25, residential: 30, primary: 90 };
 
-export function findSite(map: MapData, sizes: SiteSize[], street: string): Site | null {
+export function findSite(map: MapData, sizes: SiteSize[], street: string, beside = false): Site | null {
   const graph = new RoadGraph(map.roads);
   const segs = new Grid<{ a: P2; b: P2; r: Road }>(16);
   for (const r of map.roads) {
@@ -44,7 +44,7 @@ export function findSite(map: MapData, sizes: SiteSize[], street: string): Site 
       if (!edge.road.name.includes(street) || cost === undefined || edge.road.width < 5) continue;
       for (const forward of [true, false]) {
         if ((edge.road.oneway === 1 && !forward) || (edge.road.oneway === -1 && forward)) continue;
-        const site = scanChain(map, graph, segs, { edge, forward }, size, cost);
+        const site = scanChain(map, graph, segs, { edge, forward }, size, cost, beside ? 8 : 0.2);
         if (site && (!best || site.score < best.score)) best = site;
       }
     }
@@ -53,7 +53,7 @@ export function findSite(map: MapData, sizes: SiteSize[], street: string): Site 
   return null;
 }
 
-function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r: Road }>, d: DirectedEdge, size: SiteSize, classCost: number): Site | null {
+function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r: Road }>, d: DirectedEdge, size: SiteSize, classCost: number, pull: number): Site | null {
   const chain = graph.through(d, 60, 60);
   const idx = chain.indexOf(d);
   const line: P2[] = [];
@@ -94,13 +94,13 @@ function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r:
     const off = Math.hypot(mx, mz);
     if (off > map.radius * 0.55) continue;
     const narrow = Math.max(0, 6.6 - road.width) * 30;
-    const score = scoreSite(map, segs, frame, size, road) + classCost + narrow + off * 0.2;
+    const score = scoreSite(map, segs, frame, size, road, pull > 1) + classCost + narrow + off * pull;
     if (!best || score < best.score) best = { ...size, frame, roadZ: back, road, roadWidth, score };
   }
   return best && best.score < 1e5 ? best : null;
 }
 
-function scoreSite(map: MapData, segs: Grid<{ a: P2; b: P2; r: Road }>, f: RigidFrame, size: SiteSize, own: Road): number {
+function scoreSite(map: MapData, segs: Grid<{ a: P2; b: P2; r: Road }>, f: RigidFrame, size: SiteSize, own: Road, spare: boolean): number {
   const half = size.width / 2;
   const cx = f.ox + f.uz * (size.depth / 2);
   const cz = f.oz - f.ux * (size.depth / 2);
@@ -122,6 +122,7 @@ function scoreSite(map: MapData, segs: Grid<{ a: P2; b: P2; r: Road }>, f: Rigid
       }
     }
   }
+  if (spare && map.buildings.some((b) => overLot(b.ring.map((p) => f.apply(p)), size))) return 1e6;
   let neighbours = 0;
   let facing = 0; // buildings across the street, which frame the view
   for (const b of map.buildings) {
@@ -159,21 +160,24 @@ function sampler(line: P2[]): (s: number) => P2 {
   };
 }
 
+/** Whether an outline in the lot frame reaches into the lot: such a building has to go. */
+function overLot(ring: P2[], size: SiteSize): boolean {
+  const half = size.width / 2 + 0.6;
+  const c = clipToRect(ring, -half, -size.depth - 0.6, half, 0.2);
+  return c.length > 2 && Math.abs(signedArea(c)) > 0.5;
+}
+
 /** Re-express the whole map in the lot frame (rigid, so geography is preserved). */
 export function moveToSite(map: MapData, site: Site): MapData {
   const f = site.frame;
   const t = (pts: P2[]) => pts.map((p) => f.apply(p));
   const half = site.width / 2 + 0.6;
-  const inLot = (ring: P2[]) => {
-    const c = clipToRect(ring, -half, -site.depth - 0.6, half, 0.2);
-    return c.length > 2 && Math.abs(signedArea(c)) > 0.5;
-  };
   return {
     radius: map.radius,
     roads: map.roads
       .map((r) => ({ ...r, pts: t(r.pts), width: r.id === site.road.id ? Math.max(r.width, site.roadWidth) : r.width }))
       .filter((r) => r.cls !== 'path' || !r.pts.some((p) => Math.abs(p.x) < half && p.z < 0 && p.z > -site.depth)),
-    buildings: map.buildings.map((b) => ({ ...b, ring: t(b.ring) })).filter((b) => !inLot(b.ring)),
+    buildings: map.buildings.map((b) => ({ ...b, ring: t(b.ring) })).filter((b) => !overLot(b.ring, site)),
     areas: map.areas.map((a) => ({ ...a, ring: t(a.ring) })),
     waterways: map.waterways.map((w) => ({ ...w, pts: t(w.pts) })),
     pois: map.pois.map((p) => ({ ...p, at: f.apply(p.at) })),

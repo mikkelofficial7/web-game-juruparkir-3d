@@ -1,7 +1,7 @@
 // Raw OSM elements -> typed, metric MapData. Missing tags are filled in with
 // values derived from footprint size, road class and a per-way seed.
 
-import { GEO, ROAD_WIDTH } from './GeoConfig';
+import { GEO, OVER_STREET, ROAD_WIDTH } from './GeoConfig';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
 import { addTransit, dressCity } from './City';
 import type { Projection } from './Projection';
@@ -22,6 +22,8 @@ const num = (s: string | undefined): number | null => {
 export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.radius): MapData {
   const map: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius };
   const limit = radius + 40;
+  /** Mapped as a bridge, or on a layer above the ground; with the opening in its middle. */
+  const above = new Map<number, { bridge: boolean; hole?: P2[] }>();
   const grounds: Array<{ id: number; mark?: MarkKind; ring: P2[]; hospital?: 'public' | 'private'; facility?: Facility }> = [];
   const line = (el: { geometry?: OsmElement['geometry'] }): P2[] =>
     (el.geometry ?? []).filter((g): g is { lat: number; lon: number } => !!g).map((g) => proj.toLocal(g.lat, g.lon));
@@ -36,6 +38,10 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       const ring = line(el);
       if (ring.length >= 3) map.pois.push({ id: el.id, kind: 'fuel', name: t.name ?? '', at: centroid(ring) });
     } else if (t.building && t.building !== 'no' && t.building !== 'roof') {
+      if (t.building === 'bridge' || t.bridge === 'yes' || Number(t.layer ?? 0) >= 1) {
+        const hole = el.members?.find((m) => m.role === 'inner');
+        above.set(el.id, { bridge: t.building === 'bridge' || t.bridge === 'yes', hole: hole && line(hole) });
+      }
       if (el.type === 'relation') {
         for (const m of el.members ?? []) {
           if (m.role === 'outer') addBuilding(map.buildings, el.id, line(m), t, limit);
@@ -57,7 +63,7 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       const facility = facilityOf(t);
       if ((mark || facility) && ring.length >= 3) grounds.push({ mark, ring, id: el.id, hospital: hospitalOf(t), facility });
       if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
-        const area: Area = { id: el.id, kind, ring };
+        const area: Area = { id: el.id, kind, ring, ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}) };
         map.areas.push(area);
       }
     }
@@ -78,6 +84,7 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
   fitRoadWidths(map);
   dressCity(map, grounds);
   addTransit(map, proj, limit);
+  raiseOverStreets(map, above);
   pushBuildingsOffRoads(map);
   housePois(map);
   return map;
@@ -209,6 +216,8 @@ function leadHospitals(map: MapData, grounds: Array<{ ring: P2[]; kind: 'public'
   }
 }
 
+const notPublic = (t: Record<string, string>) => t.access === 'private' || t.access === 'no';
+
 function areaKind(t: Record<string, string>): AreaKind | null {
   if (t.amenity === 'parking') return 'parking';
   if (t.natural === 'water') return 'water';
@@ -226,12 +235,12 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (t.natural === 'tree') kind = 'tree';
   else if (t.shop === 'convenience' || t.shop === 'supermarket') kind = 'convenience';
   else if (t.shop) kind = 'shop';
-  else if (t.amenity === 'parking_entrance') kind = 'parking_entrance';
+  else if (t.amenity === 'parking_entrance' || t.amenity === 'parking') kind = 'parking';
   else if (/^(restaurant|cafe|fast_food|food_court|bar)$/.test(t.amenity ?? '')) kind = 'food';
   else if (t.amenity === 'fuel') kind = 'fuel';
   else if (isMosque(t)) kind = 'mosque';
   else if (!t.amenity) return null;
-  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t) };
+  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}) };
 }
 
 function buildingUse(t: Record<string, string>): BuildingUse {
@@ -268,7 +277,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
   const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -481,6 +490,48 @@ function distanceToBuildings(grid: Grid<Building>, x: number, z: number, max: nu
     }
   }
   return best;
+}
+
+/**
+ * A building with a street running through its outline stands above that street,
+ * on columns: covered footbridges, interchanges, raised haltes. Driveways do not
+ * count (they end under a building, or in it), unless it is mapped as a bridge.
+ */
+function raiseOverStreets(map: MapData, above: ReadonlyMap<number, { bridge: boolean; hole?: P2[] }>): void {
+  const grid = buildingGrid(map.buildings.filter((b) => !b.open));
+  const under = new Map<Building, { street: number; any: number; wide: boolean }>();
+  for (const r of map.roads) {
+    if (r.cls === 'path') continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], l = dist(a, b);
+      for (let d = 0.5; d < l; d += 1) {
+        const p = { x: a.x + ((b.x - a.x) * d) / l, z: a.z + ((b.z - a.z) * d) / l };
+        for (const q of grid.query(p.x, p.z, p.x, p.z)) {
+          if (!pointInPolygon(p, q.ring)) continue;
+          const u = under.get(q) ?? { street: 0, any: 0, wide: false };
+          u.any++;
+          if (r.cls !== 'service') u.street++;
+          if (r.cls !== 'service' && r.width >= 5) u.wide = true;
+          under.set(q, u);
+        }
+      }
+    }
+  }
+  for (const [b, u] of under) {
+    const tag = above.get(b.id), halte = b.look?.kind === 'halte';
+    // Not mapped as raised: only when a real street, not an alley, clearly passes through.
+    if (!(tag?.bridge ? u.any >= 3 : tag || halte ? u.street >= 3 : u.street >= 6 && u.wide)) continue;
+    if (b.look && !halte) continue; // drawn after the real one
+    b.open = true;
+    b.hole = tag?.hole && tag.hole.length > 3 ? tag.hole : undefined;
+    b.levels = halte ? 1 : Math.min(b.levels, 3);
+    b.height = OVER_STREET + b.levels * 3.6;
+    if (!halte) {
+      b.look = { kind: 'bridge', name: b.name, style: '' };
+      b.lead = undefined;
+      b.facility = b.hospital = b.mark = undefined;
+    }
+  }
 }
 
 /** Nudge footprint corners that poke into a carriageway back to its edge. */

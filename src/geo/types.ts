@@ -10,10 +10,12 @@ export interface GeoLocation {
   address: string;
   /** Shown with the "Baru" badge, for as long as the one on the cover (date in index.html). */
   fresh?: true;
-  /** Still in the list, but greyed out: no new shift starts here. One in progress goes on. */
+  /** No longer offered in the list; a shift in progress there goes on. */
   closed?: true;
   /** The lot must front onto a street whose name contains this. */
   street: string;
+  /** The lot goes to the frontage nearest to the point (by an official parking area), not the liveliest one around, and never in the place of a building. */
+  beside?: true;
   lat: number;
   lon: number;
   /** Bundled extract under /public, used without any network API. */
@@ -73,6 +75,8 @@ export interface Building {
   /** Part of a hospital: a public one (RSUD) or any other. */
   hospital?: 'public' | 'private';
   facility?: Facility;
+  /** A food hall. */
+  hall?: true;
   /** The main building of a hospital or facility, with the entrance and the signs. */
   lead?: boolean;
   /** Colours mapped by hand (`building:colour`, `roof:colour`), as 0xrrggbb. */
@@ -84,6 +88,8 @@ export interface Building {
   look?: Look;
   /** Stands on columns: people and traffic pass below. */
   open?: true;
+  /** Opening in the middle of a raised building. */
+  hole?: P2[];
   /** Solid part of a real place with its own model (see Landmarks): not drawn as an ordinary building. */
   landmark?: LandmarkId;
 }
@@ -93,6 +99,8 @@ export interface Area {
   id: number;
   kind: AreaKind;
   ring: P2[];
+  /** Not for the public (parking of staff or residents). */
+  closed?: true;
 }
 
 export interface Waterway {
@@ -101,10 +109,14 @@ export interface Waterway {
   width: number;
 }
 
-export type PoiKind = 'shop' | 'convenience' | 'food' | 'crossing' | 'signals' | 'tree' | 'parking_entrance' | 'fuel' | 'mosque' | 'other';
+export type PoiKind = 'shop' | 'convenience' | 'food' | 'crossing' | 'signals' | 'tree' | 'parking' | 'fuel' | 'mosque' | 'other';
 export interface Poi {
   id: number;
   kind: PoiKind;
+  /** A food hall. */
+  hall?: true;
+  /** Parking that is not for the public. */
+  closed?: true;
   name: string;
   at: P2;
   mark?: MarkKind;

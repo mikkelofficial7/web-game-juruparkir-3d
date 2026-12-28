@@ -150,6 +150,8 @@ const HEAVY: Record<string, [...Row, minRoad: number]> = {
 };
 
 export const VEHICLE_DEFS: Record<string, VehicleDef> = {};
+/** Taxis, angkot, Jeklungko and bajaj. */
+export const isPublic = (d: VehicleDef): boolean => /^(taxi|angkot|jeklungko|bajaj)$/.test(d.livery ?? '');
 const add = (key: string, r: Row, type: VehicleType, minRadius: number, more: Partial<VehicleDef> = {}) => {
   const [label, maker, model, l, w, h, wb, front, fee, weight, colors] = r;
   VEHICLE_DEFS[key] = { label, badge: [maker, model], model: key, type, fee, weight, colors, patience: 32, skill: 0.6, ...spec(l, w, h, wb, front, minRadius), ...more };
@@ -165,7 +167,7 @@ for (const [k, r] of Object.entries(HEAVY)) add(k, r as unknown as Row, 'car', (
 const service = (key: string, base: string, more: Partial<VehicleDef>) => {
   VEHICLE_DEFS[key] = { ...VEHICLE_DEFS[base], fee: 0, patience: 0, skill: 1, trafficOnly: true, ...more };
 };
-// Public transport. The taxis park like any saloon; angkot and bajaj only ever drive by.
+// Public transport. The taxis park like any saloon; with the bajaj they also wait at famous places. All of them now and then stand in a mapped parking area.
 const taxi = (key: string, label: string, color: number, weight: number) => service(key, 'mpv', {
   label, model: 'taxi', livery: 'taxi', badge: ['VIUS', ''], colors: [color], weight, yellowPlate: true, driver: 'Sopir taksi',
   trafficOnly: false, fee: 5000, patience: 32, skill: 0.72, ...spec(4410, 1700, 1475, 2550, 895, 4.2) });

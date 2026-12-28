@@ -16,6 +16,8 @@ export const EN: Record<string, string> = {
   'Pasang': 'Install',
   'Rekor Diri Sendiri: {x}': 'Personal best: {x}',
   'Pilih tempat mangkal': 'Choose your spot',
+  'Taman Langsat - Jaksel': 'Taman Langsat - South Jakarta',
+  'Ancol - Jakut': 'Ancol - North Jakarta',
   'Blok M - Jaksel': 'Blok M - South Jakarta',
   'Monas - Jakpus': 'Monas - Central Jakarta',
   'Glodok - Jakbar': 'Glodok - West Jakarta',

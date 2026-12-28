@@ -11,6 +11,7 @@ import type { LotLayout } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { CONFIG } from './GameConfig';
+import { flee, hears, inLane, scare, wayOut, type Flight, type Lane } from './Scare';
 import type { Vehicle } from './Vehicle';
 import { VENDOR_TYPES, type VendorType } from './VendorTypes';
 
@@ -36,6 +37,8 @@ export interface VendorState {
   /** Stand still at least this much longer (s): something is in front. */
   hold: number;
   waited: number;
+  /** Seconds left of pushing on faster, out of the way of a horn. */
+  hurry: number;
   /** Metres to the next stop to wait for buyers (mangkal). */
   restAfter: number;
 }
@@ -55,6 +58,10 @@ export class Person {
   startled = 0;
   /** Stepping out of the way: direction and seconds left. */
   dodge: { x: number; z: number; t: number } | null = null;
+  /** Getting out of the way of a horn. */
+  scare: Flight | null = null;
+  /** Who they turn to look at when startled. */
+  faceTo?: P2;
   /** Police or soldiers on a foot patrol. */
   uniform: 'police' | 'army' | null = null;
   /** Seconds left of a patrol, after which they head off (out of sight). */
@@ -105,8 +112,6 @@ interface Walker extends Person {
   rest: { seat: Seat; phase: 'go' | 'down'; t: number; left: number; from: P2 } | null;
   /** Seconds until this person might sit down somewhere again. */
   restIn: number;
-  /** Who they turn to look at after a bump. */
-  faceTo?: P2;
 }
 
 export interface Customer {
@@ -117,6 +122,8 @@ export interface Customer {
   t: number;
   /** Fraction of the path actually shown; trails `t`, easing starts and stops. */
   shown: number;
+  /** Jumped aside for a horn: which way (m), how far of it (0..1), seconds left there. */
+  aside: { x: number; z: number; k: number; t: number } | null;
 }
 
 export class PedestrianManager {
@@ -303,7 +310,7 @@ export class PedestrianManager {
     const at = (w.dir > 0 ? w.leg : w.way.length - 1 - w.leg) * STEP;
     w.vendor = {
       type, cart: { x: 0, z: 0, h: w.h }, rolled: 0, shoutIn: 0.5 + this.rnd() * 4, shout: '', shoutLeft: 0, away: 0, serial: ++this.serial,
-      route, s: Math.max(0, Math.min(at, lengthOf(route) - REACH * 2 - 1)), turn: null, end: false, hold: 0, waited: 0, restAfter: 20 + this.rnd() * 60,
+      route, s: Math.max(0, Math.min(at, lengthOf(route) - REACH * 2 - 1)), turn: null, end: false, hold: 0, waited: 0, hurry: 0, restAfter: 20 + this.rnd() * 60,
     };
     w.h = this.onLine(w);
   }
@@ -335,15 +342,17 @@ export class PedestrianManager {
     const ready = !thanking && Math.abs(off) <= 0.04;
 
     v.hold -= dt;
+    v.hurry -= dt;
+    const rush = v.hurry > 0;
     const limit = this.ahead(w, player);
-    if (limit === 0) v.hold = 0.8; // no starting and stopping while it moves off
+    if (limit === 0) v.hold = Math.max(v.hold, 0.8); // no starting and stopping while it moves off
     const held = v.hold > 0;
     v.waited = held ? v.waited + dt : 0;
     w.pause -= dt;
     const left = lengthOf(v.route) - REACH * 2 - v.s;
     const go = ready && !held && w.pause <= 0 && w.startled <= 0;
-    const want = go ? Math.min(w.pace0, limit, v.end ? Math.sqrt(Math.max(0, left)) * 0.9 + 0.05 : Infinity) : 0;
-    w.speed += Math.max(-1.6 * dt, Math.min(0.8 * dt, want - w.speed));
+    const want = go ? Math.min(w.pace0 * (rush ? 2.2 : 1), limit, v.end ? Math.sqrt(Math.max(0, left)) * 0.9 + 0.05 : Infinity) : 0;
+    w.speed += Math.max(-1.6 * dt, Math.min((rush ? 3 : 0.8) * dt, want - w.speed));
     const step = Math.max(0, Math.min(left, w.speed * dt));
     if (step > 0) {
       v.s += step;
@@ -502,7 +511,7 @@ export class PedestrianManager {
    * unless sitting or behind a cart, step back and aside out of the way.
    */
   bump(p: Person, from: P2): void {
-    if (p.startled > 0.3) return;
+    if (p.startled > 0.3 || p.scare) return;
     p.startled = 1.1;
     const w = p as Walker;
     if (p.vendor || p.sitAt !== null || !('way' in p)) return;
@@ -523,6 +532,68 @@ export class PedestrianManager {
     p.vendor.shout = line;
     p.vendor.shoutLeft = 2.8;
     p.vendor.shoutIn = Math.max(p.vendor.shoutIn, 4);
+  }
+
+  /** The attendant sounds the horn of what they drive: people start, and whoever is in the way gets out of it. */
+  honked(l: Lane): void {
+    for (const w of this.walkers) {
+      if (w.vendor) {
+        this.cartHears(w, l);
+        continue;
+      }
+      // Sitting right in the way: up first.
+      if (w.rest && hears(l, w, this.collision) && inLane(l, w).inWay) this.getUp(w);
+      scare(w, l, this.collision, this.world, this.rnd);
+    }
+    for (const c of this.customers.values()) {
+      const p = c.person;
+      if (!p.visible || c.aside || !hears(l, p, this.collision)) continue;
+      p.startled = 1.1;
+      p.faceTo = { x: l.x, z: l.z };
+      const to = c.phase !== 'waiting' && inLane(l, p).inWay ? wayOut(l, p, this.collision, this.world) : null;
+      if (to) c.aside = { x: to.x - p.x, z: to.z - p.z, k: 0, t: 3 };
+    }
+  }
+
+  /** A cart cannot jump: it is steered off to the side, pushed on across, or held back where it is about to come into the way. */
+  private cartHears(w: Walker, l: Lane): void {
+    const v = w.vendor!;
+    if (![w, v.cart].some((p) => hears(l, p, this.collision))) return;
+    w.startled = Math.max(w.startled, 0.7);
+    w.faceTo = { x: l.x, z: l.z };
+    if (v.turn) return;
+    if (!inLane(l, w).inWay && !inLane(l, v.cart).inWay) {
+      if ([2, 3.5, 5].some((d) => inLane(l, pointAt(v.route, v.s + REACH + d)).inWay)) v.hold = Math.max(v.hold, 3);
+      return;
+    }
+    v.hold = 0;
+    v.hurry = 4;
+    w.pause = 0;
+    if (Math.abs(Math.sin(v.cart.h) * l.fx + Math.cos(v.cart.h) * l.fz) > 0.6) this.steerAside(w, l);
+  }
+
+  /** Bends the cart's line out of the lane and back again further on, on the side with room. */
+  private steerAside(w: Walker, l: Lane): void {
+    const v = w.vendor!, side = inLane(l, v.cart).side, first = side >= 0 ? 1 : -1;
+    const from = Math.ceil((v.s + REACH * 1.5) / STEP);
+    for (const s of [first, -first]) {
+      const off = l.half + 0.4 - side * s, ramp = off * 2 + 1.5;
+      if (off > 3) continue;
+      const line = v.route.slice();
+      let clear = true;
+      for (let i = from; clear && i < line.length; i++) {
+        const d = (i - from) * STEP;
+        const k = d < ramp ? d / ramp : d < ramp + 7 ? 1 : 1 - (d - ramp - 7) / ramp;
+        if (k <= 0 && d > ramp) break;
+        const o = off * k * k * (3 - 2 * k);
+        line[i] = { x: line[i].x + l.fz * s * o, z: line[i].z - l.fx * s * o };
+        clear = !this.collision.blocked(line[i].x, line[i].z, 0.48) && !this.inLot(line[i]);
+      }
+      // Near the end of the line there is no room to come back onto it: better straight on.
+      if (!clear || (line.length - from) * STEP < ramp * 2 + 7) continue;
+      v.route = line;
+      return;
+    }
   }
 
   /** Seconds until the next foot patrol: irregular, sometimes soon, sometimes long. */
@@ -752,6 +823,11 @@ export class PedestrianManager {
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
     if (depth > 3) return;
     if (depth === 0) w.startled = Math.max(0, w.startled - dt);
+    if (depth === 0 && w.scare) {
+      flee(w, dt, this.collision, this.world);
+      if (!w.scare) w.pause = 0.3 + this.rnd() * 0.6;
+      return;
+    }
     if (depth === 0 && w.dodge) {
       // A quick couple of steps back and aside, eyes on whoever bumped them.
       const d = w.dodge;
@@ -1049,21 +1125,22 @@ export class PedestrianManager {
       let c = this.customers.get(v);
       v.customerHeld = false;
       if (v.status === 'parked' || v.status === 'customer-returning' || v.status === 'awaiting-payment') {
-        if (!c) this.customers.set(v, (c = { person: Object.assign(new Person(v.def.type === 'motorcycle'), { of: v }), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0 }));
+        if (!c) this.customers.set(v, (c = { person: Object.assign(new Person(v.def.type === 'motorcycle'), { of: v }), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0, aside: null }));
         const p = c.person;
         p.startled = Math.max(0, p.startled - dt);
         const before = { x: p.x, z: p.z };
         const fresh = p.x === 0 && p.z === 0;
+        const shaken = !!c.aside || p.startled > 0.35;
         const at = alongPath(c.path, c.shown);
         const [sx, sz] = [Math.sin(at.h), Math.cos(at.h)];
         let turn = 0;
         if (v.status === 'parked') {
           c.phase = c.t >= 1 && c.shown > 0.985 ? 'inside' : 'toShop';
-          if (c.t < 1 && !this.vehicleNear(at, 1.6, sx, sz)) c.t = Math.min(1, c.t + dt / v.bay!.walkSeconds);
+          if (c.t < 1 && !shaken && !this.vehicleNear(at, 1.6, sx, sz)) c.t = Math.min(1, c.t + dt / v.bay!.walkSeconds);
         } else if (v.status === 'customer-returning') {
           c.phase = 'return';
           c.t = 1 - v.returnProgress;
-          v.customerHeld = this.vehicleNear(at, 1.6, -sx, -sz);
+          v.customerHeld = shaken || this.vehicleNear(at, 1.6, -sx, -sz);
           turn = Math.PI;
         } else {
           c.t = 0;
@@ -1074,7 +1151,21 @@ export class PedestrianManager {
         const to = alongPath(c.path, c.shown);
         p.x = to.x;
         p.z = to.z;
-        if (fresh) p.h = to.h + turn;
+        const o = c.aside;
+        if (o) {
+          // A quick jump there, a calmer walk back.
+          const l = Math.hypot(o.x, o.z) || 1;
+          o.t -= dt;
+          o.k = o.t > 0 ? Math.min(1, o.k + (3 * dt) / l) : o.k - (1.2 * dt) / l;
+          if (o.k <= 0) c.aside = null;
+          const k = Math.max(0, o.k);
+          p.x += o.x * k;
+          p.z += o.z * k;
+          const [dx, dz] = [p.x - before.x, p.z - before.z];
+          if (Math.hypot(dx, dz) > 0.3 * dt) p.turnTo(Math.atan2(dx, dz), dt, 40);
+          else if (p.faceTo) p.turnTo(Math.atan2(p.faceTo.x - p.x, p.faceTo.z - p.z), dt, 30);
+        } else if (fresh) p.h = to.h + turn;
+        else if (p.startled > 0.35 && p.faceTo) p.turnTo(Math.atan2(p.faceTo.x - p.x, p.faceTo.z - p.z), dt, 30);
         else p.turnTo(to.h + turn, dt);
         p.visible = c.phase !== 'inside';
         const moved = Math.hypot(p.x - before.x, p.z - before.z);

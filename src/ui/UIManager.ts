@@ -234,7 +234,7 @@ export class UIManager {
   }
 
   private wireLocations(): void {
-    this.listPlaces(LOCATIONS, this.$('loc-list'));
+    this.listPlaces(LOCATIONS.filter((l) => !l.closed), this.$('loc-list'));
     this.$('btn-location').addEventListener('click', () => {
       this.startNext = false;
       this.openModal('modal-location');
@@ -422,7 +422,6 @@ export class UIManager {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'loc-item';
-        b.disabled = !!l.closed;
         const row = document.createElement('span');
         row.className = 'loc-item-row';
         const name = document.createElement('strong');

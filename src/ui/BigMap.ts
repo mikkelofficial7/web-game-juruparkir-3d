@@ -3,7 +3,7 @@
 // drawn again when moved, zoomed or resized.
 
 import type { P2 } from '../geo/geometry2d';
-import { type CityMark, arrow, BLIP, burger, cityOf, dot, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, star, TRANSIT_COLOUR } from './MapArt';
+import { type CityMark, arrow, BLIP, burger, cityOf, dot, famousMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
 
 const MIN = 0.35; // CSS pixels per metre
 const MAX = 6;
@@ -177,9 +177,9 @@ export class BigMap {
     for (const m of s.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
     for (const m of s.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     this.put = [];
-    for (const m of s.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u);
+    for (const m of s.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u, s.official.has(q.id));
     for (const m of s.maps) for (const q of cityOf(m)) this.known(q, ...place(q));
-    for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', 8 * u);
+    for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', this.scale < 0.8 ? 7 : 8 * u);
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
     for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);
     for (const b of s.blips) if (b.kind !== 'food') dot(g, ...place(b), 5.2 * u, BLIP[b.kind], u);
@@ -202,8 +202,8 @@ export class BigMap {
   }
 
   /** A well-known place with its name below it. */
-  private landmark(name: string, x: number, y: number, r: number): void {
-    star(this.g, x, y, r);
+  private landmark(name: string, x: number, y: number, r: number, parking: boolean): void {
+    famousMark(this.g, x, y, r, parking);
     this.label(name, x, y + r + 9, 12, '#5a27a8');
   }
 

@@ -8,7 +8,7 @@
 // t = height of those, roof = roof or dome colour, top = crown of a tower.
 // Styles are drawn in src/world/city. Leaving a colour empty takes the style's own.
 
-export type CityKind = 'tower' | 'mall' | 'church' | 'mosque' | 'temple' | 'university' | 'school' | 'hospital' | 'police' | 'club' | 'station' | 'halte' | 'terminal';
+export type CityKind = 'tower' | 'mall' | 'church' | 'mosque' | 'temple' | 'university' | 'school' | 'hospital' | 'police' | 'club' | 'station' | 'halte' | 'terminal' | 'bridge';
 
 export interface Look {
   kind: CityKind;

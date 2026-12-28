@@ -23,19 +23,32 @@ export const GEO = {
 /**
  * The playable addresses. OSM has no house numbers for these, so each point is
  * the matching stretch of the street (same RW), and the lot is placed on it.
+ * The open ones are by the official parking of their landmark (`beside`).
  * Adding one? Add its kelurahan to KELURAHAN below too: all steps are in RULE.md, section 3.
  */
+/** Room under a building that stands over a street, in metres. */
+export const OVER_STREET = 5.4;
+
 export const LOCATIONS: GeoLocation[] = [
   {
-    id: 'blokm', label: 'Blok M - Jaksel', street: 'Melawai Raya', lat: -6.2451131, lon: 106.79976, snapshot: 'osm/blokm.json', around: 'osm/blokm-around.json', fresh: true,
-    address: 'Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160',
+    id: 'langsat', label: 'Taman Langsat - Jaksel', street: 'Langsat I', lat: -6.245674, lon: 106.793175, snapshot: 'osm/langsat.json', around: 'osm/langsat-around.json', beside: true, fresh: true,
+    address: 'Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130',
   },
   {
-    id: 'monas', label: 'Monas - Jakpus', street: 'Medan Merdeka Selatan', lat: -6.1812, lon: 106.8265, snapshot: 'osm/monas.json', around: 'osm/monas-around.json', fresh: true,
+    id: 'monas', label: 'Monas - Jakpus', street: 'Medan Merdeka Selatan', lat: -6.180199, lon: 106.826747, snapshot: 'osm/monas.json', around: 'osm/monas-around.json', beside: true, fresh: true,
     address: 'Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110',
   },
   {
-    id: 'glodok', label: 'Glodok - Jakbar', street: 'Hayam Wuruk', lat: -6.1459639, lon: 106.8155684, snapshot: 'osm/glodok.json', around: 'osm/glodok-around.json', fresh: true,
+    // An unnamed street of the Ancol grounds, between two of its car parks.
+    id: 'ancol', label: 'Ancol - Jakut', street: '', lat: -6.127415, lon: 106.840669, snapshot: 'osm/ancol.json', around: 'osm/ancol-around.json', beside: true, fresh: true,
+    address: 'Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430',
+  },
+  {
+    id: 'blokm', label: 'Blok M - Jaksel', street: 'Melawai Raya', lat: -6.2451131, lon: 106.79976, snapshot: 'osm/blokm.json', closed: true,
+    address: 'Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160',
+  },
+  {
+    id: 'glodok', label: 'Glodok - Jakbar', street: 'Hayam Wuruk', lat: -6.1459639, lon: 106.8155684, snapshot: 'osm/glodok.json', closed: true,
     address: 'Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180',
   },
   {
@@ -157,6 +170,9 @@ export const KELURAHAN: ReadonlyArray<readonly [code: string, name: string, lat:
   ['31.73.02.1006', 'Jelambar Baru', -6.1491, 106.7872],
   ['31.71.01.1004', 'Petojo Selatan', -6.1748, 106.8164],
   ['31.72.05.1003', 'Ancol', -6.1239, 106.8343],
+  ['31.72.02.1006', 'Sunter Agung', -6.1381, 106.8621],
+  ['31.72.02.1003', 'Papanggo', -6.129, 106.8711],
+  ['31.71.03.1002', 'Kebon Kosong', -6.1582, 106.8535],
   ['31.71.03.1005', 'Gunung Sahari Selatan', -6.1593, 106.844],
   ['31.73.02.1003', 'Tomang', -6.1717, 106.7965],
   ['31.71.01.1001', 'Gambir', -6.1764, 106.8267],

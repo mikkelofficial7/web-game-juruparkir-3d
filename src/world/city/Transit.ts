@@ -1,9 +1,10 @@
 // Stations, bus terminals and Transjakarta haltes on their real outlines. The
 // elevated ones stand on columns with the street passing below.
 
-import { arch, range, spread, type Land } from '../landmarks/Land';
+import { arch, outward, range, spread, type Land, type P } from '../landmarks/Land';
 import type { Site } from '../Site';
-import { DARK, doorway, inset, plot, rect, STEEL, STONE, WHITE, type Plot, type V3 } from './Plot';
+import { OVER_STREET } from '../../geo/GeoConfig';
+import { DARK, doorway, inset, local, plot, rect, STEEL, STONE, WHITE, type Plot, type V3 } from './Plot';
 
 const BLUE = 0x1f4f9a;
 /** A train of cars along x: floor height, middle line, colour of its stripe. */
@@ -111,8 +112,41 @@ function bus(l: Land, s: Site, x: number, z: number, col: number): void {
   for (const q of [-3.3, 3.4]) for (const e of [-1, 1]) l.tube([x + q, 0.48, z + e * 0.95], [x + q, 0.48, z + e * 1.25], 0.48, 0x1c1d1f, 0.48, 12); s.solid(l.k, x - w, x + w, z - 1.2, z + 1.2, 3.2);
 }
 
+/** Covered bridge or concourse over a street: a deck on columns that keep off the carriageway, windows all round, a slab roof. */
+export function skybridge(s: Site): void {
+  const p = plot(s, true), { l } = p, a = OVER_STREET, n = s.b.levels, h = s.b.height, f = (h - a) / n;
+  // With an opening the outline runs once round the outside, over to the opening and back round that.
+  const hole = s.b.hole && outward(s.b.hole.map((q) => local(l.k, q))).reverse();
+  const N = p.ring.length, ring = hole ? [...p.ring, p.ring[0], ...hole, hole[0]] : p.ring, seam = new Set(hole ? [N, N + hole.length + 1] : []);
+  const free = (x: number, z: number) => { const q = l.k.spot(x, z), e = s.index.nearestRoad(q.x, q.z, 3, (r) => r.cls !== 'path'); return (!e || e.edge > 0.9) && !s.index.buildingAt(q.x, q.z, s.b); };
+  const feet: P[] = [];
+  l.walls(ring, (w, len, i) => {
+    if (seam.has(i)) return;
+    w.box(-0.05, len + 0.05, a - 0.1, a + 1.1, -0.15, 0.12, 0xdfe1df); w.box(-0.05, len + 0.05, a + 0.35, a + 0.6, 0.12, 0.15, BLUE);
+    for (let k = 0; k < n; k++) {
+      const y = a + k * f; if (len > 1.2) w.curtain(len, y + 1.1, y + f - 0.5, { floor: f - 1.6, bay: 2.4, glass: 0x6f8f9b, high: 1, wide: 0.94 });
+      w.box(-0.05, len + 0.05, y + f - 0.5, y + f, -0.15, 0.14, 0xdfe1df);
+    }
+    w.box(-0.4, len + 0.4, h - 0.1, h + 0.3, -0.5, 0.6, 0xeceeec);
+  });
+  // Columns round the edge, a step in.
+  ring.forEach((u, i) => {
+    const v = ring[(i + 1) % ring.length], len = Math.hypot(v[0] - u[0], v[1] - u[1]); if (seam.has(i) || !len) return;
+    const [dx, dz] = [(v[0] - u[0]) / len, (v[1] - u[1]) / len];
+    for (let d = Math.min(1.2, len / 2); d < len; d += 2) {
+      const x = u[0] + dx * d + dz * 1.2, z = u[1] + dz * d - dx * 1.2;
+      if (feet.some((q) => Math.hypot(q[0] - x, q[1] - z) < 10) || !free(x, z)) continue;
+      feet.push([x, z]); l.tube([x, 0, z], [x, a - 0.5, z], 0.42, 0xb4b3ad); s.solid(l.k, x - 0.42, x + 0.42, z - 0.42, z + 0.42, a);
+    }
+  });
+  l.prism(ring, a - 0.6, a, 0xc4c3bd); l.prism(ring, a, h - 0.05, 0x59646a, 'trim', 0xb9bcba);
+  if (s.b.look!.kind === 'halte') for (const e of [-1, 1]) s.board(l.sub((p.core[0] + p.core[1]) / 2, e > 0 ? p.core[3] : p.core[2], e > 0 ? 0 : Math.PI).k, 'halte', 0, h - 0.25, 0.35, 4, 0.42);
+  p.done();
+}
+
 /** Transjakarta halte in the middle of the road: floor level with the bus, doors of glass on both sides, a ramp at the end. */
 export function halte(s: Site): void {
+  if (s.b.open) return skybridge(s);
   const p = plot(s, true), { l, ring, look, core: [x0, x1, z0, z1] } = p, grand = look.style === 'grand', h = grand ? 5.8 : 4.1, y = 1;
   l.prism(ring, 0, y, 0xb9b8b2); l.prism(inset(ring, 0.25), y, h, 0x6f8a94, 'trim', null);
   l.walls(ring, (w, n) => {

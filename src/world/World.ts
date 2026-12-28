@@ -9,6 +9,7 @@ import { stallTrades, type VendorType } from '../game/VendorTypes';
 import { VendorCartView } from './VendorCart';
 import { centroid, dist, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
 import { GRAPHICS, type Preset } from '../game/Graphics';
+import { LIGHT } from '../game/Light';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Building, MapData } from '../geo/types';
 import { streetRoutes, type WorldData } from '../geo/WorldSource';
@@ -36,8 +37,9 @@ export const WORLD = {
   solidDistance: 540,
   /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
   cell: 110,
-  /** Blocks further away than this wait to be built: far out of sight, they would only fill the memory. */
-  buildDistance: 950,
+  /** A tile is built once its edge is this near (m), or the longest view of the preset and a bit; further off it is only on the map, or it would fill the memory. */
+  buildDistance: LIGHT.net ? 420 : 330,
+  buildAhead: 80,
   /** Blocks within this range are ready before the player sees the world. */
   initialRadius: 75,
   frameBudgetMs: 5,
@@ -92,6 +94,8 @@ export interface Region {
   streetCarts: Array<P2 & { open: boolean }>;
   tables: P2[];
   routes: TrafficRoute[];
+  /** Near enough to be built; until then it is only on the map. */
+  awake: boolean;
   ready: boolean;
   contains: (p: P2) => boolean;
   /** A random spot for greenery, or null when it falls outside. */
@@ -286,7 +290,20 @@ export class World {
 
   /** Still laying out a tile: another one can wait. */
   get busy(): boolean {
-    return !!this.work || [...this.tiles.values()].some((r) => r.jobs.length > 0);
+    return !!this.work || [...this.tiles.values()].some((r) => r.awake && r.jobs.length > 0);
+  }
+
+  /** Whether a tile is built or being built, not only on the map. */
+  isAwake(id: string): boolean {
+    return !!this.tiles.get(id)?.awake;
+  }
+
+  private near(r: Region, viewer: P2): boolean {
+    const p = this.data.frame.fromLot(viewer);
+    const t = this.tileOf(r);
+    const gap = Math.hypot(Math.max(0, Math.abs(p.x - t.i * TILE.size) - TILE.size / 2), Math.max(0, Math.abs(p.z - t.j * TILE.size) - TILE.size / 2));
+    const tall = Math.max(0, ...(r.map.landmarks ?? []).map((l) => l.reach));
+    return gap - tall < Math.max(WORLD.buildDistance, GRAPHICS.now.far + WORLD.buildAhead);
   }
 
   private preset: Preset | null = null;
@@ -296,6 +313,7 @@ export class World {
   private nextWork(all: Region[], viewer: P2): World['work'] {
     let best: Region | null = null, at = 0, bd = Infinity;
     for (const r of all) {
+      if (!(r.awake ||= this.near(r, viewer))) continue;
       if (r.jobs.length) return { region: r, steps: r.jobs.shift()!() };
       r.pending.forEach((c, i) => {
         const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) - (c.landmark?.reach ?? 0);
@@ -303,8 +321,7 @@ export class World {
       });
     }
     const region = best as Region | null;
-    if (!region || bd >= WORLD.buildDistance) return null;
-    return { region, steps: this.buildChunk(region, region.pending.splice(at, 1)[0]) };
+    return region && { region, steps: this.buildChunk(region, region.pending.splice(at, 1)[0]) };
   }
 
   /** Take one prop out of the scenery, to be moved about; `restore` puts it back. */
@@ -376,7 +393,7 @@ export class World {
     const batches = this.batches();
     const props = new PropField();
     const r: Region & { batches: ReturnType<World['batches']> } = {
-      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
+      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
       for (const b of map.buildings) if (!b.open) this.collision.addPolygon(b.ring, b.height);

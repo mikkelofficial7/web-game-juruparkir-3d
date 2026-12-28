@@ -8,7 +8,9 @@ import { pointInPolygon } from '../geo/geometry2d';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import { Mover, type DynamicWorld } from '../sim/Mover';
 import { obbOverlap } from '../sim/obb';
-import { VEHICLE_DEFS, pickVehicleKey } from './GameConfig';
+import { CONFIG, VEHICLE_DEFS, pickVehicleKey } from './GameConfig';
+import { isPublic } from './Fleet';
+import { flee } from './Scare';
 import { Person } from './PedestrianManager';
 
 /** A vehicle standing in a bay; it never drives, it only appears and goes out of view. */
@@ -67,6 +69,8 @@ export class AreaParking {
     /** The main lot's own ground, which the lot already runs. */
     private inLot: (p: P2) => boolean,
     private rnd: () => number = Math.random,
+    /** Whether a parking area is that of a famous place: taxis and bajaj wait there too. */
+    private famous: (p: P2) => boolean = () => false,
   ) {}
 
   addAreas(region: string, areas: ReadonlyArray<{ id: number; kind: string; ring: P2[] }>): void {
@@ -226,7 +230,9 @@ export class AreaParking {
   }
 
   private park(b: Bay): void {
-    const key = pickVehicleKey((d) => !d.trafficOnly && d.livery !== 'taxi' && (d.type === 'motorcycle') === b.moto, this.rnd());
+    const hub = this.famous(b), { hubBays, otherBays } = CONFIG.traffic;
+    const cab = !b.moto && this.rnd() < (hub ? hubBays : otherBays);
+    const key = pickVehicleKey((d) => cab ? (hub ? d.livery === 'taxi' || d.livery === 'bajaj' : isPublic(d)) : !d.trafficOnly && !isPublic(d) && (d.type === 'motorcycle') === b.moto, this.rnd());
     const def = VEHICLE_DEFS[key];
     const v = new ParkedVehicle(key, def, this.rnd);
     // Body centred in the bay, nose in.
@@ -281,6 +287,7 @@ export class AreaParking {
       const dist = Math.hypot(dx, dz);
       p.startled = Math.max(0, p.startled - dt);
       p.dodge = null;
+      if (flee(p, dt, this.collision, this.world)) return;
       if (dist < 0.3 || c.t > 30) {
         c.phase = 'ready';
         c.t = 0;

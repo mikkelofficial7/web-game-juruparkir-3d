@@ -10,12 +10,12 @@ import type { Batches, Place } from '../Walls';
 import { campus, headquarters } from './Campus';
 import { club, mall } from './Malls';
 import { tower } from './Towers';
-import { halte, station, terminal } from './Transit';
+import { halte, skybridge, station, terminal } from './Transit';
 import { church, mosque, temple } from './Worship';
 
 /** Hospitals keep the design of their kind and only change its colours: see Hospital.ts. */
 export const CITY_DESIGN: Record<Exclude<CityKind, 'hospital'>, (s: Site) => void> = {
-  tower, mall, church, mosque, temple, university: campus, school: campus, police: (s) => (s.b.look!.style === 'hq' ? headquarters(s) : police(s)), club, station, halte, terminal,
+  tower, mall, church, mosque, temple, university: campus, school: campus, police: (s) => (s.b.look!.style === 'hq' ? headquarters(s) : police(s)), club, station, halte, terminal, bridge: skybridge,
 };
 
 /** Draws `b` if it is well known; false leaves it to the design of its category. */

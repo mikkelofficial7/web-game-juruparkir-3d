@@ -177,9 +177,9 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
     return inRect(m, rect);
   };
   const buildings = raw.buildings
-    .map((b) => ({ ...b, ring: b.ring.map(move) }))
+    .map((b) => ({ ...b, ring: b.ring.map(move), hole: b.hole?.map(move) }))
     .filter((b) => own(b.ring) && !loaded.buildings.has(b.id) && outsideStart(centroid(b.ring)))
-    .map((b) => ({ ...b, ring: lot(b.ring) }));
+    .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole) }));
   const areas = raw.areas
     .map((a) => ({ ...a, ring: a.ring.map(move) }))
     .filter((a) => own(a.ring) && !loaded.areas.has(a.id))

@@ -6,14 +6,18 @@ import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
 import { readTile } from '../geo/MapStore';
+import { famousSpots, officialParking, parkingSigns, type ParkingSpot } from '../geo/ParkingSpots';
+import type { LandmarkId } from '../geo/Landmarks';
 import { Surroundings } from '../geo/Surroundings';
 import { fetchTileExtract } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
-import type { OsmExtract } from '../geo/types';
+import type { P2 } from '../geo/geometry2d';
+import type { MapData, OsmExtract } from '../geo/types';
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
+import { hears, inLane, laneOf, scare, wayOut } from '../game/Scare';
 import { THANKS } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { PedestrianManager, Person } from '../game/PedestrianManager';
@@ -51,10 +55,11 @@ const STREAM = {
   reach: GEO.reach,
   /** A tile shown in part gets the rest from the servers from this far (m), before it comes into view. */
   completeAt: 520,
-  /** People, traffic, sellers and parked cars live in tiles nearer than this (m), and leave them again past `quietAt`. */
+  /** People, traffic, sellers and parked cars live in tiles nearer than this (m). */
   liveAt: LIGHT.net ? 420 : 330,
-  quietAt: 900,
-  /** Drop a tile once the player is this far from its edge (m). */
+  /** Take down a built tile once the player is this far from its edge (m). */
+  razeAt: 900,
+  /** Forget a tile once the player is this far from its edge (m). */
   dropAt: GEO.reach + 200,
   /** Wait before asking again for a tile that failed (ms). */
   retryMs: 8000,
@@ -103,7 +108,7 @@ export class WorldSession {
   private pool: Human[] = [];
   private riders = new WeakSet<Human>();
   /** Sellers standing behind open food stalls, made when the player comes near. */
-  private sellers: Array<{ region: string; trade: VendorType; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+  private sellers: Array<{ region: string; trade: VendorType; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; startled: number; aside: { x: number; z: number; k: number } | null; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
   private special = new Map<Person, { key: string; human: Human; cart: VendorCartView | null }>();
 
@@ -118,9 +123,11 @@ export class WorldSession {
     this.parking = new ParkingManager(data.lot);
     this.vehicles = new VehicleManager(data.lot, this.parking, this.dynamic);
     this.traffic = new TrafficManager(data.routes, this.dynamic);
+    this.traffic.hubs = data.map.landmarks ?? [];
     this.stops = new StallStops(this.world.collision, this.dynamic);
     const lot = data.lot;
-    this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2);
+    this.areas = new AreaParking(this.world.collision, this.dynamic, (p) => Math.abs(p.x) < lot.width / 2 + 6 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 2, Math.random,
+      (p) => this.traffic.hubs.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < h.reach + 60));
     this.areas.addAreas('start', data.map.areas);
     const grounds = new WeakMap<Region, StreetGround>();
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, (p) => {
@@ -129,7 +136,7 @@ export class WorldSession {
       let g = grounds.get(r);
       if (!g) grounds.set(r, (g = { ...r, routes: [...data.routes, ...r.routes], flags: r.props.placements('flag') }));
       return g;
-    }, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12);
+    }, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots());
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
   }
@@ -152,7 +159,7 @@ export class WorldSession {
       const [lx, lz] = [0.5, -0.8];
       const x = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
-      this.sellers.push({ region, trade: s.trade, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, bubble: { shout: '', shoutLeft: 0, type: s.trade } });
+      this.sellers.push({ region, trade: s.trade, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, startled: 0, aside: null, bubble: { shout: '', shoutLeft: 0, type: s.trade } });
     }
   }
 
@@ -252,12 +259,12 @@ export class WorldSession {
       const [i, j] = id.split(',').map(Number);
       const d = gap({ i, j });
       const quiet = this.quiet.get(id);
-      if (d > STREAM.dropAt) this.dropTile(id);
+      // Far behind, a built tile goes; it comes back as map only while within reach.
+      if (d > (this.world.isAwake(id) ? STREAM.razeAt : STREAM.dropAt)) this.dropTile(id);
       else if (quiet && d < STREAM.liveAt) {
         this.quiet.delete(id);
-        this.live.set(id, quiet);
         this.regionReady(quiet);
-      } else if (d > STREAM.quietAt) this.hush(id);
+      }
     }
 
     // Nearest missing tile within reach; the start circle covers its middle.
@@ -358,7 +365,33 @@ export class WorldSession {
       pois: map.pois.map((q) => q.id).filter((x) => !before.p.has(x)),
     });
     this.world.addTile(t, map, player);
+    this.traffic.hubs = this.world.maps.flatMap((m) => m.landmarks ?? []);
     return true;
+  }
+
+  private famous: { maps: readonly MapData[]; at: ParkingSpot[]; official: Set<LandmarkId> } | null = null;
+  private famousSpots(): readonly ParkingSpot[] {
+    const maps = this.world.maps, f = this.famous;
+    if (!f || f.maps.length !== maps.length || f.maps.some((m, i) => m !== maps[i])) {
+      const at = famousSpots(maps);
+      this.famous = { maps, at, official: officialParking(maps) };
+    }
+    return this.famous!.at;
+  }
+  /** The famous places with a parking area on the map, open to the public. */
+  get officialParking(): ReadonlySet<LandmarkId> {
+    this.famousSpots();
+    return this.famous!.official;
+  }
+
+  private signs: { maps: readonly MapData[]; laid: number; all: boolean; at: P2[] } | null = null;
+  /** Where the maps show a blue P. */
+  parkingSigns(all: boolean): P2[] {
+    const maps = this.world.maps, laid = this.areas.places(all), s = this.signs;
+    if (!s || s.laid !== laid.length || s.all !== all || s.maps.length !== maps.length || s.maps.some((m, i) => m !== maps[i])) {
+      this.signs = { maps, laid: laid.length, all, at: parkingSigns(maps, laid) };
+    }
+    return this.signs!.at;
   }
 
   private regionReady(r: Region): void {
@@ -369,30 +402,21 @@ export class WorldSession {
     this.areas.addAreas(r.id, r.map.areas);
   }
 
-  /** Built tiles too far off for people and traffic, and those that have them. */
+  /** Built tiles still too far off for people and traffic. */
   private quiet = new Map<string, Region>();
-  private live = new Map<string, Region>();
 
-  /** Everyone leaves a tile that is far behind; its buildings stay. */
-  private hush(id: string): void {
-    const r = this.live.get(id);
+  private dropTile(id: string): void {
+    this.bare.delete(id);
+    this.unsaved.delete(id); // by now it may be saved
+    this.quiet.delete(id);
+    const r = this.world.removeTile(id);
     if (!r) return;
-    this.live.delete(id);
-    this.quiet.set(id, r);
     this.people.dropWays(r.walkways);
     this.traffic.removeRoutes(r.routes);
     this.stops.dropRegion(id);
     this.areas.dropRegion(id);
     for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
     this.sellers = this.sellers.filter((s) => s.region !== id);
-  }
-
-  private dropTile(id: string): void {
-    this.bare.delete(id);
-    this.unsaved.delete(id); // by now it may be saved
-    this.hush(id);
-    this.quiet.delete(id);
-    if (!this.world.removeTile(id)) return;
     const ids = this.tileIdsOf.get(id);
     if (ids) {
       for (const x of ids.buildings) this.loaded.buildings.delete(x);
@@ -451,7 +475,8 @@ export class WorldSession {
 
   /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
   bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
-    const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles];
+    const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles]
+      .filter((v) => !/^(taxi|angkot|jeklungko)$/.test(v.def.livery ?? '')); // its driver is never far
     const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
     if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.
@@ -625,6 +650,19 @@ export class WorldSession {
     return out;
   }
 
+  /** The attendant sounds the horn: everyone on foot in front starts and gets out of the way. */
+  honked(m: Mover): void {
+    const l = laneOf(m), col = this.world.collision;
+    this.people.honked(l);
+    for (const p of [...this.stops.people, ...this.areas.people]) scare(p, l, col, this.dynamic, Math.random);
+    for (const s of this.sellers) {
+      if (!s.human || s.aside || !hears(l, s, col)) continue;
+      s.startled = 1.2;
+      const to = inLane(l, s).inWay ? wayOut(l, s, col, this.dynamic) : null;
+      if (to) s.aside = { x: to.x - s.x, z: to.z - s.z, k: 0 };
+    }
+  }
+
   private complaints: Array<{ who: Person | Mover; x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
 
   /** A speech bubble that stays over whoever said it. */
@@ -687,8 +725,20 @@ export class WorldSession {
       s.busy -= dt;
       s.thanks -= dt;
       s.bubble.shoutLeft -= dt;
-      s.human.pose = s.thanks > 0 ? 'wave' : s.busy > 0 ? 'interact' : 'stand';
-      s.human.update(dt, 0);
+      s.startled -= dt;
+      const o = s.aside;
+      let pace = 0;
+      if (o) {
+        // Away from the stall for a moment, and back.
+        const k = Math.max(0, Math.min(1, o.k + (s.startled > 0 ? 4 : -1.2) * dt));
+        pace = dt > 0 ? (Math.abs(k - o.k) * Math.hypot(o.x, o.z)) / dt : 0;
+        o.k = k;
+        s.human.group.position.x = s.x + o.x * k;
+        s.human.group.position.z = s.z + o.z * k;
+        if (k === 0 && s.startled <= 0) s.aside = null;
+      }
+      s.human.pose = s.startled > 0.2 ? 'surprise' : s.thanks > 0 ? 'wave' : s.busy > 0 ? 'interact' : 'stand';
+      s.human.update(dt, pace);
     }
 
     const people = new Set<Person>(this.people.walkers);
@@ -770,7 +820,7 @@ export class WorldSession {
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
-      h.pose = p.thanks > 0 ? 'wave' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
+      h.pose = p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.world.collision.paveAt(c.x, c.z));
     } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';

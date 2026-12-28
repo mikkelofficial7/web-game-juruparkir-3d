@@ -24,6 +24,8 @@ const HOLIDAYS_KEY = 'pas.holidays.v1';
  */
 export interface LiveShift {
   location: string;
+  /** Where the lot was (`lotKey`): x, z and the loans are measured from it. */
+  lot?: string;
   x: number;
   z: number;
   heading: number;
@@ -40,6 +42,8 @@ export interface LiveShift {
   /** Vehicles taken from their place, the one being driven among them. */
   loans?: SavedLoan[];
 }
+
+export const lotKey = (l: { lat: number; lon: number }): string => `${l.lat},${l.lon}`;
 
 const liveStore = (): Storage => (INSTALLED ? localStorage : sessionStorage);
 

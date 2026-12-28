@@ -1,7 +1,7 @@
 // What the round map and the full map are drawn with: the ground (streets,
 // buildings, parks, water, parking) and the marks on it.
 
-import { LANDMARKS } from '../geo/Landmarks';
+import { LANDMARKS, type LandmarkId } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
 import type { MapData, MarkKind, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
@@ -25,6 +25,8 @@ export interface MapState {
   blips: readonly Blip[];
   /** Other parking areas: a P each. */
   parking: readonly P2[];
+  /** The famous places with an official parking area: a P beside the star. */
+  official: ReadonlySet<LandmarkId>;
   /** Filling stations: a jerrycan each. */
   fuel: readonly P2[];
 }
@@ -186,12 +188,19 @@ export function star(g: CanvasRenderingContext2D, x: number, y: number, r: numbe
   g.fill();
 }
 
-const known = new WeakMap<MapData, Array<P2 & { name: string }>>();
+export interface LandmarkMark extends P2 { id: LandmarkId; name: string }
+const known = new WeakMap<MapData, LandmarkMark[]>();
 /** The well-known places on a map; a part of a bigger one has no star of its own. */
-export function landmarksOf(m: MapData): ReadonlyArray<P2 & { name: string }> {
+export function landmarksOf(m: MapData): readonly LandmarkMark[] {
   let l = known.get(m);
-  if (!l) known.set(m, (l = (m.landmarks ?? []).filter((p) => !LANDMARKS[p.id].part).map((p) => ({ x: p.x, z: p.z, name: LANDMARKS[p.id].name }))));
+  if (!l) known.set(m, (l = (m.landmarks ?? []).filter((p) => !LANDMARKS[p.id].part).map((p) => ({ x: p.x, z: p.z, id: p.id, name: LANDMARKS[p.id].name }))));
   return l;
+}
+
+/** The star of a famous place, and beside it a P where it has an official parking area. */
+export function famousMark(g: CanvasRenderingContext2D, x: number, y: number, r: number, parking: boolean): void {
+  star(g, x, y, r);
+  if (parking) sign(g, x + r * 1.85, y, 'P', '#1f6feb', r * 0.8);
 }
 
 export interface CityMark extends P2 { name: string; transit: 'S' | 'T' | 'H' | null }

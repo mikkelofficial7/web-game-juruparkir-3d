@@ -26,7 +26,7 @@ export interface Plot {
   done: () => void;
 }
 
-const local = (k: Kit, p: P2): P => {
+export const local = (k: Kit, p: P2): P => {
   const [a, b, s, c] = [p.x - k.x, p.z - k.z, Math.sin(k.yaw), Math.cos(k.yaw)];
   return [a * c - b * s, a * s + b * c];
 };

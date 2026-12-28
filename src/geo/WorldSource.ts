@@ -54,7 +54,7 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   const proj = new Projection(location.lat, location.lon);
   const raw = parseOsm(extract, proj);
   if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
-  const site = findSite(raw, sizes, location.street);
+  const site = findSite(raw, sizes, location.street, location.beside);
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
   const frame = new WorldFrame(proj, site.frame);
   const map = addLandmarks(moveToSite(raw, site), frame, (p) => {
