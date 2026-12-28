@@ -59,6 +59,7 @@ export const EN: Record<string, string> = {
   'Versi Resmi': 'Uniforms',
   'Versi Kostum Spesial': 'Special Outfits',
   'Bendera': 'Flag',
+  'Detektor + pentungan': 'Detector + baton',
   'Rompi Oranye': 'Orange Vest',
   'Rompi Biru': 'Blue Vest',
   'Rompi Hijau Stabilo': 'Neon Green Vest',

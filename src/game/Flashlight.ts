@@ -91,7 +91,7 @@ export class Flashlight {
     else {
       const hand = human.leftHand;
       if (this.torch.parent !== hand) hand.add(this.torch);
-      this.torch.position.set(0, -human.palm, 0.01);
+      human.grip(1, this.torch.position);
       hand.updateWorldMatrix(true, false);
       hand.getWorldQuaternion(back).invert();
       this.torch.quaternion.copy(back).multiply(q);

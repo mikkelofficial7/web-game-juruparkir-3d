@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
+import { bagFor, type BagKind } from './Bags';
 import { decalUV, type DecalKey } from './Brands';
 import { castModel, type CastModel } from './Cast';
 import { type DecalSide, layOn, restInverses } from './Decal';
@@ -62,6 +63,7 @@ export interface HumanLook {
   sling?: number; // small bag on a strap across the body
   pouch?: boolean;
   cane?: boolean;
+  bag?: BagKind; // worn over the clothes (Bags.ts)
   apron?: number;
   apronHem?: number;
   waistTowel?: boolean;
@@ -1305,6 +1307,13 @@ export class Human {
       else this.bones[name as BoneName] = list[i];
     });
     mesh.bind(new THREE.Skeleton(list, model.inverses), new THREE.Matrix4());
+    if (!model.sphere) {
+      mesh.updateMatrixWorld(true);
+      mesh.computeBoundingSphere();
+      model.sphere = mesh.boundingSphere!.clone();
+      model.sphere.radius *= 1.35;
+    }
+    mesh.boundingSphere = model.sphere;
     // Far away the same person is drawn with a fifth of the triangles.
     mesh.onBeforeRender = (_r, _s, camera) => {
       const e = mesh.matrixWorld.elements, c = camera.matrixWorld.elements;
@@ -1326,14 +1335,23 @@ export class Human {
 
   /** Lettering or a badge on the cloth of a finished model, `w` x `h` around (`u`, `y`) on that side. */
   lay(material: THREE.Material, u: number, y: number, w: number, h: number, side: DecalSide, out = 0.003): void {
-    if (!this.model) return;
-    const m = new THREE.SkinnedMesh(layOn(this.model, u, y, w, h, side, out), material);
-    this.laid ??= new THREE.Skeleton(this.mesh.skeleton.bones, restInverses(this.model));
+    if (this.model) this.pieces.push(this.dressIn(layOn(this.model, u, y, w, h, side, out), material, this.model));
+  }
+
+  /** Put on the bag of this person's look; the drawn figure goes without. */
+  wearBag(material: THREE.Material): void {
+    if (!this.model || !this.look.bag) return;
+    this.dressIn(bagFor(this.model, this.look.bag), material, this.model).castShadow = true;
+  }
+
+  private dressIn(shape: THREE.BufferGeometry, material: THREE.Material, model: CastModel): THREE.Mesh {
+    const m = new THREE.SkinnedMesh(shape, material);
+    this.laid ??= new THREE.Skeleton(this.mesh.skeleton.bones, restInverses(model));
     m.bind(this.laid, new THREE.Matrix4());
     m.receiveShadow = true;
     m.frustumCulled = false; // it goes wherever the bones go
-    this.pieces.push(m);
     this.group.add(m);
+    return m;
   }
 
   takeOff(): void {
@@ -1357,6 +1375,11 @@ export class Human {
     return side > 0 ? this.bones.armL : this.bones.armR;
   }
 
+  /** The bone of a thigh, from the hip down to the knee. */
+  thigh(side: 1 | -1): THREE.Object3D {
+    return side > 0 ? this.bones.legL : this.bones.legR;
+  }
+
   get rightHand(): THREE.Object3D {
     return this.bones.foreR;
   }
@@ -1369,6 +1392,16 @@ export class Human {
   get palm(): number {
     return this.model?.palm ?? 0.28;
   }
+
+  /** Where the fingers of a hand close, from its elbow: what is held goes through here. */
+  grip(side: 1 | -1, out: THREE.Vector3): THREE.Vector3 {
+    const m = this.model;
+    // The finished models' hands reach lower and turn further in than the drawn ones.
+    return m ? out.set(-side * 0.05, -m.palm - 0.068, 0) : out.set(-side * 0.005, -0.29, 0.005);
+  }
+
+  /** Carrying something upright in the right hand: the elbow stays bent. */
+  carry = false;
 
   dispose(): void {
     if (!this.model) this.mesh.geometry.dispose(); // models are shared
@@ -1600,6 +1633,8 @@ export class Human {
     }
     const wave = Math.sin(this.clock * 6.2);
     const mixTo = (a: number[], b: number[], k: number) => a.forEach((_, i) => (a[i] = lerp(a[i], b[i], k)));
+    // Carrying: forearm forward, thumb up, the arm still swinging a little.
+    if (this.carry) mixTo(arm.R, [arm.R[0] * 0.45, -0.1, arm.R[2] - 0.05, -1.25 + (arm.R[3] + 0.17) * 0.15], 1);
     // Beckoning: right arm raised and waving in, left arm pointing to the bay.
     mixTo(arm.R, [-2.1, 0, -0.32, -0.75 - wave * 0.5], w.direct);
     mixTo(arm.L, [-1.35, 0, 0.75, -0.08], w.direct);

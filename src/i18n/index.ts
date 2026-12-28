@@ -8,7 +8,7 @@ import { EN } from './en';
 export type Lang = 'id' | 'en';
 
 const KEY = 'pas.lang'; // shared with about-game.html
-const TITLE = { id: 'Dua Ribu Bang: Jukir Simulator | Game Parkir 3D di Browser', en: 'Dua Ribu Bang: Jukir Simulator | 3D Parking Browser Game' };
+const TITLE = 'Dua Ribu Bang: Open World 3D Parking Master Simulator';
 
 let lang: Lang = 'id';
 const pick = (l: string | null): Lang | null => (l === 'id' || l === 'en' ? l : null);
@@ -57,7 +57,7 @@ function collect(): void {
 
 function apply(): void {
   document.documentElement.lang = lang;
-  document.title = TITLE[lang];
+  document.title = TITLE;
   for (const f of page) f();
   for (const [el, text] of labels) el.textContent = text();
   for (const f of redo) f();

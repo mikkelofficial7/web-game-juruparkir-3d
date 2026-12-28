@@ -21,9 +21,14 @@ import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { polygonsOverlap, seededRandom, type P2 } from '../src/geo/geometry2d';
 import { Projection } from '../src/geo/Projection';
+import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
+import { buildTileMap, TILE, WorldFrame } from '../src/geo/Tiles';
+import { advance } from '../src/app/steps';
+import { designOf } from '../src/world/Facilities';
+import { PLACE_SHEET, SIGNS } from '../src/world/PlaceArt';
 import { buildWorldData } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
-import { cartLines, STEP } from '../src/sim/CartRoute';
+import { cartLines, cartPlan, STEP } from '../src/sim/CartRoute';
 import { STALL_TYPES, stallTrades, VENDOR_TYPES } from '../src/game/VendorTypes';
 import { CollisionWorld } from '../src/sim/CollisionWorld';
 import { PedestrianManager } from '../src/game/PedestrianManager';
@@ -378,4 +383,83 @@ test('house wall marks stay apart from other walls and survive half floats', () 
       assert.ok(Math.abs((m % 16) - 0.5 - Math.min(15, below)) < 0.07, 'keeps its distance from the roof');
     }
   }
+});
+
+test('hospitals: RSUD or government is public, others private, clinics neither; the largest building leads', () => {
+  assert.equal(hospitalOf({ amenity: 'hospital', name: 'RSUD Contoh' }), 'public');
+  assert.equal(hospitalOf({ building: 'hospital', name: 'Rumah Sakit Umum Daerah Contoh' }), 'public');
+  assert.equal(hospitalOf({ amenity: 'hospital', name: 'RS Contoh', 'operator:type': 'government' }), 'public');
+  assert.equal(hospitalOf({ amenity: 'hospital', name: 'RS Contoh' }), 'private');
+  assert.equal(hospitalOf({ amenity: 'clinic', name: 'Puskesmas Contoh', 'operator:type': 'government' }), undefined);
+
+  const box = (id: number, lat: number, lon: number, size: number, tags: Record<string, string>) => ({
+    type: 'way', id, tags,
+    geometry: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]].map(([a, b]) => ({ lat: lat + a * size, lon: lon + b * size })),
+  });
+  const map = parseOsm({ elements: [
+    box(1, -6.2, 106.8, 0.002, { amenity: 'hospital', name: 'RSUD Contoh' }),
+    box(2, -6.1998, 106.8002, 0.0003, { building: 'yes' }),
+    box(3, -6.1993, 106.8007, 0.0006, { building: 'yes' }),
+    box(4, -6.205, 106.8, 0.0003, { building: 'yes', amenity: 'clinic' }),
+  ] } as never, new Projection(-6.2, 106.8), 1000);
+  const by = (id: number) => map.buildings.find((b) => b.id === id)!;
+  assert.equal(by(2).hospital, 'public');
+  assert.equal(by(3).hospital, 'public');
+  assert.deepEqual([!!by(2).lead, !!by(3).lead], [false, true]);
+  assert.equal(by(4).hospital, undefined);
+});
+
+test('public buildings: kinds from the map tags, grounds and points pass theirs on, in streamed tiles too', () => {
+  assert.equal(facilityOf({ amenity: 'police' }), 'police');
+  assert.equal(facilityOf({ building: 'fire_station' }), 'fire');
+  assert.equal(facilityOf({ amenity: 'place_of_worship', religion: 'christian' }), 'church');
+  assert.equal(facilityOf({ amenity: 'place_of_worship', religion: 'buddhist' }), 'temple');
+  assert.equal(facilityOf({ building: 'school' }), 'school');
+  assert.equal(facilityOf({ shop: 'mall' }), 'mall');
+  assert.equal(facilityOf({ building: 'yes', amenity: 'restaurant' }), 'restaurant');
+  assert.equal(facilityOf({ amenity: 'marketplace' }), 'market');
+  assert.equal(facilityOf({ building: 'parking' }), 'parking');
+  assert.equal(facilityOf({ building: 'house' }), undefined);
+
+  // A tile two over from the start, more than 500 m out.
+  const frame = new WorldFrame(new Projection(-6.2, 106.8), { ox: 0, oz: 0, ux: 1, uz: 0, apply: (p: P2) => p } as never);
+  const t = { i: 2, j: 0 }, c = frame.centre(t);
+  assert.ok(2 * TILE.size - TILE.size / 2 > 500);
+  const box = (id: number, dLat: number, dLon: number, size: number, tags: Record<string, string>) => ({
+    type: 'way', id, tags,
+    geometry: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]].map(([a, b]) => ({ lat: c.lat + dLat + a * size, lon: c.lon + dLon + b * size })),
+  });
+  const map = buildTileMap({ elements: [
+    box(1, 0, 0, 0.0008, { amenity: 'school', name: 'SMP Negeri 1' }),
+    box(2, 0.0001, 0.0001, 0.0002, { building: 'yes' }),
+    box(3, 0.00035, 0.0001, 0.0003, { building: 'yes' }),
+    box(4, -0.0008, 0, 0.0003, { building: 'yes' }),
+    { type: 'node', id: 5, lat: c.lat - 0.00065, lon: c.lon + 0.00015, tags: { amenity: 'police', name: 'Polsek' } },
+    box(6, -0.0008, -0.0008, 0.0003, { building: 'mosque' }),
+  ] } as never, t, frame, { buildings: new Set(), areas: new Set(), pois: new Set() });
+  const by = (id: number) => map.buildings.find((b) => b.id === id)!;
+  assert.deepEqual([by(2).facility, by(3).facility, by(4).facility], ['school', 'school', 'police']);
+  assert.deepEqual([!!by(2).lead, !!by(3).lead, !!by(4).lead], [false, true, true]);
+  for (const id of [2, 3, 4, 6]) assert.ok(designOf(by(id), false), `building ${id} has its own design`);
+  assert.equal(designOf({ ...by(3), facility: 'restaurant' }, true), null); // a chain keeps its shop front
+});
+
+test('every sign fits on its sheet and none overlap', () => {
+  const all = Object.entries(SIGNS);
+  for (const [k, [x, y, w, h]] of all) {
+    assert.ok(x >= 0 && x + w <= PLACE_SHEET[0] && y + h <= PLACE_SHEET[1], k);
+    for (const [q, [a, b, c, d]] of all) assert.ok(k === q || x + w <= a || a + c <= x || y + h <= b || b + d <= y, `${k} over ${q}`);
+  }
+});
+
+test('work in steps gives the same cart lines, and stops when its time is up', () => {
+  const col = new CollisionWorld();
+  col.addPost(0, 20, 0.2);
+  const raw = [{ x: 0, z: 0 }, { x: 0, z: 60 }];
+  const steps = cartPlan(raw, col, () => false);
+  let n = 0, r = steps.next();
+  for (; !r.done; r = steps.next()) n++;
+  assert.ok(n > 3);
+  assert.deepEqual(r.value, cartLines(raw, col, () => false));
+  assert.equal(advance(cartPlan(raw, col, () => false), 0), false);
 });

@@ -1,6 +1,7 @@
 // Streets as real 3D surfaces: carriageways, junctions, kerbs, pavements,
 // gutters, lane markings and zebra crossings, all from OSM centrelines.
 
+import type { Steps } from '../app/steps';
 import { closestOnSegment, dist, Grid, pointInPolygon, polylineLength, type P2 } from '../geo/geometry2d';
 import { offsetPolyline } from '../geo/RoadGraph';
 import type { Building, MapData, Road, RoadClass } from '../geo/types';
@@ -88,7 +89,7 @@ export interface RoadMeshes {
   pavements: Array<{ ring: P2[]; top: number }>;
 }
 
-export function buildRoads(map: MapData, index: StreetIndex, lot: LotLayout): RoadMeshes {
+export function* buildRoads(map: MapData, index: StreetIndex, lot: LotLayout): Steps<RoadMeshes> {
   const m: RoadMeshes = { asphalt: new MeshBatch(), path: new MeshBatch(), paint: new MeshBatch(), paving: new MeshBatch(), trim: new MeshBatch(), walkways: [], kerbs: [], pavements: [] };
   const degree = new Map<number, number>();
   for (const r of map.roads) for (const id of r.nodeIds) degree.set(id, (degree.get(id) ?? 0) + 1);
@@ -107,7 +108,10 @@ export function buildRoads(map: MapData, index: StreetIndex, lot: LotLayout): Ro
       continue;
     }
     markings(m.paint, r, index, y + 0.004);
-    for (const side of [1, -1] as const) kerbSide(m, r, side, index, lot, run++);
+    for (const side of [1, -1] as const) {
+      kerbSide(m, r, side, index, lot, run++);
+      yield;
+    }
   }
 
   for (const poi of map.pois) {

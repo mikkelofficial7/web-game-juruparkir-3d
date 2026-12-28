@@ -298,18 +298,22 @@ export class CollisionWorld {
     }
   }
 
+  /** Asked thousands of times a second, so it makes no garbage and skips far solids by their box. */
   blocked(x: number, z: number, r: number): boolean {
-    const p = { x, z };
-    for (const s of this.solids.query(x - r, z - r, x + r, z + r)) {
+    const p = { x, z }, r2 = r * r;
+    return this.solids.some(x - r, z - r, x + r, z + r, (s) => {
+      const b = s.box; // a metre wider than the ring
+      if (x + r < b[0] + 1 || x - r > b[2] - 1 || z + r < b[1] + 1 || z - r > b[3] - 1) return false;
       if (pointInPolygon(p, s.ring)) return true;
-      for (let i = 0; i < s.ring.length; i++) {
-        const a = s.ring[i];
-        const b = s.ring[(i + 1) % s.ring.length];
-        if (closestOnSegment(x, z, a.x, a.z, b.x, b.z).d < r) return true;
+      for (let i = 0, n = s.ring.length; i < n; i++) {
+        const a = s.ring[i], e = s.ring[i + 1 === n ? 0 : i + 1];
+        const ux = e.x - a.x, uz = e.z - a.z, l = ux * ux + uz * uz;
+        const t = l ? Math.max(0, Math.min(1, ((x - a.x) * ux + (z - a.z) * uz) / l)) : 0;
+        const dx = a.x + ux * t - x, dz = a.z + uz * t - z;
+        if (dx * dx + dz * dz < r2) return true;
       }
-    }
-    for (const c of this.posts.query(x - r, z - r, x + r, z + r)) if (Math.hypot(x - c.x, z - c.z) < r + c.r) return true;
-    return false;
+      return false;
+    }) || this.posts.some(x - r, z - r, x + r, z + r, (c) => r + c.r > 0 && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2);
   }
 
   /** Fraction 0..1 of the ray from a to b that is free of taller solids. */

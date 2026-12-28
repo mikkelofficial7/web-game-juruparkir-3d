@@ -29,6 +29,9 @@ export class VehicleView {
   private lean = 0;
   private lastV = 0;
   private lastH = 0;
+  /** Frames it has stood exactly as it is; a parked car needs no new matrices. */
+  private still = 0;
+  private pose = '';
 
   constructor(readonly mover: Mover, private factory: VehicleFactory) {
     const parts = factory.get(mover.def);
@@ -96,6 +99,16 @@ export class VehicleView {
   }
 
   update(dt: number, aboard: boolean): void {
+    this.move(dt, aboard);
+    const m = this.mover;
+    // Someone breathing in the saddle, or anything at all changed: work it out again.
+    const pose = this.rider?.group.visible ? '' : `${m.axle.x},${m.axle.z},${m.axle.h},${m.lift},${m.steer},${this.spin},${this.lean.toFixed(4)},${this.pitch.toFixed(4)}`;
+    this.still = pose && pose === this.pose ? this.still + 1 : 0;
+    this.pose = pose;
+    this.group.matrixWorldAutoUpdate = this.still < 3;
+  }
+
+  private move(dt: number, aboard: boolean): void {
     const m = this.mover;
     const occupied = aboard || m.ridden;
     const b = bodyAt(m.axle, m.def);
@@ -105,7 +118,7 @@ export class VehicleView {
     this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
     this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;
     this.beam.visible = night;
-    if (this.rider) this.rider.group.visible = occupied && !m.ridden;
+    if (this.rider) this.rider.group.visible = this.rider.group.matrixWorldAutoUpdate = occupied && !m.ridden;
     if (this.beacon && dt > 0) {
       // Red, red, blue, blue: two quick flashes each.
       this.flash = (this.flash + dt * 2.2) % 2;

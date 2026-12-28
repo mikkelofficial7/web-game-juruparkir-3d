@@ -7,6 +7,7 @@ import { foliage, NIGHT, surface, tintGlow } from './SurfaceSkin';
 import { lampMaterial, paintMaterial, trimMaterial } from './MotorSkin';
 import { personSkin } from './PersonSkin';
 import { decorMaterial } from './DecorSkin';
+import { bagMaterial } from './BagSkin';
 
 export function createMaterials() {
   const t = createTextures();
@@ -18,11 +19,13 @@ export function createMaterials() {
     ground: surface(std({ map: t.ground, roughness: 1 }), 'ground'),
     grass: surface(layer({ map: t.grass, roughness: 1 }, 1), 'grass'),
     water: surface(layer({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
-    path: layer({ map: t.paving }, 2),
+    path: surface(layer({ map: t.paving }, 2), 'path'),
     asphalt: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
     paint: surface(layer({ roughness: 0.75 }, 6), 'paint'),
     paving: surface(std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }), 'paving'),
     plaster: surface(std({ map: t.plaster, roughness: 0.93 }), 'plaster'),
+    // Well-kept roofs: the same tiles without moss.
+    cleanTiles: std({ map: t.tiles, roughness: 0.8, bumpMap: t.tiles, bumpScale: 2 }),
     tiles: surface(std({ map: t.tiles, roughness: 0.85, bumpMap: t.tiles, bumpScale: 2 }), 'tiles'),
     metal: surface(std({ map: t.metal, roughness: 0.55, metalness: 0.35 }), 'metal'),
     trim: surface(std({ roughness: 0.78 }), 'trim'),
@@ -42,6 +45,12 @@ export function createMaterials() {
     shutter: std({ map: t.shutter, roughness: 0.5, metalness: 0.4 }),
     glass: surface(std({ roughness: 0.08, metalness: 0.25, envMapIntensity: 1.25 }), 'glass'),
     signs: std({ map: t.signs, roughness: 0.55, emissiveMap: t.signs, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Lettering of filling stations and hospitals (see PlaceArt).
+    places: std({ map: t.places, roughness: 0.5, emissiveMap: t.places, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Wall and dome patterns of the public places (see PatternArt).
+    patterns: std({ map: t.patterns, roughness: 0.72 }),
+    // The same sheet with a light on behind it: shop doors, stained glass, market stalls, parking decks.
+    patternsLit: std({ map: t.patterns, roughness: 0.6, emissiveMap: t.patterns, emissive: 0xffe2b0, emissiveIntensity: 0 }),
     decals: std({ map: t.decals, roughness: 0.45, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }),
     shelves: surface(std({ map: t.shelves, roughness: 0.8, emissiveMap: t.shelves, emissive: 0xffffff, emissiveIntensity: 0.1 }), 'interior'),
     leaves: foliage(std({ map: t.leaves, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.82 })),
@@ -49,6 +58,8 @@ export function createMaterials() {
     plates: std({ map: t.plates, roughness: 0.5 }),
     // People: skin, cloth and hair worked out in the shader (see personSkin).
     skinned: personSkin(std({ roughness: 0.82 })),
+    // Backpacks and crossbody bags (see Bags).
+    bag: bagMaterial(),
     lamp: tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 })),
     // Decorations of a celebration, in all their stuffs (see DecorSkin).
     decor: decorMaterial(),
@@ -62,6 +73,8 @@ export function lightCity(m: Materials, night: number): void {
   if (NIGHT.value === night) return;
   NIGHT.value = night;
   m.signs.emissiveIntensity = 0.62 * night;
+  m.places.emissiveIntensity = 0.55 * night;
+  m.patternsLit.emissiveIntensity = 0.75 * night;
   m.shelves.emissiveIntensity = 0.1 + 0.8 * night;
   m.lamp.emissiveIntensity = 0.18 + 3.2 * night;
   m.pool.opacity = night;

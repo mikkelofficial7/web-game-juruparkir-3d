@@ -241,21 +241,26 @@ export class MeshBatch {
    * batches can be skipped piece by piece when out of view.
    */
   cells(size: number): MeshBatch[] {
-    const out = new Map<string, { b: MeshBatch; map: Map<number, number> }>();
-    for (let t = 0; t < this.idx.length; t += 3) {
-      const [i, j, k] = [this.idx[t], this.idx[t + 1], this.idx[t + 2]];
-      const x = (this.pos[i * 3] + this.pos[j * 3] + this.pos[k * 3]) / 3;
-      const z = (this.pos[i * 3 + 2] + this.pos[j * 3 + 2] + this.pos[k * 3 + 2]) / 3;
-      const key = `${Math.floor(x / size)},${Math.floor(z / size)}`;
+    const out = new Map<number, { b: MeshBatch; map: Map<number, number> }>();
+    const { pos, nor, uv, col, mark, idx } = this;
+    for (let t = 0; t < idx.length; t += 3) {
+      const i = idx[t] * 3, j = idx[t + 1] * 3, k = idx[t + 2] * 3;
+      const key = (Math.floor((pos[i] + pos[j] + pos[k]) / 3 / size) + 4096) * 8192 + Math.floor((pos[i + 2] + pos[j + 2] + pos[k + 2]) / 3 / size) + 4096;
       let c = out.get(key);
       if (!c) out.set(key, (c = { b: new MeshBatch(), map: new Map() }));
-      for (const v of [i, j, k]) {
+      const b = c.b;
+      for (let q = t; q < t + 3; q++) {
+        const v = idx[q];
         let n = c.map.get(v);
         if (n === undefined) {
-          n = c.b.vertex([this.pos[v * 3], this.pos[v * 3 + 1], this.pos[v * 3 + 2]], [this.nor[v * 3], this.nor[v * 3 + 1], this.nor[v * 3 + 2]], this.uv[v * 2], this.uv[v * 2 + 1], [this.col[v * 3], this.col[v * 3 + 1], this.col[v * 3 + 2]], this.mark[v]);
-          c.map.set(v, n);
+          c.map.set(v, (n = b.mark.length));
+          b.pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+          b.nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
+          b.col.push(col[v * 3], col[v * 3 + 1], col[v * 3 + 2]);
+          b.uv.push(uv[v * 2], uv[v * 2 + 1]);
+          b.mark.push(mark[v]);
         }
-        c.b.idx.push(n);
+        b.idx.push(n);
       }
     }
     return [...out.values()].map((c) => c.b);

@@ -1,6 +1,7 @@
 // Everyone on the street, modelled after a fixed cast: ten passers-by, three
 // riders and two sellers. Clothes are described here and sewn in Human.ts.
 
+import type { BagKind } from './Bags';
 import type { HumanLook } from './Human';
 
 /** Fabric patterns drawn by the person shader (numbers are its surface kinds). */
@@ -43,7 +44,7 @@ export const SELLERS: Record<string, HumanLook> = {
   man: { ...BASE, model: 'man', skin: 0xa9714a, hair: 0x55524e, head: 'peci', headColor: 0x131315, top: 0xe4dfd3, towel: TOWEL, towelSide: 1, skirt: true, bottom: 0x2b2e4d, bottomFabric: FABRIC.plaid, apron: 0x35504f, apronHem: 0.62, waistTowel: true, sandals: 0xe9e6de, shoes: 0x2f6db0, scale: 0.97 },
 };
 
-const pick = (from: HumanLook[], rnd: () => number): HumanLook => from[Math.floor(rnd() * from.length)];
+const pick = <T>(from: T[], rnd: () => number): T => from[Math.floor(rnd() * from.length)];
 /** Nobody is exactly the same height. */
 const vary = (l: HumanLook, rnd: () => number): HumanLook => {
   const vary = 0.98 + rnd() * 0.04;
@@ -58,8 +59,24 @@ function dealer(cast: Record<string, HumanLook>): (rnd: () => number) => HumanLo
     return left.splice(Math.floor(rnd() * left.length), 1)[0];
   };
 }
-const dealWalker = dealer(WALKERS), dealRider = dealer(RIDERS);
-const dealDriver = dealer(Object.fromEntries(Object.entries(WALKERS).filter(([, l]) => !l.child)));
+const dealRider = dealer(RIDERS);
+
+/** The bags that suit each walker; children carry a schoolbag, elders with a stick a small one. */
+const BAGS: Record<string, BagKind[]> = {
+  girl: ['backpack'], boy: ['backpack'], hijabNavy: ['crossbody'],
+  navyTee: ['crossbody', 'backpack'], sweater: ['backpack', 'crossbody'], youngMan: ['backpack', 'crossbody'], polo: ['crossbody', 'backpack'],
+  grandpa: ['crossbody'], grandma: ['crossbody'], grandmaHijab: ['crossbody'],
+};
+/** Every walker comes in two versions, without a bag and with one; both get their turn. */
+function dealWalkers(who: Array<[string, HumanLook]>): (rnd: () => number) => HumanLook {
+  const deal = dealer(Object.fromEntries(who.flatMap(([k, l]) => [[k, l], [`${k}+bag`, { ...l, bag: BAGS[k][0] }]])));
+  return (rnd) => {
+    const l = deal(rnd);
+    return l.bag ? { ...l, bag: pick(BAGS[l.model!], rnd) } : l;
+  };
+}
+const dealWalker = dealWalkers(Object.entries(WALKERS));
+const dealDriver = dealWalkers(Object.entries(WALKERS).filter(([, l]) => !l.child));
 
 /** Anyone on foot (`adult`: whoever drove here is no child). */
 export function walkerLook(rnd: () => number, adult = false): HumanLook {

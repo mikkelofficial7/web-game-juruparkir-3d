@@ -154,7 +154,8 @@ When a location is removed, remove its snapshot and the kelurahan only it used.
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
 4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
    (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
-   Satpum, Dinas Berhubungan, Tantara; baton) and **Versi Kostum
+   Satpum, Dinas Berhubungan, Tantara; a hand-held metal detector, lettered
+  "GARRET", with a side-handle baton in a loop on the right thigh) and **Versi Kostum
    Spesial** (Pemudi Oranye, FDR, GRID JAYA; a small
    hand flag the size of the lightstick, split diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
    dark outfits.
@@ -634,6 +635,10 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   only (no relief, no bare brick, nothing wide or black). One
   tiling picture made at startup (`src/world/CrackTexture.ts`), shifted per
   house and wall direction; `houseMark` tells the shader which walls get it.
+- Concrete underfoot (raised pavements, shop terrace, footpaths and alleys,
+  cement slabs on open land) has small cracks, from the same picture as the
+  house walls (`concreteCracks` in `SurfaceSkin.ts`). Asphalt, grass and bare
+  earth do not get them.
 - Windows hold curtains, rooms, office blinds or security bars (tralis), also
   worked out in the shader.
 - Street props: angsana trees, weeds, parked motorbikes in front of shops
@@ -644,6 +649,44 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   street lamps, headlights and tail lights come on. Pools of light on the
   street are flat glowing quads; only 4 real lights exist and follow the
   nearest lamps.
+- **Filling stations** (`src/world/FuelStation.ts`): two islands side by side,
+  one where there is no room, each under its own red and white canopy
+  "PERTAMANA": yellow and black kerb, a pump with two faces (display, keys, blue,
+  red and green nozzle with hoses), the pillar with the grades, safety signs and
+  extinguisher, a poster stand, a red bin and a red and white hoop. They face
+  the nearest larger street. The ground is reserved before any other street
+  furniture is laid. Company, grades and emblem are altered: never use the real ones.
+- **Hospitals** (`src/world/Hospital.ts`) keep their real footprint and number
+  of floors. A public one (name has RSUD or "Umum Daerah", or OSM
+  `operator:type=government`; `hospitalOf` in `src/geo/OsmParser.ts`) is white
+  with green piers, blue-green glass and red tiles; every other is cream with
+  dark blue windows, green accents and a flat roof. Buildings inside the grounds
+  share the design; the largest (`lead`) gets the tower, entrance roof, IGD,
+  ambulance, direction board and flag, each only where the ground is free.
+  Entrance roofs may hang over the hospital's own lanes, never over a street.
+  Signs say RUMAH SAKIT or RSUD, never the hospital's real name. Clinics,
+  puskesmas and doctors keep the plain public building.
+- **Other public buildings** get a design of their own from their map tags
+  (`facilityOf` in `src/geo/OsmParser.ts`; the design is picked in
+  `src/world/Facilities.ts`), in the starting areas and in every tile streamed
+  in beyond 500 m alike: police, fire station, school and government office
+  (`Civic.ts`); mosque, church, temple (`Worship.ts`); mall, restaurant, market,
+  office, apartments, parking building (`Commerce.ts`). Colours and layout
+  follow real ones near the start areas, seen on Google Maps as a reference
+  only: never copy a photo into the game. A colour mapped in OSM
+  (`building:colour`, `roof:colour`) wins over the design's own.
+  - Footprint and floors are always the mapped ones. In a compound the largest
+    building (`lead`) gets the entrance, sign and flag; the rest share the colours.
+  - Whatever stands in front (porch, flag, sign wall, fire truck, minaret, bell
+    tower) goes only where the ground is free (`Site.reach`, `Site.settle`).
+  - Signs name the kind of place (MASJID, KANTOR POLISI SEKTOR), never its real
+    name. Chain shops and restaurants keep the altered brand front.
+  - Adding a kind: a `Facility` in `src/geo/types.ts`, its tags in `facilityOf`,
+    a design in `Facilities.ts`, and its tags in the Overpass query if new. When
+    the query changes, raise the number in `TILE_PREFIX` (`src/geo/OsmClient.ts`).
+- Lettering is painted at startup on one sheet (`src/world/PlaceArt.ts` with
+  `SignArt.ts`), wall and dome patterns on another (`PatternArt.ts`). Pictures
+  with a light behind them after dark use the material `patternsLit`.
 
 ### Pavements
 Raised pavements (15 cm) and the shop terrace are recorded as walking surfaces
@@ -671,8 +714,10 @@ and corner posts.
 - Tags, name tapes, badges, prints and sleeve patches are not in the model:
   `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
   they bend with the body. Keep them clear of pockets and silver strips.
-- Lightstick, baton and flag always **point up** in the right hand, whatever the
-  arm does (`animate()` in `PlayerController.ts`).
+- Lightstick, metal detector and flag are held **in the fist** (`Human.grip`), the right
+  elbow bent to carry them. They point up as far as the wrist allows without
+  leaving the line of the fist (`animate()` in `PlayerController.ts`). The
+  flashlight sits in the left fist the same way.
 - Riders hold the grips (`holdBars`, grip position from `BikeModel.ts`).
 - The fallback figure is built in code (`src/world/Human.ts`), one skinned mesh: face with
   eyelids, irises, lips, nose and chin; hair with a hairline, sideburns and
@@ -719,6 +764,14 @@ and corner posts.
   jacket), two sellers with sarong and apron, for carts and food stalls. Police
   and soldiers have their own models, a police rider with a helmet too. `model`
   in the look names the file. Do not go back to random clothes. Real brands' names and logos stay out.
+
+- **Bags**: every walker comes in two versions, without a bag and with one, dealt
+  equally (`dealWalkers` in `People.ts`). `BAGS` there says who wears the charcoal
+  canvas backpack and who the cream crossbody bag, never both; a new walker needs
+  a row in it. Joggers, riders and sellers go without. `src/world/Bags.ts` shapes the
+  bag once per person and pulls its straps tight over that body: over clothes,
+  under long hair. `src/world/BagSkin.ts` paints the cloth, zips and stitching
+  with their relief on one 1024 px sheet. Labels stay blank: no brand.
 
 ### Player body
 - Whoever drove a car in and pays for it is always an adult; children only walk.
@@ -776,6 +829,15 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   once built.
 - Budget on Medium: about 1-2 million triangles and at most about 1100 draw
   calls a frame (shadows included). Measure before and after adding detail.
+- Nothing may hold up a frame. Building a tile is cut into steps
+  (`src/app/steps.ts`: a generator that yields after each building, mesh or
+  stretch of street) and gets `WORLD.frameBudgetMs` = 5 ms a frame; pavement and
+  cart planning gets 1.5 ms. New heavy work follows the same way.
+- Things that never move take no matrix work: regions, stalls and props have
+  `matrixWorldAutoUpdate = false`, people and vehicles out of sight or standing
+  still too. Leave `matrixAutoUpdate` off on the scene root, or everything is
+  worked out again each frame.
+- `SceneManager.warm` prepares every city material and texture before play.
 - Draw people within `SEE` = 150 m. Drop map tiles beyond `STREAM.dropAt`
   (900 m).
 

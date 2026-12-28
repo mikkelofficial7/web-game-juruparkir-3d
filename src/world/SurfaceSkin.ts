@@ -52,7 +52,7 @@ function noiseTexture(): THREE.DataTexture {
 let noise: THREE.DataTexture | null = null;
 let cracks: THREE.DataTexture | null = null;
 
-export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior';
+export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior' | 'path';
 
 const HEAD = /* glsl */ `
 varying vec3 vW;
@@ -63,6 +63,20 @@ uniform float uNight;
 float sfRough = -1.0;
 vec3 sfGlow = vec3(0.0);
 float sfHash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 23758.5453); }
+`;
+
+/** Small cracks in poured concrete, lying flat: a dark line with a lit lip beside it. */
+const CONCRETE_CRACKS = /* glsl */ `
+uniform sampler2D uCracks;
+vec3 concreteCracks(vec3 col, vec2 p) {
+  // Two layers, turned and sized differently, so the picture does not visibly repeat.
+  vec2 q = vec2(p.y, -p.x) / 5.3 + 0.43;
+  float more = smoothstep(0.3, 0.55, texture2D(uNoise, p * 0.047).g);
+  float c = max(texture2D(uCracks, p / 3.6).r, texture2D(uCracks, q).r * more);
+  float lip = max(texture2D(uCracks, (p + 0.012) / 3.6).r - c, 0.0);
+  col *= 1.0 - smoothstep(0.03, 0.42, c) * 0.66;
+  return col * (1.0 + lip * 0.3);
+}
 `;
 
 /** Per surface: changes diffuseColor, may set sfRough and sfGlow. */
@@ -137,7 +151,9 @@ const BODY: Record<Surface, string> = {
     // Moss in damp corners, spills, dirt trodden in.
     col = mix(col, vec3(0.10, 0.125, 0.05), smoothstep(0.60, 0.80, a.g + (c.r - 0.5) * 0.35) * 0.38);
     col *= 1.0 - smoothstep(0.66, 0.78, b.r) * 0.38;
-    diffuseColor.rgb = col;`,
+    diffuseColor.rgb = concreteCracks(col, p);`,
+  path: /* glsl */ `
+    diffuseColor.rgb = concreteCracks(diffuseColor.rgb, vW.xz);`,
   ground: /* glsl */ `
     // Open land in the city is trodden earth, old cement and rubble with weeds, not lawn.
     vec2 p = vW.xz;
@@ -148,6 +164,7 @@ const BODY: Record<Surface, string> = {
     float slab = smoothstep(0.47, 0.53, a.r * 0.7 + b.b * 0.3);
     vec2 joint = abs(fract(p / 2.4) - 0.5);
     cement *= 1.0 - smoothstep(0.488, 0.497, max(joint.x, joint.y)) * 0.4;
+    cement = concreteCracks(cement, p);
     vec3 col = mix(earth, cement, slab * 0.92) * (0.62 + 0.38 * l) * (0.85 + c.a * 0.3);
     float weeds = smoothstep(0.55, 0.72, a.g * 0.6 + b.a * 0.45 + (c.g - 0.5) * 0.4) * (1.0 - slab * 0.75);
     col = mix(col, diffuseColor.rgb * vec3(0.62, 0.86, 0.5), weeds * 0.8);
@@ -182,7 +199,7 @@ const BODY: Record<Surface, string> = {
       float low = 1.0 - smoothstep(0.15, 0.75 + b.r * 0.75, y);
       col = mix(col, vec3(0.135, 0.118, 0.090), low * 0.56);
       // Hairline cracks.
-      float crack = (1.0 - smoothstep(0.0, 0.02, abs(b.b - 0.5))) * smoothstep(0.62, 0.74, a.g) * (1.0 - smoothstep(12.0, 30.0, length(vW - cameraPosition)));
+      float crack = (1.0 - smoothstep(0.0, 0.007, abs(b.b - 0.5))) * smoothstep(0.62, 0.74, a.g) * (1.0 - smoothstep(12.0, 30.0, length(vW - cameraPosition)));
       col *= 1.0 - crack * 0.28;
       if (house) {
         // Fine cracks and small clefts in the paint, each house with its own.
@@ -291,11 +308,12 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
   const uNoise = { value: noise };
   const panes = kind === 'glass';
   const walls = kind === 'plaster';
-  if (walls) cracks ??= crackTexture();
+  const flat = kind === 'paving' || kind === 'ground' || kind === 'path'; // concrete underfoot
+  if (walls || flat) cracks ??= crackTexture();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNoise = uNoise;
     sh.uniforms.uNight = NIGHT;
-    if (walls) sh.uniforms.uCracks = { value: cracks };
+    if (walls || flat) sh.uniforms.uCracks = { value: cracks };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW;\nvarying vec3 vWN;\nvarying float vMark;${panes ? '\nvarying vec2 vUvPane;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -312,7 +330,7 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
     ${panes ? 'vUvPane = uv;' : ''}
   }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}`)
+      .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}${flat ? CONCRETE_CRACKS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n{${BODY[kind]}\n}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (sfRough >= 0.0) roughnessFactor = sfRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sfGlow;');

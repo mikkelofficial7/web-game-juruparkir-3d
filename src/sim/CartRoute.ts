@@ -3,6 +3,7 @@
 
 import type { P2 } from '../geo/geometry2d';
 import { dist, polylineLength } from '../geo/geometry2d';
+import { finish as whole, type Steps } from '../app/steps';
 import type { CollisionWorld } from './CollisionWorld';
 
 /** Distance between the points of a line (m). */
@@ -31,11 +32,16 @@ export function resample(w: P2[]): P2[] {
 
 /** Round the corners off between two points, as far as the room allows. */
 export function smooth(w: P2[], collision: CollisionWorld, from = 1, to = w.length - 2, rounds = 60): void {
+  whole(smoothing(w, collision, from, to, rounds));
+}
+
+function* smoothing(w: P2[], collision: CollisionWorld, from = 1, to = w.length - 2, rounds = 60): Steps {
   for (let k = 0; k < rounds; k++) {
     for (let i = Math.max(1, from); i <= Math.min(w.length - 2, to); i++) {
       const q = { x: (w[i - 1].x + w[i].x * 2 + w[i + 1].x) / 4, z: (w[i - 1].z + w[i].z * 2 + w[i + 1].z) / 4 };
       if (Math.abs(q.x - w[i].x) + Math.abs(q.z - w[i].z) > 1e-4 && !collision.blocked(q.x, q.z, 0.5)) w[i] = q;
     }
+    yield;
   }
 }
 
@@ -87,7 +93,10 @@ function trimEnd(w: P2[], collision: CollisionWorld): P2[] {
  * room to spare, moving over well before it; where there is no room the line
  * ends. The cheapest set of sideways shifts over the whole length wins.
  */
-export function cartLines(raw: P2[], collision: CollisionWorld, closed: Closed): P2[][] {
+export const cartLines = (raw: P2[], collision: CollisionWorld, closed: Closed): P2[][] => whole(cartPlan(raw, collision, closed));
+
+/** The same a few metres at a time. */
+export function* cartPlan(raw: P2[], collision: CollisionWorld, closed: Closed): Steps<P2[][]> {
   if (polylineLength(raw) < 18) return [];
   const line = resample(raw);
   const n = line.length;
@@ -117,6 +126,7 @@ export function cartLines(raw: P2[], collision: CollisionWorld, closed: Closed):
     back = [];
   };
   for (let i = 0; i < n; i++) {
+    if (i % 40 === 39) yield;
     const next = new Array<number>(W).fill(Infinity);
     const from = new Int8Array(W);
     for (let j = 0; j < W; j++) {
@@ -146,7 +156,7 @@ export function cartLines(raw: P2[], collision: CollisionWorld, closed: Closed):
   const out: P2[][] = [];
   for (const run of runs) {
     if (run.length < 2 || polylineLength(run) < 18) continue;
-    smooth(run, collision);
+    yield* smoothing(run, collision);
     let w = trimEnd(resample(run), collision);
     if (w.length) w = trimEnd(w.reverse(), collision);
     if (w.length) out.push(w);

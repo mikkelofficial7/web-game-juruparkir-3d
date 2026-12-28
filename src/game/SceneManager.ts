@@ -7,6 +7,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { TOUCH } from '../app/device';
 import type { Weather } from '../geo/WeatherClient';
+import type { Materials } from '../world/Materials';
+import { MeshBatch } from '../world/MeshBatch';
 import { Rain } from '../world/Rain';
 import { SkyDome } from '../world/SkyDome';
 import { CONFIG } from './GameConfig';
@@ -76,6 +78,8 @@ export class SceneManager {
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
 
     this.scene.fog = this.fog;
+    // The root never moves. Left on, it would force every matrix in the city to be worked out each frame.
+    this.scene.matrixAutoUpdate = false;
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 600);
     this.hemi = new THREE.HemisphereLight(0xfff6e8, 0xb09a78, 0.75);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 3);
@@ -239,6 +243,22 @@ export class SceneManager {
     this.env?.dispose();
     this.env = next;
     this.scene.environment = next.texture;
+  }
+
+  /** Prepare every city material before play, so the first police station or pond in view does not stop the game. */
+  warm(mats: Materials): void {
+    const b = new MeshBatch();
+    b.quad([0, 0, 0], [0.01, 0, 0], [0.01, 0.01, 0], [0, 0.01, 0], [1, 1, 1]);
+    const geo = b.build(), group = new THREE.Group();
+    for (const m of Object.values(mats)) {
+      if (!(m instanceof THREE.Material)) continue;
+      for (const t of Object.values(m)) if (t instanceof THREE.Texture && t.image) this.renderer.initTexture(t);
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    this.renderer.compile(group, this.camera, this.scene);
+    geo.dispose();
   }
 
   /** Keep the shadow frustum centred ahead of the viewer, snapped to texels. */

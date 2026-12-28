@@ -25,7 +25,7 @@ const BARK = rgb(0x6f5a45);
 /** Bark under its texture, which darkens it a little: start lighter. */
 const BARK_LIT = shade(BARK, 1.18);
 
-function leafCards(b: MeshBatch, blobs: Array<[number, number, number, number]>, per: number, size: number, seed: number): void {
+export function leafCards(b: MeshBatch, blobs: Array<[number, number, number, number]>, per: number, size: number, seed: number): void {
   const rnd = seededRandom(seed);
   const cy = blobs.reduce((s, q) => s + q[1], 0) / blobs.length;
   if (MeshBatch.lod < 1) {

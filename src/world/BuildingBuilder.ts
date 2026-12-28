@@ -1,22 +1,20 @@
 // Turns OSM footprints into Indonesian townscape: shop-houses with rolling
-// doors and sign bands, tiled-roof houses with porches and gates, offices,
-// mosques. Everything is seeded by the OSM id, so a place never changes.
+// doors and sign bands, tiled-roof houses with porches and gates. Public
+// buildings have designs of their own (Hospital, Facilities). Everything is seeded by the OSM id, so a place never changes.
 
-import { centroid, dist, minAreaBox, pointInPolygon, seededRandom, signedArea, type OrientedBox, type P2 } from '../geo/geometry2d';
+import { centroid, minAreaBox, pointInPolygon, seededRandom, signedArea, type P2 } from '../geo/geometry2d';
 import type { Building } from '../geo/types';
 import type { CollisionWorld } from '../sim/CollisionWorld';
-import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
-import type { MaterialKey } from './Materials';
+import { mix, rgb, shade, type RGB } from './MeshBatch';
 import type { StreetIndex } from './RoadBuilder';
 import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, GREETINGS, REAR } from './Brands';
 import { houseMark } from './CrackTexture';
 import { FESTIVE } from './Festive';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
-import { gardenBush, type PropField, type PropKey } from './Props';
-
-/** Stand a prop by a building; `radius` makes it solid. */
-export type Place = (key: PropKey, x: number, z: number, radius: number, o: Parameters<PropField['add']>[3]) => void;
-export type Batches = (key: MaterialKey, detail?: boolean) => MeshBatch;
+import { buildFacility, designOf } from './Facilities';
+import { hospital } from './Hospital';
+import { gardenBush } from './Props';
+import { type Batches, hipRoof, makeWall, type Place, type Wall, WallPen } from './Walls';
 
 // Mostly the whites, creams and greys of Jakarta streets, with the odd pastel.
 const HOUSE = [0xf4f2ec, 0xefe9da, 0xe9dfc6, 0xf6f5f1, 0xdcd8ce, 0xe4d2ae, 0xcfcac0, 0xefeade, 0xd9c7a6, 0xb8c9bd, 0xc9b39c, 0xe6cf9a, 0xa9c4b4, 0xe0b48a, 0x9fb8c6, 0xd98f6a, 0xc7d08f].map(rgb);
@@ -30,50 +28,18 @@ const SHUTTER = [0x9aa3a8, 0x4f7ea3, 0x5e8a6b, 0xb9a98a, 0x8a4b3f, 0x6f767b].map
 const CONCRETE = rgb(0xb7b3a9);
 const DARK = rgb(0x1c1d1f);
 
-type V3 = [number, number, number];
-
-/** One wall of a footprint with its own (u along, y up, o outward) frame. */
-interface Wall {
-  a: P2;
-  dx: number;
-  dz: number;
-  nx: number;
-  nz: number;
-  len: number;
-  front: boolean;
-  exposed: boolean;
-  gap: number; // open ground between the wall and the street
-}
-
-class WallPen {
-  readonly yaw: number;
-  constructor(readonly w: Wall) {
-    this.yaw = Math.atan2(w.nx, w.nz);
-  }
-  at(u: number, y: number, o: number): V3 {
-    const { a, dx, dz, nx, nz } = this.w;
-    return [a.x + dx * u + nx * o, y, a.z + dz * u + nz * o];
-  }
-  /** Rectangle on the wall, seen from outside; UV (0,0) is bottom-left. */
-  panel(b: MeshBatch, u0: number, u1: number, y0: number, y1: number, o: number, c: RGB, uv = [0, 0, 1, 0, 1, 1, 0, 1], top?: RGB, mark?: number, markTop?: number): void {
-    b.quad(this.at(u1, y0, o), this.at(u0, y0, o), this.at(u0, y1, o), this.at(u1, y1, o), c, uv, top, mark, markTop);
-  }
-  box(b: MeshBatch, u0: number, u1: number, y0: number, y1: number, o0: number, o1: number, c: RGB): void {
-    const p = this.at((u0 + u1) / 2, (y0 + y1) / 2, (o0 + o1) / 2);
-    b.box(p[0], p[1], p[2], u1 - u0, y1 - y0, o1 - o0, c, this.yaw, { bottom: true });
-  }
-}
-
 export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1, place?: Place): void {
   const rnd = seededRandom(b.id * 31 + 5);
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   world.addPolygon(b.ring, b.height);
-  if (b.use === 'mosque') return mosque(b, index, out, rnd);
+  if (b.hospital) return hospital(b, b.hospital, index, out, world, place);
+  const brands = [b.name, ...(b.tenants ?? [])].map(brandFor).filter((i) => i >= 0);
+  const design = frontEdge < 0 ? designOf(b, brands.length > 0) : null;
+  if (design) return buildFacility(design, b, index, out, world, place);
 
   const box = minAreaBox(b.ring);
   const area = signedArea(b.ring);
   const boxy = area / (box.hl * box.hw * 4) > 0.86;
-  const brands = [b.name, ...(b.tenants ?? [])].map(brandFor).filter((i) => i >= 0);
   const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0;
   const tall = b.use === 'office' || b.use === 'apartments' || (b.use === 'commercial' && b.levels > 3);
   const own = pick(b.use === 'house' ? HOUSE : tall ? OFFICE : SHOP);
@@ -124,31 +90,6 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
 
   if (pitched) hipRoof(box, b.height, out('tiles'), out('trim'), pick(ROOF), b.use === 'house' ? 0.5 : 0.35);
   else flatRoof(b, walls, base, accent, out, rnd);
-}
-
-function makeWall(a: P2, c: P2, b: Building, index: StreetIndex): Wall {
-  const len = dist(a, c) || 1e-3;
-  const dx = (c.x - a.x) / len;
-  const dz = (c.z - a.z) / len;
-  const nx = dz;
-  const nz = -dx;
-  const mx = (a.x + c.x) / 2;
-  const mz = (a.z + c.z) / 2;
-  const exposed = !index.buildingAt(mx + nx * 0.7, mz + nz * 0.7, b);
-  let gap = 60;
-  if (exposed) {
-    for (let d = 1; d < 40; d += 1.5) {
-      const x = mx + nx * d;
-      const z = mz + nz * d;
-      if (d > 1 && index.buildingAt(x, z, b)) break;
-      const r = index.nearestRoad(x, z, 0.8);
-      if (r && r.edge < 0.8) {
-        gap = d;
-        break;
-      }
-    }
-  }
-  return { a, dx, dz, nx, nz, len, exposed, gap, front: exposed && len > 2.6 && gap < 14 };
 }
 
 /** A row of parked motorbikes, noses to the wall, where there is room for them. */
@@ -518,67 +459,4 @@ function flatRoof(b: Building, walls: Wall[], base: RGB, accent: RGB, out: Batch
     fine.tube([dish.x + 0.16, y + 1.12, dish.z + 0.12], [dish.x, y + 0.95, dish.z], 0.49, 0.07, 12, rgb(0xaeb2b1));
   }
   if (b.levels > 2 && area > 90) fine.box(c.x - 2.2, b.height + 1.1, c.z + 1.2, 2.4, 2.2, 2.2, shade(base, 0.9));
-}
-
-function hipRoof(box: OrientedBox, y: number, tiles: MeshBatch, trim: MeshBatch, col: RGB, pitch: number): void {
-  const over = 0.55;
-  const hl = box.hl + over;
-  const hw = box.hw + over;
-  const rise = Math.min(3.6, hw * pitch);
-  const drop = 0.18;
-  const P = (u: number, v: number, h: number): V3 => [box.cx + box.ux * u - box.uz * v, y + h, box.cz + box.uz * u + box.ux * v];
-  const r = Math.max(0, hl - hw);
-  const slope = Math.hypot(hw, rise + drop);
-  const k = 0.42;
-  const A = P(-hl, -hw, -drop), B = P(hl, -hw, -drop), C = P(hl, hw, -drop), D = P(-hl, hw, -drop);
-  const R0 = P(-r, 0, rise), R1 = P(r, 0, rise);
-  // Shallow top highlight, darker eaves: reads as weathered terracotta.
-  const lo = shade(col, 0.82);
-  const hi = shade(col, 1.12);
-  tiles.quad(D, C, R1, R0, lo, [-hl * k, 0, hl * k, 0, r * k, slope * k, -r * k, slope * k], hi);
-  tiles.quad(B, A, R0, R1, lo, [-hl * k, 0, hl * k, 0, r * k, slope * k, -r * k, slope * k], hi);
-  tiles.triangle(C, B, R1, col, [-hw * k, 0, hw * k, 0, 0, slope * k]);
-  tiles.triangle(A, D, R0, col, [-hw * k, 0, hw * k, 0, 0, slope * k]);
-  // Soffit, fascia and ridge caps.
-  trim.quad(A, B, C, D, rgb(0x8f8a80));
-  for (const [p, q] of [[A, B], [B, C], [C, D], [D, A]] as const) trim.tube(p, q, 0.06, 0.06, 4, rgb(0xe3ddd0));
-  for (const [p, q] of [[R0, R1], [A, R0], [D, R0], [B, R1], [C, R1]] as const) tiles.tube(p, q, 0.09, 0.09, 5, shade(col, 0.9));
-}
-
-function mosque(b: Building, index: StreetIndex, out: Batches, rnd: () => number): void {
-  const box = minAreaBox(b.ring);
-  const h = Math.max(5, Math.min(b.height, 8));
-  const white = rgb(0xf1efe6);
-  const green = rnd() < 0.6 ? rgb(0x2f7d55) : rgb(0xc79a3a);
-  const p = out('plaster');
-  const t = out('trim');
-  const walls = b.ring.map((a, i) => makeWall(a, b.ring[(i + 1) % b.ring.length], b, index));
-  for (const w of walls) {
-    const pen = new WallPen(w);
-    pen.panel(p, 0, w.len, 0, h, 0, shade(white, 0.75), [0, 0, w.len / 5, 0, w.len / 5, h / 5, 0, h / 5], white);
-    pen.box(t, 0, w.len, h - 0.3, h + 0.35, -0.1, 0.18, green);
-    if (!w.exposed) continue;
-    const n = Math.max(1, Math.floor(w.len / 2.6));
-    for (let i = 0; i < n; i++) {
-      const u = ((i + 0.5) / n) * w.len;
-      pen.panel(t, u - 0.62, u + 0.62, 0.7, 3.2, 0.03, green);
-      pen.panel(out('glass'), u - 0.5, u + 0.5, 0.8, 3.05, 0.05, rgb(0x2c4a44));
-      const c = pen.at(u, 3.1, 0.02);
-      t.tube(c, pen.at(u, 3.1, 0.06), 0.62, 0.62, 16, green, true);
-    }
-  }
-  p.polygon(b.ring, h, shade(CONCRETE, 0.85), 0.2);
-  const r = Math.min(4.2, box.hw * 0.6);
-  t.tube([box.cx, h, box.cz], [box.cx, h + 1.1, box.cz], r, r, 20, white);
-  t.ball(box.cx, h + 1.1, box.cz, r * 1.04, r * 1.05, r * 1.04, green, 24, 10, 0, Math.PI / 2);
-  t.tube([box.cx, h + 1 + r, box.cz], [box.cx, h + 2.3 + r, box.cz], 0.09, 0.03, 6, rgb(0xd8b04a));
-  t.ball(box.cx, h + 1.7 + r, box.cz, 0.2, 0.2, 0.2, rgb(0xd8b04a), 8, 6);
-  // Minaret in one corner.
-  const mx = box.cx + box.ux * (box.hl - 1) - box.uz * (box.hw - 1);
-  const mz = box.cz + box.uz * (box.hl - 1) + box.ux * (box.hw - 1);
-  if (pointInPolygon({ x: mx, z: mz }, b.ring)) {
-    t.tube([mx, 0, mz], [mx, h + 7, mz], 0.75, 0.6, 12, white);
-    t.tube([mx, h + 5, mz], [mx, h + 5.3, mz], 1.05, 1.05, 12, green, true);
-    t.ball(mx, h + 7, mz, 0.72, 1.0, 0.72, green, 14, 6, 0, Math.PI / 2);
-  }
 }

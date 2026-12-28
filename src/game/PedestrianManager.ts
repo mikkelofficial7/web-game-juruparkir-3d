@@ -3,7 +3,8 @@
 // vehicle and the shop.
 
 import { closestOnSegment, dist, polylineLength, type P2 } from '../geo/geometry2d';
-import { cartLines, clearFor, lengthOf, pointAt, REACH, resample, smooth, STEP, turnSide } from '../sim/CartRoute';
+import { advance, finish, type Steps } from '../app/steps';
+import { cartPlan, clearFor, lengthOf, pointAt, REACH, resample, smooth, STEP, turnSide } from '../sim/CartRoute';
 import type { CollisionWorld, Seat } from '../sim/CollisionWorld';
 import { alongPath, customerPath } from '../sim/CustomerPath';
 import type { LotLayout } from '../sim/LotLayout';
@@ -136,25 +137,35 @@ export class PedestrianManager {
   ) {
     this.ways = [];
     this.cartWays = [];
-    this.addWays(walkways);
+    finish(this.lay(walkways));
+    this.unplanned.push(...walkways);
   }
 
-  /** Pavements of map that just loaded; checked against what is solid there. */
+  /** Pavements of map that just loaded: laid out and planned for carts a little every frame, so nothing hitches. */
   addWays(walkways: P2[][]): void {
+    this.unplanned.push(...walkways);
+    for (const w of walkways) this.unlaid.add(w);
+  }
+
+  /** Pavements still to be worked out: for walking first, then for carts. */
+  private unplanned: P2[][] = [];
+  private unlaid = new Set<P2[]>();
+  private planning: { raw: P2[]; steps: Steps } | null = null;
+
+  /** Checked against what is solid there. */
+  private *lay(walkways: P2[][]): Steps {
     for (const raw of walkways) {
-      for (const w of this.around(raw)) {
+      const all = yield* this.around(raw);
+      for (const w of all) {
         this.ways.push(w);
         this.source.set(w, raw);
       }
     }
-    this.unplanned.push(...walkways);
   }
 
-  /** Pavements whose cart lines are still to be worked out: a few each frame, so nothing hitches. */
-  private unplanned: P2[][] = [];
-
-  private planCarts(raw: P2[]): void {
-    for (const c of cartLines(raw, this.collision, (p) => this.inLot(p))) {
+  private *plan(raw: P2[]): Steps {
+    if (this.unlaid.delete(raw)) yield* this.lay([raw]);
+    for (const c of yield* cartPlan(raw, this.collision, (p) => this.inLot(p))) {
       this.cartWays.push(c);
       this.source.set(c, raw);
     }
@@ -164,6 +175,8 @@ export class PedestrianManager {
   dropWays(walkways: P2[][]): void {
     const gone = new Set(walkways);
     this.unplanned = this.unplanned.filter((w) => !gone.has(w));
+    for (const w of walkways) this.unlaid.delete(w);
+    if (this.planning && gone.has(this.planning.raw)) this.planning = null;
     const keep = (w: P2[]) => !gone.has(this.source.get(w)!);
     this.ways = this.ways.filter(keep);
     this.cartWays = this.cartWays.filter(keep);
@@ -193,7 +206,7 @@ export class PedestrianManager {
    * pole, sign or planter stands in the line, so they pass it in one flow.
    * Cut only where there is no way past.
    */
-  private around(raw: P2[]): P2[][] {
+  private *around(raw: P2[]): Steps<P2[][]> {
     const line = this.dense(raw);
     const out: P2[][] = [];
     let cur: P2[] = [];
@@ -203,6 +216,7 @@ export class PedestrianManager {
       cur = [];
     };
     for (let i = 0; i < line.length; i++) {
+      if (i % 20 === 19) yield;
       const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
       const l = dist(a, b) || 1;
       const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
@@ -251,7 +265,7 @@ export class PedestrianManager {
     // The lines near the lot are needed now, the others as the shift goes on.
     this.unplanned = this.unplanned.filter((raw) => {
       if (!raw.some((p) => Math.hypot(p.x, p.z) < 110)) return true;
-      this.planCarts(raw);
+      finish(this.plan(raw));
       return false;
     });
     const types = [...VENDOR_TYPES].sort(() => this.rnd() - 0.5);
@@ -536,7 +550,14 @@ export class PedestrianManager {
   }
 
   update(dt: number, player: P2): void {
-    for (const t = performance.now(); this.unplanned.length && performance.now() - t < 1.5; ) this.planCarts(this.unplanned.shift()!);
+    for (const until = performance.now() + 1.5; performance.now() < until; ) {
+      if (!this.planning) {
+        const raw = this.unplanned.shift();
+        if (!raw) break;
+        this.planning = { raw, steps: this.plan(raw) };
+      }
+      if (advance(this.planning.steps, until)) this.planning = null;
+    }
     this.patrolIn -= dt;
     if (this.patrolIn <= 0) {
       this.patrolIn = 60 + this.rnd() * 260;

@@ -488,7 +488,9 @@ export class WorldSession {
         s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
         s.human.update(0.016, 0);
+        s.human.group.updateMatrixWorld(true);
       }
+      s.human.group.matrixWorldAutoUpdate = d <= 70; // thirty bones each, worth skipping
       if (d > 70) continue; // too far to see them move
       // Now and then busy at the counter: serving, wrapping, counting change.
       s.next -= dt;
@@ -529,13 +531,14 @@ export class WorldSession {
         else {
           const i = this.pool.findIndex((x) => this.riders.has(x) === p.rider && !(x.look.child && drivers.has(p)));
           h = i >= 0 ? this.pool.splice(i, 1)[0] : new Human(p.rider ? riderLook(Math.random) : walkerLook(Math.random, drivers.has(p)), this.mats.skinned, this.mats.decals);
+          if (i < 0) h.wearBag(this.mats.bag);
           if (p.rider) this.riders.add(h);
         }
         this.humans.set(p, h);
         this.scene.add(h.group);
       }
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
-      h.group.visible = p.visible && d < SEE;
+      h.group.visible = h.group.matrixWorldAutoUpdate = p.visible && d < SEE;
       if (!h.group.visible) continue;
       h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);
       h.group.rotation.y = p.h;
@@ -572,8 +575,8 @@ export class WorldSession {
       this.special.set(p, s);
     }
     const near = Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEE;
-    s.human.group.visible = near;
-    if (s.cart) s.cart.group.visible = near;
+    s.human.group.visible = s.human.group.matrixWorldAutoUpdate = near;
+    if (s.cart) s.cart.group.visible = s.cart.group.matrixWorldAutoUpdate = near;
     if (!near) return;
     const h = s.human;
     h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);

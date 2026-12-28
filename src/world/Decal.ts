@@ -53,6 +53,21 @@ function restOf(model: CastModel): Rest {
   return r;
 }
 
+export interface RestPoint {
+  at: THREE.Vector3;
+  skin: Array<[bone: number, weight: number]>;
+}
+
+/** Every corner of the figure as it stands at rest, with the bones that move it. */
+export function restPoints(model: CastModel): RestPoint[] {
+  const { pos, skin, weight } = restOf(model);
+  return Array.from({ length: skin.count }, (_, i) => {
+    const s: RestPoint['skin'] = [];
+    for (let k = 0; k < 4; k++) if (weight.getComponent(i, k) > 0) s.push([skin.getComponent(i, k), weight.getComponent(i, k)]);
+    return { at: new THREE.Vector3().fromArray(pos, i * 3), skin: s };
+  });
+}
+
 /** Inverse binds for a skeleton that carries these pieces. */
 export const restInverses = (model: CastModel): THREE.Matrix4[] => restOf(model).inverses;
 

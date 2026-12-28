@@ -19,7 +19,7 @@ function queryFor(a: string): string {
   return (
     `[out:json][timeout:60];(` +
     `way${a}[building];relation${a}[building];way${a}[highway];` +
-    `way${a}[amenity=parking];way${a}[amenity=fuel];way${a}[amenity~"^(school|kindergarten|college|university|hospital|clinic)$"];way${a}[leisure~"^(park|garden|pitch|playground)$"];` +
+    `way${a}[amenity=parking];way${a}[amenity=fuel];way${a}[amenity~"^(school|kindergarten|college|university|hospital|clinic|police|fire_station|place_of_worship|marketplace)$"];way${a}[shop=mall];way${a}[leisure~"^(park|garden|pitch|playground)$"];` +
     `way${a}[landuse~"^(grass|recreation_ground|forest|cemetery|village_green)$"];` +
     `way${a}[natural~"^(water|wood|grassland|scrub)$"];way${a}[waterway];` +
     `node${a}[shop];node${a}[amenity];node${a}[highway~"^(crossing|traffic_signals)$"];node${a}[natural=tree];` +
@@ -82,7 +82,8 @@ export async function loadTileExtract(id: string, box: { s: number; w: number; n
   return fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileCacheKey(id, box), undefined, LIGHT.net ? 45000 : 25000);
 }
 
-const TILE_PREFIX = 'https://cache.invalid/osm-tile/';
+/** The number goes up when the query asks for more, so saved tiles are fetched again. */
+const TILE_PREFIX = 'https://cache.invalid/osm-tile/2/';
 export const tileCacheKey = (id: string, box: { s: number; w: number }): string => `${TILE_PREFIX}${id}/${box.s.toFixed(5)},${box.w.toFixed(5)}`;
 
 /**
@@ -97,7 +98,7 @@ export async function pruneMapCache(keep: ReadonlySet<string>): Promise<number> 
     }
     const cache = await caches.open(GEO.cacheName);
     for (const req of await cache.keys()) {
-      if (req.url.startsWith(TILE_PREFIX) && !keep.has(req.url) && (await cache.delete(req))) removed++;
+      if (req.url.startsWith('https://cache.invalid/osm-tile/') && !keep.has(req.url) && (await cache.delete(req))) removed++;
     }
   } catch {
     /* Cache API unavailable: nothing to tidy */

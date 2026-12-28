@@ -47,6 +47,9 @@ export interface Road {
 
 export type BuildingUse = 'house' | 'shophouse' | 'commercial' | 'office' | 'apartments' | 'civic' | 'mosque' | 'industrial';
 
+/** Public places built in a style of their own (see world/Facilities). */
+export type Facility = 'police' | 'fire' | 'church' | 'temple' | 'school' | 'mall' | 'restaurant' | 'market' | 'parking' | 'government';
+
 /** Places with their own icon on the maps. */
 export type MarkKind = 'school' | 'health' | 'workshop';
 
@@ -59,6 +62,14 @@ export interface Building {
   height: number;
   heightTagged: boolean;
   mark?: MarkKind;
+  /** Part of a hospital: a public one (RSUD) or any other. */
+  hospital?: 'public' | 'private';
+  facility?: Facility;
+  /** The main building of a hospital or facility, with the entrance and the signs. */
+  lead?: boolean;
+  /** Colours mapped by hand (`building:colour`, `roof:colour`), as 0xrrggbb. */
+  colour?: number;
+  roofColour?: number;
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
 }
@@ -83,6 +94,8 @@ export interface Poi {
   name: string;
   at: P2;
   mark?: MarkKind;
+  hospital?: 'public' | 'private';
+  facility?: Facility;
 }
 
 export interface MapData {

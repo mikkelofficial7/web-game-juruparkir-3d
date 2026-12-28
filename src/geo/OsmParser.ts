@@ -4,7 +4,7 @@
 import { GEO, ROAD_WIDTH } from './GeoConfig';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
 import type { Projection } from './Projection';
-import type { Area, AreaKind, Building, BuildingUse, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
+import type { Area, AreaKind, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
 
 const ROAD_CLASS: Record<string, RoadClass> = {
   trunk: 'primary', trunk_link: 'secondary', primary: 'primary', primary_link: 'secondary',
@@ -21,7 +21,7 @@ const num = (s: string | undefined): number | null => {
 export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.radius): MapData {
   const map: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius };
   const limit = radius + 40;
-  const grounds: Array<{ id: number; mark: MarkKind; ring: P2[] }> = [];
+  const grounds: Array<{ id: number; mark?: MarkKind; ring: P2[]; hospital?: 'public' | 'private'; facility?: Facility }> = [];
   const line = (el: { geometry?: OsmElement['geometry'] }): P2[] =>
     (el.geometry ?? []).filter((g): g is { lat: number; lon: number } => !!g).map((g) => proj.toLocal(g.lat, g.lon));
 
@@ -53,7 +53,8 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       const ring = simplifyRing(line(el));
       // The grounds of a school or hospital: one mark in the middle.
       const mark = markOf(t);
-      if (mark && ring.length >= 3) grounds.push({ mark, ring, id: el.id });
+      const facility = facilityOf(t);
+      if ((mark || facility) && ring.length >= 3) grounds.push({ mark, ring, id: el.id, hospital: hospitalOf(t), facility });
       if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
         const area: Area = { id: el.id, kind, ring };
         map.areas.push(area);
@@ -61,7 +62,10 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     }
   }
 
+  leadHospitals(map, grounds.flatMap((g) => (g.hospital ? [{ ring: g.ring, kind: g.hospital }] : [])));
+  leadFacilities(map, grounds.flatMap((g) => (g.facility ? [{ ring: g.ring, kind: g.facility }] : [])));
   for (const { id, mark, ring } of grounds) {
+    if (!mark) continue;
     // Its buildings share that one mark.
     for (const b of map.buildings) if (b.mark === mark && pointInPolygon(centroid(b.ring), ring)) b.mark = undefined;
     const at = centroid(ring);
@@ -93,6 +97,115 @@ function markOf(t: Record<string, string>): MarkKind | undefined {
   return undefined;
 }
 
+/** A hospital, not a clinic: public when it is an RSUD or run by the government. */
+export function hospitalOf(t: Record<string, string>): 'public' | 'private' | undefined {
+  if (t.amenity !== 'hospital' && t.building !== 'hospital') return undefined;
+  const names = `${t.name ?? ''} ${t.official_name ?? ''} ${t.operator ?? ''}`;
+  if (/\bRSUD\b|umum daerah/i.test(names)) return 'public';
+  return t['operator:type'] === 'government' || t['operator:type'] === 'public' ? 'public' : 'private';
+}
+
+/** Which of the public places with a building style of their own this is, if any. */
+export function facilityOf(t: Record<string, string>): Facility | undefined {
+  const a = t.amenity ?? '', b = t.building ?? '', name = t.name ?? '';
+  if (a === 'police') return 'police';
+  if (a === 'fire_station' || b === 'fire_station') return 'fire';
+  if (/^(school|kindergarten|college|university)$/.test(a) || (!a && /^(school|kindergarten|college|university)$/.test(b))) return 'school';
+  const faith = t.religion ?? '';
+  if (a === 'place_of_worship' || /^(church|cathedral|chapel|temple)$/.test(b)) {
+    if (faith === 'christian' || (!faith && (/^(church|cathedral|chapel)$/.test(b) || /\bgereja\b/i.test(name)))) return 'church';
+    if (/^(buddhist|taoist|confucian|chinese_folk|tridharma)$/.test(faith) || (!faith && /\b(vihara|wihara|k[e]?lenteng)\b/i.test(name))) return 'temple';
+    return undefined; // a masjid has its own use; a pura is left a plain public building
+  }
+  if (a === 'marketplace' || (b && !t.highway && /^pasar\b/i.test(name) && !t.shop)) return 'market';
+  if (t.shop === 'mall' || t.shop === 'department_store' || b === 'mall') return 'mall';
+  if (b === 'parking' || (t.parking === 'multi-storey' && b)) return 'parking';
+  if (/^(restaurant|fast_food|food_court|cafe)$/.test(a)) return 'restaurant';
+  if (b === 'government' || t.office === 'government' || a === 'townhall' || (b && /^(kantor (ke)?(lurah|camat)|kantor (ke)?(lurahan|camatan)|sekretariat rw|sekertariat rw|dinas |kantor uppr?d|unit pelayanan)/i.test(name))) return 'government';
+  return undefined;
+}
+
+/** `#rrggbb`, or one of the plain names mappers use. */
+function colourOf(s: string | undefined): number | undefined {
+  if (!s) return undefined;
+  const named: Record<string, number> = { white: 0xf2f1ec, cream: 0xeadfc4, beige: 0xe3d6b8, yellow: 0xe9b92e, orange: 0xd9772f, red: 0xb23a30, maroon: 0x7a2f35, brown: 0x7d5238, green: 0x4d9162, blue: 0x3f6fa3, grey: 0x9a9d9e, gray: 0x9a9d9e, pink: 0xdca4a4, black: 0x2a2c2e };
+  const hex = /^#([0-9a-f]{6})$/i.exec(s.trim());
+  return hex ? parseInt(hex[1], 16) : named[s.trim().toLowerCase()];
+}
+
+/** Smallest footprint (m²) a facility known only as a point may take over. */
+const POINT_AREA: Record<Facility, number> = { police: 40, fire: 40, church: 60, temple: 30, school: 60, mall: 800, market: 120, restaurant: 0, parking: 300, government: 60 };
+
+/** Spreads facilities from points and grounds to their buildings, and picks the one with the entrance. */
+function leadFacilities(map: MapData, grounds: Array<{ ring: P2[]; kind: Facility }>): void {
+  const size = (b: Building) => Math.abs(signedArea(b.ring));
+  const settle = (b: Building, kind: Facility) => {
+    b.facility = kind;
+    b.use = kind === 'mall' || kind === 'market' ? 'commercial' : kind === 'restaurant' ? 'shophouse' : kind === 'parking' ? 'industrial' : kind === 'government' ? 'office' : 'civic';
+  };
+  const free = (b: Building) => !b.facility && !b.hospital && b.use !== 'mosque' && b.use !== 'apartments';
+  for (const g of grounds) {
+    if (g.kind === 'restaurant') continue;
+    const mine = map.buildings.filter((b) => (b.facility === g.kind || (free(b) && b.use !== 'shophouse')) && pointInPolygon(centroid(b.ring), g.ring));
+    const top = mine.reduce<Building | null>((m, b) => (!m || size(b) > size(m) ? b : m), null);
+    // Of a church or temple only the sanctuary looks like one.
+    const alone = g.kind === 'church' || g.kind === 'temple';
+    for (const b of mine) if (b === top || (!alone && size(b) > 60)) settle(b, g.kind);
+  }
+  for (const p of map.pois) {
+    if (!p.facility || grounds.some((g) => g.kind === p.facility && pointInPolygon(p.at, g.ring))) continue;
+    const b = map.buildings.find((x) => pointInPolygon(p.at, x.ring));
+    if (!b || !free(b) || b.use === 'office') continue;
+    if (size(b) < POINT_AREA[p.facility] || (p.facility === 'restaurant' && size(b) > 600)) continue;
+    settle(b, p.facility);
+  }
+  // One entrance per place: the largest of the buildings standing together, but every named one.
+  for (const b of map.buildings) {
+    if (!b.facility) continue;
+    b.lead = !!b.name || !map.buildings.some((o) => o !== b && o.facility === b.facility && size(o) > size(b) && dist(centroid(o.ring), centroid(b.ring)) < 45);
+  }
+}
+
+/** Buildings standing in the grounds of a hospital belong to it; the largest of each hospital leads. */
+function leadHospitals(map: MapData, grounds: Array<{ ring: P2[]; kind: 'public' | 'private' }>): void {
+  const size = (b: Building) => Math.abs(signedArea(b.ring));
+  for (const p of map.pois) {
+    // Known only as a point inside a building. A small one is a mapping slip for a practice.
+    if (!p.hospital || grounds.some((g) => pointInPolygon(p.at, g.ring))) continue;
+    const b = map.buildings.find((x) => pointInPolygon(p.at, x.ring));
+    if (b && !b.hospital && size(b) > 250) b.hospital = p.hospital;
+  }
+  const done = new Set<Building>();
+  const lead = (all: Building[]) => {
+    const top = all.reduce<Building | null>((m, b) => (!m || size(b) > size(m) ? b : m), null);
+    if (top && size(top) > 120) top.lead = true;
+  };
+  for (const g of grounds) {
+    const mine = map.buildings.filter((b) => (b.hospital || b.use === 'house' || b.use === 'civic') && !b.mark?.startsWith('school') && pointInPolygon(centroid(b.ring), g.ring));
+    for (const b of mine) {
+      if (!b.hospital && size(b) < 60) continue; // guard posts and sheds stay plain
+      b.hospital = g.kind;
+      b.use = 'civic';
+      done.add(b);
+    }
+    lead(mine.filter((b) => b.hospital));
+  }
+  // Without mapped grounds: buildings of one hospital stand close together.
+  for (const b of map.buildings) {
+    if (!b.hospital || done.has(b)) continue;
+    const group = [b];
+    done.add(b);
+    for (const m of group) for (const o of map.buildings) {
+      if (!o.hospital || done.has(o) || !o.ring.some((p) => m.ring.some((q) => dist(p, q) < 25))) continue;
+      done.add(o);
+      group.push(o);
+    }
+    if (group.some((m) => m.hospital === 'public')) for (const m of group) m.hospital = 'public';
+    for (const m of group) m.use = 'civic';
+    lead(group);
+  }
+}
+
 function areaKind(t: Record<string, string>): AreaKind | null {
   if (t.amenity === 'parking') return 'parking';
   if (t.natural === 'water') return 'water';
@@ -115,7 +228,7 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (t.amenity === 'fuel') kind = 'fuel';
   else if (isMosque(t)) kind = 'mosque';
   else if (!t.amenity) return null;
-  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t) };
+  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t) };
 }
 
 function buildingUse(t: Record<string, string>): BuildingUse {
@@ -123,11 +236,15 @@ function buildingUse(t: Record<string, string>): BuildingUse {
   if (isMosque(t)) return 'mosque';
   if (t.amenity === 'place_of_worship' || /^(church|temple|cathedral|chapel)$/.test(b)) return 'civic';
   if (/^(apartments|dormitory|hotel)$/.test(b) || t.tourism === 'hotel') return 'apartments';
+  if (t.amenity === 'police' || t.amenity === 'fire_station' || b === 'fire_station') return 'civic';
+  if (t.amenity === 'marketplace' || t.shop === 'mall' || t.shop === 'department_store') return 'commercial';
   if (/^(office|government)$/.test(b) || t.office) return 'office';
   if (/^(school|hospital|university|civic|public|college|kindergarten)$/.test(b) || /^(school|hospital|clinic)$/.test(t.amenity ?? '')) return 'civic';
   if (/^(commercial|retail|supermarket|mall)$/.test(b)) return 'commercial';
   if (t.shop || /^(restaurant|cafe|fast_food|bank|pharmacy)$/.test(t.amenity ?? '')) return 'shophouse';
-  if (/^(industrial|warehouse)$/.test(b)) return 'industrial';
+  if (/^(industrial|warehouse|parking)$/.test(b) || t.parking === 'multi-storey') return 'industrial';
+  // Nobody's own house has six floors.
+  if ((num(t['building:levels']) ?? 0) >= 6) return 'apartments';
   return 'house';
 }
 
@@ -144,10 +261,11 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const use = buildingUse(t);
   const taggedLevels = num(t['building:levels']);
   const taggedHeight = num(t.height);
-  const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : defaultLevels(use, Math.abs(area), rnd()))));
+  const guess = facilityOf(t) === 'parking' ? 4 : facilityOf(t) === 'fire' ? 2 : defaultLevels(use, Math.abs(area), rnd());
+  const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
   const height = Math.min(120, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -283,7 +401,7 @@ function housePois(map: MapData): void {
       (home.tenants ??= []).push(poi.name);
       continue;
     }
-    if (poi.kind === 'fuel') continue; // gets a canopy and pumps instead
+    if (poi.kind === 'fuel' || poi.hospital) continue; // a canopy and pumps instead; a hospital is no corner shop
     if (Math.hypot(x, z) > map.radius) continue;
     let near = { d: 60, ux: 1, uz: 0 };
     const roadGap = (px: number, pz: number) => {
@@ -309,7 +427,8 @@ function housePois(map: MapData): void {
     if (probes.some((p) => roadGap(p.x, p.z) < 1.8 || distanceToBuildings(grid, p.x, p.z, 3) < 1)) continue;
     if (signedArea(ring) < 0) ring.reverse();
     const small = { id: poi.id, ring, levels: 1, height: 4.4, heightTagged: false };
-    const b: Building = poi.kind === 'mosque' ? { ...small, use: 'mosque', name: poi.name } : { ...small, use: 'shophouse', name: '', tenants: [poi.name] };
+    const b: Building = poi.kind === 'mosque' ? { ...small, use: 'mosque', name: poi.name } : poi.facility ? { ...small, use: poi.facility === 'restaurant' ? 'shophouse' : 'civic', name: '', facility: poi.facility, lead: true, mark: undefined, tenants: [poi.name] }
+      : { ...small, use: 'shophouse', name: '', tenants: [poi.name] };
     map.buildings.push(b);
     grid.insert(b, Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.z)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.z)));
   }

@@ -183,6 +183,18 @@ export class Grid<T> {
     }
   }
 
+  /** Whether `f` holds for anything near this box. Makes no garbage; may ask about the same item twice. */
+  some(x0: number, z0: number, x1: number, z1: number, f: (item: T) => boolean): boolean {
+    const i1 = Math.floor(x1 / this.size), j1 = Math.floor(z1 / this.size);
+    for (let i = Math.floor(x0 / this.size); i <= i1; i++) {
+      for (let j = Math.floor(z0 / this.size); j <= j1; j++) {
+        const c = this.cells.get(this.key(i, j));
+        if (c) for (let k = 0; k < c.length; k++) if (f(c[k])) return true;
+      }
+    }
+    return false;
+  }
+
   query(x0: number, z0: number, x1: number, z1: number, out: Set<T> = new Set()): Set<T> {
     for (let i = Math.floor(x0 / this.size); i <= Math.floor(x1 / this.size); i++) {
       for (let j = Math.floor(z0 / this.size); j <= Math.floor(z1 / this.size); j++) {

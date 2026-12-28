@@ -7,26 +7,31 @@
 import * as THREE from 'three';
 import { stallTrades, type VendorType } from '../game/VendorTypes';
 import { VendorCartView } from './VendorCart';
-import { centroid, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
+import { centroid, dist, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Building, MapData } from '../geo/types';
 import { streetRoutes, type WorldData } from '../geo/WorldSource';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
-import { decal } from './Brands';
+import { advance, finish, type Steps } from '../app/steps';
 import { buildBuilding } from './BuildingBuilder';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
+import { fuelStation, STATION, stationSite } from './FuelStation';
+import type { Kit } from './Kit';
 import { buildLot } from './LotBuilder';
 import type { MaterialKey, Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
 import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
 import { buildRoads, StreetIndex, type RoadMeshes } from './RoadBuilder';
+import type { Batches } from './Walls';
 import { NIGHT, WIND } from './SurfaceSkin';
 
 export const WORLD = {
   chunk: 46,
   detailDistance: 90,
+  /** Past the longest view, a block is not even looked at. */
+  solidDistance: 540,
   /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
   cell: 110,
   /** Blocks within this range are ready before the player sees the world. */
@@ -54,6 +59,7 @@ interface Chunk {
   cx: number;
   cz: number;
   buildings: Building[];
+  solid: THREE.Group | null;
   detail: THREE.Group | null;
 }
 
@@ -66,8 +72,8 @@ export interface Region {
   index: StreetIndex;
   chunks: Chunk[];
   pending: Chunk[];
-  /** Setup steps still to run, one per frame. */
-  jobs: Array<() => void>;
+  /** Setup still to run, before the blocks. */
+  jobs: Array<() => Steps>;
   walkways: P2[][];
   props: PropField;
   stalls: Stall[];
@@ -88,7 +94,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'shelves', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
 
 type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
@@ -124,7 +130,9 @@ export class World {
     }, Math.PI * limit * limit, this.index(map));
     this.start = start;
     start.group.add(buildLot(lot, start.index, mats, start.batches.get, start.props, this.collision));
-    for (const job of start.jobs.splice(0)) job();
+    start.group.updateMatrixWorld(true);
+    this.group.matrixAutoUpdate = this.drawn.group.matrixWorldAutoUpdate = false;
+    for (const job of start.jobs.splice(0)) finish(job());
     start.ready = true; // the session reads it directly
   }
 
@@ -177,7 +185,7 @@ export class World {
     for (let n = 0; ; n++) {
       const next = p[p.length - 1];
       if (!next || Math.hypot(next.cx, next.cz) >= WORLD.initialRadius) return;
-      this.buildChunk(this.start, p.pop()!);
+      finish(this.buildChunk(this.start, p.pop()!));
       onProgress((n + 1) / total);
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -207,6 +215,7 @@ export class World {
     const r = this.tiles.get(id);
     if (!r) return null;
     this.tiles.delete(id);
+    if (this.work?.region === r) this.work = null;
     r.group.removeFromParent();
     for (const c of r.carts) c.view.dispose();
     r.group.traverse((o) => {
@@ -231,26 +240,14 @@ export class World {
     // Ground under the player, snapped to its texture so it never slides.
     this.floor.position.set(Math.round(viewer.x / 10) * 10, 0, Math.round(viewer.z / 10) * 10);
     const all = [this.start, ...this.tiles.values()];
-    for (const r of all) {
-      if (r.jobs.length) {
-        r.jobs.shift()!();
-        break; // one heavy setup step per frame
-      }
-    }
-    while (performance.now() - t0 < WORLD.frameBudgetMs) {
-      let best: Region | null = null;
-      let bd = Infinity;
-      for (const r of all) {
-        const c = r.pending[r.pending.length - 1];
-        if (!c || r.jobs.length) continue;
-        const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
-        if (d < bd) [best, bd] = [r, d];
-      }
-      if (!best) break;
-      this.buildChunk(best, best.pending.pop()!);
+    // One piece of work at a time, cut into steps that fit in a frame.
+    for (const until = t0 + WORLD.frameBudgetMs; performance.now() < until; ) {
+      const w = (this.work ??= this.nextWork(all, viewer));
+      if (!w) break;
+      if (advance(w.steps, until)) this.work = null;
     }
     for (const r of all) {
-      if (!r.ready && !r.jobs.length && !r.pending.length) {
+      if (!r.ready && !r.jobs.length && !r.pending.length && this.work?.region !== r) {
         r.ready = true;
         this.readyQueue.push(r);
       }
@@ -260,9 +257,29 @@ export class World {
     this.lodTimer -= dt;
     if (this.lodTimer > 0) return;
     this.lodTimer = 0.4;
-    for (const r of all) for (const c of r.chunks) if (c.detail) c.detail.visible = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) < WORLD.detailDistance;
+    for (const r of all) for (const c of r.chunks) {
+      const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
+      if (c.solid) c.solid.visible = d < WORLD.solidDistance;
+      if (c.detail) c.detail.visible = d < WORLD.detailDistance;
+    }
     for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z));
     this.lightLamps(viewer, all);
+  }
+
+  private work: { region: Region; steps: Steps } | null = null;
+
+  /** Setup of new tiles first, then the block nearest to the viewer. */
+  private nextWork(all: Region[], viewer: P2): World['work'] {
+    let best: Region | null = null, at = 0, bd = Infinity;
+    for (const r of all) {
+      if (r.jobs.length) return { region: r, steps: r.jobs.shift()!() };
+      r.pending.forEach((c, i) => {
+        const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
+        if (d < bd) [best, at, bd] = [r, i, d];
+      });
+    }
+    const region = best as Region | null;
+    return region && { region, steps: this.buildChunk(region, region.pending.splice(at, 1)[0]) };
   }
 
   /** Take one prop out of the scenery, to be moved about; `restore` puts it back. */
@@ -328,6 +345,7 @@ export class World {
   private region(id: string, map: MapData, contains: (p: P2) => boolean, sample: (rnd: () => number) => P2 | null, area: number, index: StreetIndex, viewer: P2 = { x: 0, z: 0 }): Region & { batches: ReturnType<World['batches']> } {
     const layer = id === 'start' ? 0 : ++this.layers;
     const group = new THREE.Group();
+    group.matrixWorldAutoUpdate = false; // nothing in it ever moves
     this.group.add(group);
     const batches = this.batches();
     const props = new PropField();
@@ -338,20 +356,26 @@ export class World {
       for (const b of map.buildings) this.collision.addPolygon(b.ring, b.height);
     });
     let roads: RoadMeshes;
-    r.jobs.push(() => {
-      roads = buildRoads(map, index, this.data.lot);
+    r.jobs.push(function* (this: World): Steps {
+      roads = yield* buildRoads(map, index, this.data.lot);
       r.walkways = roads.walkways;
       this.within(layer, () => {
         for (const p of roads.pavements) this.collision.addPavement(p.ring, p.top);
       });
-      for (const key of ['asphalt', 'path', 'paint', 'paving', 'trim'] as const) this.addMesh(group, key, roads[key]);
-    });
-    r.jobs.push(() => {
+      for (const key of ['asphalt', 'path', 'paint', 'paving', 'trim'] as const) {
+        yield;
+        yield* this.addMesh(group, key, roads[key]);
+      }
+    }.bind(this));
+    r.jobs.push(function* (this: World): Steps {
       const { get, flush } = batches;
-      this.within(layer, () => {
-        this.ground(r, get('grass'), get('water'), get('trim'), get('ground'));
-        this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
-      });
+      this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('ground')));
+      // Each step runs under this region's layer; what comes between does not.
+      const street = this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
+      for (let done = false; !done; ) {
+        yield;
+        this.within(layer, () => void (done = !!street.next().done));
+      }
       // Food stalls: some are open with their seller, the rest closed for now.
       // Each sells something else, and a place keeps its trade.
       const places = props.placements('cart');
@@ -369,11 +393,13 @@ export class World {
         view.place(s.x, s.z, s.yaw, y);
         this.group.add(view.group);
         r.carts.push({ x: s.x, z: s.z, view });
+        yield;
       }
-      flush(group, false, true);
+      yield* flush(group, false, true);
       this.drawn.touch();
+      yield;
       if (id !== 'start') r.routes = streetRoutes(map, 4, seededRandom(layer * 7919 + 13));
-    });
+    }.bind(this));
 
     const cells = new Map<string, Chunk>();
     for (const b of map.buildings) {
@@ -382,7 +408,7 @@ export class World {
       const j = Math.floor(c.z / WORLD.chunk);
       const k = `${i},${j}`;
       let ch = cells.get(k);
-      if (!ch) cells.set(k, (ch = { cx: (i + 0.5) * WORLD.chunk, cz: (j + 0.5) * WORLD.chunk, buildings: [], detail: null }));
+      if (!ch) cells.set(k, (ch = { cx: (i + 0.5) * WORLD.chunk, cz: (j + 0.5) * WORLD.chunk, buildings: [], solid: null, detail: null }));
       ch.buildings.push(b);
     }
     r.chunks = [...cells.values()];
@@ -420,9 +446,10 @@ export class World {
       return b;
     };
     /** `all` puts fine detail in the same group (for region-wide batches). */
-    const flush = (to: THREE.Object3D, detail: boolean, all = false) => {
-      for (const [k, b] of detail ? fine : main) this.addMesh(to, k, b);
-      if (all) for (const [k, b] of fine) this.addMesh(to, k, b);
+    const addMesh = this.addMesh.bind(this);
+    const flush = function* (to: THREE.Object3D, detail: boolean, all = false): Steps {
+      for (const [k, b] of detail ? fine : main) yield* addMesh(to, k, b, !all);
+      if (all) for (const [k, b] of fine) yield* addMesh(to, k, b);
       // On the graphics card now: let the working arrays go.
       if (all || !detail) main.clear();
       if (all || detail) fine.clear();
@@ -430,10 +457,13 @@ export class World {
     return { get, flush };
   }
 
-  private addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch, whole = false): void {
+  /** `whole`: no wider than a block already, so not worth cutting up. */
+  private *addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch, whole = false): Steps {
     if (b.empty) return;
     if (!whole && b.vertexCount > 4000) {
-      for (const c of b.cells(WORLD.cell)) this.addMesh(to, key, c, true);
+      const cells = b.cells(WORLD.cell);
+      yield;
+      for (const c of cells) yield* this.addMesh(to, key, c, true);
       return;
     }
     const m = new THREE.Mesh(b.build(), this.mats[key]);
@@ -441,14 +471,16 @@ export class World {
     m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     to.add(m);
+    yield; // it goes to the graphics card when first drawn: one at a time
   }
 
-  private buildChunk(r: Region, c: Chunk): void {
+  private *buildChunk(r: Region, c: Chunk): Steps {
     const { get, flush } = this.batches();
     for (const b of c.buildings) {
       // The footprint is already solid (added with the region); fences and gates go in now.
       const extras = {
           addPolygon: (ring: P2[], h: number) => ring !== b.ring && this.within(r.layer, () => this.collision.addPolygon(ring, h)),
+          blocked: (x: number, z: number, radius: number) => this.collision.blocked(x, z, radius),
           addShop: (x: number, z: number, seed: number) => this.within(r.layer, () => this.collision.addShop(x, z, seed)),
         } as unknown as CollisionWorld;
       buildBuilding(b, r.index, get, extras, -1, (key, x, z, radius, o) => {
@@ -456,14 +488,17 @@ export class World {
         r.props.add(key, x, z, o);
         if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
       });
+      yield;
     }
     this.drawn.touch();
-    const solid = new THREE.Group();
-    r.group.add(solid);
-    flush(solid, false);
+    c.solid = new THREE.Group();
+    r.group.add(c.solid);
+    yield* flush(c.solid, false);
     c.detail = new THREE.Group();
-    flush(c.detail, true);
+    c.detail.visible = false; // until its distance is known
     r.group.add(c.detail);
+    yield* flush(c.detail, true);
+    this.lodTimer = 0;
   }
 
   private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, ground: MeshBatch): void {
@@ -498,12 +533,14 @@ export class World {
   }
 
   /** Lamps, power poles with sagging cables, trees, bins, signs, greenery. */
-  private streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch, get: (key: MaterialKey) => MeshBatch): void {
+  private *streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch, get: (key: MaterialKey) => MeshBatch): Steps {
     const { lot, road: frontRoad } = this.data;
     const { map, index } = reg;
     const rnd = seededRandom(77 + reg.layer * 131);
     const half = lot.width / 2;
-    const nearLot = (x: number, z: number) => reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ;
+    /** Forecourts of filling stations: laid out first, everything else keeps off them. */
+    const yards: Kit[] = [];
+    const nearLot = (x: number, z: number) => (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2));
     const taken = new Grid<P2>(8);
     const free = (x: number, z: number, r: number) => {
       for (const p of taken.query(x - r, z - r, x + r, z + r)) if (Math.hypot(p.x - x, p.z - z) < r) return false;
@@ -519,6 +556,17 @@ export class World {
       if (r) this.collision.addPost(x, z, r, top ? top * s : undefined, key);
       addSeats(this.collision, key, x, z, o.yaw ?? 0, s, o.y ?? 0);
     };
+
+    for (const p of map.pois) {
+      if (p.kind !== 'fuel' || !reg.contains(p.at) || nearLot(p.at.x, p.at.z) || map.buildings.some((b) => pointInPolygon(p.at, b.ring) || (b.tenants?.includes(p.name) && Math.hypot(b.ring[0].x - p.at.x, b.ring[0].z - p.at.z) < 60))) continue;
+      const sites = this.fuelStation(reg, p.at, get, (x, z) => !nearLot(x, z) && !this.collision.blocked(x, z, 0.4));
+      reg.fuel.push({ x: sites.reduce((s, c) => s + c.x, 0) / sites.length, z: sites.reduce((s, c) => s + c.z, 0) / sites.length });
+      yards.push(...sites);
+    }
+
+    // Nobody hangs advertisements across the front of a public building.
+    const hospitals = map.buildings.filter((b) => b.lead && b.facility !== 'restaurant').map((b) => ({ c: centroid(b.ring), r: Math.max(...b.ring.map((p) => dist(p, centroid(b.ring)))) + (b.hospital ? 24 : 9) }));
+    const byHospital = (x: number, z: number) => hospitals.some((h) => Math.hypot(h.c.x - x, h.c.z - z) < h.r);
 
     const spans: Array<[P2, P2]> = [];
     const posts: Array<{ at: P2; k: (typeof roads.kerbs)[number]; wide: boolean }> = [];
@@ -539,6 +587,7 @@ export class World {
       let nextBoard = 30 + rnd() * 60;
       let nextWeed = rnd() * 4;
       let last: { x: number; z: number; yaw: number; s: number } | null = null;
+      yield;
       for (const k of ks) {
         const o = wide ? 0.42 : 0.2;
         const x = k.x + k.nx * o;
@@ -617,7 +666,7 @@ export class World {
             else if (c < 0.93) {
               const bo = wide ? 2.3 : 1.1;
               const bx = k.x + k.nx * bo, bz = k.z + k.nz * bo;
-              if (index.isOpen(bx, bz, 0.4) && index.isOpen(bx - k.nz * 1.45, bz + k.nx * 1.45, 0.2) && index.isOpen(bx + k.nz * 1.45, bz - k.nx * 1.45, 0.2) && free(bx, bz, 2)) {
+              if (index.isOpen(bx, bz, 0.4) && index.isOpen(bx - k.nz * 1.45, bz + k.nx * 1.45, 0.2) && index.isOpen(bx + k.nz * 1.45, bz - k.nx * 1.45, 0.2) && free(bx, bz, 2) && !byHospital(bx, bz)) {
                 props.add((['spanduk', 'spanduk2', 'spanduk3', 'spanduk4'] as PropKey[])[Math.floor(rnd() * 4)], bx, bz, { yaw });
                 take(bx, bz);
                 for (const e of [-1.45, 1.45]) this.collision.addPost(bx - k.nz * e, bz + k.nx * e, 0.05);
@@ -634,11 +683,6 @@ export class World {
     // Mapped trees and signals, then greenery on open land and in parks.
     for (const p of map.pois) {
       if (p.kind === 'tree' && !nearLot(p.at.x, p.at.z) && index.isOpen(p.at.x, p.at.z, 0.2)) put('treeRound', p.at.x, p.at.z, 0.22, { yaw: rnd() * 6, scale: 0.9 + rnd() * 0.5 });
-      if (p.kind === 'fuel' && reg.contains(p.at) && !nearLot(p.at.x, p.at.z) && !map.buildings.some((b) => pointInPolygon(p.at, b.ring) || (b.tenants?.includes(p.name) && Math.hypot(b.ring[0].x - p.at.x, b.ring[0].z - p.at.z) < 60))) {
-        const c = this.fuelStation(reg, p.at, trim, decals, (x, z) => free(x, z, 1) && !this.collision.blocked(x, z, 0.4));
-        reg.fuel.push(c);
-        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) take(c.x + i * 3.2, c.z + j * 3.2);
-      }
       if (p.kind === 'signals') {
         const r = index.nearestRoad(p.at.x, p.at.z, 2);
         if (r) put('signal', p.at.x + r.road.width / 2 + 0.6, p.at.z, 0.12);
@@ -648,6 +692,7 @@ export class World {
     const pitches = map.areas.filter((a) => a.kind === 'pitch' || a.kind === 'water' || a.kind === 'parking');
     const tries = Math.round(reg.area * WORLD.greenery);
     for (let i = 0; i < tries; i++) {
+      if (i % 60 === 0) yield;
       const p = reg.sample(rnd);
       const c = rnd();
       if (!p || nearLot(p.x, p.z)) continue;
@@ -689,6 +734,7 @@ export class World {
     for (const ks of runs.values()) {
       const c = ks[0].road.cls;
       if (c !== 'primary' && c !== 'secondary' && c !== 'tertiary') continue;
+      yield;
       let nextFlag = 3, nextCentre = 12 + luck() * 30;
       for (const k of ks) {
         const yaw = Math.atan2(-k.nx, -k.nz);
@@ -739,49 +785,14 @@ export class World {
     }
   }
 
-  /**
-   * Canopy and pumps over a mapped filling station forecourt; returns its middle,
-   * moved a little when a street runs where the pumps would stand.
-   */
-  private fuelStation(reg: Region, mapped: P2, t: MeshBatch, decals: MeshBatch, clear: (x: number, z: number) => boolean): P2 {
-    let at = mapped;
-    const near = reg.index.nearestRoad(at.x, at.z, 60, (r) => r.cls === 'primary' || r.cls === 'secondary' || r.cls === 'tertiary');
-    const pts = near?.road.pts ?? [at, { x: at.x + 1, z: at.z }];
-    let [ux, uz, best] = [1, 0, 1e9];
-    for (let i = 1; i < pts.length; i++) {
-      const d = Math.hypot((pts[i].x + pts[i - 1].x) / 2 - at.x, (pts[i].z + pts[i - 1].z) / 2 - at.z);
-      const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-      if (d < best && l > 0.5) [best, ux, uz] = [d, (pts[i].x - pts[i - 1].x) / l, (pts[i].z - pts[i - 1].z) / l];
-    }
-    const yaw = Math.atan2(-uz, ux);
-    const W = 12, D = 7;
-    // The most pumps and pillars that fit, as near the mapped place as possible.
-    let most = -1;
-    for (let k = 0; k <= 7; k++) for (const [du, dv] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const c = { x: mapped.x + (ux * du - uz * dv) * k * 2, z: mapped.z + (uz * du + ux * dv) * k * 2 };
-      const n = [-4.7, -3.6, -2.5, 2.5, 3.6, 4.7].filter((u) => reg.index.isOpen(c.x + ux * u, c.z + uz * u, 0.5) && clear(c.x + ux * u, c.z + uz * u)).length;
-      if (n > most) [most, at] = [n, c];
-    }
-    const P = (u: number, v: number, y: number): [number, number, number] => [at.x + ux * u - uz * v, y, at.z + uz * u + ux * v];
-    const box = (u: number, v: number, y: number, w: number, h: number, d: number, c: number) => t.box(...P(u, v, y), w, h, d, rgb(c), yaw, { bottom: true });
-    t.quad(P(-W / 2 - 1.5, D / 2 + 1.5, 0.012), P(W / 2 + 1.5, D / 2 + 1.5, 0.012), P(W / 2 + 1.5, -D / 2 - 1.5, 0.012), P(-W / 2 - 1.5, -D / 2 - 1.5, 0.012), rgb(0xa9a7a1));
-    box(0, 0, 5.1, W, 0.7, D, 0xf4f5f6);
-    box(0, 0, 4.8, W + 0.06, 0.14, D + 0.06, 0xed1b2f);
-    for (const u of [-3.6, 3.6]) {
-      const [x, , z] = P(u, 0, 0);
-      if (!reg.index.isOpen(x, z, 0.4)) continue;
-      box(u, 0, 2.4, 0.4, 4.8, 0.4, 0xe9ebec);
-      this.collision.addPost(x, z, 0.35);
-      for (const s of [-1, 1]) {
-        const [px, , pz] = P(u + s * 1.1, 0, 0);
-        if (!reg.index.isOpen(px, pz, 0.4)) continue;
-        box(u + s * 1.1, 0, 0.85, 0.65, 1.7, 0.45, 0xed1b2f);
-        box(u + s * 1.1, 0, 1.25, 0.5, 0.4, 0.47, 0xf4f5f6);
-        this.collision.addPost(px, pz, 0.4);
-      }
-    }
-    for (const s of [1, -1]) decal(decals, 'pertamana', P(0, s * (D / 2 + 0.02), 5.12), [ux * s, 0, uz * s], 4.4, 0.6);
-    return at;
+  /** A mapped filling station, set along its street where the pumps have room; returns its islands. */
+  private fuelStation(reg: Region, mapped: P2, get: Batches, clear: (x: number, z: number) => boolean): Kit[] {
+    const near = reg.index.nearestRoad(mapped.x, mapped.z, 60, (r) => r.cls === 'primary' || r.cls === 'secondary' || r.cls === 'tertiary');
+    // Facing its street: the front looks from the forecourt to the nearest point of the road.
+    const yaw = near ? Math.atan2(near.x - mapped.x, near.z - mapped.z) : 0;
+    const sites = stationSite(mapped, yaw, (x, z) => reg.index.isOpen(x, z, 0.6) && clear(x, z), (x, z) => !reg.index.buildingAt(x, z) && !this.collision.blocked(x, z, 0.3));
+    for (const k of sites) fuelStation(k, get, this.collision);
+    return sites;
   }
 
   /** Two slack wires from a pole to the house behind it. */

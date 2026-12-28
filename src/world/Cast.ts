@@ -14,6 +14,7 @@ export interface CastModel {
   unit: number; // metres per unit of the driver, whose legs are always 0.91 long
   palm: number; // elbow to palm
   hang: number; // how far the arms hang clear of the body
+  sphere?: THREE.Sphere; // round the figure in any pose, worked out once
 }
 
 const models = new Map<string, CastModel>();

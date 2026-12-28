@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
 import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS, paintBadges } from './Brands';
 import { LIGHT } from '../game/Light';
+import { paintPatterns, PATTERN_SIZE } from './PatternArt';
+import { paintPlaces, PLACE_SHEET } from './PlaceArt';
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
 
-function make(w: number, h: number, seed: number, paint: Paint, opts: { repeat?: boolean; srgb?: boolean } = {}): THREE.CanvasTexture {
+export function make(w: number, h: number, seed: number, paint: Paint, opts: { repeat?: boolean; srgb?: boolean } = {}): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -238,6 +240,8 @@ export function createTextures() {
     c.stroke();
   }, { repeat: false });
 
+  const patterns = make(PATTERN_SIZE, PATTERN_SIZE, 22, paintPatterns, { repeat: false });
+  const places = make(PLACE_SHEET[0], PLACE_SHEET[1], 21, paintPlaces, { repeat: false });
   const signs = make(4096, 2048, 20, (c, w, h) => {
     const cw = w / SIGN_COLS, ch = h / SIGN_ROWS;
     BRANDS.forEach((b, i) => {
@@ -887,7 +891,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung };
+  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

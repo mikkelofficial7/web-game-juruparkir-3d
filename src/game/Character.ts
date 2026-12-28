@@ -14,7 +14,7 @@ export type OutfitAttribute = 'lightstick' | 'baton' | 'flag';
 
 export const ATTRIBUTE_LABELS: Record<OutfitAttribute, string> = {
   lightstick: 'Lightstick',
-  baton: 'Baton',
+  baton: 'Detektor + pentungan',
   flag: 'Bendera',
 };
 

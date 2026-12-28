@@ -1,8 +1,10 @@
-# Dua Ribu Bang: Jukir Simulator
+# Dua Ribu Bang: Juru Parkir Simulator
 
-<img src="docs/screenshot.jpg" width="500" alt="The attendant directs an arriving SUV into the minimarket car park">
+<img src="docs/screenshot.png" width="530" alt="The attendant directs an arriving SUV into the minimarket car park">
 
-Served in [https://juru-parkir-game.pages.dev/](https://juru-parkir-game.pages.dev/)
+Served in (PROD) [https://juru-parkir-game.pages.dev/](https://juru-parkir-game.pages.dev/)
+
+Served in (DEV) [https://main.juru-parkir-game.pages.dev/](https://main.juru-parkir-game.pages.dev/)
 
 A parking-attendant game on real Jakarta streets. Roads, buildings and pavements come from OpenStreetMap and get turned into 3D geometry on load. A round radar shows the streets around you. No tutorial, no hint panel — you just figure it out.
 
@@ -92,9 +94,16 @@ In the Cloudflare dashboard, create a Pages project connected to this repo: fram
 
 Without GitHub: `npx wrangler login` once, then
 
+For deploying `PROD` env
 ```
 SITE_URL=https://juru-parkir-game.pages.dev npm run build
-npx wrangler pages deploy dist --project-name juru-parkir-game
+npx wrangler pages deploy dist --project-name juru-parkir-game --branch release
+```
+
+For deploying `DEV` env
+```
+SITE_URL=https://juru-parkir-game.pages.dev npm run build
+npx wrangler pages deploy dist --project-name juru-parkir-game --branch main
 ```
 
 ## Search engines and ads

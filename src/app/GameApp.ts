@@ -263,6 +263,7 @@ export class GameApp {
       await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
       await s.prepare((f) => progress(tr('Nyusun jalanan… {p}%', { p: Math.round(f * 100) })));
+      this.scene.warm(this.mats);
       return s;
     };
     try {
