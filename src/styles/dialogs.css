@@ -1,0 +1,138 @@
+/* ================= Jeda and every other dialog =================
+   See-through dark glass with an orange edge; the main menu is not a dialog. */
+.screen:not(#screen-menu):not(.overlay), .modal { background: rgba(8, 12, 18, 0.5); }
+.dlg {
+  --line: rgba(255, 255, 255, 0.14);
+  --tile: rgba(255, 255, 255, 0.045);
+  background: rgba(21, 26, 36, 0.86);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 127, 17, 0.45);
+  border-radius: 20px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+.dlg h2, .dlg h3 { text-transform: uppercase; letter-spacing: 0.02em; }
+.dlg.modal-panel h3 { color: var(--text); font-size: 22px; font-weight: 800; padding: 0 40px; }
+.result-panel.dlg h2 { color: var(--text); }
+
+/* Close mark, top right; it stays put while a long dialog scrolls. */
+.dlg-bar { position: sticky; top: 0; z-index: 5; height: 0; display: flex; justify-content: flex-end; }
+.dlg-x { flex: none; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: rgba(40, 47, 60, 0.92); color: var(--muted); cursor: pointer; }
+.dlg-x svg { width: 22px; height: 22px; }
+.dlg-x:hover, .dlg-x:focus-visible { color: #fff; border-color: var(--accent); }
+.dlg-bar .dlg-x { margin: -6px -8px 0 0; }
+
+/* Buttons: the main one in striped, glowing orange; the others outlined glass. */
+.dlg .btn { display: flex; align-items: center; justify-content: center; gap: 10px; text-transform: uppercase; letter-spacing: 0.02em; font-weight: 800; }
+.dlg .btn.primary, .dlg .btn.primary:hover:not(:disabled) {
+  color: #fff;
+  border: 1px solid #ffa04a;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0 12px, transparent 12px 24px), linear-gradient(90deg, #ff6500, #ff8400);
+  box-shadow: 0 0 22px rgba(255, 127, 17, 0.45);
+}
+.dlg .btn.primary:hover:not(:disabled), .dlg .btn.primary:focus-visible { filter: brightness(1.1); }
+.dlg .btn.ghost { background: var(--tile); border: 1px solid var(--line); color: var(--text); }
+.dlg .btn.ghost:hover:not(:disabled), .dlg .btn.ghost:focus-visible { background: rgba(255, 127, 17, 0.16); border-color: var(--accent); color: #fff; }
+
+/* Rows and choices inside the other dialogs share the tiles' look. */
+.dlg .loc-item, .dlg .result-row, .dlg .timer-btn, .dlg .outfit-btn { border: 1px solid var(--line); background: var(--tile); }
+.dlg .loc-item:hover, .dlg .timer-btn:hover, .dlg .outfit-btn:hover { border-color: var(--accent); }
+.dlg .timer-btn.selected, .dlg .outfit-btn.selected { border-color: var(--accent); background: rgba(255, 127, 17, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 127, 17, 0.35); }
+.dlg .setting-row { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+
+/* ---------------- Jeda ---------------- */
+.panel.pause-panel { max-width: 540px; max-height: 100%; overflow-y: auto; padding: 26px 26px 0; display: flex; flex-direction: column; gap: 16px; }
+.pause-panel > * { flex: none; }
+.pause-head { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pause-badge { padding: 5px 14px; border-radius: 99px; background: repeating-linear-gradient(135deg, rgba(255, 170, 40, 0.22) 0 8px, rgba(255, 170, 40, 0.1) 8px 16px); color: #ffab3d; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.pause-head h2 { font-size: 40px; font-weight: 900; line-height: 1; }
+.pause-meta { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; }
+.pause-meta > span:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
+.pause-meta > span:not([hidden]) ~ span:not([hidden])::before { content: '•'; margin-right: 3px; }
+.pause-meta i { display: inline-flex; }
+.pause-meta svg { width: 17px; height: 17px; }
+.from-menu .pause-badge, .from-menu .pause-meta, .from-menu .pause-stats, .from-menu .quit { display: none; }
+
+/* A key cap. */
+.dlg kbd.hk { display: inline-flex; min-width: 24px; height: 22px; padding: 0 7px; font-size: 11px; font-weight: 700; line-height: 1; color: inherit; background: rgba(0, 0, 0, 0.14); border: 1px solid rgba(255, 255, 255, 0.34); border-radius: 5px; box-shadow: none; text-transform: none; }
+.touch .dlg kbd.hk { display: none; }
+
+.dlg .resume { position: relative; min-height: 74px; font-size: 22px; border-radius: 13px; }
+.dlg .resume svg { width: 24px; height: 24px; }
+/* On a computer the stripes show at the two ends only. */
+body:not(.touch) .dlg .resume, body:not(.touch) .dlg .resume:hover:not(:disabled) { background: linear-gradient(90deg, transparent, #ff7600 24%, #ff7a00 76%, transparent), repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 12px, transparent 12px 24px), linear-gradient(90deg, #ff6200, #ff8800); }
+.resume .hk, .quit .hk { position: absolute; right: 22px; }
+
+.pause-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.pause-tiles .tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--tile); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; text-transform: uppercase; line-height: 1.2; cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease; }
+.pause-tiles .tile > .ico { width: 30px; height: 30px; color: var(--accent); }
+.pause-tiles .tile .hk { color: var(--muted); }
+.pause-tiles .tile:hover:not(:disabled), .pause-tiles .tile:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
+.pause-tiles .tile.danger { background: rgba(231, 76, 60, 0.14); border-color: rgba(231, 76, 60, 0.5); box-shadow: 0 0 14px rgba(231, 76, 60, 0.18); }
+.pause-tiles .tile.danger > .ico, .pause-tiles .danger .hk { color: #ff5a48; }
+.pause-tiles .tile:disabled { opacity: 0.4; cursor: default; }
+.warn-mark { position: absolute; top: 7px; right: 7px; width: 17px; height: 17px; color: #ff5a48; }
+
+.dlg .btn.quit { position: relative; min-height: 46px; font-size: 15px; color: #ff9a3d; border-color: rgba(255, 127, 17, 0.5); }
+.dlg .btn.quit svg { width: 21px; height: 21px; }
+
+.pause-stats { border: 1px solid var(--line); border-radius: 12px; background: var(--tile); padding: 12px 16px; text-align: left; }
+.pause-stats h3 { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.pause-stats dl { display: grid; grid-template-columns: auto auto auto auto; justify-content: space-between; gap: 10px; }
+.pause-stats dl > div + div { border-left: 1px solid var(--line); padding-left: 14px; }
+.pause-stats dt { font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+.pause-stats dd { font-size: 14px; font-weight: 800; margin-top: 3px; white-space: nowrap; }
+
+.pause-foot { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 -26px; padding: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.pause-foot span { margin-right: 10px; }
+
+/* Phones and tablets: title and badge on the left, the close mark on the right. */
+.touch .panel.pause-panel { max-width: 640px; padding: 20px 26px 12px; gap: 14px; }
+.touch .pause-head { display: grid; grid-template-columns: auto auto 1fr auto; grid-template-areas: 'title badge . close' 'meta meta . close'; align-items: center; justify-items: start; gap: 4px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.touch .pause-head h2 { grid-area: title; font-size: 30px; }
+.touch .pause-badge { grid-area: badge; background: rgba(255, 127, 17, 0.2); border-radius: 7px; }
+.touch .pause-meta { grid-area: meta; justify-content: flex-start; text-transform: none; }
+.touch .pause-head .dlg-x { grid-area: close; align-self: start; }
+.touch .pause-tiles .tile > .ico { width: 34px; height: 34px; }
+.touch .pause-stats dl { grid-template-columns: auto 1fr auto; grid-template-areas: 'money park rep' 'money park risk'; justify-content: stretch; align-items: center; gap: 4px 14px; }
+.touch .pause-stats dl > div + div { border: 0; padding: 0; }
+.touch .pause-stats .st-money { grid-area: money; display: flex; flex-direction: column-reverse; padding-right: 14px; border-right: 1px solid var(--line); }
+.touch .pause-stats .st-money dd { font-size: 19px; color: var(--accent); margin: 0; }
+.touch .pause-stats .st-money dt { text-transform: none; font-size: 12px; }
+.touch .pause-stats .st-park { grid-area: park; }
+.touch .pause-stats .st-rep, .touch .pause-stats .st-risk { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.touch .pause-stats .st-rep { grid-area: rep; }
+.touch .pause-stats .st-risk { grid-area: risk; }
+.touch .pause-stats .st-rep dd, .touch .pause-stats .st-risk dd { margin: 0; font-size: 13px; }
+.touch .pause-stats .st-rep dd { color: var(--accent); }
+.touch .pause-stats .st-risk dd { color: #ff5a48; }
+.touch .pause-foot { border: 0; padding: 0; margin: 0; }
+
+/* Low windows close up so everything is seen at once. */
+@media (max-height: 640px) {
+  .panel.pause-panel, .touch .panel.pause-panel { padding-top: 12px; gap: 9px; }
+  .pause-head { gap: 4px; }
+  .pause-head h2, .touch .pause-head h2 { font-size: 24px; }
+  .dlg .resume { min-height: 48px; font-size: 17px; }
+  .pause-tiles { gap: 9px; }
+  .pause-tiles .tile { padding: 7px 4px 6px; gap: 3px; font-size: 12px; }
+  .pause-tiles .tile > .ico, .touch .pause-tiles .tile > .ico { width: 22px; height: 22px; }
+  .dlg .btn.quit { min-height: 36px; font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
+  .pause-stats { padding: 7px 12px; }
+  .pause-stats h3 { display: none; }
+  .pause-foot { padding: 6px; }
+  .touch .pause-head { padding-bottom: 7px; }
+  .dlg.modal-panel h3 { font-size: 17px; }
+}
+@media (max-height: 460px) {
+  .pause-foot, .touch .pause-foot { display: none; }
+  .touch .panel.pause-panel { padding-bottom: 12px; }
+}
+
+/* The display rules above must not bring back what belongs to the other kind of device. */
+body:not(.touch) .dlg .for-touch.for-touch { display: none; }
+.touch .dlg .for-keys.for-keys { display: none; }
+
+.dlg .resume:focus-visible { outline: 2px solid #ffd3a6; outline-offset: 2px; }
+/* The map runs up to the top of its dialog: its own buttons start below the close mark. */
+.touch .map-panel .map-tools { top: 46px; }

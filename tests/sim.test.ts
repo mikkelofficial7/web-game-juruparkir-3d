@@ -351,7 +351,7 @@ test('every text a player reads has an English version', () => {
   }
 
   // The page itself: everything between two tags, and what screen readers say.
-  const same = new Set(['Volume', 'Target', 'Shift', 'Mouse', 'Scroll', 'Esc', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
+  const same = new Set(['Volume', 'Target', 'Shift', 'Mouse', 'Scroll', 'Esc', 'Enter', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
   const html = readFileSync('index.html', 'utf8').split('<body>')[1].replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, '');
   const texts = [...html.replace(/<[^>]*>/g, '\n\n').split('\n\n'), ...[...html.matchAll(/(?:aria-label|placeholder)="([^"]*)"/g)].map((m) => m[1])];
   for (const raw of texts) {

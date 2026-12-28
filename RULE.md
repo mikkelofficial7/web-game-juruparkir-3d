@@ -108,10 +108,22 @@ When a location is removed, remove its snapshot and the kelurahan only it used.
    the first moment, before, during and after the loading of a location. It
    never covers the menu: the buttons can be used at once, and while a location
    loads the start button shows the progress and the others keep working.
-   Every popup closes with its button, Esc, or a click outside its panel.
+   Every popup closes with its close mark (top right), Esc, or a click outside
+   its panel; there is no Tutup button.
+   Jeda and every other popup, the result and the error screens share one look
+   (`src/styles/dialogs.css`): see-through dark glass with a blurred back, a thin
+   orange edge, capitals on titles and buttons, the main button in striped
+   glowing orange and the others outlined. The main menu keeps its own.
+   Jeda shows: the badge "Jaga berjalan", the title "Dijeda", place · device
+   time (computers only) · weather; Lanjut Jaga; four tiles Peta, Kontrol,
+   Setelan and Ulang Jaga (red); Balik ke Menu Utama; the shift overview
+   (earnings, free car and bike spots, reputation, raid risk). Computers also
+   show each button's key and a footer of hints; phones and tablets get a close
+   mark and shorter button names. Over the main menu only the title, Lanjut and
+   the tiles show, with Peta and Ulang greyed out.
    Buttons rest in the game orange 25% darker (`--accent-dark`, white text) and
    light up to the full orange (`--accent`) under the pointer.
-   Batal buttons are grey. In the Jeda popup, Main Ulang and Ke Menu ask for
+   Batal buttons are grey. In the Jeda popup, Ulang Jaga and Menu Utama ask for
    confirmation first, since the running shift is lost; after a finished shift
    they do not.
    On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
@@ -242,7 +254,9 @@ or control is added or changed, do all of this in the same change:
 | Q | Choose another bay |
 | **P** | Non-parking action: **ride a parked motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
 | **O** | Flashlight on / off |
-| Esc | Pause (the Jeda popup, titled "Permainan Dijeda") |
+| Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
+| In Jeda: M, C, S, R, Q | Peta, Kontrol, Setelan, Ulang Jaga, Menu Utama |
+| In Jeda: arrows, Enter | Move between the buttons, press one (Lanjut is chosen first) |
 
 Rules:
 - E is for parking only and always does a parking act. P is for everything

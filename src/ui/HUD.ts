@@ -139,7 +139,9 @@ export class HUD {
     if (!w) return;
     const text = `${w.temp}° ${language() === 'en' ? w.labelEn : w.label}`;
     row.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WEATHER_ICONS[w.icon]}</svg><span>${text}</span>`;
-    this.$('pause-weather-now').textContent = w.place ? `${text}, ${w.place}` : text;
+    this.$('pause-weather-now').textContent = text;
+    this.$('pause-weather-icon').innerHTML = row.querySelector('svg')!.outerHTML;
+    this.$('pause-weather').dataset.place = w.place ?? '';
   }
 
   setObjective(text: string): void {

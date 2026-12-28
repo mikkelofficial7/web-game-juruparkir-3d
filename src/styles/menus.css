@@ -97,13 +97,6 @@
 /* At rest every button is the game's orange, 25% darker; under the pointer it lights up to the full orange. */
 .btn.primary, .btn.ghost { background: var(--accent-dark); color: #fff; }
 .btn:hover:not(:disabled), #screen-menu .btn:focus-visible { background: var(--accent); color: #1a1203; }
-#screen-pause h2 { margin-bottom: 12px; }
-#screen-pause .menu-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* Pause menu: Lanjut/Ke Menu stay full-width (icon in one column, label after it); the
-   middle actions sit in a .menu-tiles grid instead (see the tile rules below), so this only
-   targets menu-buttons' direct-child buttons, not the ones nested inside .menu-tiles. */
-#screen-pause .menu-buttons > .btn { display: grid; grid-template-columns: 24px 6.2em; justify-content: center; align-items: center; gap: 12px; text-align: left; }
-#screen-pause .menu-buttons > .btn .ico { width: 24px; height: 24px; }
 /* Cancel steps back beside the orange button. */
 .btn.cancel { background: #4b5361; }
 .btn.cancel:hover:not(:disabled) { background: #646d7d; color: #fff; }
@@ -364,6 +357,3 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
   .key-move { margin-bottom: 12px; }
   .key-list { margin-bottom: 4px; }
 }
-
-.pause-weather { margin: -6px 0 12px; font-size: 13px; color: var(--muted); text-align: center; }
-.pause-weather b { color: var(--text); }

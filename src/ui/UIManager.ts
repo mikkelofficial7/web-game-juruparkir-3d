@@ -67,6 +67,7 @@ export class UIManager {
     this.wireLocations();
     this.wireCharacter();
     this.wireOutsideClose();
+    this.wirePauseKeys();
     this.applyReducedMotion();
   }
 
@@ -108,10 +109,13 @@ export class UIManager {
       if (!TOUCH) name.focus(); // would bring up the on-screen keyboard over the popup
     };
     on('btn-resume', () => this.cb.onResume());
+    on('btn-pause-close', () => this.cb.onResume());
     // Leaving a running shift loses it, so both ask first.
     on('btn-restart', () => this.confirm('Main ulang dari awal?', 'Main Ulang', () => this.cb.onRestart()));
     on('btn-quit', () => this.confirm('Balik ke menu?', 'Ke Menu', () => this.cb.onMenu()));
     on('btn-confirm-no', () => this.closeModal('modal-confirm'));
+    on('btn-confirm-x', () => this.closeModal('modal-confirm'));
+    on('btn-character-x', () => this.closeModal('modal-character'));
     on('btn-confirm-yes', () => {
       this.closeModal('modal-confirm');
       this.confirmed();
@@ -499,11 +503,50 @@ export class UIManager {
     } else gif.removeAttribute('src'); // stops decoding during play
   }
 
+  /** The letters shown on Jeda's buttons, and the arrows to move between them. */
+  private wirePauseKeys(): void {
+    const keys: Record<string, string> = { KeyM: 'btn-map', KeyC: 'btn-keys-2', KeyS: 'btn-settings-2', KeyR: 'btn-restart', KeyQ: 'btn-quit' };
+    document.addEventListener('keydown', (e) => {
+      if (this.screens.pause.classList.contains('hidden') || document.querySelector('.modal:not(.hidden)')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = e.code === 'ArrowDown' || e.code === 'ArrowRight' ? 1 : e.code === 'ArrowUp' || e.code === 'ArrowLeft' ? -1 : 0;
+      if (step) {
+        e.preventDefault();
+        const all = [...this.screens.pause.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled && b.offsetParent);
+        const at = all.indexOf(document.activeElement as HTMLButtonElement);
+        all[at < 0 ? 0 : (at + step + all.length) % all.length]?.focus();
+        return;
+      }
+      const b = keys[e.code] && (this.$(keys[e.code]) as HTMLButtonElement);
+      if (!b || e.repeat || b.disabled || !b.offsetParent) return;
+      e.preventDefault();
+      b.click();
+    });
+  }
+
+  /** Jeda's header and overview, as they stand now; over the menu there is no shift to tell about. */
+  private fillPause(fromMenu: boolean): void {
+    this.screens.pause.classList.toggle('from-menu', fromMenu);
+    const text = (id: string) => this.$(id).textContent ?? '';
+    const free = (kind: string) => `${text(`${kind}-free`)}/${text(`${kind}-used`).split('/')[1] ?? '0'}`;
+    const off = this.$('hud').classList.contains('off-duty');
+    this.$('pause-place').textContent = this.$('pause-weather').dataset.place || text('menu-place-name');
+    this.$('pause-time').textContent = new Date().toLocaleTimeString(language() === 'en' ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' });
+    this.$('pause-money').textContent = text('hud-revenue');
+    this.$('pause-cars').textContent = free('car');
+    this.$('pause-motos').textContent = free('moto');
+    this.$('pause-rep').textContent = off ? '–' : text('rep-val');
+    this.$('pause-risk').textContent = off ? '–' : text('risk-val');
+    (this.$('btn-restart') as HTMLButtonElement).disabled = fromMenu;
+  }
+
   showScreen(name: ScreenName): void {
+    if (name === 'pause') this.fillPause(!this.screens.menu.classList.contains('hidden'));
     this.menuArt(name === 'menu');
     for (const [key, el] of Object.entries(this.screens)) {
       el.classList.toggle('hidden', key !== name);
     }
+    if (name === 'pause' && !TOUCH) this.$('btn-resume').focus(); // Enter resumes
   }
 
   setLoading(text: string): void {

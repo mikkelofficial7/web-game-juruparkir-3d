@@ -2,6 +2,7 @@ import '../styles/global.css';
 import '../styles/hud.css';
 import '../styles/menus.css';
 import '../styles/touch.css';
+import '../styles/dialogs.css';
 import { startLanguage, t } from '../i18n';
 import { setupShell } from './AppShell';
 import { TOUCH } from './device';
