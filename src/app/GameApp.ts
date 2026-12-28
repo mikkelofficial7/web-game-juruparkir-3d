@@ -1012,7 +1012,7 @@ export class GameApp {
   private remark(v: Vehicle, lines: readonly string[]): void {
     if (this.remarks.some((r) => r.vehicle === v)) return;
     const shout = lines[Math.floor(Math.random() * lines.length)];
-    const label = v.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi mobil';
+    const label = v.def.driver ?? (v.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi mobil');
     const r = { vehicle: v, x: v.axle.x, z: v.axle.z, vendor: { shout, shoutLeft: 3.2, type: { label } } };
     this.remarks.push(r);
   }

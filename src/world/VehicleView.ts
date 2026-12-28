@@ -23,6 +23,7 @@ export class VehicleView {
   private beacon: [THREE.Mesh, THREE.Mesh] | null = null;
   private flash = Math.random() * 2;
   private rider: Human | null = null;
+  private steered: number;
   private spin = 0;
   private pitch = 0;
   private lean = 0;
@@ -48,12 +49,12 @@ export class VehicleView {
     this.tail = add(parts.tail, factory.tailOff, false);
     if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
     for (const p of parts.plates) {
-      const m = add(factory.plate(mover.order), factory.mats.plates, false);
+      const m = add(factory.plate(mover.order, mover.def.yellowPlate), factory.mats.plates, false);
       m.scale.setScalar(p.w);
       m.position.set(0, p.y, p.z);
       if (!p.front) m.rotation.y = Math.PI;
     }
-    const steered = mover.def.type === 'motorcycle' ? 1 : 2;
+    const steered = (this.steered = parts.steered ?? (mover.def.type === 'motorcycle' ? 1 : 2));
     parts.wheels.forEach(([x, y, z], i) => {
       const w = new THREE.Mesh((i >= steered && parts.wheelRear) || parts.wheel, factory.trim);
       w.castShadow = true;
@@ -63,7 +64,7 @@ export class VehicleView {
       (mover.def.type === 'motorcycle' ? this.chassis : this.group).add(w);
     });
     if (parts.seat) {
-      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : riderLook(Math.random, !!mover.def.pedal);
+      const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : riderLook(Math.random, !!mover.def.pedal || !!mover.def.trike);
       this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
       this.rider.pose = 'ride';
       if (parts.ride) this.rider.mount = parts.ride;
@@ -116,8 +117,7 @@ export class VehicleView {
     if (dt <= 0) return;
     const r = this.wheels[0].position.y;
     this.spin = (this.spin + (m.v * dt) / r) % (Math.PI * 2);
-    const steered = m.def.type === 'motorcycle' ? 1 : 2;
-    this.wheels.forEach((w, i) => w.rotation.set(this.spin, i < steered ? m.steer : 0, 0));
+    this.wheels.forEach((w, i) => w.rotation.set(this.spin, i < this.steered ? m.steer : 0, 0));
 
     const acc = (m.v - this.lastV) / dt;
     this.lastV = m.v;

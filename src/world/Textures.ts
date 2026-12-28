@@ -327,12 +327,13 @@ export function createTextures() {
     }
   });
 
-  const plates = make(512, 256, 22, (c, w, h, r) => {
+  const plates = make(512, 512, 22, (c, w, h, r) => {
     const L = 'ABDEFGHJKLNPRSTUVWXYZ';
     const l = () => L[Math.floor(r() * L.length)];
-    for (let i = 0; i < 16; i++) {
+    // Sixteen private plates, then sixteen of public transport: black on yellow.
+    for (let i = 0; i < 32; i++) {
       const x = (i % 4) * 128, y = Math.floor(i / 4) * 64;
-      c.fillStyle = '#f4f4f1';
+      c.fillStyle = i < 16 ? '#f4f4f1' : '#f6bd0a';
       c.fillRect(x, y, 128, 64);
       c.strokeStyle = '#111';
       c.lineWidth = 3;
@@ -341,7 +342,7 @@ export function createTextures() {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.font = 'bold 27px Arial';
-      c.fillText(`${'BDFB'[i % 4]} ${1000 + Math.floor(r() * 8999)} ${l()}${l()}`, x + 64, y + 28);
+      c.fillText(`${i < 16 ? 'BDFB'[i % 4] : 'B'} ${1000 + Math.floor(r() * 8999)} ${l()}${l()}`, x + 64, y + 28, 108);
       c.font = '13px Arial';
       c.fillText('09 · 29', x + 64, y + 50);
     }

@@ -212,9 +212,131 @@ const tailArt = (slogan: string, sky: [string, string], land: 'gunung' | 'sawah'
   c.lineWidth = h * 0.05;
   c.strokeRect(h * 0.03, h * 0.03, w - h * 0.06, h * 0.94);
 };
+/** For pictures laid on a square or upright patch: undo the 4:1 cell, `k` = width over height on the car. */
+const square = (draw: (c: Ctx, r: number) => void, k = 1) => (c: Ctx, w: number, h: number) => {
+  c.save();
+  c.translate(w / 2, h / 2);
+  c.scale(w / h / k, 1);
+  draw(c, h * 0.47);
+  c.restore();
+};
+/** The taxi firm's mark: a white bird on a rounded blue shield. */
+const burdMark = (c: Ctx, r: number) => {
+  const P = (x: number, y: number): [number, number] => [x * r, y * r];
+  c.fillStyle = '#1450b4';
+  c.beginPath();
+  c.moveTo(...P(-0.1, -1));
+  c.bezierCurveTo(...P(0.5, -0.95), ...P(1.02, -0.6), ...P(1, -0.1));
+  c.bezierCurveTo(...P(0.95, 0.4), ...P(0.5, 0.9), ...P(0, 1));
+  c.bezierCurveTo(...P(-0.6, 0.85), ...P(-1, 0.3), ...P(-1, -0.35));
+  c.bezierCurveTo(...P(-0.95, -0.8), ...P(-0.6, -1), ...P(-0.1, -1));
+  c.fill();
+  c.fillStyle = '#ffffff';
+  c.beginPath();
+  c.moveTo(...P(-0.68, -0.5));
+  c.quadraticCurveTo(...P(-0.3, -0.02), ...P(0.06, -0.02));
+  c.quadraticCurveTo(...P(0.1, -0.42), ...P(0.4, -0.46));
+  c.lineTo(...P(0.72, -0.3));
+  c.quadraticCurveTo(...P(0.52, -0.22), ...P(0.48, 0.04));
+  c.quadraticCurveTo(...P(0.36, 0.52), ...P(-0.14, 0.5));
+  c.lineTo(...P(-0.4, 0.66));
+  c.lineTo(...P(-0.26, 0.36));
+  c.quadraticCurveTo(...P(-0.66, 0.1), ...P(-0.68, -0.5));
+  c.fill();
+};
+const withMark = (mark: (c: Ctx, r: number) => void, name: string, ink: string, r: number, size: number) => (c: Ctx, w: number, h: number) => {
+  c.save();
+  c.translate(h * 0.5, h / 2);
+  mark(c, h * r);
+  c.restore();
+  text(c, name, h * 1.05 + (w - h * 1.1) / 2, h * 0.53, h * size, ink, `700 {}px ${ROUND}`, w - h * 1.12);
+};
+/** The city's feeder vans: a road curving through a blue disc. */
+const linkoMark = (c: Ctx, r: number) => {
+  disc(c, 0, 0, r, '#1560c0');
+  c.strokeStyle = '#ffffff';
+  c.lineCap = 'round';
+  c.lineWidth = r * 0.24;
+  c.beginPath();
+  c.moveTo(r * 0.5, -r * 0.62);
+  c.quadraticCurveTo(-r * 0.35, -r * 0.3, -r * 0.12, r * 0.9);
+  c.stroke();
+  c.lineWidth = r * 0.16;
+  c.beginPath();
+  c.moveTo(r * 0.02, -r * 0.05);
+  c.quadraticCurveTo(r * 0.42, r * 0.2, r * 0.42, r * 0.75);
+  c.stroke();
+};
+const chromeRing = (c: Ctx, rx: number, ry: number, wide: number) => {
+  c.lineWidth = wide * 1.7;
+  c.strokeStyle = '#4b5156';
+  for (const ink of ['#4b5156', '#e4e8ea']) {
+    c.strokeStyle = ink;
+    c.beginPath();
+    c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.lineWidth = wide;
+  }
+};
 export const DECALS = {
-  jeklingko: plain('JEK LINGKO', '#123c7c', RD), mikrolet: plain('MIKROLET  M.44', '#ffffff'), route: plain('BLOK M – CIPETE', '#15181c', undefined, 0.5),
-  taxi: plain('BlueBurd', '#ffffff', IT), taxiSign: plain('TAKSI', '#0b3f8f'),
+  route: plain('BLOK M – CIPETE', '#15181c', undefined, 0.5),
+  taxi: withMark(burdMark, 'BlueBurd', '#173fa0', 0.48, 0.66), taxiW: withMark(burdMark, 'BlueBurd', '#f2f4f6', 0.48, 0.66),
+  taxiName: plain('BlueBurd', '#173fa0', `700 {}px ${ROUND}`, 0.92), taxiMark: square(burdMark),
+  jaklinko: withMark(linkoMark, 'Jaklinko', '#1450b4', 0.42, 0.74), jaklinkoName: plain('Jaklinko', '#1450b4', `700 {}px ${ROUND}`, 0.9),
+  bajaiName: plain('BAJAI', '#f4f6f7', `900 {}px ${SANS}`, 0.95),
+  // The city's shield, simplified: the monument between rice and cotton.
+  kota: square((c, r) => {
+    c.beginPath();
+    c.moveTo(-r * 0.72, -r * 0.98);
+    c.lineTo(r * 0.72, -r * 0.98);
+    c.lineTo(r * 0.72, r * 0.5);
+    c.lineTo(0, r * 0.98);
+    c.lineTo(-r * 0.72, r * 0.5);
+    c.closePath();
+    c.fillStyle = '#e9f2fb';
+    c.fill();
+    c.lineWidth = r * 0.07;
+    c.strokeStyle = '#1b63c4';
+    c.stroke();
+    c.fillStyle = '#1b63c4';
+    c.fillRect(-r * 0.5, -r * 0.8, r, r * 0.17);
+    c.beginPath();
+    c.moveTo(-r * 0.05, -r * 0.42);
+    c.lineTo(r * 0.05, -r * 0.42);
+    c.lineTo(r * 0.11, r * 0.3);
+    c.lineTo(-r * 0.11, r * 0.3);
+    c.fill();
+    c.fillRect(-r * 0.27, r * 0.24, r * 0.54, r * 0.11);
+    disc(c, 0, -r * 0.47, r * 0.08, '#e0a514');
+    c.lineWidth = r * 0.09;
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(s * r * 0.42, -r * 0.45);
+      c.quadraticCurveTo(s * r * 0.58, r * 0.2, s * r * 0.1, r * 0.62);
+      c.stroke();
+    }
+  }, 0.78),
+  // Chrome maker's badges, each a little off the real one.
+  emToyoda: square((c, r) => {
+    chromeRing(c, r * 0.9, r * 0.62, r * 0.15);
+    chromeRing(c, r * 0.3, r * 0.56, r * 0.12);
+    chromeRing(c, r * 0.6, r * 0.2, r * 0.12);
+  }),
+  emSuzuka: square((c, r) => {
+    c.lineJoin = 'miter';
+    for (const [ink, k] of [['#4b5156', 0.36], ['#e4e8ea', 0.24]] as const) {
+      c.strokeStyle = ink;
+      c.lineWidth = r * k;
+      c.beginPath();
+      c.moveTo(r * 0.62, -r * 0.32);
+      c.lineTo(0, -r * 0.72);
+      c.lineTo(-r * 0.6, -r * 0.3);
+      c.lineTo(r * 0.6, r * 0.3);
+      c.lineTo(0, r * 0.72);
+      c.lineTo(-r * 0.62, r * 0.32);
+      c.stroke();
+    }
+  }),
   indomerat: paintIndomerat, jnd: plain('J&D EXPRESS', '#ffffff', IT, 0.7),
   gojik: plain('gojik', '#ffffff', RD, 0.8), grob: plain('Grob', '#ffffff', RD, 0.86),
   wells: (c: Ctx, w: number, h: number) => {
@@ -224,11 +346,9 @@ export const DECALS = {
   },
   aque: plain('AQUE', '#0b4fa0', IT, 0.8), pinguin: plain('PINGUIN', '#ffffff'),
   pertamana: brandPaint('pertamana'),
-  bluLogo: plain('BLUEBURD GRUP', '#ffffff', undefined, 0.42),
   polisi: plain('POLISI', '#0d2a6b', undefined, 0.78),
   polisiW: plain('POLISI', '#ffffff', undefined, 0.78),
   tni: plain('TNI AD', '#e9e4c8', undefined, 0.74),
-  taxiNo: plain('BB 4471', '#ffffff', undefined, 0.7),
   bakGunung: tailArt('PUTRA GUNUNG', ['#e8642c', '#f7c25a'], 'gunung'),
   bakDoa: tailArt('DOA IBU', ['#2a4fa0', '#f09a5a'], 'sawah'),
   bakRindu: tailArt('PULANG MALU, TAK PULANG RINDU', ['#7a2a78', '#f0915a'], 'gunung'),
@@ -352,7 +472,7 @@ export const DECAL_COLS = 4;
 export const DECAL_ROWS = 16;
 /** The last four rows hold small vehicle badges, eight across and sixteen down. */
 const BADGE_ROW = 12;
-export const BADGES = [...new Set(Object.values(VEHICLE_DEFS).flatMap((d) => d.badge))];
+export const BADGES = [...new Set(Object.values(VEHICLE_DEFS).flatMap((d) => d.badge))].filter(Boolean);
 
 export function paintBadges(c: Ctx, w: number, h: number): void {
   const cw = w / 8, ch = h / (DECAL_ROWS * 4);
@@ -393,6 +513,15 @@ export function decalUV(key: DecalKey): number[] {
 
 type V3 = [number, number, number];
 interface QuadSink { quad(a: V3, b: V3, c: V3, d: V3, col: V3, uv: number[]): void }
+
+/** Lettering bent to a surface: `at` gives the point for u left to right, v bottom to top. */
+export function wrapDecal(b: QuadSink, key: DecalKey, at: (u: number, v: number) => V3, nu = 6, nv = 2): void {
+  const [u0, v0, u1, , , v1] = decalUV(key);
+  const U = (i: number) => u0 + ((u1 - u0) * i) / nu, T = (j: number) => v0 + ((v1 - v0) * j) / nv;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    b.quad(at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv), [1, 1, 1], [U(i), T(j), U(i + 1), T(j), U(i + 1), T(j + 1), U(i), T(j + 1)]);
+  }
+}
 
 /** Lettering centred at p, reading along `right`, `w` metres wide (4:1). */
 export function decal(b: QuadSink, key: DecalKey, p: V3, right: V3, w: number, h = w / 4): void {

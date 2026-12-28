@@ -8,7 +8,7 @@ A parking-attendant game on real Jakarta streets. Roads, buildings and pavements
 
 Vite, TypeScript, Three.js, a DOM/CSS HUD and Web Audio. Streets, vehicles, textures and sounds are generated in code; only the people are model files (`public/cast`: about 4 MB for the street, plus one 0.3 MB file for the attendant's chosen outfit).
 
-The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to tipper trucks and coaches, all with altered names. Each type has its own details and surfaces: tread and spokes, headlamps, grilles, wooden or steel truck beds, painted tailgates, tarpaulins. Orange cones stand around the parking lot and the other parking areas.
+The map loads only after you pick a location. Traffic has over 80 vehicles shaped after models seen on Indonesian roads, from scooters and city cars to taxis, angkot, bajaj, tipper trucks and coaches, all with altered names. Each type has its own details and surfaces: tread and spokes, headlamps, grilles, wooden or steel truck beds, painted tailgates, tarpaulins. Orange cones stand around the parking lot and the other parking areas.
 
 ## Run
 

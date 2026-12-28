@@ -6,7 +6,7 @@
 // side; both halves are drawn. Materials: l headlamp, d light strip, r tail
 // lamp, w reverse lamp, a amber, k matt black, K gloss black, m mesh grille,
 // s chrome slats, c chrome, g silver, x dark plastic, b body colour,
-// o round lamp (p, centre height, radius).
+// o round lamp (p, centre height, radius), h dark slats, q square lamp, t amber lens.
 
 import type { Rim } from './WheelModel';
 
@@ -61,6 +61,13 @@ export interface CarLook {
   badgeY?: number;
   plateY?: number;
   plateR?: number;
+  /** Bumpers standing proud: heights front and rear, how far out, colour when not the body's. */
+  bumper?: { front: [number, number]; rear: [number, number]; out: number; color?: number };
+  emblem?: 'emToyoda' | 'emSuzuka'; // maker's badge at the logo, and on the tail at emblemY
+  emblemY?: number;
+  bare?: boolean; // no rain visors or stick-on side mouldings
+  mirror?: 'b' | 'box'; // body-coloured whatever the handles are; upright boxes on arms
+  doorway?: [front: number, rear: number]; // side door on the kerb side standing open
   face: Patch[];
   tail: Patch[];
   bed?: { kind: 'tub' | 'deck' | 'bak' | 'box' | 'wing' | 'tank' | 'dump' | 'mixer' | 'army'; from: number; floor: number; rail?: number; wall?: number; color?: number; load?: number; bar?: boolean; /** Timber sides, as built locally. */ wood?: boolean };
@@ -232,6 +239,35 @@ const carry: CarLook = {
   wheel: 0.3, rim: 'steel', pillars: CAB, handle: 'k', logo: [0.85, 0.06, 1], bed: { kind: 'deck', from: 2.36, floor: 0.72, wall: 0.36, load: 1 },
   face: [['k', 0, 0.8, 0.9, 0.48, 0.81, 0.9], ['l', 0.5, 0.76, 0.93, 1.0, 0.84, 1.0], ['x', 0, 0.36, 0.56, 0.9, 0.38, 0.56], ['a', 0.92, 0.9, 0.95, 1.04, 0.95, 1.0]],
   tail: [],
+};
+
+/** The minibus most angkot are built on: cab over the front wheels, tall slab sides, sliding door on the left. */
+const futura: CarLook = {
+  sill: 0.27, nose: 0.86, hood: 0.33, wind: 0.8, belt: [1.1, 1.1], roofR: 1.77, roofEnd: 0.14, glassEnd: 0.05, inn: 0.1, rake: 0.05, rakeR: 0.02, step: 0,
+  rf: 0.3, sq: 4.2, rr: 0.16, sqr: 5, bow: 0.06, crown: 0.02, dropF: 0.05, shoulder: 0.03, wheel: 0.285, rim: 'steel', tread: 0.165, handle: 'k', mirror: 'box', bare: true, railV: 0.8,
+  pillars: [[0, 0.025, 0, 0.04, 'k'], [0.09, 0.098, 0.05, 0.058, 'k'], [0.262, 0.318, 0.27, 0.32, 'b'], [0.6, 0.636, 0.6, 0.64, 'b'], [0.935, 1, 0.953, 1, 'b']],
+  doors: [1.4, 0.52, -0.5], logo: [0.7, 0.06], emblem: 'emSuzuka', plateY: 0.4, plateR: 0.4, backGlass: [0.09, 0.1, 0.8], badgeY: 0.98,
+  bumper: { front: [0.28, 0.53], rear: [0.28, 0.5], out: 0.05, color: 0x1b1c1e },
+  face: [['k', 0, 0.57, 0.83, 1.07, 0.57, 0.83], ['h', 0, 0.6, 0.8, 0.44, 0.6, 0.8], ['q', 0.49, 0.61, 0.79, 0.84, 0.61, 0.79], ['t', 0.87, 0.61, 0.79, 1.05, 0.61, 0.79]],
+  tail: [['k', 0.85, 0.93, 0.945, 1.03, 0.93, 0.945], ['k', 0.85, 0.708, 0.722, 1.03, 0.708, 0.722], ['k', 0.85, 0.648, 0.662, 1.03, 0.648, 0.662], ['k', 0.85, 0.585, 0.602, 1.03, 0.585, 0.602], ['r', 0.85, 0.72, 0.93, 1.03, 0.72, 0.93], ['w', 0.85, 0.66, 0.71, 1.03, 0.66, 0.71], ['a', 0.85, 0.6, 0.65, 1.03, 0.6, 0.65]],
+};
+/** Saloon used by the taxis: short nose, high boot, dark band between the lamps. */
+const vius: CarLook = {
+  sill: 0.19, nose: 0.79, hood: 1.08, wind: 1.82, belt: [0.95, 1.03], roofR: 1.33, roofEnd: 1.12, glassEnd: 0.5, deck: 1.07, inn: 0.21, rake: 0.1, rakeR: 0.04,
+  wheel: 0.302, rim: 'seven', flare: 0.014, sq: 2.7, rf: 0.6, handle: 'k', mirror: 'b', bare: true, railV: 0.86, backGlass: [0.05, 0.07, 0.94],
+  pillars: [[0, 0.03, 0, 0.05, 'k'], [0.42, 0.47, 0.44, 0.49, 'k'], [0.76, 0.78, 0.79, 0.81, 'k'], [0.93, 1, 0.93, 1, 'b']],
+  logo: [0.7, 0.075], emblem: 'emToyoda', emblemY: 1.0, badgeY: 0.77, plateY: 0.42, plateR: 0.76,
+  face: [
+    // Upper band running into the lamps, big lower mouth, body-coloured lip, fog lamps in dark corners.
+    ['K', 0, 0.615, 0.745, 0.5, 0.66, 0.76], ['h', 0.12, 0.655, 0.725, 0.47, 0.685, 0.745], ['l', 0.48, 0.64, 0.785, 1.24, 0.78, 0.9],
+    ['x', 0, 0.24, 0.55, 0.3, 0.244, 0.545], ['x', 0.3, 0.244, 0.545, 0.55, 0.25, 0.53], ['x', 0.55, 0.25, 0.53, 0.74, 0.23, 0.31], ['h', 0, 0.27, 0.5, 0.52, 0.28, 0.48],
+    ['k', 0.74, 0.29, 0.47, 0.97, 0.31, 0.46], ['o', 0.8, 0.385, 0.042, 0, 0, 0],
+  ],
+  tail: [
+    ['r', 0.5, 0.79, 0.95, 1.3, 0.86, 1.0], ['w', 0.54, 0.8, 0.835, 0.88, 0.815, 0.85], ['K', 0, 0.885, 0.925, 0.5, 0.875, 0.92],
+    ['k', 0, 0.19, 0.25, 0.8, 0.2, 0.26], ['r', 0.78, 0.31, 0.36, 1.0, 0.32, 0.37],
+    ['k', 0, 0.584, 0.591, 1.3, 0.606, 0.613], ['k', 0.66, 0.6, 0.8, 0.667, 0.6, 0.8], // bumper and boot lid seams
+  ],
 };
 
 // --- Mitsubishi -----------------------------------------------------------------
@@ -407,7 +443,10 @@ export const FLEET_SHAPES: Record<string, CarLook> = {
     ...carry, nose: 0.98, hood: 0.34, wind: 0.9, belt: [1.1, 1.1], roofR: 1.78, sq: 3.6, logo: [0.84, 0.05, 0.7], bed: { kind: 'deck', from: 2.66, floor: 0.74, wall: 0.31 },
     face: [['K', 0, 0.8, 0.9, 0.4, 0.8, 0.9], ['c', 0, 0.78, 0.8, 0.5, 0.79, 0.81], ['l', 0.44, 0.72, 0.95, 0.96, 0.78, 1.0], ['x', 0, 0.38, 0.58, 0.96, 0.38, 0.58], ['o', 0.76, 0.48, 0.04, 0, 0, 0]],
   },
-  angkot: { ...carry, sill: 0.25, cabWidth: 1, roofR: 1.8, roofEnd: 0.1, glassEnd: 0.05, rr: 0.18, sqr: 5, pillars: MPV, bed: undefined, backGlass: [0.1, 0.1, 0.84], tail: [['r', 0.84, 0.7, 1.0, 1.0, 0.7, 1.0], ['x', 0, 0.28, 0.42, 0.92, 0.28, 0.42]] },
+  taxi: vius,
+  angkot: futura,
+  jaklinko: { ...futura, bumper: { ...futura.bumper!, color: undefined }, doors: [1.4, 0.48, -0.36], doorway: [0.48, -0.36],
+    pillars: [[0, 0.025, 0, 0.04, 'k'], [0.09, 0.098, 0.05, 0.058, 'k'], [0.262, 0.323, 0.27, 0.323, 'b'], [0.574, 0.6, 0.574, 0.6, 'b'], [0.935, 1, 0.953, 1, 'b']] },
 
   // Trucks
   dutro110: lightCab(3.2, { kind: 'bak', from: 0, floor: 0.9, wall: 0.95, color: 0x2f6fae, wood: true }, { face: dutroFace, wheel: 0.355 }),

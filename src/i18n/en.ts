@@ -256,6 +256,9 @@ export const EN: Record<string, string> = {
 
   // --- Who is speaking ---
   'Pengendara motor': 'Rider',
+  'Sopir taksi': 'Taxi driver',
+  'Sopir angkot': 'Angkot driver',
+  'Sopir bajaj': 'Bajaj driver',
   'Pengemudi mobil': 'Driver',
   'Pengemudi': 'Driver',
   'Polisi': 'Police officer',
@@ -338,8 +341,12 @@ export const EN: Record<string, string> = {
   'Sekali lagi, senternya saya sita!': 'Once more and I take that flashlight!',
 
   // --- Vehicles with a descriptive name (the others are names only) ---
-  'Angkot': 'Angkot minibus',
+  'Angkot Jakarta': 'Jakarta angkot minibus',
+  'Angkot Jaklinko': 'Jaklinko feeder minibus',
+  'Bajaj': 'Bajaj three-wheeler',
   'Taksi BlueBurd': 'BlueBurd Taxi',
+  'Taksi BlueBurd Putih': 'BlueBurd Taxi, white',
+  'Taksi BlueBurd Hitam': 'BlueBurd Taxi, black',
   'Truk Indomerat': 'Indomerat Truck',
   'Truk J&D': 'J&D Truck',
   'Patroli Polisi': 'Police Patrol',

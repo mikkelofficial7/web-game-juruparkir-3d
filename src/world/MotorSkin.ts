@@ -36,10 +36,10 @@ export const V = {
 } as const;
 
 /** Marks for body paint: gloss lacquer, or the working parts of trucks. */
-export const PAINT = { gloss: 1, steel: 2, plank: 3 } as const;
+export const PAINT = { gloss: 1, steel: 2, plank: 3, duo: 4 } as const; // duo: the white and blue of the feeder vans
 
 /** Marks for lamps. */
-export const LENS = { plain: 1, head: 2, strip: 3, round: 4, amber: 5 } as const;
+export const LENS = { plain: 1, head: 2, strip: 3, round: 4, amber: 5, sign: 6, flute: 7 } as const;
 
 /** Usual material of the shared trim colours. */
 const AUTO = new Map<RGB, number>([
@@ -304,6 +304,16 @@ const BODY = /* glsl */ `
 {
   ${START}
   float spray = 1.0 - smoothstep(0.12, 0.6 + n * 0.28, p.y);
+  if (kind > 3.5) {
+    // Blue below, sweeping up towards the tail with a white line and a second band over it.
+    float rise = p.z < -1.8 ? 0.35 : pow(smoothstep(0.1, -1.85, p.z), 1.5);
+    float w = max(fwidth(p.y), 0.0015), edge = 0.69 + 0.13 * rise;
+    float low = 1.0 - smoothstep(edge - w, edge + w, p.y);
+    float b0 = edge + 0.032, b1 = b0 + (p.z < -1.8 ? 0.0 : 0.17 * rise);
+    float sweep = smoothstep(b0 - w, b0 + w, p.y) * (1.0 - smoothstep(b1 - w, b1 + w, p.y)) * step(b0 + 0.004, b1);
+    col = mix(col, vec3(0.008, 0.13, 0.62), max(low, sweep));
+    kind = 1.0;
+  }
   if (kind < 1.5) {
     // Lacquer: metallic flakes (not in plain white), a faint orange peel, rain
     // tracks down the sides, stone chips low down.
@@ -439,6 +449,19 @@ const LAMP = /* glsl */ `
     col = mix(col, vec3(0.1), smoothstep(0.9, 0.97, r));
     diffuseColor.rgb = col;
     vkGlow = 1.0 - smoothstep(0.3, 0.95, r) * 0.6;
+  } else if (kind > 6.5) {
+    // Square sealed beam: fluted glass over a mirror bowl.
+    vec2 q = vec2(info.r - 0.5, info.b - 0.5) * 2.0;
+    float flute = 0.5 + 0.5 * sin(q.x * 44.0), r = length(q * vec2(0.8, 1.0));
+    vec3 col = vec3(0.56, 0.59, 0.62) * (0.72 + 0.3 * flute * mid) * (0.75 + 0.35 * q.y);
+    col = mix(col, vec3(0.95, 0.95, 0.92), 1.0 - smoothstep(0.15, 0.6, r));
+    col *= 1.0 - smoothstep(0.9, 0.98, max(abs(q.x), abs(q.y))) * 0.7;
+    diffuseColor.rgb = col;
+    vkGlow = 1.0 - smoothstep(0.2, 1.1, r) * 0.7;
+  } else if (kind > 5.5) {
+    // Roof sign: milky plastic, lit softly from inside after dark.
+    vkRough = 0.35;
+    vkGlow = 0.3;
   } else {
     // Ribbed amber lens.
     float rib = abs(fract(vSkin.y * 95.0) - 0.5) * 2.0;

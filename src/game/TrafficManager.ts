@@ -22,7 +22,7 @@ export class TrafficVehicle extends Mover {
 
   constructor(key: string, def: VehicleDef, readonly route: TrafficRoute, rnd: () => number) {
     super(key, def, rnd);
-    this.cruise = Math.min(route.speed * (0.8 + rnd() * 0.35), def.pedal ? 3.6 + rnd() : 99);
+    this.cruise = Math.min(route.speed * (0.8 + rnd() * 0.35), def.pedal ? 3.6 + rnd() : def.trike ? 7.5 + rnd() * 1.5 : 99);
     this.v = this.cruise * 0.8;
     this.axle = this.pose(0);
   }

@@ -357,3 +357,12 @@ test('every text a player reads has an English version', () => {
   const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
   for (const [id, en] of Object.entries(EN)) assert.equal(holes(en), holes(id), id);
 });
+
+test('of the public transport only taxis ever park', () => {
+  const free = (k: string) => !VEHICLE_DEFS[k].trafficOnly;
+  for (const k of ['taxi', 'taxiWhite', 'taxiBlack']) {
+    assert.ok(free(k) && !VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].fee > 0 && VEHICLE_DEFS[k].patience > 0, k);
+    for (const w of worlds) assert.ok(w.lot.bays.some((b) => roomFor(VEHICLE_DEFS[k], b)), `${k} has a bay at ${w.location.id}`);
+  }
+  for (const k of ['angkot', 'jaklinko', 'bajaj']) assert.ok(!free(k) && VEHICLE_DEFS[k].noStop && VEHICLE_DEFS[k].weight > 0, k);
+});

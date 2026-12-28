@@ -187,7 +187,7 @@ export class AudioManager {
         v.gain.gain.setTargetAtTime(0, now, 0.12);
         continue;
       }
-      const moto = m.def.type === 'motorcycle';
+      const moto = m.def.type === 'motorcycle' || !!m.def.trike;
       const sp = Math.abs(m.v);
       const gear = moto ? sp / 9 : (sp % 5.2) / 5.2;
       const f = moto ? 62 + 75 * gear + sp * 4 : (m.def.heavy ? 25 : 33) + 30 * gear + sp * 1.6;

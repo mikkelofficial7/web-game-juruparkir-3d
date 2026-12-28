@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import type { VehicleDef } from '../game/Fleet';
+import { bajajModel } from './BajajModel';
 import { bikeBatches } from './BikeModel';
 import { carModel } from './CarModel';
 import { FLEET_SHAPES } from './FleetShapes';
@@ -22,6 +23,8 @@ export interface VehicleParts {
   /** For every wheel after the steered ones, when it differs. */
   wheelRear?: THREE.BufferGeometry;
   wheels: V3[]; // x, y, z; front wheels first
+  /** How many of them steer; by default two on cars, one on bikes. */
+  steered?: number;
   plates: Array<{ y: number; z: number; w: number; front: boolean }>;
   seat?: V3;
   /** How the rider sits: lean forward, feet drawn back (0..1), and the left grip seen from the seat. */
@@ -70,17 +73,17 @@ export class VehicleFactory {
   })();
 
   constructor(readonly mats: Materials) {
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 32; i++) {
       const b = new MeshBatch();
-      const u = (i % 4) / 4, v = 1 - (Math.floor(i / 4) + 1) / 4;
-      b.quad([-0.5, -0.25, 0], [0.5, -0.25, 0], [0.5, 0.25, 0], [-0.5, 0.25, 0], W, [u, v, u + 0.25, v, u + 0.25, v + 0.25, u, v + 0.25]);
+      const u = (i % 4) / 4, v = 1 - (Math.floor(i / 4) + 1) / 8;
+      b.quad([-0.5, -0.25, 0], [0.5, -0.25, 0], [0.5, 0.25, 0], [-0.5, 0.25, 0], W, [u, v, u + 0.25, v, u + 0.25, v + 0.125, u, v + 0.125]);
       this.plates.push(b.build());
     }
   }
 
   get(def: VehicleDef): VehicleParts {
     let p = this.parts.get(def.label);
-    if (!p) this.parts.set(def.label, (p = def.type === 'motorcycle' ? motorbike(def) : carModel(def, FLEET_SHAPES[def.model])));
+    if (!p) this.parts.set(def.label, (p = def.type === 'motorcycle' ? motorbike(def) : def.trike ? bajajModel(def) : carModel(def, FLEET_SHAPES[def.model])));
     return p;
   }
 
@@ -92,7 +95,7 @@ export class VehicleFactory {
     return m;
   }
 
-  plate(n: number): THREE.BufferGeometry {
-    return this.plates[n % 16];
+  plate(n: number, yellow = false): THREE.BufferGeometry {
+    return this.plates[(n % 16) + (yellow ? 16 : 0)];
   }
 }

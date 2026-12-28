@@ -6,7 +6,7 @@ import { on, TrimBatch, V } from './MotorSkin';
 
 type V3 = [number, number, number];
 /** Rim design: alloys by spoke count, steel with a hub cap, flat EV disc, truck disc, twin rear tyres. */
-export type Rim = 'five' | 'twin' | 'ten' | 'six' | 'steel' | 'cap' | 'aero' | 'truck' | 'dual';
+export type Rim = 'five' | 'twin' | 'seven' | 'ten' | 'six' | 'steel' | 'cap' | 'aero' | 'truck' | 'dual';
 
 const BLACK = rgb(0x17181a);
 const TYRE = rgb(0x232426);
@@ -85,12 +85,13 @@ export function wheelModel(r: number, w: number, rim: Rim): THREE.BufferGeometry
     b.tube([x - s * 0.05, 0, 0], [x - s * 0.001, 0, 0], r * 0.17, r * 0.15, 12, RIM, true);
     b.tube([x - s * 0.002, 0, 0], [x + s * 0.004, 0, 0], r * 0.085, r * 0.075, 10, DARK, true);
     for (let i = 0; i < 5; i++) b.tube([x - s * 0.01, Math.cos(i * 1.257 + 0.63) * r * 0.125, Math.sin(i * 1.257 + 0.63) * r * 0.125], [x + s * 0.001, Math.cos(i * 1.257 + 0.63) * r * 0.125, Math.sin(i * 1.257 + 0.63) * r * 0.125], 0.008, 0.008, 5, DARK, true);
-    const n = rim === 'five' ? 5 : rim === 'six' ? 6 : 10;
+    const n = rim === 'five' ? 5 : rim === 'six' ? 6 : rim === 'seven' ? 14 : 10;
     for (let i = 0; i < n; i++) {
       const t = (i / n) * Math.PI * 2;
       if (rim === 'five') blade(s, x - s * 0.007, t, r * 0.1, R * 0.96, r * 0.075, r * 0.1, RIM);
       else if (rim === 'six') blade(s, x - s * 0.007, t, r * 0.1, R * 0.96, r * 0.095, r * 0.075, RIM);
       else if (rim === 'ten') blade(s, x - s * 0.007, t, r * 0.1, R * 0.96, r * 0.035, r * 0.045, RIM);
+      else if (rim === 'seven') blade(s, x - s * 0.007, t + (i % 2 ? -0.09 : 0.09), r * 0.1, R * 0.96, r * 0.04, r * 0.05, rgb(0xc4c9cc));
       else blade(s, x - s * (i % 2 ? 0.007 : 0.012), t + (i % 2 ? -0.13 : 0.13), r * 0.1, R * 0.96, r * 0.045, r * 0.04, i % 2 ? RIM : shade(RIM, 0.62));
     }
   }

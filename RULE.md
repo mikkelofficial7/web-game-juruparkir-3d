@@ -370,11 +370,13 @@ Every model has its own fee in `src/game/Fleet.ts`; by group:
 | Bicycles | 1.000 |
 | Motorbikes | 2.000 |
 | Small hatchbacks (Bria, Agia, Ayli) and Air EW | 4.000 |
-| MPVs, minibuses, small pickups, compact cars | 5.000 |
+| MPVs, minibuses, small pickups, compact cars, taxis | 5.000 |
 | SUVs, crossovers, Inova, Ekspander, sedan | 6.000 |
 | Fortuna, Pajera, CR-W | 7.000 |
 
-Traffic-only vehicles (angkot, taxi, trucks, buses, police, army, and the
+The BlueBurd taxis (blue, white, black) park like any other car.
+
+Traffic-only vehicles (angkot, bajaj, trucks, buses, police, army, and the
 pickups longer than a bay) never use the lot. Trucks, buses and patrols have
 fee 0.
 
@@ -505,8 +507,20 @@ else 1; a raid gives 1.
 
 ### The fleet
 - 22 motorbikes and bicycles, 38 cars, vans and pickups, and 22 trucks and
-  buses, each drawn after a real model sold in Indonesia, plus the angkot,
-  taxi, courier, police and army versions. **Names are always altered.**
+  buses, each drawn after a real model sold in Indonesia, plus public
+  transport and the courier, police and army versions. **Names are always
+  altered.**
+- **Public transport** has black on yellow number plates (`yellowPlate`):
+  - *Taksi BlueBurd*: a Vius saloon in blue, white or black, with the firm's
+    bird and name on the doors and a domed roof sign, lit after dark. The only
+    one that parks, in the lot, in the other areas and at food stalls.
+  - *Angkot Jakarta* (plain orange, no route number) and *Angkot Jaklinko* (white over
+    blue, roof sign, side door open on the kerb side onto a real cabin).
+  - *Bajaj*: blue three-wheeler with an open cabin and its driver at the
+    handlebars, at most 9 m/s, sounding like a scooter (`trike`,
+    `src/world/BajajModel.ts`).
+  - Angkot and bajaj are only ever **driving on the road**: `trafficOnly`
+    keeps them out of every bay, `noStop` from pulling up at food stalls.
 - **Size** (`src/game/Fleet.ts`): length, width, height, wheelbase and front
   overhang in millimetres, from the maker's published figures where there are
   any. The body used for collisions is the same size as the one drawn.

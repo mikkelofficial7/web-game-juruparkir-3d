@@ -175,8 +175,9 @@ export class MeshBatch {
   /**
    * Skin a list of equal-length point rings with smooth normals. Consecutive
    * rings are joined; ring order and point order must give outward faces.
+   * `skip` leaves out the face after a ring and point, for an opening.
    */
-  loft(rings: V3[][], col: RGB | ((ring: number, pt: number) => RGB), closed = true, flip = false): void {
+  loft(rings: V3[][], col: RGB | ((ring: number, pt: number) => RGB), closed = true, flip = false, skip?: (ring: number, pt: number) => boolean): void {
     const n = rings[0].length;
     const g: V3[] = rings.flat().map(() => [0, 0, 0]);
     const at = (r: number, i: number): V3 => rings[r][i % n];
@@ -191,7 +192,7 @@ export class MeshBatch {
         const nn: V3 = [s * (e1[1] * e2[2] - e1[2] * e2[1]), s * (e1[2] * e2[0] - e1[0] * e2[2]), s * (e1[0] * e2[1] - e1[1] * e2[0])];
         const ids = [r * n + i, r * n + ((i + 1) % n), (r + 1) * n + ((i + 1) % n), (r + 1) * n + i];
         for (const k of ids) for (let q = 0; q < 3; q++) g[k][q] += nn[q];
-        faces.push(ids);
+        if (!skip?.(r, i)) faces.push(ids);
       }
     }
     const base = this.vertexCount;

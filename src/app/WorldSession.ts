@@ -436,7 +436,7 @@ export class WorldSession {
       } });
     }
     for (const m of this.dynamic.movers) if (!m.ridden && !m.borrowed && this.aboard(m)) {
-      out.push({ who: m, at: m.position, kind: m.def.patrol ? 'officer' : 'driver', complain: (line) => this.say(m, line, m.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi') });
+      out.push({ who: m, at: m.position, kind: m.def.patrol ? 'officer' : 'driver', complain: (line) => this.say(m, line, m.def.driver ?? (m.def.type === 'motorcycle' ? 'Pengendara motor' : 'Pengemudi')) });
     }
     return out;
   }
