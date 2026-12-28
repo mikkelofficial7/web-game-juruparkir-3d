@@ -227,8 +227,11 @@ or control is added or changed, do all of this in the same change:
 - Map, parking card and notes sit at the top left; money and target at the top
   right, with the clock card to their left (only time, weekday, part of the
   day, weather and name; below 800 px wide the weather is a picture and degrees).
-- Right below the right-hand buttons: what to do (the shift's task, or "Parkir
-  gratis…" away from the lot; `.duty-card`). Right above them,
+- Right above the right-hand buttons: what to do (the shift's task, or "Parkir
+  gratis…" away from the lot; `.duty-card`), with the connection bars to its
+  right (`src/ui/Signal.ts`): three green = good (an answer from the game's own
+  server within 0.4 s), two orange = slow (within 1.5 s), one red = slower,
+  failed or offline; checked every 10 seconds. Above the card,
   stacked, at most two: "Balik jaga parkir.", "Lahan ditinggal…" and how
   customers react ("lumayan rapi", "miring", "kabur, capek nunggu", "pergi
   nggak bayar"; `HUD.notifyDuty`, `#touch-duty`). Money and shopping notes stay

@@ -11,7 +11,8 @@
   --t: max(10px, env(safe-area-inset-top));
   --key: clamp(46px, 14.5vh, 74px); /* one on-screen button */
   --gap: clamp(7px, 1.8vh, 12px);
-  --duty: 37px; /* the line of text below the right-hand buttons */
+  --duty: 37px; /* the line of text above the right-hand buttons */
+  --signal: 40px; /* the connection bars beside it */
   --bays: 238px; /* the parking card */
   touch-action: manipulation; /* no double-tap zoom */
   -webkit-touch-callout: none;
@@ -54,7 +55,7 @@
 #touch-pad button[data-pad="0,-1"] svg, .turn-d svg { transform: rotate(180deg); }
 
 #touch-grid {
-  position: absolute; right: var(--r); bottom: calc(var(--b) + var(--duty) + 24px);
+  position: absolute; right: var(--r); bottom: var(--b);
   display: grid; grid-template-columns: repeat(4, var(--key)); gap: var(--gap);
 }
 #tc-light { grid-column: 2; }
@@ -63,9 +64,17 @@
 .touch .hud-tl { top: var(--t); left: var(--l); gap: 8px; }
 .touch .hud-tr { top: var(--t); right: var(--r); flex-direction: row; gap: 8px; align-items: flex-start; }
 .touch .money-card { width: 236px; }
-/* As wide as the right-hand buttons: back on duty or not above them, what to do below. */
-.touch #touch-duty { position: absolute; right: var(--r); bottom: calc(var(--b) + var(--duty) + 24px + var(--key) * 2 + var(--gap) * 2); width: max(236px, calc(var(--key) * 4 + var(--gap) * 3)); display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
-.touch .hud-card.duty-card { position: absolute; right: var(--r); bottom: calc(var(--b) + 6px); width: calc(var(--key) * 4 + var(--gap) * 3); height: var(--duty); padding: 0 8px; display: grid; place-items: center; text-align: center; }
+/* Above the right-hand buttons, as wide as they are: what to do, the connection, then back on duty or not. */
+.touch #touch-duty { position: absolute; right: var(--r); bottom: calc(var(--b) + var(--key) * 2 + var(--gap) * 2 + var(--duty) + 8px); width: max(236px, calc(var(--key) * 4 + var(--gap) * 3)); display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+.touch .hud-card.duty-card { position: absolute; right: calc(var(--r) + var(--signal) + 6px); bottom: calc(var(--b) + var(--key) * 2 + var(--gap) * 2); width: calc(var(--key) * 4 + var(--gap) * 3 - var(--signal) - 6px); height: var(--duty); padding: 0 8px; display: grid; place-items: center; text-align: center; }
+.touch .hud-card.signal { position: absolute; right: var(--r); bottom: calc(var(--b) + var(--key) * 2 + var(--gap) * 2); width: var(--signal); height: var(--duty); padding: 0 0 9px; display: flex; justify-content: center; align-items: flex-end; gap: 3px; }
+.signal i { width: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
+.signal i:nth-child(1) { height: 7px; }
+.signal i:nth-child(2) { height: 13px; }
+.signal i:nth-child(3) { height: 19px; }
+.signal[data-bars='3'] i { background: #37d67a; }
+.signal[data-bars='2'] i:nth-child(-n + 2) { background: #ff9f1a; }
+.signal[data-bars='1'] i:first-child { background: #ff4d3d; }
 .touch #duty-notes { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .touch #duty-notes:empty { display: none; }
 .touch .hud-br, .touch .hud-bl { display: none; }
@@ -235,6 +244,9 @@
 @media (max-height: 360px) {
   .touch { --b: max(8px, env(safe-area-inset-bottom)); --t: max(6px, env(safe-area-inset-top)); --duty: 31px; }
   .touch .objective-text { line-height: 1.2; }
+  .signal i:nth-child(2) { height: 11px; }
+  .signal i:nth-child(3) { height: 15px; }
+  .touch .hud-card.signal { padding-bottom: 7px; }
   .touch #touch-duty { width: 270px; }
   .touch .money-card { padding-top: 5px; padding-bottom: 5px; }
   .touch .money-val { font-size: 18px; line-height: 1.15; margin-bottom: 4px; }

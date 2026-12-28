@@ -2,6 +2,7 @@
 // bottom right, dragging on the street to look round and pinching to zoom.
 // Everything ends up in InputManager, as if it came from the keyboard.
 
+import { signalMeter } from './Signal';
 import type { InputManager } from '../game/InputManager';
 
 const LOOK = 1.7; // a finger has less room than a mouse
@@ -34,7 +35,7 @@ export class TouchControls {
     const task = document.createElement('div');
     task.className = 'hud-card duty-card';
     task.append(...clock.querySelectorAll('.objective-text'));
-    this.$('touch-duty').after(task); // below the right-hand buttons
+    this.$('touch-duty').after(task, signalMeter()); // above the right-hand buttons
     document.querySelector('.hud-tl')!.append(top, this.$('notifications'));
   }
 
