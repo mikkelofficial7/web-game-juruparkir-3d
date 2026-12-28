@@ -32,7 +32,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
-| Audio | Web Audio API (synthesised sounds); no voices |
+| Audio | Web Audio API (synthesised sounds, recorded horns); no voices |
 | Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
@@ -277,7 +277,7 @@ Rules:
   front of shops and houses (not one with its rider on it, nor one stopped at a
   food stall; public transport and passing traffic never stop to be taken). On
   a computer: W or ↑ gas, S or ↓ brake then reverse, A/D or ←/→ steer, **Shift
-  horn** (bell on a bicycle), P gets out, braking first. One speed: cars 18 m/s
+  horn** (bell on a bicycle; section 11), P gets out, braking first. One speed: cars 18 m/s
   (65 km/h), motorbikes 12.5 (45), bicycles half that and silent. E and Space do
   nothing. The baton, stick or flag is put away; in a car the attendant is not
   seen, there is no flashlight and the camera stands further back. Nothing
@@ -943,6 +943,10 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - **Nobody has a voice**: sellers, drivers and passers-by speak in bubbles only.
   No speech synthesis, no synthesised calls, no murmur. Sellers keep the sound of
   their trade (`vendorSound`), vehicles their engines and horns.
+- Horns are the only recordings (`public/sfx`), for the attendant and traffic
+  alike: `bicycle.mp3` for bicycles (its first ring), `truck.mp3` for trucks and
+  buses (more than four wheels, `heavy`), `car-bike.mp3` for everything else.
+  Pressing again restarts the attendant's own.
 - Street sounds are heard only while a shift is being played: not in the menu, on
   the loading screen, in Jeda, on the result, in another tab, or after leaving the
   page. They stop at once and nothing is finished later (`setActive` in

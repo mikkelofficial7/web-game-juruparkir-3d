@@ -340,7 +340,7 @@ export class GameApp {
       if (!circleVsObb(p.x, p.z, CONFIG.player.radius + 0.12, m.body())) continue;
       m.held = true;
       this.held.set(m, { x: p.x, z: p.z, honk: 2.2 + Math.random() });
-      this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+      this.audio.horn(m.axle.x, m.axle.z, m.def);
     }
     for (const [m, h] of this.held) {
       const gone = !s.dynamic.movers.includes(m);
@@ -352,7 +352,7 @@ export class GameApp {
       h.honk -= dt;
       if (h.honk <= 0) {
         h.honk = 2.5 + Math.random() * 1.5;
-        this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+        this.audio.horn(m.axle.x, m.axle.z, m.def);
       }
     }
   }
@@ -687,8 +687,7 @@ export class GameApp {
     const m = this.session?.ride.bike;
     if (this.state !== 'playing' || !m || performance.now() - this.honkedAt < 500) return;
     this.honkedAt = performance.now();
-    if (m.def.pedal) this.audio.vendorSound(m.axle.x, m.axle.z, 'bell');
-    else this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+    this.audio.horn(m.axle.x, m.axle.z, m.def, true);
   }
 
   /** Buttons and dial for what is being driven, or back to walking. */
@@ -821,7 +820,7 @@ export class GameApp {
       }
       case 'angryLeave':
         this.incidents++;
-        this.audio.horn(v.axle.x, v.axle.z, v.def.type === 'motorcycle');
+        this.audio.horn(v.axle.x, v.axle.z, v.def);
         this.adjustReputation(R.angryLeave);
         this.hud.notifyDuty(tr('{x} kabur, capek nunggu.', { x: tr(v.def.label) }), 'bad');
         this.adjustRisk(CONFIG.risk.perAngryLeave);
@@ -972,7 +971,7 @@ export class GameApp {
     if (this.hornCooldown <= 0) {
       const m = s.dynamic.movers.find((x) => !x.parkedLike && x.blockedFor > 2 && Math.hypot(x.position.x - p.x, x.position.z - p.z) < 4.2);
       if (m && !(m as Partial<Vehicle>).needsAction?.()) {
-        this.audio.horn(m.axle.x, m.axle.z, m.def.type === 'motorcycle');
+        this.audio.horn(m.axle.x, m.axle.z, m.def);
         this.hornCooldown = 5;
       }
     }
@@ -1003,7 +1002,7 @@ export class GameApp {
     const r = this.dazzled.update(dt, shine, all, s.world.collision);
     if (!r) return;
     all.find((t) => t.who === r.hit.who)!.complain(r.line, this.player.position);
-    if (r.hit.who instanceof Mover) this.audio.horn(r.hit.at.x, r.hit.at.z, r.hit.who.def.type === 'motorcycle');
+    if (r.hit.who instanceof Mover) this.audio.horn(r.hit.at.x, r.hit.at.z, r.hit.who.def);
   }
 
   /** The round map: streets, the lot, cars that need the attendant, open food stalls. */

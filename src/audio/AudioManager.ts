@@ -24,6 +24,11 @@ const VOICES = 5;
 const RANGE = 42;
 const TRADE_RANGE = 60; // a vendor's bell or block is heard down the street
 
+type HornKind = 'bicycle' | 'car-bike' | 'truck';
+/** How much of each recording is one honk: the bell's file rings twice, a long pause apart. */
+const HORN_SECONDS: Record<HornKind, number> = { bicycle: 1.2, 'car-bike': 1.9, truck: 1.5 };
+const HORN_LOUDNESS = 0.8;
+
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -40,6 +45,8 @@ export class AudioManager {
   private ear: Listener = { x: 0, z: 0, rightX: 1, rightZ: 0 };
   /** Paused (Jeda): nothing may sound, whatever wakes the audio, until unfrozen. */
   private frozen = false;
+  private horns: Partial<Record<HornKind, { buffer: AudioBuffer; from: number }>> = {};
+  private ownHorn: AudioBufferSourceNode | null = null;
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock(): void {
@@ -54,6 +61,7 @@ export class AudioManager {
       return; // no audio device: the game stays playable
     }
     const c = this.ctx;
+    void this.loadHorns(c);
     this.master = c.createGain();
     this.master.gain.value = this.volume;
     const limiter = c.createDynamicsCompressor();
@@ -383,11 +391,38 @@ export class AudioManager {
   coins(): void {
     for (let i = 0; i < 5; i++) this.tone(2100 + Math.random() * 1500, 2000 + Math.random() * 900, 0.13, 0.045, 'triangle', i * 0.055);
   }
-  horn(x: number, z: number, moto: boolean): void {
+  /** A horn or bell, chosen by what sounds it. `own`: the attendant's, which starts over instead of piling up. */
+  horn(x: number, z: number, def: { pedal?: boolean; heavy?: boolean }, own = false): void {
+    const c = this.ctx;
+    if (!c || !this.active) return;
+    const kind: HornKind = def.pedal ? 'bicycle' : def.heavy ? 'truck' : 'car-bike';
+    const sound = this.horns[kind];
+    if (!sound) return; // still loading, or it could not be fetched
     const s = this.spatial(x, z);
-    for (const f of moto ? [520] : [392, 494]) {
-      this.tone(f, f, 0.16, 0.13 * s.gain, 'square', 0, s.pan, this.world);
-      this.tone(f, f, 0.24, 0.13 * s.gain, 'square', 0.24, s.pan, this.world);
+    const source = c.createBufferSource();
+    source.buffer = sound.buffer;
+    const gain = c.createGain();
+    gain.gain.value = HORN_LOUDNESS * s.gain;
+    const pan = c.createStereoPanner();
+    pan.pan.value = s.pan;
+    source.connect(gain).connect(pan).connect(this.world);
+    if (own) {
+      this.ownHorn?.stop();
+      this.ownHorn = source;
+    }
+    source.start(0, sound.from, HORN_SECONDS[kind]);
+  }
+
+  /** Recorded horns (public/sfx), fetched once the audio starts. */
+  private async loadHorns(c: AudioContext): Promise<void> {
+    for (const kind of Object.keys(HORN_SECONDS) as HornKind[]) {
+      try {
+        const buffer = await c.decodeAudioData(await (await fetch(`./sfx/${kind}.mp3`)).arrayBuffer());
+        const first = buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.02); // skip the silence before it
+        this.horns[kind] = { buffer, from: Math.max(0, first) / buffer.sampleRate };
+      } catch {
+        /* no connection yet: that horn stays silent */
+      }
     }
   }
   /** A traffic cone knocking on something: a dull, hollow plastic thud and a scrape. */
