@@ -15,7 +15,9 @@ import { streetRoutes, type WorldData } from '../geo/WorldSource';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
+import type { PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
+import { buildLandmark } from './landmarks';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { fuelStation, STATION, stationSite } from './FuelStation';
 import type { Kit } from './Kit';
@@ -34,6 +36,8 @@ export const WORLD = {
   solidDistance: 540,
   /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
   cell: 110,
+  /** Blocks further away than this wait to be built: far out of sight, they would only fill the memory. */
+  buildDistance: 950,
   /** Blocks within this range are ready before the player sees the world. */
   initialRadius: 75,
   frameBudgetMs: 5,
@@ -59,6 +63,8 @@ interface Chunk {
   cx: number;
   cz: number;
   buildings: Building[];
+  /** A real place with its own model: a block by itself, however large. */
+  landmark?: PlacedLandmark;
   solid: THREE.Group | null;
   detail: THREE.Group | null;
 }
@@ -94,7 +100,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'basin', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
 
 type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
@@ -270,12 +276,17 @@ export class World {
     if (this.lodTimer > 0) return;
     this.lodTimer = 0.4;
     for (const r of all) for (const c of r.chunks) {
-      const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
+      const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) - (c.landmark?.reach ?? 0);
       if (c.solid) c.solid.visible = d < WORLD.solidDistance;
       if (c.detail) c.detail.visible = d < GRAPHICS.now.facades;
     }
     for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z));
     this.lightLamps(viewer, all);
+  }
+
+  /** Still laying out a tile: another one can wait. */
+  get busy(): boolean {
+    return !!this.work || [...this.tiles.values()].some((r) => r.jobs.length > 0);
   }
 
   private preset: Preset | null = null;
@@ -287,12 +298,13 @@ export class World {
     for (const r of all) {
       if (r.jobs.length) return { region: r, steps: r.jobs.shift()!() };
       r.pending.forEach((c, i) => {
-        const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z);
+        const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) - (c.landmark?.reach ?? 0);
         if (d < bd) [best, at, bd] = [r, i, d];
       });
     }
     const region = best as Region | null;
-    return region && { region, steps: this.buildChunk(region, region.pending.splice(at, 1)[0]) };
+    if (!region || bd >= WORLD.buildDistance) return null;
+    return { region, steps: this.buildChunk(region, region.pending.splice(at, 1)[0]) };
   }
 
   /** Take one prop out of the scenery, to be moved about; `restore` puts it back. */
@@ -367,7 +379,7 @@ export class World {
       id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
-      for (const b of map.buildings) this.collision.addPolygon(b.ring, b.height);
+      for (const b of map.buildings) if (!b.open) this.collision.addPolygon(b.ring, b.height);
     });
     let roads: RoadMeshes;
     r.jobs.push(function* (this: World): Steps {
@@ -417,6 +429,7 @@ export class World {
 
     const cells = new Map<string, Chunk>();
     for (const b of map.buildings) {
+      if (b.landmark) continue;
       const c = centroid(b.ring);
       const i = Math.floor(c.x / WORLD.chunk);
       const j = Math.floor(c.z / WORLD.chunk);
@@ -425,7 +438,7 @@ export class World {
       if (!ch) cells.set(k, (ch = { cx: (i + 0.5) * WORLD.chunk, cz: (j + 0.5) * WORLD.chunk, buildings: [], solid: null, detail: null }));
       ch.buildings.push(b);
     }
-    r.chunks = [...cells.values()];
+    r.chunks = [...cells.values(), ...(map.landmarks ?? []).map((p): Chunk => ({ cx: p.x, cz: p.z, buildings: [], landmark: p, solid: null, detail: null }))];
     r.pending = r.chunks.slice().sort((a, b) => Math.hypot(b.cx - viewer.x, b.cz - viewer.z) - Math.hypot(a.cx - viewer.x, a.cz - viewer.z)); // pop() takes the nearest
     return r;
   }
@@ -490,6 +503,15 @@ export class World {
 
   private *buildChunk(r: Region, c: Chunk): Steps {
     const { get, flush } = this.batches();
+    if (c.landmark) {
+      const { clear = [], clearOf = [] } = r.map;
+      yield* buildLandmark(c.landmark, get, (key, x, z, radius, o) => {
+        // Its trees keep off the streets and off the next landmark's ground.
+        if (/^tree|palm/.test(key) && (!r.index.isOpen(x, z, 0.2) || clear.some((g, i) => clearOf[i] !== c.landmark!.id && pointInPolygon({ x, z }, g)))) return;
+        r.props.add(key, x, z, o);
+        if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
+      });
+    }
     for (const b of c.buildings) {
       // The footprint is already solid (added with the region); fences and gates go in now.
       const extras = {
@@ -554,7 +576,10 @@ export class World {
     const half = lot.width / 2;
     /** Forecourts of filling stations: laid out first, everything else keeps off them. */
     const yards: Kit[] = [];
-    const nearLot = (x: number, z: number) => (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2));
+    const grounds = new Grid<P2[]>(60);
+    for (const g of map.clear ?? []) grounds.insert(g, Math.min(...g.map((p) => p.x)), Math.min(...g.map((p) => p.z)), Math.max(...g.map((p) => p.x)), Math.max(...g.map((p) => p.z)));
+    const laidOut = (x: number, z: number) => grounds.some(x, z, x, z, (g) => pointInPolygon({ x, z }, g));
+    const nearLot = (x: number, z: number) => laidOut(x, z) || (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2));
     const taken = new Grid<P2>(8);
     const free = (x: number, z: number, r: number) => {
       for (const p of taken.query(x - r, z - r, x + r, z + r)) if (Math.hypot(p.x - x, p.z - z) < r) return false;

@@ -13,7 +13,8 @@ import { kerbOffset, lanePolyline, RoadGraph, type DirectedEdge } from './RoadGr
 import { findSite, moveToSite, type SiteSize } from './SiteFinder';
 import { dist, polylineLength, seededRandom } from './geometry2d';
 import type { GeoLocation, MapData, OsmExtract, Road } from './types';
-import { WorldFrame } from './Tiles';
+import { addLandmarks } from './Landmarks';
+import { startLimit, WorldFrame } from './Tiles';
 
 export interface WorldData {
   location: GeoLocation;
@@ -55,7 +56,11 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
   const site = findSite(raw, sizes, location.street);
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
-  const map = moveToSite(raw, site);
+  const frame = new WorldFrame(proj, site.frame);
+  const map = addLandmarks(moveToSite(raw, site), frame, (p) => {
+    const q = frame.fromLot(p);
+    return Math.hypot(q.x, q.z) <= startLimit();
+  });
 
   // The frontage edge, oriented along +X.
   const graph = new RoadGraph(map.roads);
@@ -96,7 +101,7 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
     const w = edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7;
     addRoute(c, w);
   }
-  return { location, map, lot, routes, road: front.edge.road, frame: new WorldFrame(proj, site.frame) };
+  return { location, map, lot, routes, road: front.edge.road, frame };
 }
 
 export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onStatus?: (s: string) => void): Promise<WorldData> {

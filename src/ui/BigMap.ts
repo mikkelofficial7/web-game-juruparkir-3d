@@ -3,7 +3,7 @@
 // drawn again when moved, zoomed or resized.
 
 import type { P2 } from '../geo/geometry2d';
-import { arrow, BLIP, burger, dot, jerrycan, LAND, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign } from './MapArt';
+import { type CityMark, arrow, BLIP, burger, cityOf, dot, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, star, TRANSIT_COLOUR } from './MapArt';
 
 const MIN = 0.35; // CSS pixels per metre
 const MAX = 6;
@@ -176,6 +176,9 @@ export class BigMap {
     const u = 1.25;
     for (const m of s.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
     for (const m of s.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
+    this.put = [];
+    for (const m of s.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u);
+    for (const m of s.maps) for (const q of cityOf(m)) this.known(q, ...place(q));
     for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', 8 * u);
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
     for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);
@@ -186,6 +189,39 @@ export class BigMap {
     g.translate(x, y);
     g.rotate(Math.atan2(ax - x, y - ay));
     arrow(g, 1.4);
+  }
+
+  /** Names already written: middle and half size. */
+  private put: Array<[number, number, number, number]> = [];
+
+  /** A well-known building or a stop; its name only from close by. */
+  private known(q: CityMark, x: number, y: number): void {
+    if (q.transit) sign(this.g, x, y, q.transit, TRANSIT_COLOUR[q.transit], this.scale < 0.8 ? 6 : 8);
+    else dot(this.g, x, y, 4.5, '#7a3fd1', 1);
+    if (this.scale >= 0.8) this.label(q.name, x, y + 17, 11, q.transit ? TRANSIT_COLOUR[q.transit] : '#5a27a8');
+  }
+
+  /** A well-known place with its name below it. */
+  private landmark(name: string, x: number, y: number, r: number): void {
+    star(this.g, x, y, r);
+    this.label(name, x, y + r + 9, 12, '#5a27a8');
+  }
+
+  /** A name in white outline, left out where it would lie on another. */
+  private label(name: string, x: number, y: number, size: number, colour: string): void {
+    const { g } = this;
+    g.font = `800 ${size}px system-ui, sans-serif`;
+    const w = g.measureText(name).width / 2;
+    if (this.put.some(([a, b, c, d]) => Math.abs(a - x) < c + w && Math.abs(b - y) < d + size / 2)) return;
+    this.put.push([x, y, w, size / 2]);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 3.5;
+    g.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    g.strokeText(name, x, y);
+    g.fillStyle = colour;
+    g.fillText(name, x, y);
   }
 
   /** Street names along their streets, big streets first, none on top of another. */

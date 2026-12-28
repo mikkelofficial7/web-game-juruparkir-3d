@@ -1,6 +1,7 @@
 // What the round map and the full map are drawn with: the ground (streets,
 // buildings, parks, water, parking) and the marks on it.
 
+import { LANDMARKS } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
 import type { MapData, MarkKind, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
@@ -165,6 +166,51 @@ export function mosque(g: CanvasRenderingContext2D, x: number, y: number, r: num
   g.fill();
   g.restore();
 }
+
+/** A well-known place: white star on a purple disc of radius `r`. */
+export function star(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.beginPath();
+  g.arc(x, y, r * 0.93, 0, Math.PI * 2);
+  g.fillStyle = '#7a3fd1';
+  g.fill();
+  g.lineWidth = r * 0.14;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, k = r * (i % 2 ? 0.26 : 0.62);
+    g.lineTo(x + Math.sin(a) * k, y - Math.cos(a) * k);
+  }
+  g.closePath();
+  g.fillStyle = '#ffffff';
+  g.fill();
+}
+
+const known = new WeakMap<MapData, Array<P2 & { name: string }>>();
+/** The well-known places on a map; a part of a bigger one has no star of its own. */
+export function landmarksOf(m: MapData): ReadonlyArray<P2 & { name: string }> {
+  let l = known.get(m);
+  if (!l) known.set(m, (l = (m.landmarks ?? []).filter((p) => !LANDMARKS[p.id].part).map((p) => ({ x: p.x, z: p.z, name: LANDMARKS[p.id].name }))));
+  return l;
+}
+
+export interface CityMark extends P2 { name: string; transit: 'S' | 'T' | 'H' | null }
+const city = new WeakMap<MapData, CityMark[]>();
+/** Well-known buildings, stations (S), terminals (T) and haltes (H); one of a name within 200 m. */
+export function cityOf(m: MapData): readonly CityMark[] {
+  let l = city.get(m);
+  if (!l) {
+    l = [];
+    for (const { look, lead, ring } of m.buildings) {
+      if (!look || !lead || look.style === 'entrance') continue;
+      const at = centroid(ring), transit = look.kind === 'station' ? 'S' : look.kind === 'terminal' ? 'T' : look.kind === 'halte' ? 'H' : null;
+      if (!l.some((o) => o.name === look.name && o.transit === transit && Math.hypot(o.x - at.x, o.z - at.z) < 200)) l.push({ ...at, name: look.name, transit });
+    }
+    city.set(m, l);
+  }
+  return l;
+}
+export const TRANSIT_COLOUR = { S: '#1d3f7c', T: '#0f5a3c', H: '#1d6fd1' } as const;
 
 const marks = new WeakMap<MapData, Array<P2 & { mark: MarkKind }>>();
 /** Every school, hospital or clinic and workshop on a map; the same kind within 30 m counts once. */

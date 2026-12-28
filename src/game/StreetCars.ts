@@ -1,8 +1,10 @@
 // Private cars left standing beside the smaller streets, owner away, for the
 // attendant to drive. They stand off the carriageway on open ground, never in a
 // parking area. A few are kept around the player; new ones come out of sight.
+// Others, of every kind but taxis and angkot, stand by hospitals, filling
+// stations, schools, malls and the like, with a clear way out to a street.
 
-import { Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
+import { centroid, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { DynamicWorld } from '../sim/Mover';
@@ -14,7 +16,7 @@ import type { TrafficRoute } from './TrafficManager';
 
 /** The stretch of map a car could stand on. */
 export interface StreetGround {
-  map: Pick<MapData, 'areas'>;
+  map: Pick<MapData, 'areas' | 'buildings' | 'clear'>;
   index: StreetIndex;
   walkways: P2[][];
   routes: TrafficRoute[];
@@ -26,12 +28,31 @@ export interface StreetGround {
 }
 
 type Keep = P2 & { r: number };
+/** Somewhere people drive to: a building of note, or a filling station (no ring). */
+interface Place {
+  c: P2;
+  ring: P2[] | null;
+}
+const VISITED = new Set(['commercial', 'office', 'apartments', 'civic', 'mosque', 'industrial']);
+
+type Size = 'big' | 'car' | 'bike';
+/** Every vehicle that may stand by a place: all but taxis and angkot. */
+export const PLACE_KEYS: Record<Size, string[]> = { big: [], car: [], bike: [] };
+for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
+  if (d.livery === 'taxi' || d.livery === 'angkot' || d.livery === 'jeklungko') continue;
+  PLACE_KEYS[d.type === 'motorcycle' ? 'bike' : d.length > 5.5 ? 'big' : 'car'].push(key);
+}
+
 const SMALL = new Set(['residential', 'living', 'tertiary']);
 
 export class StreetCars {
   vehicles: ParkedVehicle[] = [];
   private filling = true;
   private next = 0;
+  private places = new WeakMap<StreetGround, Place[]>();
+  private placeOf = new WeakMap<ParkedVehicle, Place>();
+  /** Kinds still to come, shuffled: every one turns up before any comes again. */
+  private decks: Record<Size, string[]> = { big: [], car: [], bike: [] };
   private keeps = new WeakMap<StreetGround, Grid<Keep>>();
 
   constructor(
@@ -50,6 +71,11 @@ export class StreetCars {
     this.next = 0;
   }
 
+  /** Whether it stands by a place (hospital, school…) rather than along a street. */
+  byPlace(v: ParkedVehicle): boolean {
+    return this.placeOf.has(v);
+  }
+
   update(dt: number, player: P2): void {
     const c = CONFIG.streetCars;
     const far = (v: ParkedVehicle) => Math.hypot(v.axle.x - player.x, v.axle.z - player.z) > c.drop;
@@ -62,13 +88,17 @@ export class StreetCars {
       // A shift starts with some within a short walk.
       this.fill(player, c.near, c.nearReach, 1500);
       this.fill(player, c.count, c.reach, 1500);
+      this.fillPlaces(player, 1500);
       this.filling = false;
-    } else this.fill(player, c.count, c.reach, 8);
+    } else {
+      this.fill(player, c.count, c.reach, 8);
+      this.fillPlaces(player, 12);
+    }
   }
 
   /** Try random spots within `reach` until `count` cars stand there. */
   private fill(player: P2, count: number, reach: number, tries: number): void {
-    let n = this.vehicles.filter((v) => Math.hypot(v.axle.x - player.x, v.axle.z - player.z) < reach).length;
+    let n = this.vehicles.filter((v) => !this.byPlace(v) && Math.hypot(v.axle.x - player.x, v.axle.z - player.z) < reach).length;
     for (; n < count && tries > 0; tries--) {
       const a = this.rnd() * Math.PI * 2;
       const d = 8 + Math.sqrt(this.rnd()) * (reach - 8);
@@ -102,9 +132,108 @@ export class StreetCars {
     return this.free(g, v.body()) && (this.filling || this.world.canVanish(x, z)) ? v : null;
   }
 
-  private free(g: StreetGround, b: OBB): boolean {
-    const c = CONFIG.streetCars;
-    if (this.vehicles.some((v) => Math.hypot(v.position.x - b.x, v.position.z - b.z) < c.apart)) return false;
+  private fillPlaces(player: P2, tries: number): void {
+    const c = CONFIG.placeCars;
+    const near = (p: P2) => Math.hypot(p.x - player.x, p.z - player.z) < c.reach;
+    let n = this.vehicles.filter((v) => this.byPlace(v) && near(v.axle)).length;
+    if (n >= c.count) return;
+    // The ground here and around: the next map tile may start across the street.
+    const grounds = new Set<StreetGround>();
+    for (const x of [-100, 0, 100]) for (const z of [-100, 0, 100]) {
+      const g = this.groundAt({ x: player.x + x, z: player.z + z });
+      if (g) grounds.add(g);
+    }
+    const all = [...grounds].flatMap((g) => this.placesOf(g).filter((p) => near(p.c)).map((place) => ({ g, place })));
+    if (!all.length) return;
+    const each = Math.max(c.each, Math.min(c.most, Math.ceil(c.count / all.length))); // few places: more at each
+    for (; n < c.count && tries > 0; tries--) {
+      const { g, place } = all[Math.floor(this.rnd() * all.length)];
+      if (this.vehicles.filter((v) => this.placeOf.get(v) === place).length >= each) continue;
+      const v = this.placeBy(g, place);
+      if (!v) continue;
+      this.placeOf.set(v, place);
+      this.vehicles.push(v);
+      this.world.movers.push(v);
+      n++;
+    }
+  }
+
+  private placesOf(g: StreetGround): Place[] {
+    let list = this.places.get(g);
+    if (!list) {
+      list = g.map.buildings.filter((b) => !b.open && (b.hospital || b.facility || b.mark || b.look || b.landmark || VISITED.has(b.use)))
+        .map((b) => ({ c: centroid(b.ring), ring: b.ring }));
+      list.push(...g.fuel.map((c) => ({ c, ring: null })));
+      this.places.set(g, list);
+    }
+    return list;
+  }
+
+  /** The next kind of this size, left on its pile until a spot has room for it. */
+  private nextKey(size: Size): string {
+    const deck = this.decks[size];
+    if (!deck.length) {
+      deck.push(...PLACE_KEYS[size]);
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rnd() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+    }
+    return deck[deck.length - 1];
+  }
+
+  /** A vehicle on open ground beside this place, if one of some size fits a random spot there. */
+  private placeBy(g: StreetGround, place: Place): ParkedVehicle | null {
+    let at: P2, out: number; // a point on the wall, and the way away from it
+    if (place.ring) {
+      const i = Math.floor(this.rnd() * place.ring.length);
+      const a = place.ring[i], b = place.ring[(i + 1) % place.ring.length];
+      const l = Math.hypot(b.x - a.x, b.z - a.z);
+      if (l < 2) return null;
+      // The middle of a long front is where the doors are.
+      let t = this.rnd();
+      if (l > 12) t = t < 0.5 ? t * 0.7 : 1 - (1 - t) * 0.7;
+      at = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+      out = Math.atan2(b.z - a.z, -(b.x - a.x));
+      if (pointInPolygon({ x: at.x + Math.sin(out) * 0.2, z: at.z + Math.cos(out) * 0.2 }, place.ring)) out += Math.PI;
+    } else {
+      at = place.c;
+      out = this.rnd() * Math.PI * 2;
+    }
+    const pick = this.rnd();
+    const sizes: Size[] = pick < 0.4 ? ['big', 'car', 'bike'] : pick < 0.75 ? ['car', 'bike'] : ['bike'];
+    const along = this.rnd() < 0.5, extra = this.rnd() * 4, flip = this.rnd() < 0.5;
+    for (const size of sizes) {
+      const key = this.nextKey(size), def = VEHICLE_DEFS[key];
+      const d = (place.ring ? 0.7 : 7.4) + extra + (along ? def.width : def.length) / 2;
+      const x = at.x + Math.sin(out) * d, z = at.z + Math.cos(out) * d;
+      let h = along ? out + (flip ? Math.PI / 2 : -Math.PI / 2) : out;
+      const road = g.index.nearestRoad(x, z, CONFIG.placeCars.clearRun, (r) => r.drivable);
+      if (!road) continue;
+      if (!place.ring) h = Math.atan2(road.x - x, road.z - z) + (along ? Math.PI / 2 : 0); // squared up to the street
+      const centre = def.length / 2 - def.rearOverhang;
+      const v = new ParkedVehicle(key, def, this.rnd);
+      v.axle = { x: x - Math.sin(h) * centre, z: z - Math.cos(h) * centre, h };
+      if (!this.filling && !this.world.canVanish(x, z)) continue;
+      if (!this.wayOut({ x, z }, road, def.width / 2) || !this.free(g, v.body(), 0)) continue;
+      this.decks[size].pop();
+      return v;
+    }
+    return null;
+  }
+
+  /** Nothing solid between here and the street, as wide as the vehicle. */
+  private wayOut(from: P2, to: P2, half: number): boolean {
+    const l = Math.hypot(to.x - from.x, to.z - from.z);
+    for (let s = 0; s < l; s += 0.8) {
+      if (this.collision.blocked(from.x + ((to.x - from.x) * s) / l, from.z + ((to.z - from.z) * s) / l, half)) return false;
+    }
+    return true;
+  }
+
+  /** Room for this body, its middle at least `apart` from the others standing here. */
+  private free(g: StreetGround, b: OBB, apart = CONFIG.streetCars.apart): boolean {
+    if (this.vehicles.some((v) => Math.hypot(v.position.x - b.x, v.position.z - b.z) < apart)) return false;
     // Points all over the body, its edge included.
     const spots: P2[] = [];
     const rows = Math.ceil(b.hl / 0.45);
@@ -119,6 +248,7 @@ export class StreetCars {
     }
     const parking = g.map.areas.filter((a) => a.kind === 'parking');
     if ([...corners(b), b].some((p) => parking.some((a) => pointInPolygon(p, a.ring)))) return false;
+    if (g.map.clear?.some((r) => pointInPolygon(b, r))) return false; // squares and gardens of the famous places
     const reach = b.hl + 7;
     for (const k of this.keep(g).query(b.x - reach, b.z - reach, b.x + reach, b.z + reach)) if (circleVsObb(k.x, k.z, k.r, b)) return false;
     // Motorbikes in front of a house are longer than the post that stands for them.

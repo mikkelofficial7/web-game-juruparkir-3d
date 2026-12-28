@@ -226,7 +226,7 @@ export class AreaParking {
   }
 
   private park(b: Bay): void {
-    const key = pickVehicleKey((d) => !d.trafficOnly && (d.type === 'motorcycle') === b.moto, this.rnd());
+    const key = pickVehicleKey((d) => !d.trafficOnly && d.livery !== 'taxi' && (d.type === 'motorcycle') === b.moto, this.rnd());
     const def = VEHICLE_DEFS[key];
     const v = new ParkedVehicle(key, def, this.rnd);
     // Body centred in the bay, nose in.

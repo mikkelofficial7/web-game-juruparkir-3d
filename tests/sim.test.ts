@@ -15,7 +15,7 @@ import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
 import { EN } from '../src/i18n/en';
 import { StreetIndex } from '../src/world/RoadBuilder';
-import { StreetCars } from '../src/game/StreetCars';
+import { PLACE_KEYS, StreetCars } from '../src/game/StreetCars';
 import { ABOUT, fitted, QUALITIES, recommend, type Hardware } from '../src/game/Graphics';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
@@ -42,6 +42,15 @@ import { corners, obbOverlap, type OBB } from '../src/sim/obb';
 import { kelurahanAt, parseWeather } from '../src/geo/WeatherClient';
 import { WEATHER_EVERY, WEATHER_RETRY, WeatherWatch } from '../src/game/WeatherWatch';
 import { houseMark } from '../src/world/CrackTexture';
+import { CITY, type CityKind } from '../src/geo/CityPlaces';
+import { centroid } from '../src/geo/geometry2d';
+import { addLandmarks, LANDMARKS, measured, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
+import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
+import { TRANSIT } from '../src/geo/TransitData';
+import type { Building, MapData } from '../src/geo/types';
+import { buildBuilding } from '../src/world/BuildingBuilder';
+import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
+import { MeshBatch } from '../src/world/MeshBatch';
 import { validateParking } from '../src/sim/ParkingValidator';
 
 const worlds = LOCATIONS.map((l) => buildWorldData(l, JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), CONFIG.lot.sizes));
@@ -514,9 +523,15 @@ test('cars left beside the streets stand clear of roads, walls, parking areas an
     const dyn = new DynamicWorld();
     const cars = new StreetCars(col, dyn, () => ground, inLot);
     cars.update(0.1, { x: 0, z: 0 });
-    assert.ok(cars.vehicles.length >= 5, `${w.location.id}: ${cars.vehicles.length} cars`);
+    const along = cars.vehicles.filter((v) => !cars.byPlace(v));
+    // Around Monas there are only avenues: everything stands by the buildings.
+    const small = w.map.roads.some((r) => ['residential', 'living', 'tertiary'].includes(r.cls) && r.pts.some((p) => Math.hypot(p.x, p.z) < 100));
+    assert.ok(along.length >= (small ? 5 : 0), `${w.location.id}: ${along.length} cars`);
+    assert.ok(cars.vehicles.length - along.length >= 3, `${w.location.id}: ${cars.vehicles.length - along.length} by the places`);
+    assert.ok(cars.vehicles.length >= 8, `${w.location.id}: ${cars.vehicles.length} in all`);
     for (const v of cars.vehicles) {
-      assert.ok(v.def.type !== 'motorcycle' && !v.def.driver && !v.def.heavy, v.def.label);
+      assert.ok(cars.byPlace(v) || (v.def.type !== 'motorcycle' && !v.def.driver && !v.def.heavy), v.def.label);
+      assert.ok(!['taxi', 'angkot', 'jeklungko'].includes(v.def.livery ?? ''), v.def.label);
       for (const p of corners(v.body())) {
         assert.ok(!col.blocked(p.x, p.z, 0.3) && !inLot(p), 'in a wall or the lot');
         assert.ok(!index.nearestRoad(p.x, p.z, 0.1), 'on the road');
@@ -530,6 +545,72 @@ test('cars left beside the streets stand clear of roads, walls, parking areas an
     cars.update(1, { x: 5000, z: 5000 });
     assert.ok(cars.vehicles.includes(kept) && cars.vehicles.every((v) => v === kept || Math.hypot(v.axle.x - 5000, v.axle.z - 5000) < 200));
   }
+});
+
+test('every kind but taxis and angkot can stand by a place, buses and patrols included', () => {
+  const all = Object.values(PLACE_KEYS).flat();
+  const left = Object.keys(VEHICLE_DEFS).filter((k) => !all.includes(k)).sort();
+  assert.deepEqual(left, ['angkot', 'jeklungko', 'taxi', 'taxiBlack', 'taxiWhite']);
+  // Open ground around a school: over time each one turns up.
+  const col = new CollisionWorld(), dyn = new DynamicWorld();
+  const ring = [{ x: -20, z: 20 }, { x: 20, z: 20 }, { x: 20, z: 40 }, { x: -20, z: 40 }];
+  col.addPolygon(ring, 8);
+  const school = { ...worlds[0].map.buildings[0], ring, facility: 'school' as const, open: undefined };
+  const road = { ...worlds[0].map.roads[0], cls: 'residential' as const, drivable: true, width: 6, pts: [{ x: -300, z: 0 }, { x: 300, z: 0 }] };
+  const map = { ...worlds[0].map, buildings: [school], roads: [road], areas: [], clear: [] };
+  const ground = { map, index: new StreetIndex(map), walkways: [], routes: [], stalls: [], closedStalls: [], fuel: [] };
+  const cars = new StreetCars(col, dyn, () => ground, () => false, seededRandom(5));
+  const seen = new Set<string>();
+  for (let i = 0; i < 600 && seen.size < all.length; i++) {
+    cars.reset();
+    dyn.movers = [];
+    cars.update(0.1, { x: 0, z: 0 });
+    for (const v of cars.vehicles) if (cars.byPlace(v)) seen.add(v.key);
+  }
+  assert.deepEqual(all.filter((k) => !seen.has(k)), []);
+});
+
+test('a reload keeps the vehicle being driven, and one left standing', () => {
+  const before = new BikeRide();
+  const left = new ParkedVehicle('busHino', VEHICLE_DEFS.busHino), mine = new ParkedVehicle('nmax', VEHICLE_DEFS.nmax);
+  before.mount(left);
+  left.axle = { x: 40, z: 5, h: 1 };
+  before.dismount();
+  before.mount(mine);
+  mine.axle = { x: 90, z: -7, h: 2 };
+  const saved = JSON.parse(JSON.stringify(before.save()));
+  const after = new BikeRide();
+  for (const s of saved) after.bringBack(new ParkedVehicle(s.key, VEHICLE_DEFS[s.key]), s);
+  const got = after.bike!;
+  assert.deepEqual([got.key, got.color, got.plate, got.skin, got.axle, got.ridden], ['nmax', mine.color, mine.plate, mine.skin, mine.axle, true]);
+  assert.equal(after.loans.size, 2);
+  assert.ok(!after.atHome);
+  for (let t = 0; t < 60; t++) after.updateLoans(1, () => true);
+  assert.deepEqual([...after.loans.keys()], [got], 'never the one being driven');
+  after.dismount();
+  for (let t = 0; t < 60; t++) after.updateLoans(1, () => false);
+  assert.equal(after.loans.size, 1, 'not in plain sight');
+});
+
+test('a place visited once is put together from the saved map, from any start', () => {
+  const at = (i: number, j: number) => ({ s: j * 0.004, n: j * 0.004 + 0.0044, w: 106 + i * 0.004, e: 106 + i * 0.004 + 0.0044 }); // with a margin, like the tiles
+  const saved = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => tileKey(`${i},${j}`, at(i, j))));
+  const want = { s: 0.0021, n: 0.0065, w: 106.0017, e: 106.0061 }; // the same streets on another grid
+  const use = covering(savedTiles(saved, want), want);
+  assert.ok(use && use.length <= 4, 'covered by the tiles around it');
+  assert.equal(covering(savedTiles(saved.filter((k) => !k.includes('/1,1/')), want), want), null, 'part of it was never downloaded');
+  assert.equal(covering([], want), null);
+  assert.deepEqual(savedTiles(['https://cache.invalid/osm-tile/1/0,0/0.00000,106.00000', 'https://cache.invalid/osm/x'], want), [], 'not in the present form');
+  const way = { type: 'way' as const, id: 7 }, node = { type: 'node' as const, id: 7 };
+  assert.deepEqual(merge([{ elements: [way] }, { elements: [way, node] }]).elements.length, 2, 'what crosses a border comes once');
+  // Real grids of two start places: the tile over a spot reached from both.
+  const [a, b] = [worlds[0].frame, worlds[1].frame];
+  const spot = a.geo({ x: 900, z: 900 });
+  const mine = b.tileAt(b.toLot(b.proj.toLocal(spot.lat, spot.lon)));
+  const home = a.tileAt({ x: 900, z: 900 });
+  const all = [-2, -1, 0, 1, 2].flatMap((i) => [-2, -1, 0, 1, 2].map((j) => ({ i: home.i + i, j: home.j + j })));
+  const box = b.box(mine);
+  assert.ok(covering(savedTiles(all.map((t) => tileKey(`${t.i},${t.j}`, a.box(t))), box), box), 'saved from one start, used from another');
 });
 
 test('graphics presets rise step by step, fit the device, and one is recommended', () => {
@@ -553,4 +634,86 @@ test('graphics presets rise step by step, fit the device, and one is recommended
   assert.deepEqual(['Adreno (TM) 830', 'Adreno (TM) 740', 'Adreno (TM) 650', 'Adreno (TM) 610', 'Mali-G715', 'Mali-G78', 'Mali-G52', 'Apple GPU'].map((g) => says(g, true)), ['ultra', 'high', 'medium', 'low', 'high', 'medium', 'low', 'medium']);
   assert.equal(says('NVIDIA GeForce RTX 4080', false, { memory: 4 }), 'low');
   for (const q of QUALITIES) for (const s of [ABOUT[q].name, ABOUT[q].aim, ABOUT[q].device]) assert.ok(s in EN, s);
+});
+
+// --- Real places --------------------------------------------------------------
+
+const PLAIN_FRAME = new WorldFrame(new Projection(-6.2, 106.83), { ox: 0, oz: 0, ux: 1, uz: 0, apply: (p: P2) => p } as never);
+/** Builds something and checks its geometry; returns the number of triangles. */
+function drawn(name: string, build: (out: (key: string) => MeshBatch) => void): number {
+  const batches = new Map<string, MeshBatch>();
+  build((key) => batches.get(key) ?? (batches.set(key, new MeshBatch()), batches.get(key)!));
+  let n = 0;
+  for (const b of batches.values()) {
+    if (b.empty) continue;
+    const g = b.build();
+    n += g.index!.count / 3;
+    assert.ok(g.attributes.position.array.every(Number.isFinite), `${name}: finite geometry`);
+  }
+  assert.ok(n > 0, `${name}: something to see`);
+  return n;
+}
+const JAKARTA = (lat: number, lon: number) => lat > -6.38 && lat < -6.05 && lon > 106.68 && lon < 106.98;
+
+test('famous places: every one asked for has a model of its own at their real coordinates', () => {
+  assert.equal(Object.keys(PLACES).length, 80);
+  for (const [name, id] of Object.entries(PLACES)) assert.ok(id in LANDMARKS && id in MODELS, name);
+  for (const id of Object.keys(LANDMARKS) as LandmarkId[]) {
+    const m = measured(id), p = placeLandmark(id, PLAIN_FRAME), at = PLAIN_FRAME.geo(p);
+    assert.ok(JAKARTA(m.lat, m.lon), id);
+    assert.ok(Math.abs(at.lat - m.lat) < 1e-6 && Math.abs(at.lon - m.lon) < 1e-6, `${id} stands where it really is`);
+    const n = drawn(id, (out) => buildLandmarkNow(p, out as never, () => {}));
+    assert.ok(n < 130000, `${id}: ${n} triangles`);
+  }
+});
+
+test('a famous place takes over the buildings mapped on its site', () => {
+  const p = placeLandmark('monas', PLAIN_FRAME), id = measured('monas').osm[0] ?? 1;
+  const ring = [[-5, -5], [5, -5], [5, 5], [-5, 5]].map(([x, z]) => ({ x: p.x + x, z: p.z + z }));
+  const map = { roads: [], buildings: [{ id, ring, use: 'civic', name: '', levels: 1, height: 5, heightTagged: false }], areas: [], waterways: [], pois: [], radius: 9e4 } as MapData;
+  const got = addLandmarks(map, PLAIN_FRAME, (q) => Math.hypot(q.x - p.x, q.z - p.z) < 50);
+  assert.ok(got.landmarks?.some((l) => l.id === 'monas'));
+  assert.ok(!got.buildings.some((b) => !b.landmark), 'only the solid parts of the model are left');
+});
+
+test('well-known buildings of the city: every look draws, on plain and on odd outlines', () => {
+  const least: Record<CityKind, number> = { tower: 90, mall: 60, church: 40, mosque: 25, temple: 25, university: 35, school: 60, hospital: 60, police: 10, club: 10, station: 0, halte: 0, terminal: 0 };
+  for (const [kind, n] of Object.entries(least)) assert.ok([...CITY.values()].filter((l) => l.kind === kind).length >= n, kind);
+  const shapes = [[[0, 0], [44, 0], [44, 30], [0, 30]], [[0, 0], [60, 0], [60, 22], [30, 22], [30, 48], [0, 40]], [[0, 0], [9, 2], [8, 11], [1, 10]]];
+  const seen = new Set<string>();
+  for (const [id, look] of CITY) {
+    assert.ok(look.wall !== undefined && [look.wall, look.trim, look.glass].every((c) => c === undefined || (c >= 0 && c <= 0xffffff)), look.name);
+    const key = `${look.kind}/${look.style}/${look.top ?? ''}/${look.n ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const s of shapes) {
+      const height = look.h ?? 14, ring = s.map(([x, z]) => ({ x, z }));
+      const b: Building = { id, ring, use: 'civic', name: look.name, levels: Math.ceil(height / 4), height, heightTagged: true, lead: true, look, ...(look.kind === 'hospital' ? { hospital: 'public' as const } : {}) };
+      const map: MapData = { roads: [], buildings: [b], areas: [], waterways: [], pois: [], radius: 100 };
+      assert.ok(drawn(key, (out) => buildBuilding(b, new StreetIndex(map), out as never, new CollisionWorld(), -1, () => {})) < 70000, key);
+    }
+  }
+});
+
+test('stations, terminals and haltes: real outlines on the map, people pass below the elevated ones', () => {
+  assert.ok(TRANSIT.filter((s) => s[0] === 'halte').length > 230 && TRANSIT.filter((s) => s[0] === 'station').length > 140 && TRANSIT.filter((s) => s[0] === 'terminal').length > 15);
+  assert.equal(new Set(TRANSIT.map((s) => s[3])).size, TRANSIT.length);
+  const proj = new Projection(-6.2, 106.83), map = parseOsm({ elements: [] }, proj, 60000), index = new StreetIndex(map);
+  assert.equal(map.buildings.length, TRANSIT.length);
+  for (const [, style, name, id, lat, lon] of TRANSIT) {
+    const b = map.buildings.find((o) => o.id === id)!, at = proj.toLocal(lat, lon), c = centroid(b.ring);
+    assert.ok(Math.hypot(at.x - c.x, at.z - c.z) < 90, `${name} at its real place`);
+    assert.equal(!!b.open, /^(mrt|lrt|lrtj|viaduct)$/.test(style) || b.look!.kind === 'terminal', name);
+    const col = new CollisionWorld();
+    drawn(`${style} ${name}`, (out) => buildBuilding(b, index, out as never, col, -1, () => {}));
+  }
+});
+
+test('a campus dresses its own buildings and leaves the mosque and the neighbours alone', () => {
+  const id = [...CITY].find(([, l]) => l.kind === 'university')![0], lat = -6.2, lon = 106.83;
+  const box = (n: number, y: number, x: number, size: number, tags: Record<string, string>) => ({ type: 'way', id: n, tags, geometry: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]].map(([a, b]) => ({ lat: lat + y + a * size, lon: lon + x + b * size })) });
+  const map = parseOsm({ elements: [box(id, 0, 0, 0.002, { amenity: 'university' }), box(1, 0.0002, 0.0002, 0.0004, { building: 'yes' }), box(2, 0.001, 0.0002, 0.0003, { building: 'yes' }), box(3, 0.001, 0.001, 0.0003, { building: 'mosque' }), box(4, -0.001, 0, 0.0004, { building: 'yes' })] } as never, new Projection(lat, lon));
+  const by = (n: number) => map.buildings.find((b) => b.id === n)!;
+  assert.deepEqual([1, 2, 3, 4].map((n) => by(n).look?.kind), ['university', 'university', undefined, undefined]);
+  assert.deepEqual([!!by(1).lead, !!by(2).lead], [true, false]);
 });

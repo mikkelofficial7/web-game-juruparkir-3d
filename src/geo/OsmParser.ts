@@ -3,6 +3,7 @@
 
 import { GEO, ROAD_WIDTH } from './GeoConfig';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
+import { addTransit, dressCity } from './City';
 import type { Projection } from './Projection';
 import type { Area, AreaKind, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
 
@@ -75,6 +76,8 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
   map.pois = map.pois.filter((p, i) => p.kind !== 'fuel' || !map.pois.some((q, j) => j < i && q.kind === 'fuel' && dist(p.at, q.at) < 35));
   applyPoiUses(map);
   fitRoadWidths(map);
+  dressCity(map, grounds);
+  addTransit(map, proj, limit);
   pushBuildingsOffRoads(map);
   housePois(map);
   return map;
@@ -264,7 +267,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const guess = facilityOf(t) === 'parking' ? 4 : facilityOf(t) === 'fire' ? 2 : defaultLevels(use, Math.abs(area), rnd());
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
-  const height = Math.min(120, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
+  const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
   out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
@@ -492,6 +495,7 @@ function pushBuildingsOffRoads(map: MapData): void {
     }
   }
   map.buildings = map.buildings.filter((b) => {
+    if (b.open) return true; // over the street, on columns
     const c = centroid(b.ring);
     b.ring = b.ring.map((p) => {
       let q = p;

@@ -10,14 +10,27 @@ import { CONFIG } from './GameConfig';
 type Round = { x: number; z: number; r: number };
 
 interface Loan {
-  /** Where the owner parked it. */
-  home: Pose;
+  /** Where the owner parked it; null after a page reload, when that place may be taken: the owner then fetches it. */
+  home: Pose | null;
   /** For a bike taken from the scenery: puts it back there. */
   restore?: () => void;
   /** Seconds it has stood somewhere else with nobody on it. */
   idle: number;
   /** Rolling the last bit back into its own place, from here. */
   settle: { from: Pose; t: number } | null;
+}
+
+/** A borrowed vehicle as kept through a page reload. */
+export interface SavedLoan {
+  key: string;
+  color: number;
+  plate: string;
+  skin: number;
+  x: number;
+  z: number;
+  h: number;
+  lift: number;
+  ridden: boolean;
 }
 
 const CORNER = 0.16; // radius of a car's corner circles
@@ -54,6 +67,18 @@ export class BikeRide {
     m.v = m.steer = 0;
     this.bike = m;
     this.stopping = false;
+  }
+
+  /** Every vehicle away from its place, to find it again after a reload. */
+  save(): SavedLoan[] {
+    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, lift: m.lift, ridden: m.ridden }));
+  }
+
+  /** A vehicle from before a reload: under the attendant again, or standing where it was left. */
+  bringBack(m: Mover, s: SavedLoan, restore?: () => void): void {
+    Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, lift: s.lift, axle: { x: s.x, z: s.z, h: s.h }, borrowed: true });
+    this.loans.set(m, { home: null, restore, idle: 0, settle: null });
+    if (s.ridden) this.mount(m);
   }
 
   /** Whether the bike under the attendant is back beside its own place. */
@@ -100,7 +125,7 @@ export class BikeRide {
   updateLoans(dt: number, canVanish: (x: number, z: number) => boolean): void {
     for (const [m, l] of this.loans) {
       if (m.ridden) continue;
-      if (l.settle) {
+      if (l.settle && l.home) {
         l.settle.t = Math.min(1, l.settle.t + dt / 0.7);
         const k = l.settle.t * l.settle.t * (3 - 2 * l.settle.t);
         const f = l.settle.from;
@@ -109,8 +134,8 @@ export class BikeRide {
         if (l.settle.t < 1) continue;
       } else {
         l.idle += dt;
-        if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || !canVanish(l.home.x, l.home.z)) continue;
-        m.axle = { ...l.home };
+        if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || (l.home && !canVanish(l.home.x, l.home.z))) continue;
+        if (l.home) m.axle = { ...l.home };
       }
       m.lift = m.steer = 0;
       m.borrowed = false;

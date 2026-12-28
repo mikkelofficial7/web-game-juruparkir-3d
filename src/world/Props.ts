@@ -127,7 +127,8 @@ function buildParts(): Record<PropKey, Part[]> {
       if (!b) m.set(k, (b = new MeshBatch()));
       return b;
     });
-    P[key] = [...m].map(([mat, b]) => ({ mat, geo: b.build() }));
+    // Beside any ready-made part that `f` put there itself (the fronds of a palm).
+    P[key] = [...(P[key] ?? []), ...[...m].map(([mat, b]) => ({ mat, geo: b.build() }))];
   };
 
   /** After dark: the pool a lamp throws on the street, and the glare round the lamp itself. */

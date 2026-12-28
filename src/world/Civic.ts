@@ -118,7 +118,7 @@ const SCHOOLS: Array<{ wall: number; rail: number; roof: number; door: number; s
 ];
 const KNOWN_SCHOOL: Record<number, number> = { 363262311: 0, 156928811: 1, 334801960: 2 };
 
-function schoolBoard(b: Building): SignKey {
+export function schoolBoard(b: Building): SignKey {
   const n = [b.name, ...(b.tenants ?? [])].join(' ').toUpperCase();
   if (/\b(TK|TKQ|PAUD|KB|KINDERGARTEN|MONTESSORI)\b/.test(n)) return 'tk';
   if (/MADRASAH|\bMI\b|\bMTS\b|\bMA\b/.test(n)) return 'madrasah';
@@ -128,8 +128,8 @@ function schoolBoard(b: Building): SignKey {
 }
 
 export function school(s: Site): void {
-  const c = SCHOOLS[KNOWN_SCHOOL[s.b.id] ?? s.b.id % SCHOOLS.length], t = s.out('trim');
-  const wall = rgb(s.b.colour ?? c.wall), rail = rgb(c.rail), roof = rgb(s.b.roofColour ?? c.roof), { floor, b, k, L } = s;
+  const c = SCHOOLS[KNOWN_SCHOOL[s.b.id] ?? s.b.id % SCHOOLS.length], t = s.out('trim'), own = s.b.look;
+  const wall = rgb(own?.wall ?? s.b.colour ?? c.wall), rail = rgb(own?.trim ?? c.rail), roof = rgb(own?.roof ?? s.b.roofColour ?? c.roof), { floor, b, k, L } = s;
   const front = s.walls.indexOf(s.front!);
   s.pens().forEach((pen, i) => {
     const len = pen.w.len;

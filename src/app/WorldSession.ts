@@ -4,8 +4,12 @@
 import { t as tr } from '../i18n';
 import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
-import { loadTileExtract, pruneMapCache, tileCacheKey } from '../geo/OsmClient';
+import { GEO } from '../geo/GeoConfig';
+import { readTile } from '../geo/MapStore';
+import { Surroundings } from '../geo/Surroundings';
+import { fetchTileExtract } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
+import type { OsmExtract } from '../geo/types';
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
@@ -18,7 +22,7 @@ import { StallStops } from '../game/StallStops';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { StreetCars, type StreetGround } from '../game/StreetCars';
 import { Vehicle } from '../game/Vehicle';
-import { BikeRide } from '../game/BikeRide';
+import { BikeRide, type SavedLoan } from '../game/BikeRide';
 import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
@@ -33,6 +37,7 @@ import { VehicleView } from '../world/VehicleView';
 import type { VendorType } from '../game/VendorTypes';
 import { VendorCartView } from '../world/VendorCart';
 import { World, type Region, type Stall } from '../world/World';
+import { obbOverlap } from '../sim/obb';
 import type { ParkingBay } from '../game/ParkingManager';
 import { LooseCones } from '../world/LooseCones';
 import { Footprints } from '../world/Footprints';
@@ -40,10 +45,17 @@ import { LIGHT } from '../game/Light';
 
 
 const STREAM = {
-  /** Fetch a tile once the player is this close to its edge (m); sooner on a slow link. */
+  /** Ask the map servers for a tile once the player is this close to its edge (m); sooner on a slow link. */
   loadAt: LIGHT.net ? 420 : 330,
+  /** Tiles that need no server (saved, or shipped with the game) come in from this far (m). */
+  reach: GEO.reach,
+  /** A tile shown in part gets the rest from the servers from this far (m), before it comes into view. */
+  completeAt: 520,
+  /** People, traffic, sellers and parked cars live in tiles nearer than this (m), and leave them again past `quietAt`. */
+  liveAt: LIGHT.net ? 420 : 330,
+  quietAt: 900,
   /** Drop a tile once the player is this far from its edge (m). */
-  dropAt: 900,
+  dropAt: GEO.reach + 200,
   /** Wait before asking again for a tile that failed (ms). */
   retryMs: 8000,
 };
@@ -205,7 +217,16 @@ export class WorldSession {
   // --- Streaming map tiles past the starting area ---------------------------
 
   private loaded!: Loaded;
+  /** Tiles shown with only what ships with the game, until their streets arrive. */
+  private bare = new Set<string>();
+  /** Tiles without any such place. */
+  private plain = new Set<string>();
+  private fetchedAt = 0;
   private fetching: string | null = null;
+  /** Looking a tile up among the saved ones. */
+  private looking = false;
+  /** Tiles that are not saved: only the map servers have them. */
+  private unsaved = new Set<string>();
   private failed = new Map<string, number>();
   /** After a refusal the servers get a rest, longer each time in a row. */
   private pauseUntil = 0;
@@ -218,7 +239,7 @@ export class WorldSession {
 
   /** Fetch tiles the player is getting near, drop those far behind. */
   private stream(dt: number, player: { x: number; z: number }): void {
-    for (const r of this.world.takeReady()) this.regionReady(r);
+    for (const r of this.world.takeReady()) this.quiet.set(r.id, r);
     this.streamTimer -= dt;
     if (this.streamTimer > 0) return;
     this.streamTimer = 0.5;
@@ -229,44 +250,91 @@ export class WorldSession {
 
     for (const id of this.world.tileIds) {
       const [i, j] = id.split(',').map(Number);
-      if (gap({ i, j }) > STREAM.dropAt) this.dropTile(id);
+      const d = gap({ i, j });
+      const quiet = this.quiet.get(id);
+      if (d > STREAM.dropAt) this.dropTile(id);
+      else if (quiet && d < STREAM.liveAt) {
+        this.quiet.delete(id);
+        this.live.set(id, quiet);
+        this.regionReady(quiet);
+      } else if (d > STREAM.quietAt) this.hush(id);
     }
 
     // Nearest missing tile within reach; the start circle covers its middle.
     const c = wf.tileAt(player);
     let want: TileKey | null = null;
     let wd = Infinity;
+    let look: TileKey | null = null;
+    let ld = Infinity;
     let edge = false;
-    for (let i = c.i - 3; i <= c.i + 3; i++) {
-      for (let j = c.j - 3; j <= c.j + 3; j++) {
+    const span = Math.ceil(STREAM.reach / TILE.size) + 1;
+    for (let i = c.i - span; i <= c.i + span; i++) {
+      for (let j = c.j - span; j <= c.j + span; j++) {
         const t = { i, j };
         const far = Math.hypot(Math.abs(i * TILE.size) + h, Math.abs(j * TILE.size) + h);
-        if (far <= startLimit() || this.world.hasTile(t)) continue;
+        if (far <= startLimit() || (this.world.hasTile(t) && !this.bare.has(tileId(t)))) continue;
         const d = gap(t);
         // About to walk into it (inside the start circle, it is already covered).
         if (d < 80 && Math.hypot(p.x, p.z) > startLimit() - 80) edge = true;
+        if (!this.unsaved.has(tileId(t))) {
+          if (d < STREAM.reach && d < ld) [look, ld] = [t, d];
+          continue;
+        }
         if (this.fetching === tileId(t) || (this.failed.get(tileId(t)) ?? 0) > performance.now()) continue;
-        if (d < STREAM.loadAt && d < wd) [want, wd] = [t, d];
+        if (d < (this.bare.has(tileId(t)) ? STREAM.completeAt : STREAM.loadAt) && d < wd) [want, wd] = [t, d];
       }
     }
+    // Saved places come first and wait for no server.
+    if (look && !this.looking && (ld < STREAM.loadAt || !this.world.busy)) void this.lookUp(look, player);
+    // The map servers are slow or refusing: what ships with the game need not wait for them.
+    if (this.strikes || (this.fetching && performance.now() - this.fetchedAt > 4000)) {
+      const near: TileKey[] = [];
+      for (let i = c.i - 1; i <= c.i + 1; i++) for (let j = c.j - 1; j <= c.j + 1; j++) near.push({ i, j });
+      const t = near.filter((q) => {
+        const far = Math.hypot(Math.abs(q.i * TILE.size) + h, Math.abs(q.j * TILE.size) + h);
+        return far > startLimit() && gap(q) < STREAM.loadAt && !this.world.hasTile(q) && this.unsaved.has(tileId(q)) && !this.plain.has(tileId(q));
+      }).sort((a, b) => gap(a) - gap(b))[0];
+      if (t) (this.addTile(t, { elements: [] }, player, true) ? this.bare : this.plain).add(tileId(t));
+    }
     if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
-    this.streamNote = edge ? tr(this.fetching ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
+    this.streamNote = edge ? tr(this.fetching || (look && ld < 80) ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
+  }
+
+  /** The map around the start place that came with the game. */
+  private around: Promise<Surroundings | null> | null = null;
+
+  /** Bring in a tile visited before or shipped with the game, or note that it has to be fetched. */
+  private async lookUp(t: TileKey, player: { x: number; z: number }): Promise<void> {
+    const id = tileId(t);
+    this.looking = true;
+    try {
+      const extract = await readTile(id, this.data.frame.box(t));
+      if (this.disposed || this.world.hasTile(t)) return;
+      if (extract) return void this.addTile(t, extract, player);
+      const part = (await (this.around ??= Surroundings.load(this.data.location)))?.tile(this.data.frame.box(t));
+      if (this.disposed || this.world.hasTile(t)) return;
+      if (part?.whole) return void this.addTile(t, part.extract, player);
+      // At the rim the rest is fetched when the player gets there; until then what is known will do.
+      this.unsaved.add(id);
+      if (part && this.addTile(t, part.extract, player, true)) this.bare.add(id);
+    } catch (err) {
+      console.warn('[osm] saved tile', id, 'unusable', err);
+      this.unsaved.add(id);
+    } finally {
+      this.looking = false;
+    }
   }
 
   private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {
     const id = tileId(t);
     this.fetching = id;
+    this.fetchedAt = performance.now();
     try {
-      const extract = await loadTileExtract(id, this.data.frame.box(t));
-      if (this.disposed || this.world.hasTile(t)) return;
-      const before = { b: new Set(this.loaded.buildings), a: new Set(this.loaded.areas), p: new Set(this.loaded.pois) };
-      const map = buildTileMap(extract, t, this.data.frame, this.loaded);
-      this.tileIdsOf.set(id, {
-        buildings: map.buildings.map((b) => b.id).filter((x) => !before.b.has(x)),
-        areas: map.areas.map((a) => a.id).filter((x) => !before.a.has(x)),
-        pois: map.pois.map((q) => q.id).filter((x) => !before.p.has(x)),
-      });
-      this.world.addTile(t, map, player);
+      const extract = await fetchTileExtract(id, this.data.frame.box(t));
+      if (this.disposed || (this.world.hasTile(t) && !this.bare.has(id))) return;
+      this.unsaved.delete(id);
+      if (this.bare.has(id)) this.dropTile(id); // the real streets are here now
+      this.addTile(t, extract, player);
       this.strikes = 0;
     } catch (err) {
       console.warn('[osm] tile', id, 'failed', err);
@@ -278,15 +346,19 @@ export class WorldSession {
     }
   }
 
-  /** Drop saved map tiles beyond a few tiles of the player; returns how many went. */
-  pruneCache(player: { x: number; z: number }, reach = 3): Promise<number> {
-    const wf = this.data.frame;
-    const c = wf.tileAt(player);
-    const keep = new Set<string>();
-    for (let i = c.i - reach; i <= c.i + reach; i++) {
-      for (let j = c.j - reach; j <= c.j + reach; j++) keep.add(tileCacheKey(tileId({ i, j }), wf.box({ i, j })));
-    }
-    return pruneMapCache(keep);
+  /** Put a tile in the world. A `bare` one, not all there yet, only if it has something to show. */
+  private addTile(t: TileKey, extract: OsmExtract, player: { x: number; z: number }, bare = false): boolean {
+    const id = tileId(t);
+    const before = { b: new Set(this.loaded.buildings), a: new Set(this.loaded.areas), p: new Set(this.loaded.pois) };
+    const map = buildTileMap(extract, t, this.data.frame, this.loaded);
+    if (bare && !map.landmarks?.length && !map.buildings.length && !map.roads.length) return false;
+    this.tileIdsOf.set(id, {
+      buildings: map.buildings.map((b) => b.id).filter((x) => !before.b.has(x)),
+      areas: map.areas.map((a) => a.id).filter((x) => !before.a.has(x)),
+      pois: map.pois.map((q) => q.id).filter((x) => !before.p.has(x)),
+    });
+    this.world.addTile(t, map, player);
+    return true;
   }
 
   private regionReady(r: Region): void {
@@ -297,15 +369,30 @@ export class WorldSession {
     this.areas.addAreas(r.id, r.map.areas);
   }
 
-  private dropTile(id: string): void {
-    const r = this.world.removeTile(id);
+  /** Built tiles too far off for people and traffic, and those that have them. */
+  private quiet = new Map<string, Region>();
+  private live = new Map<string, Region>();
+
+  /** Everyone leaves a tile that is far behind; its buildings stay. */
+  private hush(id: string): void {
+    const r = this.live.get(id);
     if (!r) return;
+    this.live.delete(id);
+    this.quiet.set(id, r);
     this.people.dropWays(r.walkways);
     this.traffic.removeRoutes(r.routes);
     this.stops.dropRegion(id);
     this.areas.dropRegion(id);
     for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
     this.sellers = this.sellers.filter((s) => s.region !== id);
+  }
+
+  private dropTile(id: string): void {
+    this.bare.delete(id);
+    this.unsaved.delete(id); // by now it may be saved
+    this.hush(id);
+    this.quiet.delete(id);
+    if (!this.world.removeTile(id)) return;
     const ids = this.tileIdsOf.get(id);
     if (ids) {
       for (const x of ids.buildings) this.loaded.buildings.delete(x);
@@ -357,7 +444,7 @@ export class WorldSession {
     // A borrowed bike outlives the map tile it was parked on, while it can be seen.
     for (const [m, loan] of this.ride.loans) {
       if (this.dynamic.movers.includes(m)) continue;
-      if (m.ridden || loan.restore || !this.dynamic.canVanish(m.axle.x, m.axle.z)) this.dynamic.movers.push(m);
+      if (m.ridden || loan.restore || !loan.home || !this.dynamic.canVanish(m.axle.x, m.axle.z)) this.dynamic.movers.push(m);
       else this.ride.loans.delete(m);
     }
   }
@@ -385,6 +472,27 @@ export class WorldSession {
       this.views.set(bike, view);
       this.scene.add(view.group);
     } };
+  }
+
+  /** After a page reload: the vehicles the attendant had taken, still driving the one being driven. */
+  bringBack(saved: SavedLoan[] = []): void {
+    for (const s of saved) {
+      if (!VEHICLE_DEFS[s.key] || ![s.x, s.z, s.h].every(Number.isFinite)) continue;
+      const m = new ParkedVehicle(s.key, VEHICLE_DEFS[s.key]);
+      m.axle = { x: s.x, z: s.z, h: s.h };
+      // Got on but not gone yet: the same motorbike stands here as scenery again.
+      const at = m.position;
+      const post = this.world.collision.postNear(at.x, at.z, 0.3, ['motor', 'scooter']);
+      const twin = post && this.world.takeProp(post.kind as 'motor' | 'scooter', post.x, post.z);
+      this.ride.bringBack(m, s, twin?.restore);
+      // Traffic is set out anew after a reload: nothing may stand in the same spot.
+      const box = m.body(0.6);
+      this.traffic.vehicles = this.traffic.vehicles.filter((v) => !obbOverlap(box, v.body()));
+      const view = new VehicleView(m, this.factory);
+      this.views.set(m, view);
+      this.scene.add(view.group);
+    }
+    this.syncMovers();
   }
 
   /** The cone within reach, standing or already lying, and how to send it off along a heading. */

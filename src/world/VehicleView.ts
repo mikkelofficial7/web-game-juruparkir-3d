@@ -43,7 +43,7 @@ export class VehicleView {
       return m;
     };
     // How dirty this one is, fixed for its whole life.
-    const grime = [...mover.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
+    const grime = [...`veh-${mover.skin}`].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
     add(parts.paint, factory.paint(mover.color, grime));
     add(parts.trim, factory.trim);
     if (parts.glass) add(parts.glass, factory.glass);
@@ -52,7 +52,7 @@ export class VehicleView {
     this.tail = add(parts.tail, factory.tailOff, false);
     if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
     for (const p of parts.plates) {
-      const m = add(factory.plate(mover.order, mover.def.yellowPlate), factory.mats.plates, false);
+      const m = add(factory.plate(mover.skin, mover.def.yellowPlate), factory.mats.plates, false);
       m.scale.setScalar(p.w);
       m.position.set(0, p.y, p.z);
       if (!p.front) m.rotation.y = Math.PI;
@@ -123,7 +123,7 @@ export class VehicleView {
       // Red, red, blue, blue: two quick flashes each.
       this.flash = (this.flash + dt * 2.2) % 2;
       const half = this.flash < 1 ? 0 : 1;
-      const on = (this.flash % 1) < 0.18 || ((this.flash % 1) > 0.3 && (this.flash % 1) < 0.48);
+      const on = occupied || m.ridden ? (this.flash % 1) < 0.18 || ((this.flash % 1) > 0.3 && (this.flash % 1) < 0.48) : false; // dark on an empty car
       this.beacon[0].material = on && half === 0 ? this.factory.beaconRed : this.factory.beaconOff;
       this.beacon[1].material = on && half === 1 ? this.factory.beaconBlue : this.factory.beaconOff;
     }

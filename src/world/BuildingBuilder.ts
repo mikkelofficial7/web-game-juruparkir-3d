@@ -13,6 +13,7 @@ import { FESTIVE } from './Festive';
 import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
 import { buildFacility, designOf } from './Facilities';
 import { hospital } from './Hospital';
+import { buildKnown } from './city';
 import { gardenBush } from './Props';
 import { type Batches, hipRoof, makeWall, type Place, type Wall, WallPen } from './Walls';
 
@@ -31,7 +32,8 @@ const DARK = rgb(0x1c1d1f);
 export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1, place?: Place): void {
   const rnd = seededRandom(b.id * 31 + 5);
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
-  world.addPolygon(b.ring, b.height);
+  if (!b.open) world.addPolygon(b.ring, b.height);
+  if (frontEdge < 0 && buildKnown(b, index, out, world, place)) return;
   if (b.hospital) return hospital(b, b.hospital, index, out, world, place);
   const brands = [b.name, ...(b.tenants ?? [])].map(brandFor).filter((i) => i >= 0);
   const design = frontEdge < 0 ? designOf(b, brands.length > 0) : null;

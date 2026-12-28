@@ -105,9 +105,11 @@ Signs, cars, products and uniforms borrow the colours and layout of familiar Ind
 
 ## Places and map data
 
-Three addresses in Jakarta: Kemang - Jaksel (Jl. Kemang Raya), Cengkareng - Jakbar (Jl. Nurul Amal Raya) and Kelapa Gading - Jakut (Jl. Boulevard Raya). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
+Six addresses in Jakarta: Blok M - Jaksel (Jl. Melawai Raya), Monas - Jakpus (Jl. Medan Merdeka Selatan), Glodok - Jakbar (Jl. Hayam Wuruk), Kemang - Jaksel (Jl. Kemang Raya), Cengkareng - Jakbar (Jl. Nurul Amal Raya) and Kelapa Gading - Jakut (Jl. Boulevard Raya). Their OSM snapshots are in `public/osm/`, so no map API key is needed. OSM doesn't have house numbers for these, so the lot sits on the right stretch of street near the number rather than on the exact plot. If a snapshot is missing, the game tries Overpass, then falls back to another place.
 
 To add one, edit `src/geo/GeoConfig.ts`: the place itself in `LOCATIONS`, and the kelurahan around it in `KELURAHAN` (for the weather). `npm run osm -- <id>` fetches its map, `npm run kelurahan -- <id> <kecamatan codes>` prints the kelurahan rows. The full steps are in `RULE.md`, section 3.
+
+Famous places (Monas, Istiqlal, Kota Tua, GBK, TMII and more) have 3D models of their own at their real coordinates. Well-known malls, towers, places of worship, campuses, hospitals and police offices across the city, and every station, bus terminal and Transjakarta halte, stand on their real outlines in a style after the real one. Add `?landmark=monas` or `?at=-6.1754,106.8272` to the address to start there; `RULE.md`, section 9 explains how to add more. `npm run landmarks` and `npm run transit` fetch their outlines again.
 
 Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on suitable land next to a real street and may replace a few buildings there.
 
@@ -152,4 +154,4 @@ src/
   i18n/    Indonesian and English
 ```
 
-`geo/` and `sim/` don't import Three.js, so `npm test` runs them in Node. Gameplay knobs are in `game/GameConfig.ts`; coordinates only live in `geo/GeoConfig.ts`.
+`geo/` and `sim/` don't import Three.js, so `npm test` runs them in Node. Gameplay knobs are in `game/GameConfig.ts`; coordinates of the start places are in `geo/GeoConfig.ts`, those of real places in the generated `geo/LandmarkData.ts` and `geo/TransitData.ts`.

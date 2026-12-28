@@ -46,24 +46,29 @@ No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 | `src/app` | `main.ts` (entry), `GameApp` (game loop, states, player actions), `WorldSession` (everything in one loaded street: world, traffic, people, streaming) |
 | `src/game` | Gameplay rules: config, vehicles, traffic, pedestrians, vendors, parking, economy, input, camera, saving, light mode |
 | `src/sim` | Pure simulation: lot layout, paths, collision, oriented boxes, parking validation (no three.js) |
-| `src/geo` | Locations, Overpass client, OSM parser, projection, road graph, lot site finder, map tiles |
+| `src/geo` | Locations, Overpass client, OSM parser, projection, road graph, lot site finder, map tiles, real places (`Landmarks`, `CityPlaces`, `City`) |
 | `src/world` | Everything drawn: buildings, roads, props, people, vehicles, carts, textures, materials, sky |
 | `src/ui` | HUD and menus |
 | `src/i18n` | The ID/EN switch and all English texts |
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/osm` | Start-area map snapshots |
-| `scripts` | `fetch-osm.mjs` (snapshot refresher), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `build-sw.mjs` (writes `dist/sw.js`) |
+| `scripts` | `fetch-osm.mjs` (snapshot refresher), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
 ## 3. Locations
 
-Defined only in `src/geo/GeoConfig.ts` (`LOCATIONS`). This is the only file
-with coordinates.
+Defined only in `src/geo/GeoConfig.ts` (`LOCATIONS`). The only other
+coordinates in the code are those of real places, in two files written by
+scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
+`src/geo/TransitData.ts` (`npm run transit`). See "City detail" in section 9.
 
 | id | Menu label | Address | Lot street (OSM name contains) |
 |---|---|---|---|
+| `blokm` | Blok M - Jaksel | Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160 | `Melawai Raya` |
+| `monas` | Monas - Jakpus | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (facing the Monas park) |
+| `glodok` | Glodok - Jakbar | Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180 | `Hayam Wuruk` |
 | `kemang` | Kemang - Jaksel | Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730 | `Kemang Raya` |
 | `cengkareng` | Cengkareng - Jakbar | Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730 | `Masjid Nurul Amal` (the OSM name of the main Nurul Amal road) |
 | `kelapagading` | Kelapa Gading - Jakut | Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240 | `Boulevard Raya` |
@@ -73,6 +78,8 @@ Rules:
   street (same RW); the lot is placed on that street near the point.
 - Each location has a snapshot `public/osm/<id>.json` (500 m radius).
 - The first entry is the default. An unknown saved id falls back to it.
+- `fresh: true` puts a "Baru" badge on a new place in the list. It shows for
+  exactly as long as the "Baru" badge on the cover (one date, in `index.html`).
 - The lot site finder (`SiteFinder.findSite`) picks a frontage on a road whose
   name contains the street text, at least 5 m wide, with no street crossing the
   lot, preferring lively frontages (buildings around and across the street).
@@ -287,6 +294,20 @@ Rules:
   street: never in the lot, a parking area or a filling station, on a pavement or
   a walkway, by a food stall or shop counter, or where traffic turns. New ones
   appear, and old ones go, only out of sight. Numbers in `CONFIG.streetCars`.
+- **Vehicles by places** (same file, `CONFIG.placeCars`): up to 14 within 150 m,
+  at most 3 at each hospital, filling station, school, mall, place of worship,
+  office, police station, station or famous place. **Every kind in `Fleet.ts`
+  except taxis and angkot**: also trucks, buses, bajaj, bicycles, police and army,
+  each kind coming up before any repeats. They stand on open ground beside the
+  building with a clear way to a street, not before the middle of a long front
+  (the doors) nor on the squares of famous places. No fee. A place without room
+  has fewer, or none. A police car's lights flash only with someone in it.
+- **A page reload never takes away the vehicle being driven**: same model, colour,
+  plate, spot and direction, at a standstill (`loans` in `LiveShift`). Vehicles
+  left standing elsewhere are kept too. After a reload their own place may be
+  taken, so they are not put back there: once left for 20 s and out of sight,
+  the owner fetches them. Turning the screen, resizing, changing the graphics
+  quality or new map tiles do not touch the vehicle either.
 - The **speed dial** (`src/ui/Speedometer.ts`, 0–200 km/h, blue up to the
   speed, red from 160) shows for motorbikes and cars, not bicycles: bottom right
   above the parking and reputation card on computers, above the steering arrows
@@ -410,7 +431,8 @@ Every model has its own fee in `src/game/Fleet.ts`; by group:
 | SUVs, crossovers, Inova, Ekspander, sedan | 6.000 |
 | Fortuna, Pajera, CR-W | 7.000 |
 
-The Bluberd taxis (blue, white, black) park like any other car.
+The Bluberd taxis (blue, white, black) park like any other car in the main lot, but never in
+other parking areas or beside places.
 
 Traffic-only vehicles (angkot, bajaj, trucks, buses, police, army, and the
 pickups longer than a bay) never use the lot. Trucks, buses and patrols have
@@ -719,6 +741,43 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   - Adding a kind: a `Facility` in `src/geo/types.ts`, its tags in `facilityOf`,
     a design in `Facilities.ts`, and its tags in the Overpass query if new. When
     the query changes, raise the number in `TILE_PREFIX` (`src/geo/OsmClient.ts`).
+- **Famous places** (`src/geo/Landmarks.ts`, models in `src/world/landmarks`):
+  each has a model made for it, at its real latitude and longitude, direction,
+  outline and height. It takes the place of whatever the map has on its site;
+  `solid` lists the parts nobody walks through and `clear` the ground kept
+  empty. To add one:
+  1. Its map ids and the way its front looks in `SITES`
+     (`scripts/fetch-landmarks.mjs`), then `npm run landmarks`.
+  2. An entry in `LANDMARKS`: name, `solid`, `clear` (`part` for a piece of a
+     bigger place, which gets no star on the map).
+  3. A function named after its id in a file of `src/world/landmarks`. Metres,
+     x to the right, z toward the viewer, y up; helpers in `Land.ts`.
+  4. Look at it: `npm run dev`, then `/landmarks.html?ids=<id>` beside photos,
+     and in the game with `?landmark=<id>` in the address.
+- **Well-known buildings** of the five cities (`src/geo/CityPlaces.ts`: towers,
+  malls, churches, mosques, temples, campuses, schools, hospitals, police, night
+  life): one line each, keyed by OpenStreetMap id, with style, colours, height
+  and crown. Position, direction and outline always come from the map. The id may
+  be that of a campus or hospital ground: its buildings then share the look. The
+  styles are in `src/world/city`; hospitals only change colours in `Hospital.ts`.
+  Every other building keeps the design of its category. Look at one with
+  `?at=<latitude>,<longitude>` in the address.
+- A new `?landmark=` or `?at=` in the address wins over the saved spot of a shift
+  in progress; reloading the same address goes on where the shift was.
+- When a tile's streets take over 4 s or the map servers refuse, the famous
+  places and stations of that tile are shown without them (`bare` in
+  `WorldSession`) and the tile is replaced once its streets arrive.
+- A map server that refuses is not asked again for 2 minutes, 5 after "too many
+  requests" (HTTP 429), also across reloads: asking while blocked prolongs it.
+- **Stations, bus terminals and Transjakarta haltes** all stand on their real
+  outlines (`TransitData.ts`, designs in `src/world/city/Transit.ts`), put on the
+  map by `addTransit` in `src/geo/City.ts`. Elevated ones are `open`: columns
+  keep clear of the carriageway and people and traffic pass below. The tracks
+  between stations are not drawn.
+- Signs on real places name the kind of place (HALTE BUS, STASIUN, UNIVERSITAS);
+  real names appear only on the maps. Photos are for looking only.
+- Flat layers of a landmark lie in this order, by `polygonOffset`: paving, grass
+  and water, path, asphalt, basin, paint.
 - Lettering is painted at startup on one sheet (`src/world/PlaceArt.ts` with
   `SignArt.ts`), wall and dome patterns on another (`PatternArt.ts`). Pictures
   with a light behind them after dark use the material `patternsLit`.
@@ -1138,3 +1197,4 @@ Rules:
 6. Original names only for brands and vehicles (Toyoda, Hondo, Indomerat, …).
 7. Update this file when a rule, price or number changes.
 8. A new location: follow the steps in section 3 (`LOCATIONS` and `KELURAHAN`).
+9. A new real place: follow "Famous places" or "Well-known buildings" in section 9.

@@ -290,6 +290,16 @@ const BODY: Record<Surface, string> = {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.15, 0.06), smoothstep(0.6, 0.72, a.g + (b.r - 0.5) * 0.4) * 0.6);`,
 };
 
+/** The same ground, roofs and water where somebody looks after them (mark 0): the grounds of the landmarks. */
+const KEPT: Partial<Record<Surface, string>> = {
+  paving: 'diffuseColor.rgb *= 0.9 + texture2D(uNoise, vW.xz * 0.05).r * 0.2;',
+  path: 'diffuseColor.rgb *= 0.9 + texture2D(uNoise, vW.xz * 0.05).r * 0.2;',
+  paint: 'diffuseColor.rgb *= 0.94 + texture2D(uNoise, vW.xz * 0.05).r * 0.1;',
+  tiles: 'diffuseColor.rgb *= 0.84 + texture2D(uNoise, vW.xz * 0.045 + vW.y * 0.03).r * 0.3;',
+  grass: 'diffuseColor.rgb *= vec3(0.80, 0.90, 0.66) * (0.78 + texture2D(uNoise, vW.xz * 0.05).r * 0.36);',
+  water: 'diffuseColor.rgb *= 0.8 + texture2D(uNoise, vW.xz * 0.11).r * 0.4;',
+};
+
 /**
  * Mirror-like surfaces only know the sky. Below an uneven skyline they should
  * see the dark street opposite, so the reflection is dimmed there.
@@ -331,7 +341,7 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
   }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}${flat ? CONCRETE_CRACKS : ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n{${BODY[kind]}\n}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${KEPT[kind] ? `if (abs(vMark) < 0.5) { ${KEPT[kind]} } else ` : ''}{${BODY[kind]}\n}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (sfRough >= 0.0) roughnessFactor = sfRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sfGlow;');
     if (panes || kind === 'water') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${skyline(0.3, 0.025)}`);

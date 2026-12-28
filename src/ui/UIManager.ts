@@ -422,11 +422,19 @@ export class UIManager {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'loc-item';
+        b.disabled = !!l.closed;
         const row = document.createElement('span');
         row.className = 'loc-item-row';
         const name = document.createElement('strong');
         label(name, () => t(l.label));
         row.append(UIManager.locationPin(), name);
+        // The cover's own badge takes itself away on its last day; these go with it.
+        if (l.fresh && document.getElementById('menu-new')) {
+          const badge = document.createElement('b');
+          badge.className = 'loc-new';
+          label(badge, () => t('Baru'));
+          row.append(badge);
+        }
         b.append(row);
         b.addEventListener('click', () => {
           this.closeModal('modal-location');

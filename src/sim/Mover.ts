@@ -29,7 +29,9 @@ export abstract class Mover {
   readonly id = `veh-${++serial}`;
   readonly order = serial;
   color: number;
-  readonly plate: string;
+  plate: string;
+  /** Picks its number plate and how dirty it is; kept when a borrowed one is put back after a reload. */
+  skin = serial;
   axle: Pose = { x: 0, z: 0, h: 0 };
   v = 0; // signed speed along the body's forward axis
   steer = 0; // front wheel angle, for rendering

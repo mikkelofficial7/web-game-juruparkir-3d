@@ -9,6 +9,7 @@ import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
+import { LANDMARKS, measured, placeLandmark, toMap, type LandmarkId } from '../geo/Landmarks';
 import type { GeoLocation } from '../geo/types';
 import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
@@ -19,6 +20,7 @@ import { CONFIG } from '../game/GameConfig';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
+import { pruneMaps } from '../geo/MapStore';
 import { SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
@@ -278,7 +280,7 @@ export class GameApp {
       notice = err instanceof NoSiteError ? err.message : 'Peta OpenStreetMap lagi gagal dimuat.';
       // Fall back to what is already on screen, or to a bundled place.
       if (!this.session) {
-        for (const l of LOCATIONS.filter((x) => x.id !== loc.id)) {
+        for (const l of LOCATIONS.filter((x) => x.id !== loc.id && !x.closed)) {
           try {
             next = await build(l);
             used = l;
@@ -384,8 +386,31 @@ export class GameApp {
     return true;
   }
 
+  /** The spot in the address, if any: ?landmark=<id> or ?at=<latitude>,<longitude>. */
+  private get askedSpot(): string {
+    const q = new URLSearchParams(location.search);
+    return q.get('landmark') ?? q.get('at') ?? '';
+  }
+
   private placePlayer(): void {
     const s = this.session!.start;
+    // To look at one of the real places: ?landmark=monas (ids in geo/Landmarks.ts).
+    const id = new URLSearchParams(location.search).get('landmark');
+    if (id && id in LANDMARKS) {
+      const p = placeLandmark(id as LandmarkId, this.session!.data.frame);
+      const at = toMap(p, [0, measured(p.id).half[1] + 30]);
+      this.player.place(at.x, at.z, p.yaw + Math.PI);
+      this.cam.snapTo(this.player.position, p.yaw);
+      return;
+    }
+    // Or any spot in the city: ?at=<latitude>,<longitude>,<way to look, in degrees>.
+    const spot = new URLSearchParams(location.search).get('at')?.split(',').map(Number);
+    if (spot && spot.length >= 2 && spot.every(Number.isFinite)) {
+      const wf = this.session!.data.frame, at = wf.toLot(wf.proj.toLocal(spot[0], spot[1])), yaw = ((spot[2] ?? 0) * Math.PI) / 180;
+      this.player.place(at.x, at.z, yaw);
+      this.cam.snapTo(this.player.position, yaw + Math.PI);
+      return;
+    }
     this.player.startLeaning(s.lean);
     this.cam.snapTo(this.player.position, s.azimuth);
   }
@@ -481,13 +506,18 @@ export class GameApp {
     this.risk = live.risk;
     this.incidents = live.incidents;
     this.flashlight.on = !!live.flashlight;
-    this.player.place(live.x, live.z, live.heading);
+    // Another spot asked for in the address since then: stay there, where startSession put the attendant.
+    if (!this.askedSpot || this.askedSpot === live.spot) {
+      this.player.place(live.x, live.z, live.heading);
+      this.session!.bringBack(live.loans);
+      this.sitOnBike();
+      this.cam.snapTo(this.player.position, live.heading + Math.PI);
+    }
     void this.weather.check();
-    this.cam.snapTo(this.player.position, live.heading + Math.PI);
     this.updateDuty(true);
-    // A fresh page: tidy what earlier play left in browser storage, so it stays light.
+    // A fresh page: tidy what older versions left in browser storage. Saved map stays.
     const old = SaveManager.pruneOld();
-    void this.session!.pruneCache(this.player.position).then((n) => {
+    void pruneMaps().then((n) => {
       if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
     });
     this.syncHud();
@@ -510,6 +540,7 @@ export class GameApp {
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
+      spot: this.askedSpot, loans: s.ride.save(),
     });
   }
 

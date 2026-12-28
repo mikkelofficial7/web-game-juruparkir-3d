@@ -1,17 +1,25 @@
 // Data exchanged between the geographic pipeline and the rest of the game.
 
 import type { P2 } from './geometry2d';
+import type { Look } from './CityPlaces';
+import type { LandmarkId, PlacedLandmark } from './Landmarks';
 
 export interface GeoLocation {
   id: string;
   label: string;
   address: string;
+  /** Shown with the "Baru" badge, for as long as the one on the cover (date in index.html). */
+  fresh?: true;
+  /** Still in the list, but greyed out: no new shift starts here. One in progress goes on. */
+  closed?: true;
   /** The lot must front onto a street whose name contains this. */
   street: string;
   lat: number;
   lon: number;
   /** Bundled extract under /public, used without any network API. */
   snapshot?: string;
+  /** The map from there out to GEO.reach, loaded once play has begun. */
+  around?: string;
 }
 
 // --- Raw Overpass JSON (only the fields we read) ---
@@ -72,6 +80,12 @@ export interface Building {
   roofColour?: number;
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
+  /** A well-known building, drawn after the real one (see CityPlaces). */
+  look?: Look;
+  /** Stands on columns: people and traffic pass below. */
+  open?: true;
+  /** Solid part of a real place with its own model (see Landmarks): not drawn as an ordinary building. */
+  landmark?: LandmarkId;
 }
 
 export type AreaKind = 'park' | 'grass' | 'water' | 'parking' | 'pitch';
@@ -105,4 +119,10 @@ export interface MapData {
   waterways: Waterway[];
   pois: Poi[];
   radius: number;
+  /** Real places with a model of their own standing on this stretch. */
+  landmarks?: PlacedLandmark[];
+  /** Grounds laid out by such a model, here or next door: no street furniture. */
+  clear?: P2[][];
+  /** The landmark each of those grounds belongs to. */
+  clearOf?: LandmarkId[];
 }

@@ -7,6 +7,7 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
 import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
+import type { SavedLoan } from './BikeRide';
 import type { ParkingTransaction, Settings } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
@@ -34,6 +35,10 @@ export interface LiveShift {
   risk: number;
   incidents: number;
   flashlight?: boolean;
+  /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
+  spot?: string;
+  /** Vehicles taken from their place, the one being driven among them. */
+  loans?: SavedLoan[];
 }
 
 const liveStore = (): Storage => (INSTALLED ? localStorage : sessionStorage);
@@ -105,7 +110,7 @@ export const SaveManager = {
   loadLocation(): GeoLocation {
     try {
       const id = localStorage.getItem(LOCATION_KEY);
-      return LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0];
+      return LOCATIONS.find((l) => l.id === id && !l.closed) ?? LOCATIONS[0];
     } catch {
       return LOCATIONS[0];
     }
@@ -157,7 +162,7 @@ export const SaveManager = {
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, HOLIDAYS_KEY, 'pas.lang']);
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
     let n = 0;
     try {
       for (const store of [localStorage, sessionStorage]) {

@@ -44,6 +44,9 @@ export const CONFIG = {
   /** Cars left beside small streets, free to drive (metres from the player). */
   streetCars: { count: 9, reach: 150, near: 2, nearReach: 60, drop: 200, apart: 14 },
 
+  /** Vehicles of every kind left by hospitals, filling stations, schools and other places, free to drive. */
+  placeCars: { count: 14, reach: 150, each: 3, most: 6, clearRun: 22 },
+
   /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
     reach: 0.95, // from the attendant to the bike's body, to get on

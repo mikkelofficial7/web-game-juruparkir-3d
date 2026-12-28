@@ -7,6 +7,7 @@
 import { GEO } from './GeoConfig';
 import { centroid, polylineLength, type P2 } from './geometry2d';
 import { parseOsm } from './OsmParser';
+import { addLandmarks } from './Landmarks';
 import { Projection, RigidFrame } from './Projection';
 import type { MapData, OsmExtract, Road, Waterway } from './types';
 
@@ -190,5 +191,5 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
   for (const b of buildings) loaded.buildings.add(b.id);
   for (const a of areas) loaded.areas.add(a.id);
   for (const p of pois) loaded.pois.add(p.id);
-  return { roads, buildings, areas, waterways, pois, radius: TILE.size / 2 };
+  return addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, (p) => keep(wf.fromLot(p)));
 }

@@ -20,6 +20,8 @@ export function createMaterials() {
     grass: surface(layer({ map: t.grass, roughness: 1 }, 1), 'grass'),
     water: surface(layer({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
     path: surface(layer({ map: t.paving }, 2), 'path'),
+    // Water in a basin, which lies over the paving round it.
+    basin: surface(layer({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
     asphalt: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
     paint: surface(layer({ roughness: 0.75 }, 6), 'paint'),
     paving: surface(std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }), 'paving'),

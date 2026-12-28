@@ -1,10 +1,12 @@
-// Geographic settings. This is the only place in the code base with coordinates.
+// Geographic settings: the start places. Coordinates of real places are in LandmarkData and TransitData, written by scripts.
 
 import type { GeoLocation, RoadClass } from './types';
 
 export const GEO = {
-  /** Radius of the OSM extract around a location, in metres. */
+  /** Radius of the start area, ready before play begins, in metres. */
   radius: 500,
+  /** The map ships with the game this far around a start place, and is shown this far around the player where it is known. */
+  reach: 1200,
   // Public Overpass mirrors (all send CORS headers). The busy main servers
   // often refuse with 429, so a less loaded mirror goes first.
   endpoints: [
@@ -25,15 +27,27 @@ export const GEO = {
  */
 export const LOCATIONS: GeoLocation[] = [
   {
-    id: 'kemang', label: 'Kemang - Jaksel', street: 'Kemang Raya', lat: -6.2704045, lon: 106.8154431, snapshot: 'osm/kemang.json',
+    id: 'blokm', label: 'Blok M - Jaksel', street: 'Melawai Raya', lat: -6.2451131, lon: 106.79976, snapshot: 'osm/blokm.json', around: 'osm/blokm-around.json', fresh: true,
+    address: 'Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160',
+  },
+  {
+    id: 'monas', label: 'Monas - Jakpus', street: 'Medan Merdeka Selatan', lat: -6.1812, lon: 106.8265, snapshot: 'osm/monas.json', around: 'osm/monas-around.json', fresh: true,
+    address: 'Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110',
+  },
+  {
+    id: 'glodok', label: 'Glodok - Jakbar', street: 'Hayam Wuruk', lat: -6.1459639, lon: 106.8155684, snapshot: 'osm/glodok.json', around: 'osm/glodok-around.json', fresh: true,
+    address: 'Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180',
+  },
+  {
+    id: 'kemang', label: 'Kemang - Jaksel', street: 'Kemang Raya', lat: -6.2704045, lon: 106.8154431, snapshot: 'osm/kemang.json', closed: true,
     address: 'Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730',
   },
   {
-    id: 'cengkareng', label: 'Cengkareng - Jakbar', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322, snapshot: 'osm/cengkareng.json',
+    id: 'cengkareng', label: 'Cengkareng - Jakbar', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322, snapshot: 'osm/cengkareng.json', closed: true,
     address: 'Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730',
   },
   {
-    id: 'kelapagading', label: 'Kelapa Gading - Jakut', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915, snapshot: 'osm/kelapagading.json',
+    id: 'kelapagading', label: 'Kelapa Gading - Jakut', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915, snapshot: 'osm/kelapagading.json', closed: true,
     address: 'Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240',
   },
 ];
@@ -101,4 +115,73 @@ export const KELURAHAN: ReadonlyArray<readonly [code: string, name: string, lat:
   ['31.71.05.1002', 'Cempaka Putih Barat', -6.1799, 106.8638],
   ['31.75.06.1007', 'Cakung Barat', -6.1731, 106.9347],
   ['31.75.06.1001', 'Jatinegara', -6.2034, 106.9161],
+  ['31.74.07.1002', 'Gunung', -6.2359, 106.7928],
+  ['31.74.07.1004', 'Selong', -6.2342, 106.8046],
+  ['31.74.07.1006', 'Senayan', -6.2268, 106.8104],
+  ['31.74.05.1006', 'Kebayoran Lama Selatan', -6.2546, 106.7801],
+  ['31.74.05.1001', 'Kebayoran Lama Utara', -6.2461, 106.7768],
+  ['31.74.05.1005', 'Grogol Selatan', -6.2297, 106.7814],
+  ['31.74.05.1003', 'Cipulir', -6.2379, 106.7732],
+  ['31.71.07.1001', 'Gelora', -6.2163, 106.8015],
+  ['31.74.05.1004', 'Grogol Utara', -6.2172, 106.7871],
+  ['31.73.03.1007', 'Glodok', -6.145, 106.8132],
+  ['31.73.03.1005', 'Mangga Besar', -6.1448, 106.8183],
+  ['31.73.03.1006', 'Keagungan', -6.1512, 106.8143],
+  ['31.73.04.1001', 'Tambora', -6.1446, 106.8088],
+  ['31.73.03.1004', 'Tangki', -6.1462, 106.8231],
+  ['31.73.03.1008', 'Pinangsia', -6.1371, 106.8158],
+  ['31.73.04.1004', 'Tanah Sereal', -6.154, 106.8098],
+  ['31.73.03.1002', 'Krukut', -6.157, 106.815],
+  ['31.73.04.1010', 'Roa Malaka', -6.1364, 106.8095],
+  ['31.73.03.1003', 'Maphar', -6.156, 106.8212],
+  ['31.73.03.1001', 'Taman Sari', -6.1536, 106.8245],
+  ['31.73.04.1008', 'Jembatan Lima', -6.1449, 106.8038],
+  ['31.73.04.1005', 'Krendang', -6.1502, 106.804],
+  ['31.71.02.1005', 'Mangga Dua Selatan', -6.1421, 106.8283],
+  ['31.73.04.1003', 'Duri Utara', -6.1543, 106.8049],
+  ['31.73.04.1009', 'Pekojan', -6.1373, 106.804],
+  ['31.71.02.1002', 'Karang Anyar', -6.154, 106.8291],
+  ['31.73.04.1011', 'Duri Selatan', -6.159, 106.805],
+  ['31.73.04.1006', 'Jembatan Besi', -6.1519, 106.7978],
+  ['31.71.02.1003', 'Kartini', -6.1532, 106.8331],
+  ['31.71.01.1003', 'Petojo Utara', -6.1654, 106.8153],
+  ['31.73.04.1007', 'Angke', -6.1455, 106.7958],
+  ['31.73.04.1002', 'Kali Anyar', -6.1577, 106.799],
+  ['31.71.01.1005', 'Kebon Kelapa', -6.1642, 106.8245],
+  ['31.71.01.1006', 'Duri Pulo', -6.1634, 106.8046],
+  ['31.71.02.1004', 'Gunung Sahari Utara', -6.1492, 106.8383],
+  ['31.72.05.1002', 'Pademangan Barat', -6.1349, 106.8368],
+  ['31.73.02.1001', 'Grogol', -6.1618, 106.7943],
+  ['31.71.02.1001', 'Pasar Baru', -6.166, 106.8345],
+  ['31.71.01.1002', 'Cideng', -6.173, 106.8083],
+  ['31.73.02.1006', 'Jelambar Baru', -6.1491, 106.7872],
+  ['31.71.01.1004', 'Petojo Selatan', -6.1748, 106.8164],
+  ['31.72.05.1003', 'Ancol', -6.1239, 106.8343],
+  ['31.71.03.1005', 'Gunung Sahari Selatan', -6.1593, 106.844],
+  ['31.73.02.1003', 'Tomang', -6.1717, 106.7965],
+  ['31.71.01.1001', 'Gambir', -6.1764, 106.8267],
+  ['31.72.05.1001', 'Pademangan Timur', -6.1423, 106.8478],
+  ['31.73.02.1004', 'Jelambar', -6.1594, 106.7858],
+  ['31.71.03.1001', 'Kemayoran', -6.1647, 106.8454],
+  ['31.71.06.1005', 'Kebon Sirih', -6.1851, 106.8308],
+  ['31.71.06.1004', 'Gondangdia', -6.1918, 106.8294],
+  ['31.71.07.1007', 'Kampung Bali', -6.1852, 106.8161],
+  ['31.71.07.1006', 'Kebon Kacang', -6.1903, 106.8172],
+  ['31.71.04.1005', 'Kwitang', -6.1832, 106.8402],
+  ['31.71.04.1001', 'Senen', -6.1761, 106.8396],
+  ['31.71.06.1003', 'Cikini', -6.1914, 106.8394],
+  ['31.71.07.1005', 'Kebon Melati', -6.1971, 106.816],
+  ['31.71.04.1004', 'Kramat', -6.1835, 106.8463],
+  ['31.71.06.1001', 'Menteng', -6.2009, 106.8339],
+  ['31.71.08.1004', 'Tanah Tinggi', -6.1792, 106.8492],
+  ['31.71.04.1006', 'Bungur', -6.1716, 106.848],
+  ['31.71.04.1002', 'Kenari', -6.1936, 106.8467],
+  ['31.71.07.1004', 'Petamburan', -6.1969, 106.806],
+  ['31.71.07.1003', 'Karet Tengsin', -6.2071, 106.8166],
+  ['31.71.04.1003', 'Paseban', -6.1934, 106.8526],
+  ['31.71.08.1002', 'Kampung Rawa', -6.1795, 106.8555],
+  ['31.71.08.1003', 'Galur', -6.1762, 106.8554],
+  ['31.71.06.1002', 'Pegangsaan', -6.202, 106.8481],
+  ['31.71.08.1001', 'Johar Baru', -6.1857, 106.857],
+  ['31.71.07.1002', 'Bendungan Hilir', -6.2086, 106.809],
 ];

@@ -18,10 +18,17 @@ const LOOK: Record<'public' | 'private', Look> = {
   public: { wall: rgb(0xf7f8f7), band: rgb(0xffffff), accent: rgb(0x0f9a58), foot: rgb(0x6a6f73), glass: rgb(0x3f9fb4), frame: rgb(0xe9efef), roof: rgb(0xd8452f) },
   private: { wall: rgb(0xe9dfcb), band: rgb(0xf3ebda), accent: rgb(0x35835b), foot: rgb(0xd0c8b8), glass: rgb(0x2a3f55), frame: rgb(0x23282d), roof: null },
 };
+/** A well-known hospital wears its own colours over the design of its kind. */
+function lookOf(b: Building, kind: 'public' | 'private'): Look {
+  const c = b.look, o = LOOK[kind];
+  if (!c) return o;
+  const glassy = c.style === 'glass';
+  return { ...o, wall: rgb(c.wall ?? 0xf1f3f1), band: rgb(glassy ? c.trim! : 0xffffff), accent: rgb(c.trim ?? 0x0f9a58), glass: rgb(c.glass ?? 0x3f9fb4), frame: glassy ? rgb(0x2b3236) : o.frame, roof: c.style === 'tile' ? rgb(c.roof ?? 0x964a36) : null };
+}
 const GREY = 0x8f9396;
 
 export function hospital(b: Building, kind: 'public' | 'private', index: StreetIndex, out: Batches, world: CollisionWorld, place?: Place): void {
-  const look = LOOK[kind], rnd = seededRandom(b.id * 17 + 3);
+  const look = lookOf(b, kind), rnd = seededRandom(b.id * 17 + 3);
   // Windows and piers make up the whole look, so none of it belongs to the detail hidden far off.
   const t = out('trim'), h = b.height, floor = h / b.levels;
   const walls = b.ring.map((a, i) => makeWall(a, b.ring[(i + 1) % b.ring.length], b, index));
@@ -148,7 +155,7 @@ function entrance(pen: WallPen, b: Building, kind: 'public' | 'private', look: L
     k.sign(art, 'rsudBoard', -inner * 0.985, inner * 0.985, y0, y1, out1 + 0.51);
     curtain(k, -inner + 0.05, inner - 0.05, low + 0.15, y0 - 0.2, out1 + 0.03, look, glass, t, 1.15);
     const r = k.spot(0, -0.5);
-    hipRoof({ cx: r.x, cz: r.z, ux: Math.cos(pen.yaw), uz: -Math.sin(pen.yaw), hl: half + 0.5, hw: 2.4 }, H + 0.55, out('cleanTiles'), t, look.roof!, 0.62);
+    hipRoof({ cx: r.x, cz: r.z, ux: Math.cos(pen.yaw), uz: -Math.sin(pen.yaw), hl: half + 0.5, hw: 2.4 }, H + 0.55, out('cleanTiles'), t, look.roof ?? look.accent, 0.62);
     k.box(t, -half + 0.4, half - 0.4, H, H + 0.4, -2.4, out1 - 0.2, shade(white, 0.92));
     k.box(t, -half - 1.0, half + 1.0, H + 0.22, H + 0.4, -3.4, out1 + 1.05, look.accent);
   } else {
