@@ -54,6 +54,13 @@ interface Level {
   layer: number;
   box: [number, number, number, number];
 }
+/** Water is this deep (m): three quarters of the attendant. */
+export const DEEP = 1.3;
+/** The bed falls away this steeply from the edge. */
+const BANK = 1.7;
+/** Ditches up to this wide (m) are no obstacle on wheels. */
+const DITCH = 2.6;
+interface Wet { ring: P2[] | null; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
 /** Open land, grass and single bays of asphalt: a hair above zero. */
 const BARE = 0.01;
 
@@ -62,8 +69,8 @@ export class CollisionWorld {
   private posts = new Grid<Post>(12);
   private allSolids: Solid[] = [];
   private allPosts: Post[] = [];
-  private wet = new Grid<{ ring: P2[] | null; a: P2; b: P2; hw: number; layer: number }>(12);
-  private allWet: Array<{ ring: P2[] | null; a: P2; b: P2; hw: number; layer: number; box: [number, number, number, number] }> = [];
+  private wet = new Grid<Wet>(12);
+  private allWet: Wet[] = [];
   private seatGrid = new Grid<Seat>(12);
   private allSeats: Seat[] = [];
   private pave = new Grid<{ ring: P2[]; top: number; layer: number; box: [number, number, number, number] }>(12);
@@ -81,7 +88,10 @@ export class CollisionWorld {
     this.solids = new Grid<Solid>(12);
     this.posts = new Grid<Post>(12);
     for (const s of this.allSolids) this.solids.insert(s, ...s.box);
-    for (const p of this.allPosts) this.posts.insert(p, p.x - p.r - 1, p.z - p.r - 1, p.x + p.r + 1, p.z + p.r + 1);
+    for (const p of this.allPosts) {
+      const r = Math.abs(p.r) + 1; // one taken out of the way for now may come back
+      this.posts.insert(p, p.x - r, p.z - r, p.x + r, p.z + r);
+    }
     this.shops = this.shops.filter((s) => s.layer !== layer);
     this.allPave = this.allPave.filter((w) => w.layer !== layer);
     this.pave = new Grid(12);
@@ -99,18 +109,19 @@ export class CollisionWorld {
     for (const s of this.allSeats) this.seatGrid.insert(s, s.x, s.z, s.x, s.z);
   }
 
-  private shops: Array<{ x: number; z: number; seed: number; layer: number }> = [];
+  private shops: Array<{ x: number; z: number; store: boolean; layer: number }> = [];
 
-  /** A shop counter people can buy from, standing at (x, z). */
-  addShop(x: number, z: number, seed: number): void {
-    this.shops.push({ x, z, seed, layer: this.layer });
+  /** A place to buy, standing at (x, z): a warung counter, or the front of a minimarket (`store`). */
+  addShop(x: number, z: number, store = false): void {
+    this.shops.push({ x, z, store, layer: this.layer });
   }
 
-  /** The nearest shop counter within `r`. */
-  shopNear(x: number, z: number, r: number): { x: number; z: number; seed: number } | null {
-    let best: { x: number; z: number; seed: number } | null = null;
+  /** The nearest place to buy within `r`. */
+  shopNear(x: number, z: number, r: number, counters = false): { x: number; z: number; store: boolean } | null {
+    let best: { x: number; z: number; store: boolean } | null = null;
     let bd = r;
     for (const s of this.shops) {
+      if (counters && s.store) continue;
       const d = Math.hypot(s.x - x, s.z - z);
       if (d < bd) [best, bd] = [s, d];
     }
@@ -163,18 +174,18 @@ export class CollisionWorld {
   }
 
   /** A pond or pool: whoever steps in gets wet feet. */
-  addWater(ring: P2[]): void {
+  addWater(ring: P2[], of?: object): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
-    const w = { ring, a: ring[0], b: ring[0], hw: 0, layer: this.layer, box: [x0, z0, x1, z1] as [number, number, number, number] };
+    const w = { ring, a: ring[0], b: ring[0], hw: 0, layer: this.layer, of, box: [x0, z0, x1, z1] as [number, number, number, number] };
     this.allWet.push(w);
     this.wet.insert(w, ...w.box);
   }
 
   /** A stretch of ditch, stream or canal, `hw` either side of a to b. */
-  addWaterLine(a: P2, b: P2, hw: number): void {
+  addWaterLine(a: P2, b: P2, hw: number, of?: object): void {
     const box: [number, number, number, number] = [Math.min(a.x, b.x) - hw, Math.min(a.z, b.z) - hw, Math.max(a.x, b.x) + hw, Math.max(a.z, b.z) + hw];
-    const w = { ring: null, a, b, hw, layer: this.layer, box };
+    const w = { ring: null, a, b, hw, layer: this.layer, of, box };
     this.allWet.push(w);
     this.wet.insert(w, ...box);
   }
@@ -185,6 +196,40 @@ export class CollisionWorld {
       if (w.ring ? pointInPolygon({ x, z }, w.ring) : closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d < w.hw + 0.25) return true;
     }
     return false;
+  }
+
+  /** How far inside the edge of the water a point is (m), 0 on dry land; `wide` leaves ditches out, `not` one water. */
+  private inWater(x: number, z: number, wide = false, not?: object): number {
+    let d = 0;
+    for (const w of this.wet.query(x, z, x, z)) {
+      if (not && w.of === not) continue;
+      if (!w.ring) {
+        if (!wide || w.hw * 2 > DITCH) d = Math.max(d, w.hw - closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d);
+      } else if (pointInPolygon({ x, z }, w.ring)) {
+        let edge = Infinity;
+        for (let i = 0, n = w.ring.length; i < n; i++) { const p = w.ring[i], q = w.ring[(i + 1) % n]; edge = Math.min(edge, closestOnSegment(x, z, p.x, p.z, q.x, q.z).d); }
+        d = Math.max(d, edge);
+      }
+    }
+    return d;
+  }
+  /** Well inside some other water than its own: no edge here. */
+  inOtherWater(x: number, z: number, own: object): boolean {
+    return this.inWater(x, z, false, own) > 0.4;
+  }
+  /** How deep the water is at a point: 0 on land and on whatever lies over the water (streets, decks, bridges). */
+  depthAt(x: number, z: number): number {
+    const d = this.inWater(x, z);
+    return d > 0 && this.surfaceAt(x, z) <= BARE ? Math.min(DEEP, d * BANK) : 0;
+  }
+  /** Where feet stand: on the ground, or on the bed of the water. */
+  footAt(x: number, z: number): number {
+    return this.surfaceAt(x, z) - this.depthAt(x, z);
+  }
+  /** Water too wide and deep for anything on wheels: how far in from its edge (m). */
+  drowns(x: number, z: number): number {
+    const d = this.inWater(x, z, true);
+    return d > 0.25 && this.surfaceAt(x, z) <= BARE ? d : 0;
   }
 
   /** The sea's edge, once known. */

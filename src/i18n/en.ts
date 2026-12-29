@@ -127,6 +127,7 @@ export const EN: Record<string, string> = {
   'Sekolah': 'School',
   'Rumah sakit / klinik': 'Hospital / clinic',
   'Bengkel': 'Workshop',
+  'Minimarket': 'Convenience store',
   'Tempat terkenal': 'Famous place',
   Stasiun: 'Train station',
   'Terminal bus': 'Bus terminal',
@@ -215,6 +216,11 @@ export const EN: Record<string, string> = {
   'Grafisnya putus. Muat ulang halaman ya.': 'The graphics were lost. Please reload the page.',
   'Lanjut jaga parkir…': 'Back to your shift…',
   'Memuat jalan…': 'Loading the street…',
+  'Aduh, gerobak saya!': 'Oh no, my cart!',
+  'Tolong! Gerobak saya hancur!': 'Help! My cart is wrecked!',
+  'Kabur! Ada yang ngamuk!': 'Run! Somebody has gone mad!',
+  'Ya ampun, dagangan saya!': 'Oh my, all my food!',
+  'Gerobaknya hancur, penjualnya kabur!': 'The cart is wrecked and the seller ran off!',
   'Kamu sampai di tujuan.': 'You have arrived.',
   'Tujuan: ketuk peta': 'Destination: tap the map',
   'Unduh peta {x}… {p}%': 'Downloading the map of {x}… {p}%',
@@ -291,6 +297,7 @@ export const EN: Record<string, string> = {
   'Bersandar di tembok': 'Lean on the wall',
   'Berhenti bersandar': 'Stop leaning',
   'Beli {x} seharga {p}': 'Buy {x} for {p}',
+  'Belanja di {x}': 'Shop: {x}',
 
   // --- Messages ---
   'Target {n} tercapai! Target berikutnya {x}.': 'Target {n} reached! Next target {x}.',
@@ -298,6 +305,8 @@ export const EN: Record<string, string> = {
   'Peta {x} gagal diunduh. Cek internet, nanti dicoba lagi.': 'The map of {x} could not be downloaded. Check your connection; it will be tried again.',
   'Sekarang kamu di {x}': 'You are now in {x}',
   'Isi bensin': 'Fill up',
+  'Isi bensin: {p}': 'Fill up: {p}',
+  'Bensin': 'Petrol',
   'Stop isi bensin ({n}%)': 'Stop filling up ({n}%)',
   'Isi bensin: berhenti di samping pompa': 'Fill up: stop beside a pump',
   'Isi bensin…': 'Filling up…',
@@ -445,6 +454,12 @@ export const EN: Record<string, string> = {
   'UE Truk Kuester': 'UE Kuester Truck',
 
   // --- Corner shop goods ---
+  'Uang kamu': 'Your money',
+  'Bayar': 'Pay',
+  'Kurangi': 'One less',
+  '{n} barang': '{n} items',
+  'Pilih barangnya, boleh lebih dari satu.': 'Pick what you like, more than one is fine.',
+  'Uangnya kurang {x}.': 'You are {x} short.',
   'Indomia goreng': 'Indomia fried noodles',
   'Mi Sedep soto': 'Mi Sedep soto noodles',
   'Teh Botul dingin': 'cold Teh Botul tea',
@@ -456,6 +471,10 @@ export const EN: Record<string, string> = {
   'Tango-o wafer': 'Tango-o wafers',
   'Silverquin': 'Silverquin chocolate',
   'Kopi Kapal Epi seduh': 'hot Kapal Epi coffee',
+  'Rokok Suryo (1 bks)': 'Suryo cigarettes (1 pack)',
+  'Malboro (1 bks)': 'Malboro cigarettes (1 pack)',
+  'Gudang Garem (1 bks)': 'Gudang Garem cigarettes (1 pack)',
+  'Essi (1 bks)': 'Essi cigarettes (1 pack)',
 
   // --- Street food: what is for sale ---
   'Bakso Malang': 'bakso meatball soup',

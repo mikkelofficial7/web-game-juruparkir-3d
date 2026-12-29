@@ -158,6 +158,7 @@ export class BigMap {
     for (const b of s.blips) if (b.kind !== 'food') dot(g, ...place(b), 5.2 * u, BLIP[b.kind], u);
     sign(g, ...place({ x: 0, z: -s.lot.depth / 2 }), 'P', '#1f6feb', 11 * u);
     if (s.pin) this.goal(s.pin, place);
+    this.ruler(w, h);
     const [x, y] = place(s.at);
     const [ax, ay] = place({ x: s.at.x + Math.sin(s.heading), z: s.at.z + Math.cos(s.heading) });
     g.translate(x, y);
@@ -165,9 +166,36 @@ export class BigMap {
     arrow(g, 1.4);
   }
 
-  /** The chosen spot, with how far it is as the crow flies. */
+  /** What a round number of metres measures on the map, bottom left. */
+  private ruler(w: number, h: number): void {
+    const g = this.g, most = 110 / this.scale;
+    let m = 10;
+    for (const k of [20, 50, 100, 200, 500, 1000, 2000]) if (k <= most) m = k;
+    const x = -w / 2 + 14, y = h / 2 - 14, l = m * this.scale, label = m < 1000 ? `${m} m` : `${m / 1000} km`;
+    g.lineCap = g.lineJoin = 'round';
+    g.font = '700 12px system-ui, sans-serif';
+    g.textAlign = 'left';
+    g.textBaseline = 'bottom';
+    for (const [col, wide] of [['rgba(10, 14, 20, 0.85)', 5], ['#fff', 2]] as const) {
+      g.strokeStyle = col;
+      g.lineWidth = wide;
+      g.beginPath();
+      g.moveTo(x, y - 5);
+      g.lineTo(x, y);
+      g.lineTo(x + l, y);
+      g.lineTo(x + l, y - 5);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.lineWidth = 4;
+    g.strokeText(label, x + 5, y - 5);
+    g.fillStyle = '#fff';
+    g.fillText(label, x + 5, y - 5);
+  }
+
+  /** The chosen spot, with how far it is along the streets. */
   private goal(pin: P2, place: (p: P2) => [number, number]): void {
-    const g = this.g, at = this.state!.at, [x, y] = place(pin);
+    const g = this.g, s = this.state!, [x, y] = place(pin);
     goalPin(g, x, y, 9);
     g.font = '800 13px system-ui, sans-serif';
     g.textAlign = 'center';
@@ -175,7 +203,7 @@ export class BigMap {
     g.lineWidth = 4;
     g.lineJoin = 'round';
     g.strokeStyle = '#3a0a06';
-    const label = farText(Math.hypot(pin.x - at.x, pin.z - at.z));
+    const label = farText(s.pinFar?.() ?? Math.hypot(pin.x - s.at.x, pin.z - s.at.z));
     g.strokeText(label, x, y + 13);
     g.fillStyle = '#ffd75a';
     g.fillText(label, x, y + 13);
@@ -183,7 +211,7 @@ export class BigMap {
 
   private due = 0;
   /** More of the map has come: drawn once a frame at most, and only while open. */
-  private redraw(): void {
+  redraw(): void {
     cancelAnimationFrame(this.due);
     this.due = requestAnimationFrame(() => this.canvas.clientWidth && this.draw());
   }

@@ -5,12 +5,13 @@
 // gaps or duplicates.
 
 import { GEO } from './GeoConfig';
-import { centroid, polylineLength, type P2 } from './geometry2d';
+import { centroid, clipToRect, polylineLength, type P2 } from './geometry2d';
 import { parseOsm } from './OsmParser';
+import { addBridges } from './Bridges';
 import { addLandmarks } from './Landmarks';
 import { settle, START_FILL } from './Kampung';
 import { Projection, RigidFrame } from './Projection';
-import type { MapData, OsmExtract, Road, Waterway } from './types';
+import type { Area, MapData, OsmExtract, Road, Waterway } from './types';
 
 export const TILE = {
   /** Side of a tile in metres; fetched as a box with a margin, so lines run on. */
@@ -134,6 +135,15 @@ function clipLine(pts: P2[], ids: number[], keep: (p: P2) => boolean, serial: { 
   return runs.filter((r) => r.pts.length >= 2 && polylineLength(r.pts) > 0.5);
 }
 
+/** The part of a river, its outline in the projection frame, inside a rectangle; that part in the lot frame. */
+export function riverPiece(a: Area, r: Rect, wf: WorldFrame): Area[] {
+  const ring = clipToRect(a.ring, r.x0, r.z0, r.x1, r.z1), e = 1e-3;
+  if (ring.length < 3) return [];
+  const on = (p: P2, q: P2, k: 'x' | 'z', v: number) => Math.abs(p[k] - v) < e && Math.abs(q[k] - v) < e;
+  const cut = ring.map((p, i) => { const q = ring[(i + 1) % ring.length]; return on(p, q, 'x', r.x0) || on(p, q, 'x', r.x1) || on(p, q, 'z', r.z0) || on(p, q, 'z', r.z1); });
+  return [{ ...a, ring: ring.map((p) => wf.toLot(p)), cut }];
+}
+
 /** Ids already in the world, so a tile never repeats what is loaded. */
 export interface Loaded {
   buildings: Set<number>;
@@ -142,7 +152,7 @@ export interface Loaded {
 }
 
 export function loadedFrom(map: MapData): Loaded {
-  return { buildings: new Set(map.buildings.map((b) => b.id)), areas: new Set(map.areas.map((a) => a.id)), pois: new Set(map.pois.map((p) => p.id)) };
+  return { buildings: new Set(map.buildings.map((b) => b.id)), areas: new Set(map.areas.filter((a) => !a.river).map((a) => a.id)), pois: new Set(map.pois.map((p) => p.id)) };
 }
 
 /**
@@ -182,28 +192,28 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
     .map((b) => ({ ...b, ring: b.ring.map(move), hole: b.hole?.map(move) }))
     .filter((b) => own(b.ring) && !loaded.buildings.has(b.id) && outsideStart(centroid(b.ring)))
     .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole) }));
-  const areas = raw.areas
-    .map((a) => ({ ...a, ring: a.ring.map(move) }))
-    .filter((a) => own(a.ring) && !loaded.areas.has(a.id))
-    .map((a) => ({ ...a, ring: lot(a.ring) }));
+  const all = raw.areas.map((a) => ({ ...a, ring: a.ring.map(move) })).filter((a) => !loaded.areas.has(a.id));
+  const areas: Area[] = all.filter((a) => !a.river && own(a.ring)).map((a) => ({ ...a, ring: lot(a.ring) }));
   const pois = raw.pois
     .map((p) => ({ ...p, at: move(p.at) }))
     .filter((p) => inRect(p.at, rect) && !loaded.pois.has(p.id))
     .map((p) => ({ ...p, at: wf.toLot(p.at) }));
   for (const b of buildings) loaded.buildings.add(b.id);
   for (const a of areas) loaded.areas.add(a.id);
+  // A river runs through many tiles: each has its own piece.
+  for (const a of all) if (a.river) areas.push(...riverPiece(a, rect, wf));
   for (const p of pois) loaded.pois.add(p.id);
   const owns = (p: P2) => keep(wf.fromLot(p));
-  const map = addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, owns);
+  const map = addBridges(addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, owns), wf, owns);
   if (!whole) return map;
   // Judged by all that is known here, over the edges too.
   const put = (l: P2[]) => lot(l.map(move));
-  const around = addLandmarks({
+  const around = addBridges(addLandmarks({
     ...raw,
     roads: raw.roads.map((r) => ({ ...r, pts: put(r.pts) })), waterways: raw.waterways.map((w) => ({ ...w, pts: put(w.pts) })),
     buildings: raw.buildings.map((b) => ({ ...b, ring: put(b.ring) })), areas: raw.areas.map((a) => ({ ...a, ring: put(a.ring) })),
     pois: raw.pois.map((p) => ({ ...p, at: wf.toLot(move(p.at)) })),
-  }, wf, owns);
+  }, wf, owns), wf, () => true);
   const mine = (p: P2) => { const q = wf.fromLot(p); return inRect(q, rect) && Math.hypot(q.x, q.z) > START_FILL; };
   return settle(map, around, wf, mine, wf.toLot({ x: t.i * TILE.size, z: t.j * TILE.size }), TILE.size * 0.71);
 }

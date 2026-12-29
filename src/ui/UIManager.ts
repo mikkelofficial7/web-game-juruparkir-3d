@@ -7,6 +7,8 @@ import { label, language, onLanguage, setLanguage, t, type Lang } from '../i18n'
 import { LOCATIONS } from '../geo/GeoConfig';
 import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
+import { ShopDialog } from './ShopDialog';
+import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
 import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
@@ -461,7 +463,7 @@ export class UIManager {
       let outside = false;
       m.addEventListener('pointerdown', (e) => (outside = e.target === m));
       m.addEventListener('click', (e) => {
-        if (outside && e.target === m) m.classList.add('hidden');
+        if (outside && e.target === m) this.closeModal(m.id);
         outside = false;
       });
     }
@@ -470,7 +472,7 @@ export class UIManager {
   /** Closes an open popup; false when there was none. */
   closeOpenModal(): boolean {
     const open = document.querySelector('.modal:not(.hidden)');
-    open?.classList.add('hidden');
+    if (open) this.closeModal(open.id);
     return !!open;
   }
 
@@ -490,11 +492,19 @@ export class UIManager {
     (this.$('btn-map') as HTMLButtonElement).disabled = !on;
   }
 
+  private shop = new ShopDialog(() => this.closeModal('modal-shop'));
+  /** The goods of a shop to choose from; `done` gets the basket to pay for, or null. */
+  openShop(title: string, money: number, done: (b: Basket | null) => void): void {
+    this.openModal('modal-shop');
+    this.shop.open(title, money, done);
+  }
+
   private openModal(id: string): void {
     this.$(id).classList.remove('hidden');
   }
   private closeModal(id: string): void {
     this.$(id).classList.add('hidden');
+    if (id === 'modal-shop') this.shop.closed();
   }
 
   /** The black screen before a shift: resolves when the bar is full, then fades off the street. */

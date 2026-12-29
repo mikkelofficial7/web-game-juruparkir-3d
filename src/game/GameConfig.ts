@@ -1,6 +1,6 @@
 // Central tunable gameplay configuration. Geography lives in geo/GeoConfig.ts.
 
-import { VEHICLE_DEFS, type VehicleDef } from './Fleet';
+import { VEHICLE_DEFS, wheelsOf, type VehicleDef } from './Fleet';
 
 export { VEHICLE_DEFS, type VehicleDef };
 
@@ -82,6 +82,8 @@ export const CONFIG = {
     low: 0.15, // share left when the warning comes
     reach: 4.5, // from the middle of a pump island to the vehicle's body (m)
     fill: 0.14, // share of a tank a second
+    // Rupiah for filling up once, however much goes in, by the number of wheels.
+    price: { two: 10_000, three: 11_000, four: 15_000, more: 25_000 },
     // Other people's vehicles at the pumps.
     stay: [9, 20], // seconds at the pump, from and to
     line: 3, // most of them at or on the way to one lane
@@ -138,6 +140,12 @@ export const CONFIG = {
 
   risk: { max: 100, perAngryLeave: 26, perUnpaid: 10, perMisparked: 4, decayPerSecond: 0.25, raidThreshold: 100 },
 };
+
+/** What filling up costs (rupiah). */
+export function fuelPrice(d: VehicleDef): number {
+  const n = wheelsOf(d), p = CONFIG.fuel.price;
+  return n > 4 ? p.more : n === 4 ? p.four : n === 3 ? p.three : p.two;
+}
 
 export function pickVehicleKey(filter: (d: VehicleDef) => boolean, rnd = Math.random()): string {
   const entries = Object.entries(VEHICLE_DEFS).filter(([, d]) => !d.patrol && filter(d));

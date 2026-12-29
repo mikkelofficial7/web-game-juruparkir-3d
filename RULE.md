@@ -53,7 +53,7 @@ No backend, no API keys, no secrets, no analytics. Refreshing the city maps:
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/city` | The map of each city, packed (about 79 MB in all) |
-| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
+| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `list-streets.ts` (the network of main streets, for distances), `list-bridges.ts` (small bridges over the rivers), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
@@ -91,7 +91,10 @@ a question or a key.
   sheets while it is dragged (`WorldSession.sheetsBy`, at most 90 kept); nothing of them is built in 3D.
 - **Destination**: a click or tap on the big map puts a red and golden pin there, a tap on the pin takes
   it away. In play the pin stands over the spot, or at the edge of the screen on that side, with the
-  distance; on the round map it is on the rim. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
+  distance; on the round map it is on the rim. **The distance is the length of the real way along the streets**
+  (`src/game/Way.ts`), as in a map app: on foot the shortest way, at the wheel one that keeps to one-way
+  streets. Straight only under 40 m, or where no street leads. The main streets come from
+  `public/streets.json` (`npm run streets`, after `npm run cities`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
 - Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
 
 Rules:
@@ -397,8 +400,21 @@ Rules:
   in a car, 5 km on a motorbike, a little less with the engine running at a standstill.
   Below 15% the pump on the dial blinks and a message says so. Empty: the engine stops, it
   rolls out and can still brake, nothing more. **Isi bensin (E**, or its button on phones**)** is offered
-  while standing still beside a pump (within 4.5 m of its island): 7 s from empty to full,
-  free; E again or driving off stops it. Petrol is kept through a page reload. Bicycles and all other traffic need none.
+  while standing still beside a pump (within 4.5 m of its island): 7 s from empty to full;
+  E again or driving off stops it. **Price of filling up, by the number of wheels**
+  (`CONFIG.fuel.price`, `fuelPrice`):
+
+  | Wheels | Vehicles | Price |
+  |---|---|---|
+  | 2 | motorbikes | Rp 10.000 |
+  | 3 | bajaj | Rp 11.000 |
+  | 4 | cars, pickups, taxis, angkot | Rp 15.000 |
+  | more than 4 | trucks and buses | Rp 25.000 |
+
+  One price however much goes in, shown on the button and paid at the start from the money
+  collected this shift; with too little money nothing is filled. After a stop with E it
+  goes on without paying again, until the tank is full or the vehicle leaves the pump.
+  Petrol is kept through a page reload. Bicycles and all other traffic need none.
 - **Others fill up too** (`src/geo/FuelLanes.ts`, `TrafficManager.sendToPump`): motorbikes
   and cars turn off the street from the left lane, wait in line and stand 9-20 s at the
   pump. At most 3 per lane; with two islands the lane between them stays free for the
@@ -428,15 +444,18 @@ Rules:
   and musholla (badge a bit smaller under 200 m²); churches and temples are not
   marked and are built as plain public buildings, not as mosques. Discs mark schools
   (#80540A, white school; kindergarten to university), hospitals, clinics and
-  doctors (#11C0F2, black hospital) and workshops (black, white wrench; repair
-  and tyre shops, or a parts shop whose name says so): `markOf` in
+  doctors (#11C0F2, black hospital), workshops (black, white wrench; repair
+  and tyre shops, or a parts shop whose name says so) and convenience stores
+  (cyan #00D5E0, black shop front, white border; OSM `shop=convenience`, and the chains also
+  where mapped as a supermarket): `markOf` in
   `src/geo/OsmParser.ts`, one per kind within 30 m. Every disc with
-  a picture has a border in the colour of that picture. Yellow = driver to direct, green =
+  a picture has a border in the colour of that picture, but the store's is white. Yellow = driver to direct, green =
   parking money to collect, red = badly parked, orange burger = open food
   stall. Reaches 70 m, 105 m while riding.
 - **Peta** (button in Jeda, `src/ui/BigMap.ts`): the full map, north up, with
   street names and the same marks; drag or arrow keys to move, wheel or +/− to
-  zoom, a button back to the attendant. It stops at the edge of the loaded
+  zoom, a button back to the attendant. The legend is a list to the right of the
+  map, as high as the map; it scrolls by itself on a small screen. It stops at the edge of the loaded
   streets and cannot be zoomed out past them. Greyed out in the Jeda opened from the
   main menu, where no shift is on. Both maps draw with `src/ui/MapArt.ts`.
 - Bottom right, top to bottom: notes, the bay card (Mobil, Motor, Antre masuk,
@@ -611,12 +630,24 @@ promptness; at stalls and other areas a random 0.5–0.8.
 - After a sale the seller stops for 3 s, turns to the attendant, waves and
   says "Terima kasih sudah beli" (aloud and in a speech bubble).
 
-### 7.6 Warung counters (shop-houses)
+### 7.6 Minimarkets and warung counters
 
-Open shop-house fronts may have a counter (glass snack case, poster, price
-board, jars of crackers) and stacked drink crates. Both are solid. Within
-1.8 m of a counter P offers one item; the offer changes after each sale
-(`src/game/ShopGoods.ts`). Edible goods only:
+**P** opens the shelf ("Belanja di Minimarket" / "Belanja di Warung") within 1.8 m of:
+
+- the doors of the minimarket at the lot;
+- the shop front of any minimarket on the street (the ones with the cyan mark on
+  the maps, `Building.store`); not of one inside a mall, station or other building
+  with a design of its own;
+- a warung counter: open shop-house fronts may have one (glass snack case, poster,
+  price board, jars of crackers) and stacked drink crates, both solid.
+
+The shelf (`src/ui/ShopDialog.ts`) is a grid of all goods with picture, name and price.
+A tap puts one more in the basket (at most 9 of each), − takes one out; several goods go
+together. The total runs along; **Bayar** pays for all at once from the money collected
+this shift and is off while the basket is empty or costs more than there is. The game
+stands still meanwhile; ×, Esc or a click outside buys nothing. The keeper says thanks.
+
+Snacks, drinks and cigarettes (`src/game/ShopGoods.ts`), the same everywhere, with the game's own names:
 
 | Item | Price |
 |---|---|
@@ -629,6 +660,10 @@ board, jars of crackers) and stacked drink crates. Both are solid. Within
 | Bengbang | Rp 2.500 |
 | Tango-o wafer | Rp 3.000 |
 | Silverquin | Rp 15.000 |
+| Rokok Suryo (1 bks) | Rp 28.000 |
+| Malboro (1 bks) | Rp 39.000 |
+| Gudang Garem (1 bks) | Rp 43.000 |
+| Essi (1 bks) | Rp 29.000 |
 
 ---
 
@@ -810,10 +845,13 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - Dark earth (`#7d6f5d`) and light earth (`#958874`): ordinary houses with fence and
   gate along alleys; a bin, bushes and trees by each. Old cement (`#918f89`): houses
   and alleys only. Weeds (`#738147`): trees, bushes, rocks, small ponds, no houses.
-- **Roadside pumps** ("pom mini", `src/world/MiniStation.ts`, after the owner's picture): one
-  about every 6 km, on a block of weeds or old cement beside a street. The spots are in
-  `src/geo/MiniFuel.ts`, made by `npm run minifuel`, never by hand. The block is laid out
-  round it. They sell petrol like any station and are on the big map wherever they are.
+- **Roadside pumps** ("pom mini", `src/world/MiniStation.ts`, after the owner's picture): all
+  over the five cities, about one in every square of 1.5 km, by chance beside a road or in an
+  alley (275 in all). Only where the ground is clear: no house, shop front, water, park,
+  parking area, landmark or rail; at least 800 m from the next and 300 m from a real
+  station. A square without such a spot has none. The spots are in
+  `src/geo/MiniFuel.ts`, made by `npm run minifuel` (after `cities`, `fuel` and `bridges`),
+  never by hand. The block is laid out round it. Traffic calls in at those by a road. They sell petrol like any station and are on the big map wherever they are.
   One never stands on asphalt: it keeps 1 m off every street and parking area, or is
   not built (`MINI_ROOM.street` in `Kampung.ts`).
   **Every station of Jakarta is on the big map** where it stands (`src/geo/FuelStations.ts`, made by
@@ -827,6 +865,19 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - Only whole tiles are filled: on a `bare` one the land may just not be loaded yet.
 - It must stay lighter than an ordinary dense street (Kemang) in every graphics
   preset. Trees past 105 m (times `props`) are drawn from the third, simplest set.
+
+### Rivers, ponds and small bridges
+- Water on land is 1.3 m deep, three quarters of the attendant's height
+  (`DEEP` in `CollisionWorld`): anybody can wade in and climb out, slower the deeper it is, no
+  jumping from the deep. Narrow ditches stay ankle-deep. Wheels never go in: vehicles stop at
+  the bank (`drowns`), and nobody gets off into water. Only the sea stays closed.
+- Water longer than 250 m and at least 5 times longer than wide is a river
+  (`src/geo/Rivers.ts`): it gets concrete walls, open where a street crosses.
+- Small footbridges cross the rivers about every 500 m, where no street does so already
+  (`src/geo/BridgeList.ts`, made by `npm run bridges`, never by hand). They are footpaths:
+  people use them and both maps show them. None where the water is over 75 m wide or
+  a building is in the way.
+- Trees, stalls and other street furniture are never put in water.
 
 ### The sea
 - `src/geo/Coast.ts` knows the shore of the whole city. The attendant cannot walk or
@@ -1058,6 +1109,12 @@ and corner posts.
   side with room, let the vehicle by (4 s at most) and go on; who sits right in the way gets up first.
   Stall sellers step aside and come back. A cart is steered off its line and pushed on
   faster, or held back when it was about to cross. Other drivers' horns do not do this.
+- **A vehicle that runs into a hawker's cart breaks it at once**, the attendant's or anybody
+  else's, a cart being pushed or a stall by the street (`WorldSession.breakCarts`,
+  `src/world/CartWreck.ts`): it goes over with its goods flying, the seller shouts
+  (`CART_BROKEN`) and runs away out of the vehicle's path. It does not stop or dent the
+  vehicle. Eating customers leave without paying. After a minute, once nobody looks, the wreck is
+  gone and trade starts again. Below 1.2 m/s the attendant only nudges the cart.
 - Bumping a moving vehicle: it stops, without a horn, until the attendant moves 0.7 m away.
 - Gates and walls block; jumping climbs short objects.
 
@@ -1173,6 +1230,9 @@ occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
 | View (m) | 230 / 170 | 330 / 230 | 420 / 310 | 480 / 400 |
 | Facade detail up to (m) | 55 / 45 | 75 / 60 | 100 / 80 | 150 / 110 |
 | Reach of prop detail | 0.6 / 0.5 | 0.85 / 0.7 | 1 / 0.85 | 1.5 / 1.2 |
+| Frames a second, at most | screen / 60 | screen / 60 | screen | screen |
+| Shadows drawn every … frames | 2 | 1 / 2 | 1 | 1 |
+| People move in every frame up to (m) | 20 / 12 | 35 / 20 | 60 / 40 | 150 / 90 |
 | Weeds | 35% | 70% | 100% | 200% / 150% |
 | Street lamps with real light | 2 / 1 | 3 / 2 | 4 / 3 | 6 / 4 |
 | Sky in reflections | blurred | soft | clear | sharpest, with clouds |
@@ -1196,8 +1256,18 @@ Rules:
 - **Fitted to the device** (`fitted`): whatever is chosen, shadows stay within the
   largest texture the device allows (and 4096 px under 8 GB, 2048 px at 4 GB or
   less), anisotropy within its limit, and ambient occlusion and glow are left out
-  without high-range buffers or with 4 GB or less. Resolution also drops by itself
-  when frames run long, and comes back.
+  without high-range buffers or with 4 GB or less. With 2 GB or less textures
+  shrink further.
+- **Steady before fine** (`src/game/Smooth.ts`): Low has to run on every phone that can open the
+  game, Medium at 60 frames on a Galaxy S22 (8 GB). Frames are spaced evenly (`FramePace`);
+  60 a second at most on phones in Low and Medium, also on a 120 Hz screen, or the phone heats
+  up and slows down. A device that falls behind gives way step by step (`Relief`): 30 steady
+  frames when the processor is behind, fewer pixels when the graphics chip is, a shorter view last.
+  All of it comes back when there is room.
+- What cannot be seen costs nothing: buildings, vehicles and people beyond the haze are left
+  out, whole blocks and vehicles out of the picture too unless they throw a shadow into it
+  (`SceneManager.sees`, `World.cull`, `VehicleView.cull`), far vehicles are drawn in three pieces, people beyond `lively` move in every second or
+  fourth frame. What they do is worked out the same.
 - **Recommended** (`recommend`): from the name of the graphics chip, memory and
   processor cores, as far as the browser tells. That card carries the label
   "Disarankan". Browsers that do not tell get Medium. It is only a suggestion:
@@ -1216,6 +1286,18 @@ Rules:
 - Reflections show the sky, not the street. Master textures are the largest there
   are: Ultra shows them sharper, not larger.
 - A new visual effect gets a value in the table for all four presets.
+- **Every new object or 3D visual keeps the four presets working as they are**, on
+  computer and on phone and tablet:
+  - It takes its detail and reach from the preset in use (`GRAPHICS.now`,
+    `GRAPHICS.view`), never from fixed distances of its own or a preset's name: a prop
+    gets a range in `PropRenderer`, facade detail goes in the `detail` batch, textures
+    go through `make()`, moving things follow `lively` and `GRAPHICS.view`.
+  - It has a simpler form, or is left out, further off and on lower presets; anything
+    solid stays drawn within 45 m in all of them.
+  - The values of the presets, `fitted`, `recommend` and the resolution that drops by
+    itself are not changed to make room for it. Too heavy: make the object lighter.
+  - Look at it on Low, Medium, High and Ultra, switching while playing, and stay
+    within the Medium budget (section 10).
 
 ---
 
@@ -1321,6 +1403,9 @@ Rules:
 - **Drivers sound the horn only after standing stuck for 8 s**, and again every 8 s
   (`CONFIG.hornAfter`, `hoot` in `GameApp`): not when bumped, dazzled or leaving
   angry, nor while waiting for the attendant. The attendant's own horn sounds at will.
+- **At a petrol station drivers understand**: whoever is in the line lets the attendant's
+  vehicle in from the side and waits behind it, and nobody held up by it or by that line
+  honks, shouts or goes round (`TrafficVehicle.lets`, `WorldSession.understands`).
 - **After the third horn (`CONFIG.fedUpAfter`) a driver has had enough**: shouts at whoever is
   in the way (`FED_UP` in `Remarks.ts`, in a bubble and out loud) and goes round them
   (`Mover.goRound`): backs up if there is no room to turn, swings out, right before left, and
@@ -1413,3 +1498,4 @@ Play saved by versions before the five cities (places, records, shifts, the
 7. Update this file when a rule, price or number changes.
 8. A new location: follow the steps in section 3 (`LOCATIONS` and `KELURAHAN`).
 9. A new real place: follow "Famous places" or "Well-known buildings" in section 9.
+10. A new object or 3D visual: keep all four graphics presets working as they are (rules in section 10a).

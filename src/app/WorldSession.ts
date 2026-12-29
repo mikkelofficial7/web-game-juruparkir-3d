@@ -2,7 +2,6 @@
 // people, and their views. Rebuilt when the player picks another place.
 
 import { t as tr } from '../i18n';
-import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
 import { merge, readTile } from '../geo/MapStore';
@@ -14,15 +13,19 @@ import { CityBorder } from '../game/CityBorder';
 import { fetchTileExtract } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
 import type { P2 } from '../geo/geometry2d';
-import type { MapData, OsmExtract } from '../geo/types';
+import { addBridges } from '../geo/Bridges';
+import { parseOsm } from '../geo/OsmParser';
+import { Projection } from '../geo/Projection';
+import type { MapData, OsmExtract, Road } from '../geo/types';
 import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
-import { hears, inLane, laneOf, pathOf, scare, wayOut, type Lane } from '../game/Scare';
+import { hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
 import { THANKS } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
-import { PedestrianManager, Person } from '../game/PedestrianManager';
+import { CART_BROKEN } from '../game/Remarks';
+import { CART, PedestrianManager, Person } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
 import { StallStops } from '../game/StallStops';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
@@ -46,10 +49,12 @@ import type { VendorType } from '../game/VendorTypes';
 import { VendorCartView } from '../world/VendorCart';
 import { ParkingPaint } from '../world/ParkingPaint';
 import { World, type Region, type Stall } from '../world/World';
-import { obbOverlap } from '../sim/obb';
+import { CartWreck } from '../world/CartWreck';
+import { circleVsObb, obbOverlap } from '../sim/obb';
 import type { ParkingBay } from '../game/ParkingManager';
 import { LooseCones } from '../world/LooseCones';
 import { Footprints } from '../world/Footprints';
+import { GRAPHICS } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
 
 
@@ -78,6 +83,9 @@ const CHAT_REACH = 3.6; // metres
 const CHAT_REST = 90; // seconds before the same person talks again
 
 const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'entering', 'parking', 'misparked', 'departing', 'leaving']);
+
+/** Something to buy within reach: one dish, or a shop with a shelf to choose from. */
+export type Offer = { thank: () => void } & ({ name: string; price: number; shelf?: undefined } | { shelf: 'Minimarket' | 'Warung' });
 
 export class WorldSession {
   readonly world: World;
@@ -112,7 +120,7 @@ export class WorldSession {
   private pool: Human[] = [];
   private riders = new WeakSet<Human>();
   /** Sellers standing behind open food stalls, made when the player comes near. */
-  private sellers: Array<{ region: string; trade: VendorType; x: number; z: number; yaw: number; human: Human | null; busy: number; next: number; thanks: number; startled: number; aside: { x: number; z: number; k: number } | null; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+  private sellers: Array<{ region: string; trade: VendorType; x: number; z: number; yaw: number; human: Human | null; busy: number; stall: Stall; /** Running away from the wreck of the stall. */ run: { p: Person; from: P2; t: number } | null; next: number; thanks: number; startled: number; aside: { x: number; z: number; k: number } | null; bubble: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
   /** Vendors and joggers keep their own look; the key changes with the trade. */
   private special = new Map<Person, { key: string; human: Human; cart: VendorCartView | null }>();
 
@@ -174,26 +182,26 @@ export class WorldSession {
       const [lx, lz] = [0.5, -0.8];
       const x = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
       const z = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
-      this.sellers.push({ region, trade: s.trade, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, startled: 0, aside: null, bubble: { shout: '', shoutLeft: 0, type: s.trade } });
+      this.sellers.push({ region, trade: s.trade, x, z, yaw: s.yaw + (Math.random() - 0.5) * 0.5, human: null, busy: 0, next: 2 + Math.random() * 8, thanks: 0, startled: 0, aside: null, stall: s, run: null, bubble: { shout: '', shoutLeft: 0, type: s.trade } });
     }
   }
 
   /**
    * Food the attendant can buy within reach: from a vendor's cart, or at an
-   * open stall with its seller, each with a trade of its own.
+   * open stall with its seller, each with a trade of its own; or a shop.
    */
-  foodNear(x: number, z: number, reach = 2.4): { name: string; price: number; thank: () => void } | null {
+  foodNear(x: number, z: number, reach = 2.4): Offer | null {
     // After a sale the seller stops and waves: thanks, said once and shown in a bubble.
     for (const w of this.people.vendors) {
       const menu = w.vendor!.type.menu;
-      if (!menu) continue;
+      if (!menu || w.vendor!.broken) continue;
       const c = w.vendor!.cart;
       if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) {
         return { ...menu, thank: () => this.people.thank(w, { x, z }) };
       }
     }
     for (const s of this.sellers) {
-      if (!s.human || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
+      if (!s.human || s.run || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
       return {
         ...s.trade.menu!, thank: () => {
           s.thanks = 3;
@@ -203,15 +211,13 @@ export class WorldSession {
         },
       };
     }
-    // Warung counters along the shop-houses: snacks and drinks.
+    // Minimarkets, and warung counters along the shop-houses: snacks and drinks, picked from the shelf.
     const sh = this.world.collision.shopNear(x, z, 1.8);
     if (sh) {
-      const key = `${sh.x.toFixed(1)},${sh.z.toFixed(1)}`;
-      const good = shopGood(sh.seed, this.sold.get(key) ?? 0);
+      const label = sh.store ? 'Minimarket' : 'Warung';
       return {
-        ...good, thank: () => {
-          this.sold.set(key, (this.sold.get(key) ?? 0) + 1);
-          const talk = { x: sh.x, z: sh.z, vendor: { shout: THANKS, shoutLeft: 2.6, type: { label: 'Warung' } } };
+        shelf: label, thank: () => {
+          const talk = { x: sh.x, z: sh.z, vendor: { shout: THANKS, shoutLeft: 2.6, type: { label } } };
           this.shopTalk.push(talk);
           this.onSpeak?.(talk, Math.floor(Math.abs(sh.x + sh.z)) % 2 ? 'man' : 'woman', talk.vendor); // always the same keeper
         },
@@ -220,8 +226,6 @@ export class WorldSession {
     return null;
   }
 
-  /** Sales at each warung counter, so the next offer changes. */
-  private sold = new Map<string, number>();
   /** Warung keepers saying thanks, for speech bubbles. */
   private shopTalk: Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
 
@@ -371,6 +375,14 @@ export class WorldSession {
     }
   }
 
+  /** The streets within a good walk of a spot anywhere in the cities at hand, in this session's metres. */
+  async streetsBy(at: P2): Promise<Road[]> {
+    const wf = this.data.frame, geo = wf.geo(at), proj = new Projection(geo.lat, geo.lon), r = 900, parts: OsmExtract[] = [];
+    for (const p of this.packs.values()) parts.push(await p.around(geo, r));
+    const map = parseOsm(merge(parts), proj, r), lot = (p: P2) => { const g = proj.toGeo(p); return wf.toLot(wf.proj.toLocal(g.lat, g.lon)); };
+    return addBridges({ ...map, roads: map.roads.map((o) => ({ ...o, pts: o.pts.map(lot) })) }, wf, (p) => Math.hypot(p.x - at.x, p.z - at.z) < r).roads;
+  }
+
   /** Map-only tiles for the big map, newest last; null while there is nothing to show of one. */
   private sheets = new Map<string, MapData | null>();
   private wantSheets: { at: P2; reach: number; fresh: () => void } | null = null;
@@ -518,6 +530,7 @@ export class WorldSession {
     this.stops.dropRegion(id);
     this.areas.dropRegion(id);
     for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
+    for (const w of this.cartWrecks) if (w.region === id) this.dropWreck(w);
     this.sellers = this.sellers.filter((s) => s.region !== id);
     const ids = this.tileIdsOf.get(id);
     if (ids) {
@@ -568,6 +581,7 @@ export class WorldSession {
   }
 
   private syncMovers(): void {
+    this.dynamic.guest = this.ride.bike;
     this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles];
     // A borrowed bike outlives the map tile it was parked on, while it can be seen.
     for (const [m, loan] of this.ride.loans) {
@@ -836,6 +850,12 @@ export class WorldSession {
     this.complaints = this.complaints.filter((c) => c.vendor.shoutLeft > 0 && (c.who instanceof Person ? c.who.visible : this.dynamic.movers.includes(c.who)));
   }
 
+  /** Leave out what is not in the picture, a block or a vehicle at a time. */
+  cull(sees: (x: number, y: number, z: number, r: number) => boolean): void {
+    this.world.cull(sees);
+    for (const v of this.views.values()) v.cull(sees);
+  }
+
   private syncViews(dt: number, viewer: { x: number; z: number }): void {
     const movers = this.dynamic.movers;
     for (const m of movers) {
@@ -847,32 +867,36 @@ export class WorldSession {
         v.lost = !!had && !had.open && wearOf(m).open;
         had?.dispose();
       }
-      v.update(dt, this.aboard(m));
+      v.update(dt, this.aboard(m), m.ridden ? 0 : Math.hypot(m.axle.x - viewer.x, m.axle.z - viewer.z));
     }
     for (const [m, v] of this.views) {
       if (movers.includes(m)) continue;
       v.dispose();
       this.views.delete(m);
     }
+    this.updateWrecks(dt, viewer);
     this.effects.update(dt, movers, (m) => this.views.get(m), viewer, this.dynamic.canVanish);
 
     for (const s of this.sellers) {
       const d = Math.hypot(s.x - viewer.x, s.z - viewer.z);
+      if (s.run && !this.sellerRuns(s, s.run, dt, d)) continue;
       if (d > SEE + 20) {
         if (s.human) this.dropSeller(s);
         continue;
       }
       if (d > SEE) continue;
       if (!s.human) {
-        s.human = new Human(sellerLook(Math.random, s.trade.female || Math.random() < 0.45), this.mats.skinned);
-                s.human.group.rotation.y = s.yaw;
+        s.human = new Human(sellerLook(Math.random, s.trade.female || Math.random() < 0.45), this.mats.skinned).hideBones();
+        s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
         s.human.update(0.016, 0);
         s.human.group.updateMatrixWorld(true);
       }
       s.human.group.position.set(s.x, this.under(s.x, s.z), s.z);
-      s.human.group.matrixWorldAutoUpdate = d <= 70; // thirty bones each, worth skipping
-      if (d > 70) continue; // too far to see them move
+      s.human.group.visible = d < GRAPHICS.view + 5;
+      const step = d > 70 ? 0 : this.share(s.human, d, dt); // too far to see them move
+      s.human.group.matrixWorldAutoUpdate = step > 0; // thirty bones each, worth skipping
+      if (d > 70) continue;
       // Now and then busy at the counter: serving, wrapping, counting change.
       s.next -= dt;
       if (s.next <= 0) {
@@ -895,7 +919,7 @@ export class WorldSession {
         if (k === 0 && s.startled <= 0) s.aside = null;
       }
       s.human.pose = s.startled > 0.2 ? 'surprise' : s.thanks > 0 ? 'wave' : s.busy > 0 ? 'interact' : 'stand';
-      s.human.update(dt, pace);
+      if (step) s.human.update(step, pace);
     }
 
     const people = new Set<Person>(this.people.walkers);
@@ -909,7 +933,7 @@ export class WorldSession {
     const col = this.world.collision;
     for (const p of people) {
       if (!p.visible || Math.hypot(p.x - viewer.x, p.z - viewer.z) > SEE) continue;
-      this.footprints.track(p, p.x, p.z, p.h, p.speed, col.wetAt(p.x, p.z), dt);
+      this.footprints.track(p, p.x, p.z, p.h, p.speed, col.depthAt(p.x, p.z) > 0, dt);
     }
     this.footprints.update(dt);
     for (const p of people) {
@@ -929,13 +953,20 @@ export class WorldSession {
           if (i < 0) h.wearBag(this.mats.bag);
           if (p.rider) this.riders.add(h);
         }
-        this.humans.set(p, h);
+        this.humans.set(p, h.hideBones());
+        h.group.visible = false;
         this.scene.add(h.group);
       }
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
-      h.group.visible = h.group.matrixWorldAutoUpdate = p.visible && d < SEE;
+      const was = h.group.visible;
+      h.group.visible = h.group.matrixWorldAutoUpdate = p.visible && d < Math.min(SEE, GRAPHICS.view + 5);
       if (!h.group.visible) continue;
-      h.group.position.set(p.x, this.under(p.x, p.z), p.z);
+      const step = this.share(h, was ? d : 0, dt);
+      if (!step && dt > 0) {
+        h.group.matrixWorldAutoUpdate = false;
+        continue;
+      }
+      h.group.position.set(p.x, col.footAt(p.x, p.z), p.z);
       h.group.rotation.set(0, p.h, 0);
       if (p.dead) {
         // Flat on the back, and quite still.
@@ -947,7 +978,7 @@ export class WorldSession {
       }
       h.sitAt = p.sitAt === null ? null : p.sitAt - h.group.position.y;
       h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
-      h.update(dt, p.speed);
+      h.update(step, p.speed);
     }
     for (const [p, v] of this.special) {
       if (people.has(p) && (p.vendor || p.jogger)) continue;
@@ -963,6 +994,26 @@ export class WorldSession {
     }
   }
 
+  private owed = new WeakMap<Human, { t: number; n: number }>();
+  /**
+   * How much time to move this figure through now: every frame close by, every
+   * second or fourth further off (0: not this one). Where they are and what
+   * they do is worked out all the same.
+   */
+  private share(h: Human, d: number, dt: number): number {
+    let o = this.owed.get(h);
+    if (!o) {
+      this.owed.set(h, { t: 0, n: Math.floor(Math.random() * 4) });
+      return dt || 0.016; // new here: put in place at once
+    }
+    o.t += dt;
+    const { lively } = GRAPHICS.now;
+    if (d > lively && ++o.n % (d > lively * 2.5 ? 4 : 2)) return 0;
+    const t = o.t;
+    o.t = 0;
+    return t;
+  }
+
   private syncSpecial(p: Person, dt: number, viewer: { x: number; z: number }): void {
     const key = p.vendor ? `v${p.vendor.serial}` : 'jog';
     let s = this.special.get(p);
@@ -972,25 +1023,144 @@ export class WorldSession {
     }
     if (!s) {
       const look = p.vendor ? sellerLook(Math.random, p.vendor.type.female) : joggerLook(Math.random);
-      s = { key, human: new Human(look, this.mats.skinned), cart: p.vendor ? new VendorCartView(p.vendor.type) : null };
+      s = { key, human: new Human(look, this.mats.skinned).hideBones(), cart: p.vendor ? new VendorCartView(p.vendor.type) : null };
       this.scene.add(s.human.group);
       if (s.cart) this.scene.add(s.cart.group);
       this.special.set(p, s);
     }
-    const near = Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEE;
-    s.human.group.visible = s.human.group.matrixWorldAutoUpdate = near;
-    if (s.cart) s.cart.group.visible = s.cart.group.matrixWorldAutoUpdate = near;
-    if (!near) return;
+    const d = Math.hypot(p.x - viewer.x, p.z - viewer.z), near = d < Math.min(SEE, GRAPHICS.view + 5);
+    const step = near ? this.share(s.human, s.human.group.visible ? d : 0, dt) : 0;
+    s.human.group.visible = near;
+    s.human.group.matrixWorldAutoUpdate = step > 0;
+    if (s.cart) s.cart.group.visible = near && !p.vendor?.broken;
+    if (s.cart) s.cart.group.matrixWorldAutoUpdate = step > 0 && !p.vendor?.broken;
+    if (!step) return;
     const h = s.human;
     h.group.position.set(p.x, this.under(p.x, p.z), p.z);
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
-      h.pose = p.vendor.back ? (p.startled > 0.2 ? 'surprise' : 'stand') : p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
+      h.pose = p.vendor.back || p.vendor.broken ? (p.startled > 0.2 ? 'surprise' : 'stand') : p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.under(c.x, c.z));
     } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
-    h.update(dt, p.speed);
+    h.update(step, p.speed);
+  }
+
+  /** Carts knocked over, lying there until nobody looks. */
+  private cartWrecks: Array<{ view: CartWreck; region?: string; again?: () => void }> = [];
+
+  /**
+   * Whatever a vehicle runs into of the hawkers' breaks at once: carts being
+   * pushed and stalls by the street. `mine` is what the attendant drives, which
+   * would be stopped by them, so it is looked at a frame (`dt`) ahead. Returns where it happened.
+   */
+  breakCarts(mine: Mover | null, dt: number): Array<P2 & { mine: boolean }> {
+    const out: Array<P2 & { mine: boolean }> = [];
+    const pace = mine ? Math.abs(mine.v) : 0;
+    // Where a seller runs from: out of the vehicle's way, to the side they are on.
+    const danger = (m: Mover, p: P2): P2 => {
+      const b = m.body(), s = m.v < 0 ? -1 : 1, fx = Math.sin(b.h) * s, fz = Math.cos(b.h) * s;
+      const side = (p.x - b.x) * fz - (p.z - b.z) * fx >= 0 ? 1 : -1;
+      return { x: p.x - (fz * side * 0.95 + fx * 0.3) * 6, z: p.z - (-fx * side * 0.95 + fz * 0.3) * 6 };
+    };
+    const hit = (m: Mover, x: number, z: number, h: number, hw: number, hl: number, round: number): boolean => {
+      if (Math.abs(m.axle.x - x) > 14 || Math.abs(m.axle.z - z) > 14) return false;
+      if (m === mine) return pace > 1.2 && !!circleVsObb(x, z, round, m.body(0.2 + pace * dt * 1.5));
+      return !m.parkedLike && Math.abs(m.v) > 0.8 && obbOverlap(m.body(), { x, z, h, hw, hl });
+    };
+    const wreck = (m: Mover, type: VendorType, x: number, z: number, h: number, y: number, at?: 'open' | 'closed') => {
+      const v = m === mine ? pace : Math.abs(m.v), s = m.v < 0 ? -1 : 1, b = m.body();
+      // Away from the vehicle, more the way it was going.
+      const l = Math.hypot(x - b.x, z - b.z) || 1, view = new CartWreck(type, x, z, h, y, { x: Math.sin(b.h) * s + (x - b.x) / l, z: Math.cos(b.h) * s + (z - b.z) / l }, v, at);
+      this.scene.add(view.group);
+      this.effects.dust(x, y, z);
+      this.honked(m); // everyone near starts
+      out.push({ x, z, mine: m === mine });
+      return view;
+    };
+    const fast = this.dynamic.movers.filter((m) => m === mine || Math.abs(m.v) > 0.8);
+    if (!fast.length) return out;
+    for (const w of this.people.vendors) {
+      const v = w.vendor!, c = v.cart;
+      const m = !v.broken && fast.find((o) => hit(o, c.x, c.z, c.h, CART.hw, CART.hl, 0.75));
+      if (!m) continue;
+      this.cartWrecks.push({ view: wreck(m, v.type, c.x, c.z, c.h, this.under(c.x, c.z)) });
+      this.people.breakCart(w, danger(m, w));
+    }
+    for (const { region, cart: c } of this.world.standingCarts()) {
+      const m = fast.find((o) => hit(o, c.x, c.z, c.stall.yaw - Math.PI / 2, 0.45, 0.8, 1));
+      if (!m) continue;
+      const view = wreck(m, c.stall.trade, c.x, c.z, c.stall.yaw - Math.PI / 2, c.y, c.open ? 'open' : 'closed'), back = this.world.breakStall(region, c);
+      this.stops.close(c.stall);
+      const seller = this.sellers.find((s) => s.stall === c.stall);
+      if (seller) {
+        const p = Object.assign(new Person(), { x: seller.x, z: seller.z, h: seller.yaw, startled: 0.5 });
+        seller.run = { p, from: danger(m, p), t: 0 };
+        seller.bubble.shout = CART_BROKEN[Math.floor(Math.random() * CART_BROKEN.length)];
+        seller.bubble.shoutLeft = 3;
+        if (seller.human) this.onSpeak?.(seller, voiceOfModel(seller.human.look.model), seller.bubble);
+      }
+      this.cartWrecks.push({ view, region, again: () => {
+        back();
+        if (!c.open) return;
+        this.sellers = this.sellers.filter((s) => s.stall !== c.stall);
+        if (seller) this.dropSeller(seller);
+        this.addSellers(region, [c.stall]);
+        this.stops.addStalls(region, [c.stall]);
+      } });
+      break; // the list has changed: any other next frame
+    }
+    return out;
+  }
+
+  /** A seller making off; true while there is somebody to draw. */
+  private sellerRuns(s: WorldSession['sellers'][number], run: { p: Person; from: P2; t: number }, dt: number, far: number): boolean {
+    if (run.t < 0) return false;
+    run.t += dt;
+    run.p.startled = Math.max(0, run.p.startled - dt);
+    runOff(run.p, run.from, dt, this.world.collision, this.dynamic, run.t < 14 ? 4.6 : 1.6);
+    [s.x, s.z] = [run.p.x, run.p.z];
+    s.bubble.shoutLeft -= dt;
+    if (far > SEE || (run.t > 5 && this.dynamic.canVanish(s.x, s.z))) {
+      run.t = -1; // out of sight
+      this.dropSeller(s);
+      return false;
+    }
+    if (!s.human) return false;
+    s.human.pose = run.p.startled > 0.2 ? 'surprise' : 'stand';
+    s.human.group.position.set(s.x, this.world.collision.footAt(s.x, s.z), s.z);
+    s.human.group.rotation.y = run.p.h;
+    s.human.group.matrixWorldAutoUpdate = true;
+    s.human.update(dt, run.p.speed);
+    return false;
+  }
+
+  private updateWrecks(dt: number, viewer: P2): void {
+    for (const w of [...this.cartWrecks]) {
+      w.view.seenFrom(Math.hypot(w.view.x - viewer.x, w.view.z - viewer.z));
+      w.view.update(dt, this.under);
+      // Cleared away once nobody looks; a stall is set up again.
+      if (w.view.age < 60 || !this.dynamic.canVanish(w.view.x, w.view.z)) continue;
+      this.dropWreck(w);
+      w.again?.();
+    }
+  }
+  private dropWreck(w: { view: CartWreck }): void {
+    w.view.dispose();
+    this.cartWrecks = this.cartWrecks.filter((o) => o !== w);
+  }
+
+  /** Held up by the attendant filling up, or by the line there: a driver who understands, and does not sound the horn. */
+  understands(m: Mover): boolean {
+    const g = this.dynamic.guest ?? null;
+    let o: Mover | null = m;
+    for (let i = 0; i < 6 && o; i++) {
+      if (o !== m && (o === g || o.borrowed)) return this.world.pumps.some((p) => Math.hypot(p.x - o!.axle.x, p.z - o!.axle.z) < 22);
+      if (o !== m && (o as Partial<TrafficVehicle>).queueing) return true;
+      o = o.waitsFor;
+    }
+    return false;
   }
 
   private dropSpecial(p: Person, s: { human: Human; cart: VendorCartView | null }): void {
@@ -1009,6 +1179,7 @@ export class WorldSession {
     this.cones.dispose();
     this.bayPaint.dispose();
     for (const s of this.sellers) this.dropSeller(s);
+    for (const w of this.cartWrecks) this.dropWreck(w);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();
     for (const h of [...this.humans.values(), ...this.pool]) {

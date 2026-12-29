@@ -44,6 +44,21 @@ export class TrafficVehicle extends Mover {
     return this.route.pump !== undefined && !!this.stop && this.s > this.route.leave! - 12;
   }
 
+  /** Seconds it has waited to let the attendant in. */
+  private letFor = 0;
+  /** In the line at a pump, and the attendant steers in from the side just ahead: goes after them, without a word. */
+  private lets(g: Mover | null, dt: number): boolean {
+    if (!g || g === this || !this.queueing || this.stop!.parked) return false;
+    const b = this.body(), o = g.body(), dx = o.x - b.x, dz = o.z - b.z, f = [Math.sin(b.h), Math.cos(b.h)];
+    const ahead = dx * f[0] + dz * f[1], side = Math.abs(dx * f[1] - dz * f[0]), near = ahead > 0.3 && ahead < b.hl + o.hl + 5 && side > 0.5 && side < b.hw + o.hw + 2.2;
+    if (!near) {
+      if (ahead < 0 || side > 8) this.letFor = 0;
+      return false;
+    }
+    this.letFor += dt;
+    return this.letFor < (Math.abs(g.v) > 0.2 ? 15 : 5); // not for ever: they may be there for something else
+  }
+
   /** Pulling up by the kerb (at a food stall), and whether it has stopped there. */
   stop: { s: number; lat: number; parked: boolean } | null = null;
 
@@ -137,6 +152,8 @@ export class TrafficVehicle extends Mover {
         this.overtakeLeft = need;
       }
     }
+
+    if (this.lets(world.guest, dt)) target = 0;
 
     if (this.stop) {
       // Ease over to the kerb over the last stretch and stop beside the stall.

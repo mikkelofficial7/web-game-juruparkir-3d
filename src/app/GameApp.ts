@@ -13,6 +13,7 @@ import { LANDMARKS, measured, placeLandmark, toMap, type LandmarkId } from '../g
 import type { GeoLocation } from '../geo/types';
 import { closestOnSegment, pointInPolygon, type P2 } from '../geo/geometry2d';
 import { placeMini } from '../geo/Kampung';
+import { Way } from '../game/Way';
 import { FUEL_STATIONS } from '../geo/FuelStations';
 import { MINI_FUEL } from '../geo/MiniFuel';
 import { fetchWeather, type Weather } from '../geo/WeatherClient';
@@ -22,7 +23,8 @@ import { outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
-import { CONFIG } from '../game/GameConfig';
+import { CONFIG, fuelPrice } from '../game/GameConfig';
+import { basketCount, basketTotal, SHOP_GOODS } from '../game/ShopGoods';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
@@ -52,7 +54,7 @@ import { MiniMap } from '../ui/MiniMap';
 import { UIManager } from '../ui/UIManager';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
-import { SEE, WorldSession, type Bubble } from './WorldSession';
+import { SEE, WorldSession, type Bubble, type Offer } from './WorldSession';
 import { loadCast, loadModel } from '../world/Cast';
 import type { Seat, Spot } from '../sim/CollisionWorld';
 import type { Person } from '../game/PedestrianManager';
@@ -82,7 +84,7 @@ export class GameApp {
   private touch: TouchControls | null = null;
   private flashlight!: Flashlight;
   private dazzled = new Dazzle();
-  private bigMap = new BigMap((p) => (this.pin = p));
+  private bigMap = new BigMap((p) => this.aim(p));
   private miniMap = new MiniMap(document.getElementById('minimap') as HTMLCanvasElement);
   private ui: UIManager;
 
@@ -98,7 +100,7 @@ export class GameApp {
   private atPost: Post | null = null;
   private stallTarget: { v: Mover; fee: number; where: string; pay: () => void } | null = null;
   /** Food on sale within reach, when nothing about parking needs doing. */
-  private food: { name: string; price: number; thank: () => void } | null = null;
+  private food: Offer | null = null;
   private boughtAt = -10;
   private guiding: Vehicle | null = null;
   private callTimer = 0;
@@ -504,7 +506,7 @@ export class GameApp {
     if (!this.session) return;
     this.reputation = clamp(SaveManager.loadSummary()?.reputation ?? CONFIG.player.startReputation, 20, 100);
     this.risk = this.incidents = this.elapsed = this.enterAgainAt = 0;
-    this.pin = null;
+    this.aim(null);
     this.raided = false;
     this.guiding = null;
     this.target = null;
@@ -575,7 +577,7 @@ export class GameApp {
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
     if (!moved && (!this.askedSpot || this.askedSpot === live.spot)) {
-      if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z)) this.pin = live.pin;
+      if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z)) this.aim(live.pin);
       this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(live));
       this.player.place(live.x, live.z, live.heading);
       this.session!.bringBack(live.loans);
@@ -763,7 +765,7 @@ export class GameApp {
     }
     if (pl.seat) return pl.standUp();
     if (pl.leanSpot) return pl.stopLeaning();
-    if (this.food) return this.buy(this.food);
+    if (this.food) return this.food.shelf ? this.shop(this.food.shelf, this.food.thank) : this.buy(this.food);
     const c = this.chore;
     if (!c) return;
     if (c.kind === 'ride') this.getOn(c.ride);
@@ -840,13 +842,13 @@ export class GameApp {
     if (ride.crash) this.crashed(ride.crash);
     if (!ride.bike!.def.pedal) {
       this.pumpNear = this.overIn <= 0 && ride.atPump(s.world.pumps);
-      if (!this.pumpNear) this.fuelling = false; // drove off with the job half done
+      if (!this.pumpNear) this.fuelling = this.fuelPaid = false; // drove off, maybe with the job half done
       this.mindFuel(ride.bike!, this.fuelling);
-      if (this.fuelling && !ride.refuel(dt)) this.fuelling = false;
+      if (this.fuelling && !ride.refuel(dt)) this.fuelling = this.fuelPaid = false;
     }
     if (isWreck(ride.bike!) || !ride.stopping || Math.abs(ride.bike!.v) > 0.15) return;
     const at = ride.stepOff(ride.bike!, s.world.collision, s.dynamic.movers);
-    this.fuelling = this.pumpNear = false;
+    this.fuelling = this.fuelPaid = this.pumpNear = false;
     ride.dismount();
     this.player.getOff(at.x, at.z);
   }
@@ -854,6 +856,7 @@ export class GameApp {
   /** Beside a pump, and petrol going in: started and stopped with E. */
   private pumpNear = false;
   private fuelling = false;
+  private fuelPaid = false;
   /** What was last said about the petrol of what is driven. */
   private fuelSaid: { m: Mover; what: 'ok' | 'low' | 'empty' | 'filling' } | null = null;
 
@@ -891,25 +894,52 @@ export class GameApp {
 
   /** Food from a cart or stall (P), paid from the money collected. */
   private buy(f: { name: string; price: number; thank: () => void }): void {
-    // Bought with the money collected so far.
-    if (this.economy.revenue < f.price) {
-      this.hud.notify(tr('Uangnya kurang: perlu {x}, baru ada {y}.', { x: formatRupiah(f.price), y: formatRupiah(this.economy.revenue) }), 'warn');
-      return;
-    }
-    this.economy.revenue -= f.price;
+    if (!this.pay(f.price)) return;
     this.boughtAt = this.elapsed;
     this.player.gesture('interact', 0.9);
-    this.audio.coins();
     this.hud.notify(tr('Beli {x}: -{p}', { x: tr(f.name), p: formatRupiah(f.price) }), 'warn');
     // The seller stops, waves and says thanks in a bubble.
     f.thank();
+  }
+
+  /** Out of the money collected so far; false, with a word about it, when that is not enough. */
+  private pay(price: number): boolean {
+    if (this.economy.revenue < price) {
+      this.hud.notify(tr('Uangnya kurang: perlu {x}, baru ada {y}.', { x: formatRupiah(price), y: formatRupiah(this.economy.revenue) }), 'warn');
+      return false;
+    }
+    this.economy.revenue -= price;
+    this.audio.coins();
+    return true;
+  }
+
+  /** At a minimarket or warung (P): pick from the shelf while the street stands still, and pay for it all at once. */
+  private shop(where: 'Minimarket' | 'Warung', thank: () => void): void {
+    this.state = 'paused';
+    this.input.setEnabled(false);
+    this.audio.freeze(true);
+    this.ui.openShop(tr('Belanja di {x}', { x: tr(where) }), this.economy.revenue, (basket) => {
+      this.resume();
+      if (!basket || !this.pay(basketTotal(basket))) return;
+      this.boughtAt = this.elapsed;
+      this.player.gesture('interact', 0.9);
+      const kinds = SHOP_GOODS.filter((_, i) => basket[i]), n = basketCount(basket);
+      this.hud.notify(tr('Beli {x}: -{p}', { x: kinds.length > 1 ? tr('{n} barang', { n }) : tr(kinds[0].name) + (n > 1 ? ` ×${n}` : ''), p: formatRupiah(basketTotal(basket)) }), 'warn');
+      thank();
+    });
   }
 
   private interact(): void {
     const t = this.target;
     const s = this.session;
     if (this.state === 'playing' && s?.ride.bike && this.pumpNear) {
-      this.fuelling = !this.fuelling && s.ride.bike.fuel < 0.99;
+      const m = s.ride.bike;
+      if (this.fuelling) this.fuelling = false;
+      else if (m.fuel < 0.99 && (this.fuelPaid || this.pay(fuelPrice(m.def)))) {
+        // Paid once a visit: after a stop it goes on for the same money.
+        if (!this.fuelPaid) this.hud.notify(tr('Beli {x}: -{p}', { x: tr('Bensin'), p: formatRupiah(fuelPrice(m.def)) }), 'warn');
+        this.fuelling = this.fuelPaid = true;
+      }
       return;
     }
     if (this.state !== 'playing' || !s || this.player.riding) return; // hands on the bars
@@ -1052,8 +1082,10 @@ export class GameApp {
 
   // --- Loop -------------------------------------------------------------
 
-  private loop = (): void => {
+  private loop = (t = performance.now()): void => {
     requestAnimationFrame(this.loop);
+    if (this.state === 'playing' && !this.scene.pace.due(t)) return;
+    const began = performance.now();
     const raw = this.clock.getDelta();
     const dt = Math.min(raw, 0.05); // clamp hitches so nothing tunnels
     const s = this.session;
@@ -1073,7 +1105,6 @@ export class GameApp {
     if (this.state === 'playing') {
       this.play(dt);
       this.weather.update(Math.min(raw, 1)); // real seconds, also when frames run long
-      this.scene.adapt(raw);
     } else if (this.state === 'game-over') {
       // The wreck burns on behind the popup.
       s.update(dt, this.player.position, this.player.position, false, null);
@@ -1087,7 +1118,10 @@ export class GameApp {
       this.scene.follow(0, 0);
       this.player.human.group.visible = false;
     }
+    this.scene.look();
+    s.cull(this.scene.sees);
     this.scene.render(this.state === 'paused');
+    if (this.state === 'playing') this.scene.adapt(raw, performance.now() - began);
   };
 
   private play(dt: number): void {
@@ -1115,6 +1149,11 @@ export class GameApp {
     for (const w of s.people.walkers) if (Math.abs(w.x - p.x) < near && Math.abs(w.z - p.z) < near) bodies.push(w);
     for (const c of s.people.customers.values()) if (c.person.visible && Math.abs(c.person.x - p.x) < near && Math.abs(c.person.z - p.z) < near) bodies.push(c.person);
     for (const d of [...s.stops.people, ...s.areas.people, ...s.victims]) if (Math.abs(d.x - p.x) < near && Math.abs(d.z - p.z) < near) bodies.push(d);
+    // Before anything moves, so a cart gives way instead of stopping the vehicle.
+    for (const c of s.breakCarts(s.ride.bike, dt)) {
+      if (c.mine || Math.hypot(c.x - p.x, c.z - p.z) < 60) this.audio.crash(c.mine ? 8 : 4);
+      if (c.mine) this.hud.notify(tr('Gerobaknya hancur, penjualnya kabur!'), 'warn');
+    }
     if (s.ride.bike) this.driveBike(dt, bodies);
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
     if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
@@ -1127,7 +1166,7 @@ export class GameApp {
       if (land) this.cam.snapTo(this.player.position, this.player.heading + Math.PI);
     }
     // The attendant leaves wet prints too after stepping through water (not mid-jump).
-    if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.wetAt(p.x, p.z), dt);
+    if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.depthAt(p.x, p.z) > 0, dt);
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
     this.target = this.player.seat || this.player.riding ? null : s.interaction.find(p.x, p.z);
@@ -1168,12 +1207,13 @@ export class GameApp {
     else if (this.askTarget) this.hud.showPrompt(tr('Suruh {x} parkir', { x: tr(this.askTarget.v.def.label) }), false, false);
     else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(tr(this.player.seat ? 'Berdiri' : 'Berhenti bersandar'), false, false, 'P');
+    else if (this.food?.shelf) this.hud.showPrompt(tr('Belanja di {x}', { x: tr(this.food.shelf) }), false, false, 'P');
     else if (this.food) this.hud.showPrompt(tr('Beli {x} seharga {p}', { x: tr(this.food.name), p: formatRupiah(this.food.price) }), false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
     this.updateBorder();
     const tank = s.ride.bike && this.pumpNear && (this.fuelling || s.ride.bike.fuel < 0.99) ? s.ride.bike.fuel : null;
-    this.hud.showFuel(tank === null ? null : this.fuelling ? tr('Stop isi bensin ({n}%)', { n: Math.floor(tank * 100) }) : tr('Isi bensin'));
+    this.hud.showFuel(tank === null ? null : this.fuelling ? tr('Stop isi bensin ({n}%)', { n: Math.floor(tank * 100) }) : this.fuelPaid ? tr('Isi bensin') : tr('Isi bensin: {p}', { p: formatRupiah(fuelPrice(s.ride.bike!.def)) }));
     this.touch?.update(this.flashlight.on);
     this.hud.placeCallout(p, this.scene.camera);
     this.followPin();
@@ -1193,7 +1233,7 @@ export class GameApp {
     this.hornCooldown -= dt;
     const p = this.player.position;
     for (const m of this.session!.dynamic.movers) {
-      if (m.blockedFor < CONFIG.hornAfter) {
+      if (m.blockedFor < CONFIG.hornAfter || this.session!.understands(m)) {
         this.hooted.delete(m);
         m.honks = 0;
         continue;
@@ -1245,7 +1285,7 @@ export class GameApp {
     return {
       at: flat(this.player.position), heading: this.player.heading, north: { x: n.x - o.x, z: n.z - o.z },
       maps: s.world.maps, lot, blips, parking: s.parkingSigns(all), official: s.officialParking, fuel: [...s.world.fuel, ...(all ? this.pumpsAfar(s) : [])],
-      pin: this.pin, borders: s.borders, ...(all ? { sheets: (at: P2, reach: number, fresh: () => void) => s.sheetsBy(at, reach, fresh) } : {}),
+      pin: this.pin, pinFar: () => this.way.far(this.player.position, s.world.maps, this.byCar), borders: s.borders, ...(all ? { sheets: (at: P2, reach: number, fresh: () => void) => s.sheetsBy(at, reach, fresh) } : {}),
     };
   }
 
@@ -1262,6 +1302,17 @@ export class GameApp {
 
   /** The spot chosen on the big map, until the attendant gets there. */
   private pin: P2 | null = null;
+  /** The way there along the streets, for its length. */
+  /** Distances keep to one-way streets at the wheel, as in any map app. */
+  private get byCar(): boolean {
+    const m = this.session?.ride.bike;
+    return !!m && !m.def.pedal;
+  }
+  private way = new Way((at) => this.session!.streetsBy(at), () => this.bigMap.redraw());
+  private aim(pin: P2 | null): void {
+    this.pin = pin;
+    void this.way.to(pin);
+  }
   private atPin(pin: P2, p: P2): boolean {
     const d = Math.hypot(pin.x - p.x, pin.z - p.z);
     if (d < 10 || d > 200) return d < 10;
@@ -1272,10 +1323,10 @@ export class GameApp {
   private followPin(): void {
     const p = this.player.position;
     if (this.pin && this.atPin(this.pin, p)) {
-      this.pin = null;
+      this.aim(null);
       this.hud.notify(tr('Kamu sampai di tujuan.'), 'good');
     }
-    this.hud.showGoal(this.pin, this.scene.camera, p);
+    this.hud.showGoal(this.pin, this.scene.camera, this.pin ? this.way.far(p, this.session!.world.maps, this.byCar) : 0);
   }
 
   /** A driver says one of `lines`, in a bubble over their head. */

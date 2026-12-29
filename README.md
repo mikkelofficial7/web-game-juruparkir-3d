@@ -79,7 +79,7 @@ any of them.
 
 | Preset | For | What you get |
 |---|---|---|
-| **Low** (Rendah): performance priority | Entry-level phones, little memory | Half-size textures, simple light and shadows, minimal reflections, fewer plants, short view. Stable frame rate, saves battery |
+| **Low** (Rendah): performance priority | Entry-level phones, little memory | Half-size textures, simple light and shadows, minimal reflections, fewer plants, short view. Steady 60 or 30 frames a second, saves battery |
 | **Medium** (Sedang): balanced | Mid-range phones, everyday laptops | Standard textures, basic shadows, moderate reflections, medium view |
 | **High** (Tinggi): enhanced picture | Flagship phones, gaming laptops, capable computers | Full textures, detailed shadows, clear reflections, dense detail, long view, ambient occlusion on computers |
 | **Ultra**: best picture | Premium gaming phones, PCs with a powerful graphics card | Sharpest textures, widest shadows, extra plants and detail, longest view; on computers also glow and finer ambient occlusion |
@@ -108,6 +108,8 @@ Signs, cars, products and uniforms borrow the colours and layout of familiar Ind
 ## Places and map data
 
 You choose one of Jakarta's five cities on a map board: Jakarta Selatan (start at Taman Langsat), Pusat (Monas), Barat (Central Park), Utara (JIExpo Kemayoran) and Timur (Velodrome Rawamangun). Each start is beside an official parking area. The map of the whole city (9 to 23 MB) is downloaded once and kept in the browser; only map data is stored, the 3D is built while you play. Walk or drive into another city and its map is fetched on the way.
+
+After `npm run cities`, run `npm run fuel`, `npm run streets` (distances along the streets), `npm run bridges` (small bridges over the rivers) and `npm run minifuel` (roadside pumps), in that order.
 
 The city maps are in `public/city/`, made by `npm run cities` from an OpenStreetMap extract, so no map API key is needed. Outside Jakarta the game asks Overpass. OSM doesn't have house numbers for these streets, so the lot sits on the right stretch of street rather than on the exact plot.
 

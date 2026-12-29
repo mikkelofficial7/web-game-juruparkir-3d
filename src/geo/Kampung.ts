@@ -208,6 +208,8 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
     return undefined;
   })(placeMini(spot, wf));
   if (mini) taken.add(miniRing(mini));
+  // Hardly any empty land here: the pump stands between what the map has, and the ground stays as it is.
+  const alone = () => (mini ? { roads: [], buildings: [], areas: [], plot: { kind, inner: [], outer: [], props: [], rocks: [], wires: [], mini, shore: true as const } } : null);
 
   if (kind === 'weeds') {
     for (let k = 0; k < 2; k++) {
@@ -233,7 +235,7 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
       else if (q < 0.8) plant('shrub', p, 0.5, 0.8 + size * 0.7);
       else if (taken.open(p, 0.9)) for (let w = 0; w < 1 + size * 3; w++) rocks.push({ x: p.x + (rnd() - 0.5) * 1.8, z: p.z + (rnd() - 0.5) * 1.8, r: 0.25 + rnd() * 0.55, yaw: rnd() * 6 });
     }
-    if (props.length + rocks.length < 6 && !mini) return null;
+    if (props.length + rocks.length < 6) return alone();
   } else {
     const node = (k: number) => -(3e9 + ((i & 0x3fff) * 16384 + (j & 0x3fff)) * 16 + k);
     const alley = (pts: P2[], ids: number[]) => roads.push({ id: base + 220 + roads.length, cls: 'path', name: '', pts, nodeIds: ids, width: BLOCK.alley, widthTagged: true, oneway: 0, sidewalk: false, drivable: false });
@@ -256,7 +258,7 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
         buildings.push({ id: base + buildings.length, ring, use: 'house', name: '', levels, height: levels * 3.1 + 0.2, heightTagged: false });
       }
     }
-    if (homes.length < 3 && !mini) return null;
+    if (homes.length < 3) return alone();
     // Alleys as far as there are houses on them, with one across that joins them.
     const rows = [-1, 0, 1].map((row) => homes.filter((q) => q.row === row)).map((l) => (l.length ? { from: Math.min(0, ...l.map((q) => q.u - q.hu)), to: Math.max(0, ...l.map((q) => q.u + q.hu)) } : null));
     const clear = (a: P2, b: P2): boolean => {

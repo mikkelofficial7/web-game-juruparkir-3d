@@ -278,6 +278,7 @@ function minimarket(lot: LotLayout, out: Batches, g: THREE.Group, mats: Material
   const t = out('trim');
   const cream = rgb(0xf1eee5);
   world.addRect(-STORE_HALF, z0, STORE_HALF, z1, H);
+  world.addShop(0, z1 + 0.8, true); // at its doors
 
   plaster.box(-STORE_HALF + 0.1, H / 2, mid, 0.2, H, D, cream, 0, { uvScale: 0.2 });
   plaster.box(STORE_HALF - 0.1, H / 2, mid, 0.2, H, D, cream, 0, { uvScale: 0.2 });

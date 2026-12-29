@@ -133,5 +133,3 @@ body:not(.touch) .dlg .for-touch.for-touch { display: none; }
 .touch .dlg .for-keys.for-keys { display: none; }
 
 .dlg .resume:focus-visible { outline: 2px solid #ffd3a6; outline-offset: 2px; }
-/* The map runs up to the top of its dialog: its own buttons start below the close mark. */
-.touch .map-panel .map-tools { top: 46px; }

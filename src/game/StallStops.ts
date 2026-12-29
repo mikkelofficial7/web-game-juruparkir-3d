@@ -66,6 +66,20 @@ export class StallStops {
     }
   }
 
+  /** A stall was run over: whoever is there breaks off, and nobody stops there any more. */
+  close(stall: Stall): void {
+    for (const [v, visit] of this.visits) {
+      if (visit.site.stall !== stall) continue;
+      if (visit.phase === 'coming') this.end(v, visit);
+      else {
+        visit.left = 0;
+        visit.paid = true; // no meal, no parking money
+        for (const d of visit.diners) if (d.phase === 'go') [d.phase, d.t] = ['back', 0];
+      }
+    }
+    this.sites = this.sites.filter((s) => s.stall !== stall);
+  }
+
   dropRegion(region: string): void {
     for (const [v, visit] of this.visits) if (visit.site.region === region) this.end(v, visit);
     this.sites = this.sites.filter((s) => s.region !== region);

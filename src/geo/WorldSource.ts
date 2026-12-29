@@ -14,9 +14,10 @@ import { kerbOffset, lanePolyline, RoadGraph, type DirectedEdge } from './RoadGr
 import { findSite, moveToSite, type SiteSize } from './SiteFinder';
 import { dist, polylineLength, seededRandom } from './geometry2d';
 import type { GeoLocation, MapData, OsmExtract, Road } from './types';
+import { addBridges } from './Bridges';
 import { addLandmarks } from './Landmarks';
 import { coastOf, settle, START_FILL } from './Kampung';
-import { startLimit, WorldFrame } from './Tiles';
+import { riverPiece, startLimit, WorldFrame } from './Tiles';
 
 export interface WorldData {
   location: GeoLocation;
@@ -65,7 +66,9 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
   const frame = new WorldFrame(proj, site.frame);
   const out = (p: { x: number; z: number }) => { const q = frame.fromLot(p); return Math.hypot(q.x, q.z); };
-  const real = addLandmarks(moveToSite(raw, site), frame, (p) => out(p) <= startLimit());
+  const placed = moveToSite(raw, site), R = startLimit(), here = { x0: -R, z0: -R, x1: R, z1: R };
+  placed.areas = placed.areas.flatMap((a) => (a.river ? riverPiece({ ...a, ring: a.ring.map((p) => frame.fromLot(p)) }, here, frame) : [a]));
+  const real = addBridges(addLandmarks(placed, frame, (p) => out(p) <= startLimit()), frame, (p) => out(p) <= startLimit());
   const w = site.width / 2 + 6, yard = [{ x: -w, z: -site.depth - 6 }, { x: w, z: -site.depth - 6 }, { x: w, z: site.roadZ }, { x: -w, z: site.roadZ }];
   const map: MapData = { ...settle(real, real, frame, (p) => out(p) <= START_FILL, frame.toLot({ x: 0, z: 0 }), startLimit(), [yard]), coast: coastOf(frame) };
 

@@ -1354,6 +1354,14 @@ export class Human {
     return m;
   }
 
+  /** Bones draw nothing themselves: spare the renderer the walk through them. Not for who carries things in hand. */
+  hideBones(): this {
+    let bare = true;
+    this.bones.hips.traverse((o) => { bare &&= (o as THREE.Bone).isBone; });
+    this.bones.hips.visible = !bare;
+    return this;
+  }
+
   takeOff(): void {
     this.crouch = Math.max(this.crouch, 0.55);
   }

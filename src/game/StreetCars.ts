@@ -215,7 +215,7 @@ export class StreetCars {
     let list = this.places.get(g);
     if (!list) {
       const own = new Set(parkingSpots(g.map).map((s) => s.building)); // minimarkets and food halls too
-      list = g.map.buildings.filter((b) => !b.open && (own.has(b) || b.hospital || b.facility || b.mark || b.look || b.landmark || VISITED.has(b.use)))
+      list = g.map.buildings.filter((b) => !b.open && (own.has(b) || b.hospital || b.facility || (b.mark && b.mark !== 'store') || b.look || b.landmark || VISITED.has(b.use)))
         .map((b) => ({ c: centroid(b.ring), ring: b.ring }));
       list.push(...g.fuel.map((c) => ({ c, ring: null })));
       this.places.set(g, list);
@@ -308,7 +308,7 @@ export class StreetCars {
     // Motorbikes in front of a house are longer than the post that stands for them.
     const bike = this.collision.postNear(b.x, b.z, reach, ['motor', 'scooter']);
     if (bike && circleVsObb(bike.x, bike.z, 1.1, b)) return false;
-    if (this.collision.shopNear(b.x, b.z, b.hl + 1)) return false; // not in front of a counter
+    if (this.collision.shopNear(b.x, b.z, b.hl + 1, true)) return false; // not in front of a counter
     const wide = { ...b, hw: b.hw + 0.4, hl: b.hl + 0.4 };
     return !this.world.movers.some((m) => obbOverlap(wide, m.body()));
   }

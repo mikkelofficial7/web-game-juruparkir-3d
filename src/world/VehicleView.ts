@@ -10,8 +10,42 @@ import { Human, policeLook } from './Human';
 import { driverLook } from './People';
 import { NIGHT } from './SurfaceSkin';
 import type { VehicleFactory, VehicleParts } from './VehicleFactory';
+import { GRAPHICS } from '../game/Graphics';
 
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+
+const joined = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** Fittings and wheels in one piece, for vehicles too far off to see a wheel turn: one drawing instead of up to seven. */
+function inOne(trim: THREE.BufferGeometry, wheels: readonly THREE.Mesh[]): THREE.BufferGeometry {
+  const had = joined.get(trim);
+  if (had) return had;
+  const parts = [{ g: trim, at: new THREE.Vector3() }, ...wheels.map((w) => ({ g: w.geometry, at: w.position }))];
+  const n = parts.reduce((s, p) => s + p.g.attributes.position.count, 0), out = new THREE.BufferGeometry();
+  for (const name of Object.keys(trim.attributes)) {
+    const a = trim.attributes[name] as THREE.BufferAttribute, all = new (a.array.constructor as Float32ArrayConstructor)(n * a.itemSize);
+    let i = 0;
+    for (const { g, at } of parts) {
+      const from = (g.attributes[name] as THREE.BufferAttribute).array;
+      all.set(from as Float32Array, i);
+      if (name === 'position') for (let k = i; k < i + from.length; k += 3) [all[k], all[k + 1], all[k + 2]] = [all[k] + at.x, all[k + 1] + at.y, all[k + 2] + at.z];
+      i += from.length;
+    }
+    const b = a.clone(); // its kind of numbers with it
+    b.array = all;
+    (b as { count: number }).count = n;
+    out.setAttribute(name, b);
+  }
+  const idx: number[] = [];
+  let first = 0;
+  for (const { g } of parts) {
+    for (const v of g.index!.array) idx.push(first + v);
+    first += g.attributes.position.count;
+  }
+  out.setIndex(idx);
+  out.computeBoundingSphere();
+  joined.set(trim, out);
+  return out;
+}
 
 export class VehicleView {
   readonly group = new THREE.Group();
@@ -36,6 +70,21 @@ export class VehicleView {
   private readonly wrecked: boolean;
   /** Its bonnet has just come off. */
   lost = false;
+  /** Plates and lettering: too small to see from further off. */
+  private small: THREE.Mesh[] = [];
+  /** From further off: what stands in for the fittings and the wheels. */
+  private trim: THREE.Mesh;
+  private whole: THREE.Mesh | null = null;
+  /** Near enough to show. */
+  private seen = true;
+  /** Leave it out while it is not in the picture. */
+  cull(sees: (x: number, y: number, z: number, r: number) => boolean): void {
+    const p = this.group.position;
+    this.group.visible = this.seen && (this.mover.ridden || sees(p.x, p.y + 1, p.z, this.mover.def.length / 2 + 1.5 + (NIGHT.value > 0 ? 11 : 0)));
+  }
+  /** Time not yet moved through, while it is far away. */
+  private owed = 0;
+  private turn = Math.floor(Math.random() * 2);
   /** Frames it has stood exactly as it is; a parked car needs no new matrices. */
   private still = 0;
   private pose = '';
@@ -58,14 +107,15 @@ export class VehicleView {
     // How dirty this one is, fixed for its whole life.
     const grime = [...`veh-${mover.skin}`].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
     add(parts.paint, factory.paint(mover.color, grime));
-    add(parts.trim, factory.trim);
+    this.trim = add(parts.trim, factory.trim);
     if (parts.glass) add(parts.glass, factory.glass);
-    if (!wreck) add(parts.decals, factory.mats.decals, false);
+    if (!wreck) this.small.push(add(parts.decals, factory.mats.decals, false));
     this.lamp = add(parts.lamp, factory.lamp, false);
     this.tail = add(parts.tail, factory.tailOff, false);
     if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
     for (const p of wreck ? [] : parts.plates) {
       const m = add(factory.plate(mover.skin, mover.def.yellowPlate), factory.mats.plates, false);
+      this.small.push(m);
       m.scale.setScalar(p.w);
       m.position.set(0, p.y, p.z);
       if (!p.front) m.rotation.y = Math.PI;
@@ -81,7 +131,7 @@ export class VehicleView {
     });
     if (parts.seat && !wreck) {
       const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : driverLook(mover);
-      this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
+      this.rider = new Human(look, factory.mats.skinned, factory.mats.decals).hideBones();
       this.rider.pose = 'ride';
       if (parts.ride) this.rider.mount = parts.ride;
       this.rider.group.position.set(...parts.seat);
@@ -128,12 +178,36 @@ export class VehicleView {
     return this.place(p.set(...(this.parts.engine ?? [0, 0.6, 0])));
   }
 
-  update(dt: number, aboard: boolean): void {
+  /** `d`: metres from whoever looks. */
+  update(dt: number, aboard: boolean, d = 0): void {
+    const m = this.mover, { lively, props } = GRAPHICS.now, seen = d < GRAPHICS.view + 5;
+    const was = this.seen;
+    this.group.visible = this.seen = seen;
+    if (!seen) {
+      this.group.matrixWorldAutoUpdate = false;
+      return;
+    }
+    // Far away half as many steps look the same.
+    this.owed += dt;
+    if (was && d > lively * 3 && ++this.turn % 2) {
+      this.group.matrixWorldAutoUpdate = false;
+      return;
+    }
+    dt = this.owed;
+    this.owed = 0;
+    const near = this.wrecked || d < 60 * props;
+    if (!near && !this.whole) {
+      this.whole = new THREE.Mesh(inOne(this.parts.trim, this.wheels as THREE.Mesh[]), this.factory.trim);
+      this.whole.castShadow = this.whole.receiveShadow = true;
+      this.chassis.add(this.whole);
+    }
+    if (this.whole) this.whole.visible = !near;
+    for (const s of [this.trim, ...this.wheels, ...this.small]) s.visible = near;
     this.move(dt, aboard);
-    const m = this.mover;
-    // Someone breathing in the saddle, or anything at all changed: work it out again.
-    const pose = this.rider?.group.visible ? '' : `${m.axle.x},${m.axle.z},${m.axle.h},${this.front.toFixed(4)},${this.back.toFixed(4)},${m.steer},${this.spin},${this.lean.toFixed(4)},${this.pitch.toFixed(4)}`;
-    this.still = pose && pose === this.pose ? this.still + 1 : 0;
+    if (!this.wrecked) this.lamp.visible = this.tail.visible = near || NIGHT.value > 0 || m.braking;
+    // Anything at all changed: work it out again.
+    const pose = `${this.rider?.group.visible},${m.axle.x},${m.axle.z},${m.axle.h},${this.front.toFixed(4)},${this.back.toFixed(4)},${m.steer},${this.spin},${this.lean.toFixed(4)},${this.pitch.toFixed(4)}`;
+    this.still = pose === this.pose ? this.still + 1 : 0;
     this.pose = pose;
     this.group.matrixWorldAutoUpdate = this.still < 3;
   }

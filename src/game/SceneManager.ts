@@ -14,6 +14,7 @@ import { Rain } from '../world/Rain';
 import { SkyDome } from '../world/SkyDome';
 import { CONFIG } from './GameConfig';
 import { GRAPHICS, type Preset } from './Graphics';
+import { FramePace, Relief } from './Smooth';
 import type { Quality } from './types';
 import { clamp, lerp } from './utils';
 
@@ -36,9 +37,9 @@ export class SceneManager {
   private env: THREE.WebGLRenderTarget | null = null;
   private envMinutes = -999;
   private composer: EffectComposer | null = null;
-  private scale = 1; // adaptive resolution
-  private slow = 0;
-  private fast = 0;
+  readonly pace = new FramePace();
+  private relief = new Relief(TOUCH);
+  private frames = 0;
   private sunDir = new THREE.Vector3(0.5, 0.7, 0.4);
   private fog = new THREE.Fog(0xc9d8e0, 60, 330);
   /** From the device clock: sore and malam darken the sky, pagi and siang keep it light. */
@@ -52,7 +53,7 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.look();
+    this.detect();
 
     this.scene.fog = this.fog;
     // The root never moves. Left on, it would force every matrix in the city to be worked out each frame.
@@ -74,9 +75,12 @@ export class SceneManager {
 
   setQuality(q: Quality): void {
     GRAPHICS.use(q);
-    this.scale = 1;
-    this.slow = this.fast = 0;
+    const mem = GRAPHICS.hardware?.memory;
+    this.relief = new Relief(TOUCH, q === 'low' && mem !== undefined && mem <= 3);
+    this.frames = 0;
     const o = GRAPHICS.now;
+    this.pace.limit = o.fps;
+    this.ease();
     const s = this.sun.shadow;
     s.mapSize.set(o.shadow, o.shadow);
     s.map?.dispose();
@@ -87,9 +91,7 @@ export class SceneManager {
     cam.near = 1;
     cam.far = 190;
     cam.updateProjectionMatrix();
-    this.setHaze();
     this.envMinutes = -999; // its own mirror of the sky
-    this.camera.far = o.far + 60;
     this.composer?.dispose();
     this.composer = null;
     if (o.ao || o.bloom) {
@@ -125,7 +127,7 @@ export class SceneManager {
   }
 
   /** What this device can do, for fitting the presets to it. */
-  private look(): void {
+  private detect(): void {
     const gl = this.renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -144,7 +146,8 @@ export class SceneManager {
   /** How far one sees: less in rain, least in fog. */
   private setHaze(): void {
     const { rain, fog } = this.weather;
-    const far = GRAPHICS.now.far;
+    const far = GRAPHICS.view;
+    this.camera.far = far + 60;
     this.fog.far = far * (fog ? 0.28 : 1 - rain * 0.35);
     this.fog.near = this.fog.far * (fog ? 0.02 : 0.24 - rain * 0.14);
   }
@@ -279,23 +282,40 @@ export class SceneManager {
     this.sun.position.copy(c).addScaledVector(this.sunDir, 95);
   }
 
-  /** Lower the resolution when frames run long, raise it again when there is room. */
-  adapt(dt: number): void {
-    if (document.hidden) return;
-    this.slow = dt > 1 / 38 ? this.slow + dt : Math.max(0, this.slow - dt * 0.5);
-    this.fast = dt < 1 / 55 ? this.fast + dt : 0;
-    if (this.slow > 2.5 && this.scale > 0.55) this.rescale(this.scale * 0.85);
-    else if (this.fast > 12 && this.scale < 1) this.rescale(Math.min(1, this.scale * 1.1));
-  }
-  private rescale(s: number): void {
-    this.scale = s;
-    this.slow = this.fast = 0;
+  /** Give way while frames run long, `busy` ms of each worked by the processor; back when there is room. */
+  adapt(dt: number, busy: number): void {
+    if (document.hidden || dt > 0.5 || !this.relief.step(dt, busy, this.pace.goal)) return;
+    this.ease();
     this.resize();
+  }
+  private ease(): void {
+    const r = this.relief;
+    this.pace.half = r.half;
+    this.pace.reset();
+    GRAPHICS.reach = r.reach;
+    this.setHaze();
   }
 
   /** Clouds drift on their own clock, which stops while the game is paused. */
   private skyTime = 0;
   private lastRender = performance.now();
+
+  private view = new THREE.Frustum();
+  private viewMatrix = new THREE.Matrix4();
+  private ball = new THREE.Sphere();
+  /** Whether a round space is in the picture, or can throw a shadow into it: asked once for a whole block or vehicle. */
+  readonly sees = (x: number, y: number, z: number, r: number): boolean => {
+    this.ball.center.set(x, y, z);
+    this.ball.radius = r;
+    if (this.view.intersectsSphere(this.ball)) return true;
+    this.ball.radius = r + 3; // the sun's view is the one of the last shadows drawn
+    return this.sun.shadow.getFrustum().intersectsSphere(this.ball);
+  };
+  /** Take the view of this frame, before `sees` is asked. */
+  look(): void {
+    this.camera.updateMatrixWorld();
+    this.view.setFromProjectionMatrix(this.viewMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+  }
 
   render(paused = false): void {
     const now = performance.now();
@@ -303,6 +323,10 @@ export class SceneManager {
     this.lastRender = now;
     this.sky.material.uniforms.time.value = this.skyTime;
     this.rain.move(this.skyTime);
+    // Shadows drawn less often: each stays with the view it was drawn for, so nothing shifts.
+    const every = Math.max(1, GRAPHICS.now.shadowEvery - (this.pace.half ? 1 : 0)), map = this.renderer.shadowMap;
+    map.autoUpdate = every === 1;
+    if (this.frames++ % every === 0) map.needsUpdate = true;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
@@ -310,7 +334,7 @@ export class SceneManager {
   private resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = ratio(GRAPHICS.now, w, h) * this.scale;
+    const dpr = ratio(GRAPHICS.now, w, h) * this.relief.scale;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);

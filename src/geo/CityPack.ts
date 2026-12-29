@@ -71,11 +71,14 @@ export class CityPack {
     return { elements: all.elements.filter((e) => (e.type === 'node' ? near([e as Point]) : [e.geometry, ...(e.members ?? []).map((m) => m.geometry)].some((g) => g && near(g)))) };
   }
 
-  /** Everything in the city with this tag (for the scripts: unpacks the whole file). */
-  async tagged(key: string, value: string): Promise<OsmElement[]> {
+  /** Everything in the city that `keep` wants (for the scripts: unpacks the whole file). */
+  async pick(keep: (e: OsmElement) => boolean): Promise<OsmElement[]> {
     const out = new Map<string, OsmElement>();
-    for (const k of Object.keys(this.cells)) for (const e of (await this.square(k)).elements) if (e.tags?.[key] === value) out.set(e.type + e.id, e);
+    for (const k of Object.keys(this.cells)) for (const e of (await this.square(k)).elements) if (keep(e)) out.set(e.type + e.id, e);
     return [...out.values()];
+  }
+  tagged(key: string, value: string): Promise<OsmElement[]> {
+    return this.pick((e) => e.tags?.[key] === value);
   }
 
   private square(key: string): Promise<OsmExtract> {

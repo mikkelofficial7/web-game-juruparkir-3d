@@ -153,7 +153,7 @@ export class BikeRide {
     // A car's driver sits on the right in Indonesia; a rider gets off to the left.
     const first = m.def.type === 'motorcycle' ? side : -side;
     const spots = [at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
-    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.offLimits(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
   reset(): void {
@@ -267,10 +267,11 @@ export class BikeRide {
     // No wheel leaves the shore or crosses a closed city border; one already over the edge (a pier not loaded yet) may come back.
     const w = m.def.width / 2, edge = [-w, 0, w].flatMap((u) => [-m.def.rearOverhang, m.frontLen].map((d) => ({ u, d })));
     const wheel = (q: Pose, { u, d }: { u: number; d: number }) => ({ x: q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, z: q.z + Math.cos(q.h) * d - Math.sin(q.h) * u });
-    const over = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return world.offLimits(w.x, w.z); }).length;
+    const over = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return world.offLimits(w.x, w.z) || world.drowns(w.x, w.z) > 0; }).length;
     const now = over(p);
     if (now) {
-      const was = over(from), far = (q: Pose) => world.coast?.shore(q.x, q.z)?.d ?? 0;
+      const was = over(from), deep = (q: Pose) => edge.reduce((s, e) => { const w = wheel(q, e); return s + world.drowns(w.x, w.z); }, 0);
+      const far = (q: Pose) => deep(q) || (world.coast?.shore(q.x, q.z)?.d ?? 0);
       const barred = world.barred && edge.map((e) => wheel(p, e)).filter((w) => world.barred!(w.x, w.z));
       if (barred?.length) {
         // Across a closed border only the way out is free: ahead of it lies open ground.

@@ -11,7 +11,8 @@ import type { LotLayout } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { CONFIG } from './GameConfig';
-import { flee, hears, inLane, scare, wayOut, type Flight, type Lane } from './Scare';
+import { flee, hears, inLane, runOff, scare, wayOut, type Flight, type Lane } from './Scare';
+import { CART_BROKEN } from './Remarks';
 import type { Vehicle } from './Vehicle';
 import { VENDOR_TYPES, type VendorType } from './VendorTypes';
 
@@ -41,6 +42,8 @@ export interface VendorState {
   hurry: number;
   /** Let go of the cart to jump clear of a vehicle: where to come back to. */
   back?: P2 | null;
+  /** The cart was run over: running away from there. */
+  broken?: { from: P2; t: number };
   /** Metres to the next stop to wait for buyers (mangkal). */
   restAfter: number;
 }
@@ -579,6 +582,7 @@ export class PedestrianManager {
   /** A cart cannot jump: it is steered off to the side, pushed on across, or held back where it is about to come into the way. */
   private cartHears(w: Walker, l: Lane): void {
     const v = w.vendor!;
+    if (v.broken) return;
     if (l.urgent && inLane(l, w).inWay) {
       // No time for the cart: they let go and jump.
       const from = v.back ?? { x: w.x, z: w.z };
@@ -676,6 +680,10 @@ export class PedestrianManager {
         continue;
       }
       if (w.vendor) {
+        if (w.vendor.broken) {
+          this.runAway(w, dt, player);
+          continue;
+        }
         this.push(w, dt, player);
         this.vend(w, dt, player);
         continue;
@@ -767,8 +775,32 @@ export class PedestrianManager {
     if (v.away > 20 || (v.waited > 30 && this.world.canVanish(w.x, w.z))) this.replaceVendor(w, player);
   }
 
+  /** A vehicle ran into the cart: it is done for, and its owner makes off, shouting. */
+  breakCart(w: Walker, from: P2): void {
+    const v = w.vendor!;
+    v.broken = { from: { x: from.x, z: from.z }, t: 0 };
+    v.back = v.turn = null;
+    w.scare = w.dodge = null;
+    w.thanks = 0;
+    w.startled = 0.5;
+    v.shout = CART_BROKEN[Math.floor(this.rnd() * CART_BROKEN.length)];
+    v.shoutLeft = 3;
+    this.onShout?.(w);
+  }
+
+  /** Away from the wreck until nobody sees them; then another vendor starts somewhere else. */
+  private runAway(w: Walker, dt: number, player: P2): void {
+    const v = w.vendor!, b = v.broken!;
+    b.t += dt;
+    v.shoutLeft -= dt;
+    w.startled = Math.max(0, w.startled - dt);
+    runOff(w, b.from, dt, this.collision, this.world, b.t < 14 ? 4.6 : 1.6);
+    if ((b.t > 5 && this.world.canVanish(w.x, w.z)) || dist(w, player) > 120) this.replaceVendor(w, player);
+  }
+
   /** Circles that stand for a vendor's cart, front and back. */
   private cartCircles(w: Walker): Array<{ x: number; z: number; r: number }> {
+    if (w.vendor!.broken) return [];
     const c = w.vendor!.cart;
     const [sx, sz] = [Math.sin(c.h), Math.cos(c.h)];
     return [-0.42, 0.42].map((o) => ({ x: c.x + sx * o, z: c.z + sz * o, r: 0.48 }));
@@ -776,7 +808,7 @@ export class PedestrianManager {
 
   /** Carts as boxes, for the attendant to bump into. */
   cartBodies(): OBB[] {
-    return this.vendors.map((w) => ({ ...w.vendor!.cart, hw: CART.hw, hl: CART.hl }));
+    return this.vendors.filter((w) => !w.vendor!.broken).map((w) => ({ ...w.vendor!.cart, hw: CART.hw, hl: CART.hl }));
   }
 
   /** The spot just in front of a seat, to sit down from and stand up to. */

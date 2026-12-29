@@ -219,8 +219,17 @@
   .touch .credits-text { font-size: 13.5px; line-height: 1.55; margin-bottom: 10px; }
   .touch .map-panel { padding: 10px 14px 8px; }
   .touch .map-panel h3 { display: none; }
-  .touch .map-frame { height: calc(100vh - 130px); min-height: 150px; }
-  .touch .map-legend { margin: 7px 0 3px; gap: 3px 12px; font-size: 11px; }
+  .touch .map-body { --high: max(150px, calc(100vh - 70px)); gap: 12px; margin-bottom: 0; }
+  .touch .map-legend { gap: 5px; font-size: 11.5px; margin-top: 32px; max-height: calc(var(--high) - 32px); } /* the close mark is above it */
+  .touch .shop-panel { padding: 10px 14px; }
+  .touch .shop-panel h3 { margin-bottom: 8px; font-size: 16px; }
+  .touch .shop-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+  .touch .shop-add { padding: 6px; }
+  .touch .shop-add svg { width: 54px; height: 52px; margin-bottom: 2px; }
+  .touch .shop-add strong { font-size: 12px; }
+  .touch .shop-foot { margin-top: 8px; padding-top: 8px; gap: 16px; font-size: 12px; }
+  .touch .shop-foot b { font-size: 15px; }
+  .touch .shop-foot .btn { min-width: 110px; }
   .touch .result-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
   .touch .result-row { font-size: 13px; padding: 6px 10px; }
   .touch .summary-rating { font-size: 22px; margin-bottom: 6px; }

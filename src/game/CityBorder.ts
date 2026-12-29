@@ -18,6 +18,9 @@ export class CityBorder {
   /** The city to fetch now: close by, and not here yet. */
   near: CityId | null = null;
 
+  /** What the last look round was for. */
+  private seen: { x: number; z: number; vx: number; vz: number; key: string } | null = null;
+
   constructor(readonly at: (p: P2) => CityId | null, public current: CityId | null) {}
 
   /** Whether the attendant is kept out of this spot for now. */
@@ -29,6 +32,10 @@ export class CityBorder {
 
   /** Follow the attendant, moving along v (m/s); true when they have just come into another city. */
   update(p: P2, v: P2 = { x: 0, z: 0 }): boolean {
+    // Standing still, or hardly a step further: nothing new.
+    const was = this.seen, key = `${this.current},${[...this.open]}`;
+    if (was && was.key === key && Math.hypot(p.x - was.x, p.z - was.z) < 0.5 && Math.hypot(v.x - was.vx, v.z - was.vz) < 1) return false;
+    this.seen = { x: p.x, z: p.z, vx: v.x, vz: v.z, key };
     const here = this.at(p);
     const moved = here !== null && here !== this.current;
     if (moved) {

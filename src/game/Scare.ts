@@ -94,6 +94,31 @@ export function scare(p: Person, l: Lane, collision: CollisionWorld, world: Dyna
   if (to) p.scare = { lane: l, wait, left: 2.6, to, stay: null };
 }
 
+/** Ways to turn when the straight one is blocked (radians). */
+const TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.75, -1.75, 2.4, -2.4];
+/** One step of running for it, away from `from`, round whatever stands in the way. */
+export function runOff(p: Person, from: P2, dt: number, collision: CollisionWorld, world: DynamicWorld, speed = 4.6): void {
+  const away = Math.atan2(p.x - from.x, p.z - from.z);
+  // On the way they are going as far as it leads off: no zigzag.
+  const ahead = Math.cos(p.h - away) > 0.2 ? p.h * 0.7 + (p.h + Math.atan2(Math.sin(away - p.h), Math.cos(away - p.h))) * 0.3 : away;
+  const open = (h: number) => [0.7, 1.5, 2.6].every((d) => {
+    const x = p.x + Math.sin(h) * d, z = p.z + Math.cos(h) * d;
+    return !collision.blocked(x, z, 0.32) && !collision.seaAt(x, z) && !collision.depthAt(x, z) && !world.movers.some((m) => dist(m.axle, { x, z }) < 14 && !!circleVsObb(x, z, 0.45, m.body()));
+  });
+  const turn = TURNS.find((t) => open(ahead + t));
+  p.turnTo(ahead + (turn ?? Math.PI), dt, 70);
+  p.speed += Math.max(-14 * dt, Math.min(10 * dt, speed - p.speed));
+  const q = { x: p.x + Math.sin(p.h) * p.speed * dt, z: p.z + Math.cos(p.h) * p.speed * dt };
+  for (const m of world.movers) {
+    if (dist(m.axle, q) > 14) continue;
+    const push = circleVsObb(q.x, q.z, p.r, m.body());
+    if (push) [q.x, q.z] = [q.x + push.x, q.z + push.z];
+  }
+  collision.resolve(q, p.r - 0.05);
+  p.x = q.x;
+  p.z = q.z;
+}
+
 /** One step of getting out of the way; false when there is none (any more). */
 export function flee(p: Person, dt: number, collision: CollisionWorld, world: DynamicWorld): boolean {
   const s = p.scare;

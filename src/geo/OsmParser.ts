@@ -5,6 +5,7 @@ import { GEO, OVER_STREET, ROAD_WIDTH } from './GeoConfig';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
 import { addTransit, dressCity } from './City';
 import type { Projection } from './Projection';
+import { middleLine } from './Rivers';
 import type { Area, AreaKind, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
 
 const ROAD_CLASS: Record<string, RoadClass> = {
@@ -63,7 +64,7 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       const facility = facilityOf(t);
       if ((mark || facility) && ring.length >= 3) grounds.push({ mark, ring, id: el.id, hospital: hospitalOf(t), facility });
       if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
-        const area: Area = { id: el.id, kind, ring, ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}) };
+        const area: Area = { id: el.id, kind, ring, ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}), ...(kind === 'water' && middleLine(ring) ? { river: true as const } : {}) };
         map.areas.push(area);
       }
     }
@@ -96,7 +97,7 @@ function isMosque(t: Record<string, string>): boolean {
   return t.building === 'mosque' || (t.amenity === 'place_of_worship' && /\b(mas?jid|mus[h]?[ao]l+a|langgar|surau)/i.test(t.name ?? ''));
 }
 
-/** Schools up to university; hospitals, clinics and doctors; repair shops for cars and motorbikes. */
+/** Schools up to university; hospitals, clinics and doctors; repair shops for cars and motorbikes; convenience stores. */
 function markOf(t: Record<string, string>): MarkKind | undefined {
   const a = t.amenity ?? '', b = t.building ?? '', s = t.shop ?? '';
   if (/^(school|kindergarten|college|university)$/.test(a) || (!a && /^(school|kindergarten|college|university)$/.test(b))) return 'school';
@@ -104,6 +105,8 @@ function markOf(t: Record<string, string>): MarkKind | undefined {
   if (/^(car_repair|motorcycle_repair|tyres)$/.test(s)) return 'workshop';
   // Shops selling parts often do the work too: go by the name.
   if (/^(car_parts|motorcycle_parts|motorcycle|car)$/.test(s) && /\b(bengkel|ban|servis|service|speed ?shop)\b/i.test(t.name ?? '')) return 'workshop';
+  // The chains are now and then mapped as a supermarket.
+  if (s === 'convenience' || (s === 'supermarket' && /alfa ?(mart|midi|express)|indomaret|family ?mart|lawson|circle ?k\b/i.test(t.name ?? ''))) return 'store';
   return undefined;
 }
 
@@ -277,7 +280,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
   const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -411,6 +414,7 @@ function housePois(map: MapData): void {
     if (home && poi.kind === 'mosque' && home.use === 'mosque') continue;
     if (home) {
       (home.tenants ??= []).push(poi.name);
+      if (poi.mark === 'store') home.store = true;
       continue;
     }
     if (poi.kind === 'fuel' || poi.hospital) continue; // a canopy and pumps instead; a hospital is no corner shop
@@ -440,7 +444,7 @@ function housePois(map: MapData): void {
     if (signedArea(ring) < 0) ring.reverse();
     const small = { id: poi.id, ring, levels: 1, height: 4.4, heightTagged: false };
     const b: Building = poi.kind === 'mosque' ? { ...small, use: 'mosque', name: poi.name } : poi.facility ? { ...small, use: poi.facility === 'restaurant' ? 'shophouse' : 'civic', name: '', facility: poi.facility, lead: true, mark: undefined, tenants: [poi.name] }
-      : { ...small, use: 'shophouse', name: '', tenants: [poi.name] };
+      : { ...small, use: 'shophouse', name: '', tenants: [poi.name], ...(poi.mark === 'store' ? { store: true as const } : {}) };
     map.buildings.push(b);
     grid.insert(b, Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.z)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.z)));
   }

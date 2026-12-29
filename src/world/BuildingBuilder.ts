@@ -42,7 +42,7 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
   const box = minAreaBox(b.ring);
   const area = signedArea(b.ring);
   const boxy = area / (box.hl * box.hw * 4) > 0.86;
-  const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0;
+  const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0 || !!b.store;
   const tall = b.use === 'office' || b.use === 'apartments' || (b.use === 'commercial' && b.levels > 3);
   const own = pick(b.use === 'house' ? HOUSE : tall ? OFFICE : SHOP);
   const base = brands.length && !tall ? rgb(BRANDS[brands[0]].wall) : own;
@@ -78,6 +78,8 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.72), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base, below(b.height - 0.01), below(b.height - foot));
     pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03), below(b.height - foot), below(0.01));
     if (!w.exposed || w.len < 1.6) continue;
+    // In a tall building the way in is under the awning, in the middle.
+    if (tall && b.store && w.front && w.len > 7) for (const u of [-2, 0, 2]) world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at(w.len / 2 + u, 0, 1.2)), true);
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
     else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world, index, place);
     else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index, world);
@@ -190,6 +192,9 @@ function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number,
   pen.panel(out('signs'), u0, u1, y0, y1, o, [1, 1, 1], [c + e, r + e, c + 1 / SIGN_COLS - e, r + e, c + 1 / SIGN_COLS - e, r + 1 / SIGN_ROWS - e, c + e, r + 1 / SIGN_ROWS - e]);
 }
 
+/** The brands that are minimarkets (see Brands). */
+const MINIMARKET = new Set(['indomerat', 'alfamerat', 'alfamedi', 'familimerat']);
+
 function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld, index: StreetIndex, place?: Place): void {
   const L = pen.w.len;
   const units = Math.max(1, Math.round(L / 4.6));
@@ -204,7 +209,10 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     const roll = rnd();
     // Mapped tenants take the first units; one alone fills a small frontage.
     const brand = brands[i] ?? (units <= 2 && brands.length ? brands[0] : undefined);
-    const kind = brand === undefined ? roll : 1;
+    // A minimarket of no known chain is stocked and lit like the others; as there, it fills a small frontage.
+    const store = b.store && (brand === undefined ? (i === 0 || units <= 2) && !brands.length : MINIMARKET.has(BRANDS[brand].id)), lit = brand !== undefined || store;
+    const kind = lit ? 1 : roll;
+    if (store) for (let u = u0 + Math.min(1.2, uw / 2); u < u1; u += 2.4) world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at(u, 0, 1.2)), true);
     const col = SHUTTER[Math.floor(rnd() * SHUTTER.length)];
     const top = g - 0.95;
     if (kind < 0.3) {
@@ -236,7 +244,8 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
           fine.box(p[0], 1.19, p[2], 0.21, 0.03, 0.21, ACCENT[(k + i) % ACCENT.length], pen.yaw);
         }
         block(c0, c1, 0.1, 0.65, 0.98);
-        world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at((c0 + c1) / 2, 0, 1.2)), Math.floor(rnd() * 1000));
+        world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at((c0 + c1) / 2, 0, 1.2)));
+        rnd(); // keeps the rest of the street as it was
       }
       if (rnd() < 0.5) {
         // Stacked drink crates.
@@ -249,7 +258,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       }
     } else {
       // Glass shopfront with a door.
-      if (brand !== undefined) spill(pen, (u0 + u1) / 2, uw, out);
+      if (lit) spill(pen, (u0 + u1) / 2, uw, out);
       const n = 3;
       pen.panel(fine, u0 + 0.22, u1 - 0.22, 0.05, top, 0.02, rgb(0x34373a));
       for (let k = 0; k < n; k++) {
@@ -262,7 +271,7 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
           pen.panel(fine, p0 + 0.14, p1 - 0.1, top * 0.56, top * 0.8, 0.05, k === 1 ? rgb(0x2a2320) : shade(rgb(0x6b4a30), 0.9));
           pen.panel(fine, p0 + 0.04, p1, 0.12, 1.05, 0.05, rgb(0x7a5638));
           pen.panel(fine, p0 + 0.04, p1, 1.05, 1.1, 0.052, rgb(0xefe9dc));
-        } else if (brand !== undefined) {
+        } else if (lit) {
           pen.panel(out('shelves', true), p0 + 0.04, p1, 0.55, top - 0.5, 0.045, [0.95, 0.94, 0.9], [k * 0.31, 0, k * 0.31 + 0.3, 0, k * 0.31 + 0.3, 0.68, k * 0.31, 0.68]);
           pen.panel(fine, p0 + 0.04, p1, top - 0.5, top - 0.06, 0.045, rgb(0xf4f1e6));
           pen.panel(fine, p0 + 0.04, p1, 0.12, 0.55, 0.045, shade(base, 0.8));

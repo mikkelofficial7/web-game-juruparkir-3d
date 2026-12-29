@@ -2,7 +2,7 @@
 // against buildings, props and vehicles, and pose selection.
 
 import * as THREE from 'three';
-import type { CollisionWorld, Seat, Spot } from '../sim/CollisionWorld';
+import { DEEP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { castModel, loadModel, restModel } from '../world/Cast';
@@ -482,7 +482,7 @@ export class PlayerController {
       if (this.seat) this.standUp();
       this.riding = true;
       this.vel.set(0, 0);
-      this.y = this.vy = this.floor = 0;
+      this.y = this.vy = this.floor = this.depth = 0;
       this.poseHold = 0;
       this.facing = null;
       this.human.air = false;
@@ -503,7 +503,7 @@ export class PlayerController {
       if (this.seat) this.standUp();
       this.riding = this.inCab = true;
       this.vel.set(0, 0);
-      this.y = this.vy = this.floor = 0;
+      this.y = this.vy = this.floor = this.depth = 0;
       this.human.air = false;
     }
     this.position.set(x, 0, z);
@@ -569,8 +569,10 @@ export class PlayerController {
     this.position.set(s.x + Math.sin(s.heading) * 0.45, this.ground, s.z + Math.cos(s.heading) * 0.45);
   }
 
-  /** Pavement height under the attendant (0 on the road). */
+  /** Pavement height under the attendant (0 on the road, below it in water). */
   private ground = 0;
+  /** How deep they stand in water (m). */
+  depth = 0;
 
   get airborne(): boolean {
     return this.y > this.floor + 1e-3 || this.vy > 0;
@@ -583,7 +585,7 @@ export class PlayerController {
       this.standUp();
       return false;
     }
-    if (this.airborne) return false;
+    if (this.airborne || this.depth > 0.5) return false;
     this.vy = CONFIG.player.jumpSpeed;
     this.human.takeOff();
     return true;
@@ -598,7 +600,7 @@ export class PlayerController {
     if (this.seat) this.seat.by = null;
     this.seat = null;
     this.human.sitAt = null;
-    this.y = this.vy = this.floor = 0;
+    this.y = this.vy = this.floor = this.depth = 0;
     this.position.set(x, 0, z);
     this.heading = heading;
     this.vel.set(0, 0);
@@ -627,7 +629,8 @@ export class PlayerController {
       if (Math.hypot(move.x, move.y) > 0.2) this.stopLeaning();
       else return this.updateLeaning(dt);
     }
-    const max = move.sprint && this.poseHold <= 0 ? c.sprintSpeed : c.speed;
+    // Wading is slow going.
+    const max = (move.sprint && this.poseHold <= 0 ? c.sprintSpeed : c.speed) * (1 - 0.55 * Math.min(1, this.depth / DEEP));
     const wx = (forward.x * move.y + right.x * move.x) * max;
     const wz = (forward.z * move.y + right.z * move.x) * max;
     // Little steering in the air: the run-up carries the jump.
@@ -672,9 +675,12 @@ export class PlayerController {
     world.ashore(before, p, c.radius);
     // Stand on low things: land on top after a jump, drop when walking off.
     // Raised pavements: step up and down the kerb instead of wading through it.
-    this.ground = world.surfaceAt(p.x, p.z);
-    this.floor = Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
+    this.depth = world.depthAt(p.x, p.z);
+    this.ground = world.surfaceAt(p.x, p.z) - this.depth;
+    this.floor = this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
+    // Out of the water onto a street or deck over it: climbing up.
+    else if (this.vy <= 0 && this.y < this.floor) this.y = Math.min(this.floor, this.y + 4.5 * dt);
     if (this.airborne) {
       this.vy -= c.gravity * dt;
       this.y += this.vy * dt;

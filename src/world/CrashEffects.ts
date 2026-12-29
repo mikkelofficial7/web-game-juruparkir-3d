@@ -74,6 +74,12 @@ export class CrashEffects {
     this.puffs.push({ x: p.x + r() * 0.25, y: p.y, z: p.z + r() * 0.25, vx: r() * 0.4, vy: 1.1 + Math.random() * 0.5, vz: r() * 0.4, t: 0, life: 2, size: 0.35, grow: 0.7, shade: 0.6, alpha: 0.4, fire: 0, turn: Math.random() * 6.3, ...o });
   }
 
+  /** Dust and flour going up where something is knocked to pieces. */
+  dust(x: number, y: number, z: number): void {
+    const p = new THREE.Vector3(x, y + 0.5, z), r = () => (Math.random() - 0.5) * 2;
+    for (let i = 0; i < 14; i++) this.puff(p, { vx: r() * 1.5, vy: 0.4 + Math.random(), vz: r() * 1.5, life: 0.9 + Math.random() * 0.8, size: 0.45, grow: 0.9, shade: 0.75, alpha: 0.38 });
+  }
+
   /** The end of a vehicle: a ball of fire, sparks of it flying off, black smoke after it. */
   private burst(p: THREE.Vector3, big: number): void {
     const r = () => (Math.random() - 0.5) * 2;

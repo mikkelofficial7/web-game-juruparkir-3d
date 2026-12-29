@@ -13,6 +13,8 @@
     "landmarks": "node scripts/fetch-landmarks.mjs",
     "transit": "node scripts/fetch-transit.mjs",
     "fuel": "esbuild scripts/list-fuel.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/fuel.mjs --log-level=warning && node node_modules/.tmp/fuel.mjs",
+    "streets": "esbuild scripts/list-streets.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/streets.mjs --log-level=warning && node node_modules/.tmp/streets.mjs",
+    "bridges": "esbuild scripts/list-bridges.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/bridges.mjs --log-level=warning && node node_modules/.tmp/bridges.mjs",
     "citymap": "esbuild scripts/draw-citymap.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/citymap.mjs --log-level=warning && node node_modules/.tmp/citymap.mjs",
     "kelurahan": "node scripts/fetch-kelurahan.mjs",
     "minifuel": "esbuild scripts/find-minifuel.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/minifuel.mjs --log-level=warning && node node_modules/.tmp/minifuel.mjs"

@@ -56,3 +56,11 @@ export const FED_UP = [
   'Ah, kelamaan! Lewat samping aja!',
   'Yang lain juga mau lewat, woi!'
 ];
+
+/** A hawker whose cart was just run over, running for it. */
+export const CART_BROKEN = [
+  'Aduh, gerobak saya!',
+  'Tolong! Gerobak saya hancur!',
+  'Kabur! Ada yang ngamuk!',
+  'Ya ampun, dagangan saya!',
+];

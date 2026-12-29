@@ -341,10 +341,10 @@ export class HUD {
 
   private goalEl = this.$('goal');
   /** The spot chosen on the map: its pin over the place itself, or at the edge of the screen on that side, and how far it is. */
-  showGoal(pin: { x: number; z: number } | null, camera: THREE.Camera, viewer: { x: number; z: number }): void {
+  showGoal(pin: { x: number; z: number } | null, camera: THREE.Camera, far: number): void {
     this.goalEl.classList.toggle('hidden', !pin);
     if (!pin) return;
-    const d = Math.hypot(pin.x - viewer.x, pin.z - viewer.z), text = farText(d);
+    const text = farText(far);
     if (this.last.goal !== text) this.$('goal-far').textContent = this.last.goal = text;
     this.v.set(pin.x, 1.2, pin.z).applyMatrix4(camera.matrixWorldInverse);
     const side = this.v.x < 0 ? -1 : 1, behind = this.v.z > -0.5;

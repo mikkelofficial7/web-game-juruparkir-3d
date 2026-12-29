@@ -31,6 +31,8 @@ export interface MapState {
   fuel: readonly P2[];
   /** Where the player wants to go: picked on the big map. */
   pin: P2 | null;
+  /** How far that is along the streets (m). */
+  pinFar?: () => number;
   /** The big map also goes beyond what is loaded: map only, of the tiles around a spot, as far as they are here; `fresh` runs when another has come. */
   sheets?: (at: P2, reach: number, fresh: () => void) => readonly MapData[];
   /** The borders of the five cities. */
@@ -293,7 +295,7 @@ export function cityOf(m: MapData): readonly CityMark[] {
 export const TRANSIT_COLOUR = { S: '#1d3f7c', T: '#0f5a3c', H: '#1d6fd1' } as const;
 
 const marks = new WeakMap<MapData, Array<P2 & { mark: MarkKind }>>();
-/** Every school, hospital or clinic and workshop on a map; the same kind within 30 m counts once. */
+/** Every school, hospital or clinic, workshop and convenience store on a map; the same kind within 30 m counts once. */
 export function marksOf(m: MapData): ReadonlyArray<P2 & { mark: MarkKind }> {
   let l = marks.get(m);
   if (!l) {
@@ -308,17 +310,18 @@ export function marksOf(m: MapData): ReadonlyArray<P2 & { mark: MarkKind }> {
 }
 
 // Drawn for a disc of radius 10; the same paths are in the legend (index.html).
-const MARKS: Record<MarkKind, { disc: string; ink: string; path: string; turn: number }> = {
+const MARKS: Record<MarkKind, { disc: string; ink: string; /** the border, where it is not in the colour of the picture */ rim?: string; path: string; turn: number }> = {
   school: { disc: '#80540a', ink: '#ffffff', turn: 0, path: 'M-6.8 5.6V-.6H-3.2V-2.2L0-4.700 3.200-2.200V-.6H6.800V5.600H1.300V2.400H-1.300V5.600ZM-.5-4.900V-8.200H3.400L2.500-7.100 3.400-6H.5V-4.900ZM-5.300 1.200h1.700v1.900h-1.700ZM3.600 1.200h1.700v1.900h-1.700ZM-.9-1.700h1.800v1.800h-1.800Z' },
   health: { disc: '#11c0f2', ink: '#000000', turn: 0, path: 'M-5.400 6.200V-6H5.400V6.200H1.500V3.600H-1.500V6.200ZM-1.100-4.600V-2.500H-3.200V-.3H-1.100V1.800H1.100V-.3H3.200V-2.500H1.100V-4.600Z' },
   workshop: { disc: '#000000', ink: '#ffffff', turn: Math.PI / 4, path: 'M-1.500-.4V6.200a1.500 1.500 0 0 0 3 0V-.4A3.900 3.900 0 0 0 1.600-7.400V-4L0-2.900-1.600-4V-7.400A3.900 3.900 0 0 0-1.500-.4Z' },
+  store: { disc: '#00d5e0', ink: '#000000', rim: '#ffffff', turn: 0, path: 'M-5.600-6H5.600L7-1.700a1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0ZM-5.500 1H5.500V6H-5.500ZM1 2.200H3.900V6H1ZM-4 2.200H-.6V4.500H-4Z' },
 };
 const markPaths = new Map<MarkKind, Path2D>();
 
-/** A school, hospital or workshop: its picture on a disc of radius `r`. */
+/** A school, hospital, workshop or convenience store: its picture on a disc of radius `r`. */
 export function markAt(g: CanvasRenderingContext2D, x: number, y: number, kind: MarkKind, r: number): void {
   const m = MARKS[kind];
-  dot(g, x, y, r, m.disc, r / 9, m.ink); // the border in the colour of the picture
+  dot(g, x, y, r, m.disc, r / 9, m.rim ?? m.ink);
   let p = markPaths.get(kind);
   if (!p) markPaths.set(kind, (p = new Path2D(m.path)));
   g.save();

@@ -150,6 +150,8 @@ const HEAVY: Record<string, [...Row, minRoad: number]> = {
 };
 
 export const VEHICLE_DEFS: Record<string, VehicleDef> = {};
+/** How many wheels it stands on: trucks and buses have double ones at the back. */
+export const wheelsOf = (d: VehicleDef): number => (d.type === 'motorcycle' ? 2 : d.trike ? 3 : d.heavy ? 6 : 4);
 /** Taxis, angkot, Jeklungko and bajaj. */
 export const isPublic = (d: VehicleDef): boolean => /^(taxi|angkot|jeklungko|bajaj)$/.test(d.livery ?? '');
 const add = (key: string, r: Row, type: VehicleType, minRadius: number, more: Partial<VehicleDef> = {}) => {

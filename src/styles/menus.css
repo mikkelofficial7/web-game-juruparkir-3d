@@ -328,9 +328,11 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .key-row dd { margin: 0; font-size: 14px; line-height: 1.35; color: var(--text); }
 
 /* Full map */
-.map-panel { max-width: 1040px; padding: 20px 24px 14px; }
+.map-panel { max-width: 1220px; padding: 20px 24px 14px; }
 .map-panel h3 { margin-bottom: 12px; }
-.map-frame { position: relative; height: min(62vh, 640px); min-height: 240px; border-radius: 12px; overflow: hidden; border: 3px solid #0b0d10; }
+/* The legend is a list beside the map, as high as the map; it scrolls by itself when it does not fit. */
+.map-body { --high: max(240px, min(72vh, 700px)); display: flex; gap: 18px; margin-bottom: 6px; }
+.map-frame { position: relative; flex: 1; min-width: 0; height: var(--high); border-radius: 12px; overflow: hidden; border: 3px solid #0b0d10; }
 #big-map { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #big-map:active { cursor: grabbing; }
 #big-map:focus-visible { outline: 3px solid #8ec5ff; outline-offset: -3px; }
@@ -341,13 +343,33 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .map-north { position: absolute; left: 12px; top: 12px; width: 32px; padding: 14px 0 5px; border-radius: 9px; background: rgba(15, 20, 28, 0.86); color: #fff; font-size: 14px; font-weight: 800; line-height: 1; text-align: center; }
 .map-north i { position: absolute; left: 50%; top: 5px; margin-left: -5px; border: 5px solid transparent; border-top: 0; border-bottom: 7px solid var(--accent); }
 .map-credit { position: absolute; right: 6px; bottom: 5px; padding: 2px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.78); color: #23282e; font-size: 10.5px; }
-.map-legend { list-style: none; margin: 12px 0 6px; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 13px; color: var(--text); }
-.map-legend li { display: flex; align-items: center; gap: 7px; }
+.map-legend { list-style: none; flex: none; box-sizing: border-box; max-height: var(--high); margin: 0; padding: 2px 4px 2px 0; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; font-size: 13.5px; color: var(--text); }
+.map-legend li { display: grid; grid-template-columns: 22px auto; justify-items: center; justify-content: start; align-items: center; gap: 10px; }
 .map-legend i { width: 13px; height: 13px; border-radius: 50%; background: var(--c); border: 2px solid #0b0d10; font-style: normal; }
 .map-legend .park { width: 17px; height: 17px; border-radius: 2px; border: 1.5px solid #fff; background: #1f6feb; color: #fff; font-size: 11px; font-weight: 900; display: grid; place-items: center; }
 .map-legend .fuel { width: 20px; height: 20px; }
 .map-legend .pin { width: 17px; height: 23px; }
 .map-legend .me { width: 13px; height: 16px; border: 0; border-radius: 0; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
+
+/* The shelf of a shop: a grid of goods; the foot with total and Bayar stays in view. */
+.shop-panel { max-width: 760px; display: flex; flex-direction: column; overflow: hidden; padding: 22px 26px 20px; }
+.shop-panel h3 { margin-bottom: 14px; }
+.shop-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 3px; }
+.shop-item { position: relative; display: flex; }
+.shop-add { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 8px; border-radius: 12px; font-family: inherit; cursor: pointer; }
+.shop-add svg { width: 78px; height: 76px; overflow: visible; margin-bottom: 4px; }
+.shop-add strong { font-size: 13.5px; line-height: 1.2; text-align: center; }
+.shop-add small { margin-top: auto; font-size: 13px; font-weight: 700; color: var(--gold); }
+.shop-count { position: absolute; left: 8px; top: 8px; min-width: 30px; padding: 3px 7px; box-sizing: border-box; border-radius: 99px; background: var(--accent); color: #1a1203; font-size: 14px; font-weight: 800; text-align: center; pointer-events: none; }
+.shop-less { position: absolute; right: 6px; top: 6px; width: 36px; height: 36px; padding: 0; border-radius: 10px; font-family: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
+.shop-item [hidden] { display: none; }
+.shop-foot { flex: none; display: flex; align-items: center; gap: 10px 26px; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 13px; color: var(--muted); }
+.shop-foot p { margin: 0; white-space: nowrap; }
+.shop-foot b { display: block; font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+#shop-total { color: var(--gold); }
+#shop-note { flex: 1; min-width: 0; line-height: 1.3; }
+#shop-note.short { color: #ff8a7a; font-weight: 700; }
+.shop-foot .btn { width: auto; min-width: 150px; margin: 0; }
 
 /* Loading */
 .loading-box { display: flex; flex-direction: column; align-items: center; gap: 16px; }

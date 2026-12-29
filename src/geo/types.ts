@@ -59,7 +59,7 @@ export type BuildingUse = 'house' | 'shophouse' | 'commercial' | 'office' | 'apa
 export type Facility = 'police' | 'fire' | 'church' | 'temple' | 'school' | 'mall' | 'restaurant' | 'market' | 'parking' | 'government';
 
 /** Places with their own icon on the maps. */
-export type MarkKind = 'school' | 'health' | 'workshop';
+export type MarkKind = 'school' | 'health' | 'workshop' | 'store';
 
 export interface Building {
   id: number;
@@ -81,6 +81,8 @@ export interface Building {
   /** Colours mapped by hand (`building:colour`, `roof:colour`), as 0xrrggbb. */
   colour?: number;
   roofColour?: number;
+  /** A convenience store, or a building with one in it. */
+  store?: true;
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
   /** A well-known building, drawn after the real one (see CityPlaces). */
@@ -100,12 +102,22 @@ export interface Area {
   ring: P2[];
   /** Not for the public (parking of staff or residents). */
   closed?: true;
+  /** Long, slim water: a river, with walls. */
+  river?: true;
+  /** Sides of the outline that are only where a map tile ends. */
+  cut?: boolean[];
 }
 
 export interface Waterway {
   id: number;
   pts: P2[];
   width: number;
+}
+
+/** A small bridge of the game, from bank to bank. */
+export interface Bridge {
+  a: P2;
+  b: P2;
 }
 
 export type PoiKind = 'shop' | 'convenience' | 'food' | 'crossing' | 'signals' | 'tree' | 'parking' | 'fuel' | 'mosque' | 'other';
@@ -154,6 +166,8 @@ export interface MapData {
   waterways: Waterway[];
   pois: Poi[];
   radius: number;
+  /** Small bridges over the long waters (see Bridges). */
+  bridges?: Bridge[];
   /** Real places with a model of their own standing on this stretch. */
   landmarks?: PlacedLandmark[];
   /** Grounds laid out by such a model, here or next door: no street furniture. */

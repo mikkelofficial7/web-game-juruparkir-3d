@@ -21,6 +21,8 @@ export class DynamicWorld {
    * it go: out of view or far away. Always true without a viewer (tests).
    */
   canVanish: (x: number, z: number) => boolean = () => true;
+  /** What the attendant drives, if anything: let into the line at a pump. */
+  guest: Mover | null = null;
   /** Something fixed within `r` of here that a driver leaving the lane must keep off; `kerb` also counts pavements. */
   solid: (x: number, z: number, r: number, kerb: boolean) => boolean = () => false;
 }
@@ -61,6 +63,8 @@ export abstract class Mover {
   blockedFor = 0;
   /** Times the horn was sounded at whatever stands in the way now. */
   honks = 0;
+  /** The vehicle right in front that it has to wait for, if that is what stops it. */
+  waitsFor: Mover | null = null;
   private detour: Detour | null = null;
   private replan = 0;
   /** Bumped by the attendant: stands still until they move off. */
@@ -106,6 +110,11 @@ export abstract class Mover {
 
   /** Free travel distance along predicted poses, and the speed of the blocker. */
   protected look(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore?: (m: Mover) => boolean, pad = 0.1): { dist: number; speed: number; blocker: Mover | null } {
+    const seen = this.see(predict, world, horizon, ignore, pad);
+    this.waitsFor = seen.blocker;
+    return seen;
+  }
+  private see(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore: ((m: Mover) => boolean) | undefined, pad: number): { dist: number; speed: number; blocker: Mover | null } {
     const here = this.body(pad);
     const reach = horizon + this.frontLen + 1;
     const near = world.movers.filter((m) => {

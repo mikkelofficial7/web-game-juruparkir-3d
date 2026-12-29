@@ -941,6 +941,8 @@ export class VendorCartView {
   readonly group = new THREE.Group();
   private wheels: THREE.Mesh[] = [];
   private radius: number;
+  /** Panes and film, not seen from far. */
+  private clear: THREE.Mesh[] = [];
   private shadows = true;
   /** Meshes whose geometry changes with the distance. */
   private swaps: Array<{ mesh: THREE.Mesh; of: (p: Built) => THREE.BufferGeometry | null }> = [];
@@ -960,8 +962,7 @@ export class VendorCartView {
     };
     add(p.body, m.cart, (q) => q.body, true);
     add(p.signs, m.signs)!;
-    add(p.film, m.film);
-    add(p.glass, m.glass, (q) => q.glass);
+    for (const o of [add(p.film, m.film), add(p.glass, m.glass, (q) => q.glass)]) if (o) this.clear.push(o);
     for (const [x, y, z] of p.wheels) {
       const mesh = add(p.wheel, m.cart, (q) => q.wheel, true)!;
       mesh.position.set(x, y, z);
@@ -975,6 +976,7 @@ export class VendorCartView {
       add(e.board, m.signs);
       this.group.scale.setScalar(STALL_SCALE);
       this.shadows = false;
+      for (const o of this.clear) o.visible = false;
       for (const o of this.group.children) o.castShadow = false;
     }
   }
@@ -987,12 +989,23 @@ export class VendorCartView {
     this.group.traverse((o) => { o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; });
   }
 
+  /** Knocked over: a wreck lies in its place for now. */
+  gone = false;
+  /** One wheel comes off and lies beside it. */
+  loseWheel(): void {
+    const w = this.wheels.pop();
+    if (!w) return;
+    w.position.set(w.position.x * 2.6, w.position.y + 0.1, w.position.z * 1.5);
+    w.rotation.set(0.5, 0, 0.9);
+  }
+
   /** Draw a stall for this distance (m): in full with shadows close by, simplified further off, or not at all. */
-  seenFrom(d: number): void {
-    this.group.visible = d < 190;
+  seenFrom(d: number, view = 190): void {
+    this.group.visible = !this.gone && d < Math.min(190, view);
     const close = d < (this.shadows ? NEAR + 4 : NEAR); // no flicker at the border
     if (close === this.shadows) return;
     this.shadows = close;
+    for (const o of this.clear) o.visible = close;
     const p = partsOf(this.type, !close);
     for (const s of this.swaps) s.mesh.geometry = s.of(p) ?? s.mesh.geometry;
     for (const o of this.group.children) if (o.receiveShadow) o.castShadow = close;

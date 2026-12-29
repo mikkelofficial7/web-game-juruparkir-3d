@@ -38,21 +38,27 @@ export interface Preset {
   ao: number;
   /** Glow round bright lights. */
   bloom: boolean;
+  /** Frames a second at most: a fast screen would only warm the phone, which then slows down. */
+  fps: number;
+  /** Shadows are drawn anew once in so many frames. */
+  shadowEvery: number;
+  /** People nearer than this move in every frame, others in every second or fourth (m). */
+  lively: number;
 }
 
 const COMPUTER: Record<Quality, Preset> = {
-  low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false },
-  medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false },
-  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false },
-  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true },
+  low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false, fps: Infinity, shadowEvery: 2, lively: 20 },
+  medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false, fps: Infinity, shadowEvery: 1, lively: 35 },
+  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false, fps: Infinity, shadowEvery: 1, lively: 60 },
+  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true, fps: Infinity, shadowEvery: 1, lively: 150 },
 };
 // Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
 // smaller shadows, and no full-screen effects (they draw the street again).
 const MOBILE: Record<Quality, Preset> = {
-  low: { ...COMPUTER.low, dpr: 1.5, pixels: 0.6e6, shadowRange: 20, far: 170, lamps: 1, props: 0.5, facades: 45 },
-  medium: { ...COMPUTER.medium, dpr: 2, pixels: 1e6, shadow: 1536, shadowRange: 26, far: 230, textures: 0.6, lamps: 2, props: 0.7, facades: 60 },
-  high: { ...COMPUTER.high, dpr: 2.5, pixels: 1.7e6, shadow: 2048, shadowRange: 36, far: 310, lamps: 3, props: 0.85, facades: 80, ao: 0 },
-  ultra: { ...COMPUTER.ultra, least: 0, pixels: 2.6e6, shadow: 4096, shadowRange: 46, far: 400, lamps: 4, weeds: 1.5, props: 1.2, facades: 110, ao: 0, bloom: false },
+  low: { ...COMPUTER.low, dpr: 1.5, pixels: 0.6e6, shadowRange: 20, far: 170, lamps: 1, props: 0.5, facades: 45, fps: 60, lively: 12 },
+  medium: { ...COMPUTER.medium, dpr: 2, pixels: 1e6, shadow: 1536, shadowRange: 26, far: 230, textures: 0.6, lamps: 2, props: 0.7, facades: 60, fps: 60, shadowEvery: 2, lively: 20 },
+  high: { ...COMPUTER.high, dpr: 2.5, pixels: 1.7e6, shadow: 2048, shadowRange: 36, far: 310, lamps: 3, props: 0.85, facades: 80, ao: 0, lively: 40 },
+  ultra: { ...COMPUTER.ultra, least: 0, pixels: 2.6e6, shadow: 4096, shadowRange: 46, far: 400, lamps: 4, weeds: 1.5, props: 1.2, facades: 110, ao: 0, bloom: false, lively: 90 },
 };
 
 /** What the browser tells about the hardware. */
@@ -78,6 +84,8 @@ export function fitted(q: Quality, h: Hardware): Preset {
   const some = h.memory !== undefined && h.memory < 8;
   p.shadow = Math.min(p.shadow, h.maxTexture, little ? 2048 : some ? 4096 : Infinity);
   p.anisotropy = Math.min(p.anisotropy, h.maxAnisotropy);
+  // The smallest phones: little enough that the browser does not close the game.
+  if (h.memory !== undefined && h.memory <= 2) [p.textures, p.shadow] = [Math.min(p.textures, 0.35), Math.min(p.shadow, 1024)];
   if (little || h.saveData) p.textures = Math.min(p.textures, 0.5);
   if (!h.floatBuffers || little) {
     p.ao = 0;
@@ -123,6 +131,12 @@ let now: Preset = COMPUTER.medium;
 export const GRAPHICS = {
   get now(): Preset {
     return now;
+  },
+  /** Share of the view that is left while the device cannot keep up. */
+  reach: 1,
+  /** How far one sees on a clear day (m). */
+  get view(): number {
+    return now.far * this.reach;
   },
   /** Null until the renderer has looked. */
   get hardware(): Hardware | null {

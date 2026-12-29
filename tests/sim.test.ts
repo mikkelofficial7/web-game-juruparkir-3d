@@ -6,7 +6,7 @@ import { DataUtils } from 'three';
 import { deviceOf, type DeviceSigns } from '../src/app/device';
 import { fitOf } from '../src/app/viewport';
 import { isPublic } from '../src/game/Fleet';
-import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
+import { CONFIG, fuelPrice, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
 import { TrafficManager, TrafficVehicle } from '../src/game/TrafficManager';
@@ -25,11 +25,16 @@ import { EN } from '../src/i18n/en';
 import { StreetIndex } from '../src/world/RoadBuilder';
 import { PLACE_KEYS, StreetCars } from '../src/game/StreetCars';
 import { ABOUT, fitted, QUALITIES, recommend, type Hardware } from '../src/game/Graphics';
+import { FramePace, Relief } from '../src/game/Smooth';
+import { readNet, Way } from '../src/game/Way';
+import { addBridges } from '../src/geo/Bridges';
+import { BRIDGE_LIST } from '../src/geo/BridgeList';
+import { middleLine } from '../src/geo/Rivers';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
-import { FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
+import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
-import { SHOP_GOODS } from '../src/game/ShopGoods';
+import { basketCount, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { GEO, KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { closestOnSegment, polygonsOverlap, seededRandom, type P2, pointInPolygon } from '../src/geo/geometry2d';
@@ -471,26 +476,168 @@ test('after three horns drivers go round what is in the way, off the pavement an
   assert.ok(EN[FED_UP[0]] && FED_UP.every((l) => l in EN));
 });
 
-test('roadside pumps: about every 6 km, on empty weeds or old cement, with nothing standing on them', () => {
-  assert.ok(MINI_FUEL.length >= 15);
-  const km = (a: readonly number[], b: readonly number[]) => Math.hypot((a[0] - b[0]) * 110.57, (a[1] - b[1]) * 110.69);
-  for (const m of MINI_FUEL) {
+test('roadside pumps: all over the five cities, by roads and in alleys, with nothing standing on them', () => {
+  assert.ok(MINI_FUEL.length >= 200);
+  const km = (a: readonly number[], b: readonly number[]) => Math.hypot((a[0] - b[0]) * 110.57, (a[1] - b[1]) * 110.69), in_ = new Map<CityId, number>();
+  MINI_FUEL.forEach((m, at) => {
     const d = Math.min(...MINI_FUEL.filter((o) => o !== m).map((o) => km(m, o)));
-    assert.ok(d > 4 && d < 8, `${m}: the next one is ${d.toFixed(1)} km away`);
+    assert.ok(d > 0.75 && d < 6, `${m}: the next one is ${d.toFixed(1)} km away`);
+    assert.ok(FUEL_STATIONS.every((f) => km(f, m) > 0.29), `${m}: beside a real station`);
+    const c = cityAt(m[0], m[1])!;
+    in_.set(c, (in_.get(c) ?? 0) + 1);
     const [i, j] = [Math.floor(m[1] / BLOCK.deg), Math.floor(m[0] / BLOCK.deg)];
-    assert.ok(['weeds', 'cement'].includes(kindOf(i, j)) && buildable(m[0], m[1]));
+    assert.ok(buildable(m[0], m[1]));
+    if (at % 5) return;
     for (const turn of [0, 1.1]) {
       const wf = new WorldFrame(new Projection((j + 0.5) * BLOCK.deg, (i + 0.5) * BLOCK.deg), new RigidFrame(3, -7, Math.cos(turn), Math.sin(turn)));
       const bare: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius: 200 };
-      const map = settle(bare, bare, wf, () => true, wf.toLot({ x: 0, z: 0 }), 90), l = map.plots!.filter((p) => p.mini);
+      const map = settle(bare, bare, wf, () => true, wf.toLot({ x: 0, z: 0 }), 90), l = map.plots!.filter((p) => p.mini && km([wf.geo(p.mini).lat, wf.geo(p.mini).lon], m) < 0.002);
       assert.equal(l.length, 1);
-      const ring = miniRing(l[0].mini!), g = wf.geo(l[0].mini!);
-      assert.ok(km([g.lat, g.lon], m) < 0.002);
+      const ring = miniRing(l[0].mini!);
       for (const b of map.buildings) assert.ok(!polygonsOverlap(ring, b.ring));
       for (const p of map.plots!) for (const q of [...p.props, ...p.rocks]) assert.ok(!pointInPolygon(q, ring));
-      for (const r of map.roads) for (const q of r.pts) assert.ok(!pointInPolygon(q, ring));
+      for (const r of map.roads) for (const q of r.pts) assert.ok(!pointInPolygon(q, ring) && Number.isFinite(q.x));
     }
+  });
+  for (const c of Object.keys(CITIES) as CityId[]) assert.ok(in_.get(c)! >= 15, c);
+});
+
+test('roadside pumps stand clear of what the map has: houses, water, streets', async () => {
+  for (const m of MINI_FUEL.filter((_, i) => i % 23 === 0)) {
+    const wf = new WorldFrame(new Projection(m[0], m[1]), new RigidFrame(0, 0, 1, 0)), at = { lat: m[0], lon: m[1] };
+    const real = addBridges(addLandmarks(parseOsm(await packs[cityAt(m[0], m[1])!].around(at, 250), wf.proj, 250), wf, () => true), wf, () => true);
+    const map = settle(real, real, wf, () => true, { x: 0, z: 0 }, 130), mini = map.plots!.find((p) => p.mini && Math.hypot(p.mini.x, p.mini.z) < 3)?.mini;
+    assert.ok(mini, `${m} is built`);
+    const ring = miniRing(mini);
+    for (const b of map.buildings) assert.ok(!polygonsOverlap(ring, b.ring) && !pointInPolygon(ring[0], b.ring), `${m}: house`);
+    for (const a of map.areas) if (a.kind === 'water' || a.kind === 'parking') assert.ok(!polygonsOverlap(ring, a.ring) && !pointInPolygon(ring[0], a.ring), `${m}: ${a.kind}`);
+    for (const r of map.roads) for (let i = 1; i < r.pts.length; i++) for (const q of ring) assert.ok(closestOnSegment(q.x, q.z, r.pts[i - 1].x, r.pts[i - 1].z, r.pts[i].x, r.pts[i].z).d > r.width / 2, `${m}: street`);
+    assert.ok(Math.min(...real.roads.filter((r) => r.drivable).flatMap((r) => r.pts.slice(1).map((q, i) => closestOnSegment(mini.x, mini.z, r.pts[i].x, r.pts[i].z, q.x, q.z).d - r.width / 2))) < 8, `${m}: by a street`);
   }
+});
+
+test('distance to the chosen spot: along the streets, by car only the way they run', async () => {
+  // A block of 100 x 60 m, one side of it one-way (from node 2 to node 1).
+  const road = (id: number, ids: number[], pts: P2[], oneway: 0 | 1 | -1 = 0, cls: Road['cls'] = 'residential'): Road => ({ id, cls, name: '', pts, nodeIds: ids, width: 5, widthTagged: true, oneway, sidewalk: false, drivable: cls !== 'path' });
+  const [a, b, c, d] = [{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 100, z: 60 }, { x: 0, z: 60 }];
+  const roads = [road(1, [2, 1], [b, a], 1), road(2, [2, 3], [b, c]), road(3, [3, 4], [c, d]), road(4, [4, 1], [d, a])];
+  const way = new Way(async () => roads, () => {}, async () => readNet({ ids: [1, 1, 1, 1], steps: [] })), map = { roads } as unknown as MapData;
+  await way.to({ x: 90, z: 0 });
+  const near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 0.5, `${x} for ${y}`);
+  near(way.far({ x: 10, z: 0 }, [map]), 80);
+  near(way.far({ x: 10, z: 0 }, [map], true), 10 + 60 + 100 + 60 + 10);
+  await way.to({ x: 10, z: 0 });
+  near(way.far({ x: 90, z: 0 }, [map], true), 80);
+  // Over the main streets of the city, where neither end is on the map of the other.
+  const net = readNet(JSON.parse(readFileSync('public/streets.json', 'utf8')) as { ids: number[]; steps: number[] });
+  const from = { lat: -6.1764, lon: 106.8229 }, to = { lat: -6.2444, lon: 106.7981 }, proj = new Projection(from.lat, from.lon);
+  const by = async (g: { lat: number; lon: number }, r: number) => parseOsm(await packs[cityAt(g.lat, g.lon)!].around(g, r), proj, 20000);
+  const long = new Way(async () => (await by(to, 900)).roads, () => {}, async () => net);
+  await long.to(proj.toLocal(to.lat, to.lon));
+  const maps = [await by(from, 400)], foot = long.far({ x: 0, z: 0 }, maps), car = long.far({ x: 0, z: 0 }, maps, true);
+  // 8.0 km as the crow flies; a route planner says 8.9 km by car.
+  assert.ok(foot > 8300 && foot < 9200 && car >= foot && car > 8500 && car < 9800, `${foot} ${car}`);
+});
+
+test('water: waist-deep on foot, never for wheels', () => {
+  const world = new CollisionWorld();
+  world.addWater([{ x: -30, z: 10 }, { x: 30, z: 10 }, { x: 30, z: 20 }, { x: -30, z: 20 }]);
+  assert.equal(world.depthAt(0, 0), 0);
+  assert.ok(Math.abs(world.depthAt(0, 15) - 1.3) < 0.01 && Math.abs(world.footAt(0, 15) + 1.3) < 0.02, 'three quarters of the attendant');
+  assert.ok(world.drowns(0, 15) > 0 && !(world.drowns(0, 5) > 0));
+  for (const key of ['mpv', 'scooter']) {
+    const m = new ParkedVehicle(key, VEHICLE_DEFS[key]), ride = new BikeRide();
+    ride.mount(m);
+    for (let k = 0; k < 300; k++) ride.update(1 / 30, 1, 0, world, [m], [], []);
+    const front = m.axle.z + m.frontLen;
+    assert.ok(front > 3 && m.axle.z < 10.5, `${key} stops at the bank: ${front.toFixed(1)}`);
+  }
+});
+
+test('small bridges: over long waters, about every 500 m, from dry bank to dry bank', () => {
+  assert.ok(BRIDGE_LIST.length > 500);
+  const slim: P2[] = [{ x: 0, z: 0 }, { x: 600, z: 0 }, { x: 600, z: 14 }, { x: 0, z: 14 }];
+  assert.ok(middleLine(slim) && !middleLine([{ x: 0, z: 0 }, { x: 200, z: 0 }, { x: 200, z: 150 }, { x: 0, z: 150 }]), 'a river, and a pond');
+  for (const g of BRIDGE_LIST) {
+    assert.equal(g.length, 8);
+    // A river may be the border of the city: then one bank is in it.
+    assert.ok([[0, 0], [0.002, 0], [-0.002, 0], [0, 0.002], [0, -0.002]].some(([y, x]) => cityAt(g[2] + y, g[3] + x)), `${g}`);
+    const span = Math.hypot((g[2] - g[4]) * 110574, (g[3] - g[5]) * 110660);
+    assert.ok(span > 1 && span < 80, `${span}`);
+  }
+  // On the map of the tile it is in, and walked over.
+  const g = BRIDGE_LIST[10], wf = new WorldFrame(new Projection(g[2], g[3]), new RigidFrame(0, 0, 1, 0));
+  const map = addBridges({ roads: [], buildings: [], areas: [], waterways: [], pois: [], radius: 200 }, wf, (p) => Math.hypot(p.x, p.z) < 60);
+  assert.ok(map.bridges!.length >= 1 && map.roads.length === map.bridges!.length && map.roads.every((r) => r.cls === 'path'));
+});
+
+test('a cart that is run into: broken at once, its seller runs away and nobody can hit it again', () => {
+  const people = new PedestrianManager([[{ x: 100, z: 0 }, { x: 100, z: 160 }]], worlds[0].lot, new CollisionWorld(), new DynamicWorld(), seededRandom(4));
+  people.populate();
+  const w = people.vendors[0];
+  assert.ok(w, 'a vendor walks there');
+  const bodies = people.cartBodies().length, at = { x: w.x, z: w.z };
+  let said = '';
+  people.onShout = (p) => { said = p.vendor!.shout; };
+  people.breakCart(w, { x: w.x - 3, z: w.z });
+  assert.ok(w.vendor!.broken && CART_BROKEN.includes(said) && said in EN);
+  assert.equal(people.cartBodies().length, bodies - 1);
+  for (let k = 0; k < 60; k++) people.update(1 / 30, { x: 0, z: 500 });
+  if (w.vendor?.broken) assert.ok(Math.hypot(w.x - at.x, w.z - at.z) > 5, 'well away after two seconds');
+});
+
+test('the line at a pump lets the attendant in, for a while', () => {
+  const track = PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 200 }]);
+  const drive = (guest: boolean) => {
+    const v = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, { track, weight: 1, speed: 6, pump: 120, leave: 40 }, seededRandom(3)), w = new DynamicWorld();
+    const me = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv);
+    v.s = 60;
+    me.axle = { x: 3.1, z: 74, h: -0.5 };
+    w.movers = [v, me];
+    w.guest = guest ? me : null;
+    me.v = 0.5;
+    for (let k = 0; k < 120; k++) v.update(1 / 30, w);
+    return v.s;
+  };
+  assert.ok(drive(true) < 72, 'stands back');
+  const v = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, { track, weight: 1, speed: 6, pump: 120, leave: 40 }, seededRandom(3));
+  v.s = 60;
+  assert.ok(v.queueing && !v.canBreakTie);
+});
+
+test('frames keep an even beat, and a device that falls behind gets less to do', () => {
+  const beat = (hz: number, limit: number, half = false) => {
+    const p = new FramePace(), at: number[] = [];
+    p.limit = limit;
+    p.half = half;
+    for (let k = 0; k < hz * 4; k++) if (p.due((k * 1000) / hz)) at.push((k * 1000) / hz);
+    const late = at.filter((t) => t > 2000), gaps = late.slice(1).map((t, i) => t - late[i]);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.01, `${hz} Hz: even`);
+    return Math.round(1000 / gaps[0]);
+  };
+  assert.deepEqual([60, 90, 120, 144].map((hz) => beat(hz, 60)), [60, 45, 60, 48]);
+  assert.deepEqual([60, 90, 120].map((hz) => beat(hz, 60, true)), [30, 30, 30]);
+  assert.equal(beat(120, Infinity), 120);
+  // Every single frame late: still known as late.
+  const late = new FramePace();
+  late.limit = 60;
+  for (let k = 0; k < 200; k++) late.due(k * 33.4);
+  assert.ok(Math.abs(late.goal - 1000 / 60) < 0.1);
+  const run = (r: Relief, sec: number, dt: number, busy: number, goal: () => number) => { for (let t = 0; t < sec; t += dt) r.step(dt, busy, goal()); };
+  // The processor is behind: 30 frames, all pixels stay. The graphics chip is: fewer pixels first.
+  const slow = new Relief(true), goal = (r: Relief) => () => (r.half ? 1000 / 30 : 1000 / 60);
+  run(slow, 4, 0.03, 25, goal(slow));
+  assert.ok(slow.half && slow.scale === 1);
+  const weak = new Relief(true);
+  run(weak, 4, 0.03, 6, goal(weak));
+  assert.ok(!weak.half && weak.scale < 1);
+  run(weak, 60, 0.06, 6, goal(weak));
+  assert.ok(weak.half && weak.scale === 0.6 && weak.reach === 0.6, 'everything it can give');
+  run(weak, 400, 1 / 60, 6, () => 1000 / 60);
+  assert.ok(!weak.half && weak.scale === 1 && weak.reach === 1, 'and back');
+  const computer = new Relief(false);
+  run(computer, 60, 0.06, 40, goal(computer));
+  assert.ok(!computer.half, 'only phones and tablets');
 });
 
 test('petrol: used by the metre, the engine dies when it is gone, a pump fills it, a reload keeps it', () => {
@@ -659,6 +806,44 @@ test('holidays: Natal and Imlek last 5 days, Kemerdekaan 2, Idul Fitri 14, from 
   assert.throws(() => parseHolidays({ success: false }));
 });
 
+test('convenience stores have a mark on the maps, supermarkets only when one of the chains', () => {
+  const shop = (id: number, tags: Record<string, string>) => ({ type: 'node' as const, id, lat: -6.2 + id * 0.0005, lon: 106.8, tags });
+  const map = parseOsm({ elements: [
+    shop(1, { shop: 'convenience', name: 'Indomaret' }), shop(2, { shop: 'supermarket', name: 'Alfamidi' }),
+    shop(3, { shop: 'supermarket', name: 'Super Indo' }), shop(4, { shop: 'clothes', name: 'Toko Baju' }),
+  ] }, new Projection(-6.2, 106.8));
+  assert.deepEqual([1, 2, 3, 4].map((id) => map.pois.find((p) => p.id === id)?.mark), ['store', 'store', undefined, undefined]);
+});
+
+test('a basket holds several goods, and the total is the sum of them', () => {
+  const basket = SHOP_GOODS.map(() => 0), at = (name: string) => SHOP_GOODS.findIndex((g) => g.name === name);
+  assert.equal(basketTotal(basket), 0);
+  basket[at('Bengbang')] = 2;
+  basket[at('Kopi Kapal Epi seduh')] = 1;
+  assert.deepEqual([basketCount(basket), basketTotal(basket)], [3, 10000]);
+});
+
+test('minimarkets sell at their front, and street cars mind only the counters', () => {
+  const near = (tags: Record<string, string>) => {
+    const d = 0.00005, box = [[-6.2, 106.8], [-6.2, 106.8 + 2 * d], [-6.2 + 2 * d, 106.8 + 2 * d], [-6.2 + 2 * d, 106.8], [-6.2, 106.8]].map(([lat, lon]) => ({ lat, lon }));
+    const road = [{ lat: -6.2 - d, lon: 106.799 }, { lat: -6.2 - d, lon: 106.801 }];
+    const map = parseOsm({ elements: [
+      { type: 'way', id: 1, geometry: box, nodes: [1, 2, 3, 4, 1], tags: { building: 'yes', ...tags } },
+      { type: 'way', id: 2, geometry: road, nodes: [5, 6], tags: { highway: 'residential' } },
+    ] }, new Projection(-6.2, 106.8));
+    const world = new CollisionWorld(), b = map.buildings[0], c = b.ring[0];
+    drawn('store', (out) => buildBuilding(b, new StreetIndex(map), out as never, world, -1, () => {}));
+    return [world.shopNear(c.x, c.z, 30)?.store, world.shopNear(c.x, c.z, 30, true)?.store];
+  };
+  for (const name of ['Indomaret', 'Alfamart', 'Lawson']) assert.deepEqual(near({ shop: 'convenience', name }), [true, undefined], name);
+  assert.notEqual(near({ shop: 'bakery', name: 'Holland Bakery' })[0], true);
+});
+
+test('filling up is priced by the number of wheels', () => {
+  const price = (k: string) => fuelPrice(VEHICLE_DEFS[k]);
+  assert.deepEqual(['scooter', 'bajaj', 'mpv', 'taxi', 'angkot', 'canter74', 'truck', 'busHino'].map(price), [10000, 11000, 15000, 15000, 15000, 25000, 25000, 25000]);
+});
+
 test('every text a player reads has an English version', () => {
   const missing = new Set<string>();
   const need = (s: string) => s in EN || missing.add(s);
@@ -677,7 +862,7 @@ test('every text a player reads has an English version', () => {
   }
 
   // The page itself: everything between two tags, and what screen readers say.
-  const same = new Set(['Volume', 'Target', 'Shift', 'Mouse', 'Scroll', 'Esc', 'Enter', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
+  const same = new Set(['Volume', 'Target', 'Total', 'Shift', 'Mouse', 'Scroll', 'Esc', 'Enter', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
   const html = readFileSync('index.html', 'utf8').split('<body>')[1].replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, '');
   const texts = [...html.replace(/<[^>]*>/g, '\n\n').split('\n\n'), ...[...html.matchAll(/(?:aria-label|placeholder)="([^"]*)"/g)].map((m) => m[1])];
   for (const raw of texts) {
@@ -1344,10 +1529,12 @@ test('graphics presets rise step by step, fit the device, and one is recommended
     for (let i = 1; i < all.length; i++) {
       const [a, b] = [all[i - 1], all[i]];
       for (const k of ['dpr', 'pixels', 'shadow', 'textures', 'ao'] as const) assert.ok(b[k] >= a[k], k);
-      for (const k of ['shadowRange', 'far', 'anisotropy', 'lamps', 'weeds', 'props', 'facades'] as const) assert.ok(b[k] > a[k], `${k} of ${QUALITIES[i]}`);
-      assert.ok(b.mirrorBlur < a.mirrorBlur);
+      for (const k of ['shadowRange', 'far', 'anisotropy', 'lamps', 'weeds', 'props', 'facades', 'lively'] as const) assert.ok(b[k] > a[k], `${k} of ${QUALITIES[i]}`);
+      assert.ok(b.mirrorBlur < a.mirrorBlur && b.fps >= a.fps && b.shadowEvery <= a.shadowEvery);
     }
   }
+  for (const q of ['low', 'medium'] as const) assert.equal(fitted(q, phone).fps, 60, 'a phone with a fast screen keeps cool');
+  assert.ok(fitted('low', { ...phone, memory: 2 }).textures < 0.5);
   // What a device cannot do is left out, whatever is chosen.
   const weak = fitted('ultra', { ...pc, memory: 4, maxTexture: 4096, maxAnisotropy: 2 });
   assert.ok(weak.shadow <= 2048 && weak.anisotropy === 2 && weak.textures <= 0.5 && !weak.ao && !weak.bloom);

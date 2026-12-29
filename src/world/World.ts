@@ -21,6 +21,7 @@ import type { PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
 import { buildLandmark } from './landmarks';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
+import { footbridge } from './Footbridge';
 import { fuelStation, STATION, stationSite } from './FuelStation';
 import { MINI, miniStation } from './MiniStation';
 import { pumpRoutes, type PumpLane } from '../geo/FuelLanes';
@@ -74,6 +75,22 @@ interface Chunk {
   landmark?: PlacedLandmark;
   solid: THREE.Group | null;
   detail: THREE.Group | null;
+  /** Near enough to show, by its distance; and with its facade detail. */
+  near?: boolean;
+  close?: boolean;
+  /** The space all of it takes, once built. */
+  ball?: THREE.Sphere;
+  pieces?: number;
+}
+
+/** A food stall as drawn, and what it stands for. */
+export interface StallCart {
+  x: number;
+  z: number;
+  y: number;
+  view: VendorCartView;
+  stall: Stall;
+  open: boolean;
 }
 
 /** One loaded stretch of map: the starting area or a streamed tile. */
@@ -96,7 +113,7 @@ export interface Region {
   pumps: P2[];
   closedStalls: Stall[];
   /** The stalls' carts as drawn. */
-  carts: Array<{ x: number; z: number; view: VendorCartView }>;
+  carts: StallCart[];
   /** Food carts set out by a street (open or showing TUTUP), and the dine-in tables beside some open ones. */
   streetCarts: Array<P2 & { open: boolean }>;
   tables: P2[];
@@ -176,6 +193,24 @@ export class World {
   get maps(): MapData[] {
     return [this.start.map, ...[...this.tiles.values()].map((r) => r.map)];
   }
+  /** Every stall that stands, open or closed, with the region it is in. */
+  *standingCarts(): Generator<{ region: string; cart: StallCart }> {
+    for (const r of [this.start, ...this.tiles.values()]) for (const cart of r.carts) if (!cart.view.gone) yield { region: r.id, cart };
+  }
+  /** A stall knocked over: gone from its place and out of the way. Returns how to set it up again. */
+  breakStall(region: string, c: StallCart): () => void {
+    const r = region === this.start.id ? this.start : this.tiles.get(region)!, list = c.open ? r.stalls : r.closedStalls;
+    c.view.gone = true;
+    c.view.group.visible = false;
+    list.splice(list.indexOf(c.stall), 1);
+    const back = this.collision.lift(c.x, c.z, 'cart');
+    return () => {
+      c.view.gone = false;
+      list.push(c.stall);
+      back();
+    };
+  }
+
   /** Food stalls open for business, everywhere loaded. */
   get openStalls(): Stall[] {
     return [this.start, ...this.tiles.values()].flatMap((r) => r.stalls);
@@ -298,11 +333,37 @@ export class World {
     this.lodTimer = 0.4;
     for (const r of all) for (const c of r.chunks) {
       const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) - (c.landmark?.reach ?? 0);
-      if (c.solid) c.solid.visible = d < WORLD.solidDistance;
-      if (c.detail) c.detail.visible = d < GRAPHICS.now.facades;
+      c.near = d < Math.min(WORLD.solidDistance, GRAPHICS.view + 60 + WORLD.chunk); // nothing of it shows beyond the haze
+      c.close = d < GRAPHICS.now.facades;
     }
-    for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z));
+    for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z), GRAPHICS.view);
     this.lightLamps(viewer, all);
+  }
+
+  /** Leave out the blocks that are too far away or out of the picture. */
+  cull(sees: (x: number, y: number, z: number, r: number) => boolean): void {
+    for (const r of [this.start, ...this.tiles.values()]) for (const c of r.chunks) {
+      if (!c.solid && !c.detail) continue;
+      const b = c.near || c.close ? this.ballOf(c) : null;
+      const seen = !!b && sees(b.center.x, b.center.y, b.center.z, b.radius);
+      if (c.solid) c.solid.visible = seen && !!c.near;
+      if (c.detail) c.detail.visible = seen && !!c.close;
+    }
+  }
+  private ballOf(c: Chunk): THREE.Sphere {
+    // Pieces are added one at a time while it is being built.
+    const n = (c.solid?.children.length ?? 0) + (c.detail?.children.length ?? 0);
+    if (c.ball && c.pieces === n) return c.ball;
+    const parts = [...(c.solid?.children ?? []), ...(c.detail?.children ?? [])];
+    const box = new THREE.Box3(), one = new THREE.Box3();
+    for (const o of parts) o.traverse((m) => {
+      const g = (m as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (!g) return;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      box.union(g.boundingSphere!.getBoundingBox(one).applyMatrix4(m.matrixWorld));
+    });
+    c.pieces = n;
+    return (c.ball = box.isEmpty() ? new THREE.Sphere(new THREE.Vector3(c.cx, 0, c.cz), 1) : box.getBoundingSphere(new THREE.Sphere()));
   }
 
   /** Still laying out a tile: another one can wait. */
@@ -434,6 +495,7 @@ export class World {
       const { get, flush } = batches;
       plotGround(map.plots ?? [], get('plot'));
       this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('lot'), get('lotLow')));
+      this.within(layer, () => map.bridges?.forEach((b) => footbridge(b, get, this.collision)));
       // Each step runs under this region's layer; what comes between does not.
       const street = this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
       for (let done = false; !done; ) {
@@ -456,7 +518,7 @@ export class World {
         const y = Math.max(...[[0, 0], [-0.35, 0.5], [-0.35, -0.5], [0.7, 0.4]].map(([a, b]) => this.collision.surfaceAt(s.x + a * cx + b * sz, s.z - a * sz + b * cx)));
         view.place(s.x, s.z, s.yaw, y);
         this.group.add(view.group);
-        r.carts.push({ x: s.x, z: s.z, view });
+        r.carts.push({ x: s.x, z: s.z, y, view, stall: s, open });
         yield;
       }
       yield* flush(group, false, true);
@@ -594,7 +656,7 @@ export class World {
       const extras = {
           addPolygon: (ring: P2[], h: number) => ring !== b.ring && this.within(r.layer, () => this.collision.addPolygon(ring, h)),
           blocked: (x: number, z: number, radius: number) => this.collision.blocked(x, z, radius),
-          addShop: (x: number, z: number, seed: number) => this.within(r.layer, () => this.collision.addShop(x, z, seed)),
+          addShop: (x: number, z: number, store?: boolean) => this.within(r.layer, () => this.collision.addShop(x, z, store)),
         } as unknown as CollisionWorld;
       buildBuilding(b, r.index, get, extras, -1, (key, x, z, radius, o) => {
         // Bikes, weeds and the like that belong to a house front.
@@ -616,11 +678,24 @@ export class World {
 
   private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, lots: MeshBatch, low: MeshBatch): void {
     lots.tag = low.tag = 0.88; // dusty all over (SurfaceSkin)
+    // All water first: where one runs into another there is no bank.
+    for (const a of r.map.areas) if (a.kind === 'water' && a.ring.length > 2) this.collision.addWater(a.ring, a);
+    for (const w of r.map.waterways) for (let i = 1; i < w.pts.length; i++) this.collision.addWaterLine(w.pts[i - 1], w.pts[i], w.width / 2, w);
+    /** Concrete embankment along a to b, open where a street crosses. */
+    const embank = (a: P2, b: P2, own: object) => {
+      const l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.round(l / 1.5)), yaw = Math.atan2(b.z - a.z, -(b.x - a.x));
+      if (l < 0.05) return;
+      for (let i = 0; i < n; i++) {
+        const x = a.x + ((b.x - a.x) * (i + 0.5)) / n, z = a.z + ((b.z - a.z) * (i + 0.5)) / n;
+        if (r.contains({ x, z }) && r.index.isOpen(x, z, 0.3) && !this.collision.inOtherWater(x, z, own)) trim.box(x, 0.17, z, l / n + 0.02, 0.34, 0.22, rgb(0xa8a498), yaw);
+      }
+    };
     for (const a of r.map.areas) {
       if (a.ring.length < 3) continue;
       if (a.kind === 'water') {
-        water.polygon(a.ring, 0.006, rgb(0x4d6b62));
-        this.collision.addWater(a.ring);
+        water.polygon(a.ring, 0.006, rgb(a.river ? 0x46605a : 0x4d6b62));
+        // A river has walls; a pond has its natural edge. Not where a tile cuts it.
+        if (a.river) a.ring.forEach((p, i) => a.cut?.[i] || embank(p, a.ring[(i + 1) % a.ring.length], a));
       }
       else if (a.kind === 'parking') {
         this.collision.addSurface(a.ring, 0.02);
@@ -638,17 +713,8 @@ export class World {
         const [a, b] = [w.pts[i - 1], w.pts[i]];
         const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
-        this.collision.addWaterLine(a, b, hw);
         water.quad([a.x - nx * hw, 0.008, a.z - nz * hw], [b.x - nx * hw, 0.008, b.z - nz * hw], [b.x + nx * hw, 0.008, b.z + nz * hw], [a.x + nx * hw, 0.008, a.z + nz * hw], rgb(0x46605a));
-        // Concrete embankments, open where a street crosses.
-        const yaw = Math.atan2(nx, nz);
-        for (let s = 0.75; s < l; s += 1.5) {
-          for (const side of [1, -1]) {
-            const x = a.x + ((b.x - a.x) * s) / l + nx * hw * side;
-            const z = a.z + ((b.z - a.z) * s) / l + nz * hw * side;
-            if (r.index.isOpen(x, z, 0.3)) trim.box(x, 0.17, z, 1.52, 0.34, 0.22, rgb(0xa8a498), yaw);
-          }
-        }
+        for (const side of [1, -1]) embank({ x: a.x + nx * hw * side, z: a.z + nz * hw * side }, { x: b.x + nx * hw * side, z: b.z + nz * hw * side }, w);
       }
     }
   }
@@ -677,6 +743,7 @@ export class World {
     };
     const take = (x: number, z: number) => taken.insert({ x, z }, x, z, x, z);
     const put = (key: Parameters<PropField['add']>[0], x: number, z: number, r: number, o: Parameters<PropField['add']>[3] = {}) => {
+      if (key !== 'pole' && this.collision.depthAt(x, z) > 0) return; // nothing grows or stands in a river; cables go over it
       props.add(key, x, z, o);
       take(x, z);
       const s = o.scale ?? 1;
