@@ -661,7 +661,7 @@ promptness; at stalls and other areas a random 0.5–0.8.
   the maps, `Building.store`); not of one inside a mall, station or other building
   with a design of its own;
 - a warung counter: open shop-house fronts may have one (glass snack case, poster,
-  price board, jars of crackers) and stacked drink crates, both solid.
+  price board, jars of crackers) and stacked drink crates, both solid. They stand clear of the doors behind them.
 
 The shelf (`src/ui/ShopDialog.ts`) is a grid of all goods with picture, name and price.
 A tap puts one more in the basket (at most 9 of each), − takes one out; several goods go
@@ -1041,6 +1041,23 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   `SignArt.ts`), wall and dome patterns on another (`PatternArt.ts`). Pictures
   with a light behind them after dark use the material `patternsLit`.
 
+### Shop fronts
+
+- Behind the glass of a street or mall shop is a **room in perspective**, not a flat wall of
+  goods (`src/world/ShopArt.ts`, drawn in code): glazing in five bays with double doors in the
+  middle, a BUKA sign, and somebody at work. There are four:
+  - **minimarket**: aisles of snacks, coolers, a till with a cashier in red and blue. Minimarkets
+    and grocers (sembako);
+  - **coffee shop**: bar with espresso machine, pastry case, menu board, hanging lamps. Coffee,
+    ice cream, bread and cake shops;
+  - **restaurant**: tables and chairs, pictures of dishes, menu board. Fast food, warung, bakso,
+    mie ayam, sate, padang;
+  - **general store**: tubs, pans, brooms, a till. Every other shop.
+- The name on the sign decides which (`front` in `Brands.ts`, `frontOf` in `Textures.ts`). Banks
+  and fuel offices keep a plain hall; closed shops their shutter; unknown ones dark glass.
+- A frontage shows the bays that fit its width (`pickFront`), so nothing is squeezed and
+  neighbours differ. They glow after dark. Goods carry the game's own names only.
+
 ### Pavements
 Raised pavements (15 cm) and the shop terrace are recorded as walking surfaces
 (`CollisionWorld.paveAt`): the attendant steps up and down the kerb and every
@@ -1161,7 +1178,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   all for the street, fetched together with the map, and at most 350 KB per
   outfit of the attendant, fetched one at a time.
 - Keep a texture within 512×512 pixels in all (a tall strip such as 256×1024
-  for a pole is fine). Only atlases (signs, decals, shelves) may be larger,
+  for a pole is fine). Only atlases (signs, decals, shelves, shop fronts) may be larger,
   never more than 4096×2048.
 - Detail that needs no texture belongs in a shader worked out from the
   geometry (as `src/world/MotorSkin.ts` does for vehicles and `CartSkin.ts` for carts).

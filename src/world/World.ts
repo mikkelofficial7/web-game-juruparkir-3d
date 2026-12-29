@@ -128,7 +128,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'plot', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'plot', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'fronts', 'door', 'shutter', 'warung']);
 
 /** Height of the sea against the land (m). */
 const SEA_LEVEL = -0.35;

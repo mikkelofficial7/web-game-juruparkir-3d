@@ -4,6 +4,7 @@
 
 import { VEHICLE_DEFS } from '../game/Fleet';
 import type { Holiday } from '../geo/HolidayClient';
+import type { FrontKind } from './ShopArt';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -11,7 +12,7 @@ export interface Brand {
   id: string;
   match: RegExp; // real name in the map data; never displayed
   wall: number; // storefront colour
-  goods?: boolean; // stocked shelves show through the window
+  front?: FrontKind; // the room behind the glass; without one (banks, fuel), a plain counter hall
   paint: (c: Ctx, w: number, h: number) => void;
 }
 
@@ -71,9 +72,9 @@ const badgePlate = (back: string, fore: string, label: string, disk: string, ico
 };
 
 export const BRANDS: Brand[] = [
-  { id: 'indomerat', match: /indomaret/i, goods: true, wall: 0xf4f5f5, paint: paintIndomerat },
+  { id: 'indomerat', match: /indomaret/i, front: 'mart', wall: 0xf4f5f5, paint: paintIndomerat },
   {
-    id: 'alfamerat', match: /alfamart/i, goods: true, wall: 0xf4f2ee, paint: (c, w, h) => {
+    id: 'alfamerat', match: /alfamart/i, front: 'mart', wall: 0xf4f2ee, paint: (c, w, h) => {
       bg(c, w, h, '#e31b23');
       band(c, w, h, 0.84, 0.92, '#ffd200');
       band(c, w, h, 0.92, 1, '#0a4ea2');
@@ -83,7 +84,7 @@ export const BRANDS: Brand[] = [
     },
   },
   {
-    id: 'alfamedi', match: /alfamidi/i, goods: true, wall: 0xf4f2ee, paint: (c, w, h) => {
+    id: 'alfamedi', match: /alfamidi/i, front: 'mart', wall: 0xf4f2ee, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
       band(c, w, h, 0, 0.14, '#e31b23');
       band(c, w, h, 0.84, 1, '#0a4ea2');
@@ -92,27 +93,27 @@ export const BRANDS: Brand[] = [
     },
   },
   {
-    id: 'familimerat', match: /family\s?mart/i, goods: true, wall: 0xf3f5f5, paint: (c, w, h) => {
+    id: 'familimerat', match: /family\s?mart/i, front: 'mart', wall: 0xf3f5f5, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
       band(c, w, h, 0, 0.27, '#00a040');
       band(c, w, h, 0.73, 1, '#0085ca');
       text(c, 'FamiliMerat', w / 2, h * 0.51, h * 0.44, '#0072bc', `900 {}px ${SANS}`, w * 0.8);
     },
   },
-  { id: 'kenanga', match: /kopi kenangan/i, wall: 0xefeae2, paint: badgePlate('#ffffff', '#1b1b1b', 'kopi kenanga', '#c8202f', '♥', '#ffffff', RD, 0.5) },
-  { id: 'sterbaks', match: /starbucks/i, wall: 0x3f4a44, paint: badgePlate('#1e3932', '#ffffff', 'STERBAKS KOPI', '#00704a', '★', '#ffffff', `800 {}px ${SANS}`, 0.42) },
+  { id: 'kenanga', match: /kopi kenangan/i, front: 'coffee', wall: 0xefeae2, paint: badgePlate('#ffffff', '#1b1b1b', 'kopi kenanga', '#c8202f', '♥', '#ffffff', RD, 0.5) },
+  { id: 'sterbaks', match: /starbucks/i, front: 'coffee', wall: 0x3f4a44, paint: badgePlate('#1e3932', '#ffffff', 'STERBAKS KOPI', '#00704a', '★', '#ffffff', `800 {}px ${SANS}`, 0.42) },
   {
-    id: 'kfg', match: /^kfc/i, wall: 0xf1ece6, paint: (c, w, h) => {
+    id: 'kfg', match: /^kfc/i, front: 'resto', wall: 0xf1ece6, paint: (c, w, h) => {
       bg(c, w, h, '#e4002b');
       c.fillStyle = '#ffffff';
       for (const x of [0.03, 0.09, 0.15, 0.82, 0.88, 0.94]) c.fillRect(w * x, 0, w * 0.03, h);
       text(c, 'KFG', w / 2, h * 0.54, h * 0.82, '#ffffff', IT);
     },
   },
-  { id: 'mekdonal', match: /mcdonald/i, wall: 0x5b4a3e, paint: flat('#da291c', '#ffc72c', "MekDonal", RD, 0.62) },
-  { id: 'pizzahat', match: /pizza hut/i, wall: 0xf1ece4, paint: flat('#d5111f', '#ffffff', 'Pizza Hat', `italic 700 {}px ${SERIF}`, 0.68) },
-  { id: 'hokbon', match: /hoka hoka|hokben/i, wall: 0xf6efe0, paint: flat('#ffd400', '#d71920', 'HokBon', RD, 0.68) },
-  { id: 'wna', match: /^a\s?&?\s?w\b/i, wall: 0xf0e6d8, paint: flat('#5a2d18', '#ff8200', 'W&A', `italic 900 {}px ${SERIF}`, 0.78) },
+  { id: 'mekdonal', match: /mcdonald/i, front: 'resto', wall: 0x5b4a3e, paint: flat('#da291c', '#ffc72c', "MekDonal", RD, 0.62) },
+  { id: 'pizzahat', match: /pizza hut/i, front: 'resto', wall: 0xf1ece4, paint: flat('#d5111f', '#ffffff', 'Pizza Hat', `italic 700 {}px ${SERIF}`, 0.68) },
+  { id: 'hokbon', match: /hoka hoka|hokben/i, front: 'resto', wall: 0xf6efe0, paint: flat('#ffd400', '#d71920', 'HokBon', RD, 0.68) },
+  { id: 'wna', match: /^a\s?&?\s?w\b/i, front: 'resto', wall: 0xf0e6d8, paint: flat('#5a2d18', '#ff8200', 'W&A', `italic 900 {}px ${SERIF}`, 0.78) },
   { id: 'bce', match: /\bbca\b/i, wall: 0xf2f4f6, paint: badgePlate('#0060af', '#ffffff', 'BCE', '#ffffff', '✿', '#0060af', `900 {}px ${SANS}`, 0.72) },
   {
     id: 'mandari', match: /bank mandiri/i, wall: 0xe9edf1, paint: (c, w, h) => {
@@ -129,25 +130,25 @@ export const BRANDS: Brand[] = [
   { id: 'bry', match: /\bbri\b/i, wall: 0xeef2f6, paint: badgePlate('#00529c', '#ffffff', 'BANK BRY', '#ffffff', 'BRY', '#00529c') },
   { id: 'ocbd', match: /ocbc/i, wall: 0xf2f2f2, paint: badgePlate('#ffffff', '#e1251b', 'OCBD', '#e1251b', '≋', '#ffffff', `900 {}px ${SANS}`, 0.62) },
   {
-    id: 'kimia', match: /kimia farma/i, goods: true, wall: 0xf4f5f7, paint: (c, w, h) => {
+    id: 'kimia', match: /kimia farma/i, front: 'store', wall: 0xf4f5f7, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
       band(c, w, h, 0.86, 1, '#f58220');
       disc(c, w * 0.17, h * 0.45, h * 0.25, '#f58220');
       text(c, 'Kimia Parma', w * 0.57, h * 0.46, h * 0.54, '#17479e', IT, w * 0.68);
     },
   },
-  { id: 'guardiun', match: /guardian/i, goods: true, wall: 0xf5f3f0, paint: flat('#f37021', '#ffffff', 'guardiun', RD, 0.66) },
-  { id: 'watsens', match: /watsons/i, goods: true, wall: 0xf1f5f5, paint: flat('#00a19b', '#ffffff', 'watsens', `italic 900 {}px ${ROUND}`, 0.66) },
-  { id: 'k25', match: /k-?24/i, goods: true, wall: 0xf3f6ee, paint: badgePlate('#0b8a3e', '#ffffff', 'APOTEK K-25', '#ffe600', '25', '#0b8a3e') },
+  { id: 'guardiun', match: /guardian/i, front: 'store', wall: 0xf5f3f0, paint: flat('#f37021', '#ffffff', 'guardiun', RD, 0.66) },
+  { id: 'watsens', match: /watsons/i, front: 'store', wall: 0xf1f5f5, paint: flat('#00a19b', '#ffffff', 'watsens', `italic 900 {}px ${ROUND}`, 0.66) },
+  { id: 'k25', match: /k-?24/i, front: 'store', wall: 0xf3f6ee, paint: badgePlate('#0b8a3e', '#ffffff', 'APOTEK K-25', '#ffe600', '25', '#0b8a3e') },
   {
-    id: 'jna', match: /\bjne\b/i, wall: 0xf1f2f5, paint: (c, w, h) => {
+    id: 'jna', match: /\bjne\b/i, front: 'store', wall: 0xf1f2f5, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
       band(c, w, h, 0.84, 1, '#e31e24');
       text(c, 'JNA', w * 0.34, h * 0.46, h * 0.76, '#1c3f94', IT);
       text(c, 'EXPRESS', w * 0.66, h * 0.48, h * 0.4, '#e31e24', IT);
     },
   },
-  { id: 'jnd', match: /j&t|jnt/i, wall: 0xf3f0ef, paint: flat('#e1001a', '#ffffff', 'J&D EXPRESS', IT, 0.6) },
+  { id: 'jnd', match: /j&t|jnt/i, front: 'store', wall: 0xf3f0ef, paint: flat('#e1001a', '#ffffff', 'J&D EXPRESS', IT, 0.6) },
   {
     id: 'pertamana', match: /pertamina/i, wall: 0xf4f5f6, paint: (c, w, h) => {
       bg(c, w, h, '#ffffff');
@@ -161,12 +162,12 @@ export const BRANDS: Brand[] = [
       band(c, w, h, 0.92, 1, '#ed1b2f');
     },
   },
-  { id: 'hollond', match: /holland bakery/i, goods: true, wall: 0xf6e9d6, paint: badgePlate('#f47b20', '#ffffff', 'Hollond Bakery', '#ffffff', '✤', '#d71920', SF, 0.52) },
-  { id: 'tuko', match: /tuku/i, wall: 0xe9dfcf, paint: flat('#efe6d6', '#3a2a20', 'TOKO KOPI TUKO', `800 {}px ${SANS}`, 0.5) },
-  { id: 'tomoru', match: /tomoro/i, wall: 0xf3efe9, paint: badgePlate('#ff5a00', '#ffffff', 'TOMORU COFFEE', '#ffffff', 'T', '#ff5a00', `800 {}px ${SANS}`, 0.42) },
-  { id: 'fora', match: /^fore\b/i, wall: 0xf1f1ec, paint: flat('#006041', '#ffffff', 'fora coffee', RD, 0.58) },
-  { id: 'melawei', match: /melawai/i, wall: 0xf1f3f6, paint: flat('#ffffff', '#0b3f8f', 'OPTIK MELAWEI', `800 {}px ${SANS}`, 0.5) },
-  { id: 'mixui', match: /mixue/i, wall: 0xf7f2f0, paint: badgePlate('#e60020', '#ffffff', 'MIXUI', '#ffffff', '☃', '#e60020', RD, 0.68) },
+  { id: 'hollond', match: /holland bakery/i, front: 'coffee', wall: 0xf6e9d6, paint: badgePlate('#f47b20', '#ffffff', 'Hollond Bakery', '#ffffff', '✤', '#d71920', SF, 0.52) },
+  { id: 'tuko', match: /tuku/i, front: 'coffee', wall: 0xe9dfcf, paint: flat('#efe6d6', '#3a2a20', 'TOKO KOPI TUKO', `800 {}px ${SANS}`, 0.5) },
+  { id: 'tomoru', match: /tomoro/i, front: 'coffee', wall: 0xf3efe9, paint: badgePlate('#ff5a00', '#ffffff', 'TOMORU COFFEE', '#ffffff', 'T', '#ff5a00', `800 {}px ${SANS}`, 0.42) },
+  { id: 'fora', match: /^fore\b/i, front: 'coffee', wall: 0xf1f1ec, paint: flat('#006041', '#ffffff', 'fora coffee', RD, 0.58) },
+  { id: 'melawei', match: /melawai/i, front: 'store', wall: 0xf1f3f6, paint: flat('#ffffff', '#0b3f8f', 'OPTIK MELAWEI', `800 {}px ${SANS}`, 0.5) },
+  { id: 'mixui', match: /mixue/i, front: 'coffee', wall: 0xf7f2f0, paint: badgePlate('#e60020', '#ffffff', 'MIXUI', '#ffffff', '☃', '#e60020', RD, 0.68) },
 ];
 
 export function brandFor(name: string): number {

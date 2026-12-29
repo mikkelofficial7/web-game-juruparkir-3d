@@ -52,7 +52,7 @@ function noiseTexture(): THREE.DataTexture {
 let noise: THREE.DataTexture | null = null;
 let cracks: THREE.DataTexture | null = null;
 
-export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior' | 'path';
+export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior' | 'front' | 'path';
 
 const HEAD = /* glsl */ `
 varying vec3 vW;
@@ -296,6 +296,12 @@ const BODY: Record<Surface, string> = {
     vec3 col = diffuseColor.rgb;
     col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 0.72) * (0.34 + a.r * 0.4);
     col *= 0.55 + 0.45 * smoothstep(3.4, 1.4, y);
+    diffuseColor.rgb = col;`,
+  front: /* glsl */ `
+    // The room is painted with its own light; here only dust on the panes and splashes along the foot.
+    vec4 a = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * 0.22);
+    vec3 col = diffuseColor.rgb * (0.66 + a.r * 0.24);
+    col = mix(col, vec3(0.30, 0.28, 0.24), (1.0 - smoothstep(0.1, 0.55, vW.y)) * (0.12 + a.g * 0.25));
     diffuseColor.rgb = col;`,
   water: /* glsl */ `
     vec4 a = texture2D(uNoise, vW.xz * 0.06), b = texture2D(uNoise, vW.xz * 0.4);

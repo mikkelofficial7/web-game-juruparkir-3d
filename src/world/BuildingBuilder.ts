@@ -10,7 +10,8 @@ import type { StreetIndex } from './RoadBuilder';
 import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, GREETINGS, REAR } from './Brands';
 import { houseMark } from './CrackTexture';
 import { FESTIVE } from './Festive';
-import { SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
+import { pickFront } from './ShopArt';
+import { frontOf, SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
 import { buildFacility, designOf } from './Facilities';
 import { hospital } from './Hospital';
 import { buildKnown } from './city';
@@ -215,22 +216,28 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     if (store) for (let u = u0 + Math.min(1.2, uw / 2); u < u1; u += 2.4) world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at(u, 0, 1.2)), true);
     const col = SHUTTER[Math.floor(rnd() * SHUTTER.length)];
     const top = g - 0.95;
+    // The name over the door says what is behind it.
+    const sign = brand ?? b.id * 5 + i * 7 + Math.round(L), room = store ? 'mart' : frontOf(sign);
     if (kind < 0.3) {
       // Closed rolling door.
       pen.panel(out('shutter', true), u0 + 0.25, u1 - 0.25, 0.08, top, 0.03, col);
       pen.box(fine, u0 + 0.2, u1 - 0.2, top - 0.02, top + 0.22, 0, 0.3, shade(col, 0.8));
     } else if (kind < 0.72) {
-      // Open shop: recessed goods, half-raised shutter, counter.
-      pen.panel(out('shelves', true), u0 + 0.25, u1 - 0.25, 0.1, top, 0.02, [0.72, 0.7, 0.66], shelfUV(rnd() * 0.5, uw / 5.5));
+      // Open shop: the glazed front under a half-raised shutter, a counter and crates outside, clear of the doors.
+      const vary = rnd(), counter = rnd() < 0.7;
+      if (counter) rnd(); // keeps the rest of the street as it was
+      const crates = rnd() < 0.5;
+      const pick = pickFront(room ?? 'store', uw - 0.5, top - 0.1, vary + i * 0.34, counter ? 'right' : crates ? 'left' : undefined);
+      pen.panel(out('fronts', true), u0 + 0.25, u1 - 0.25, 0.1, top, 0.02, [1, 1, 1], pick.uv);
       pen.panel(metal, u0 + 0.22, u1 - 0.22, top - 0.45, top, 0.06, col, [0, 0, uw / 2, 0, uw / 2, 0.4, 0, 0.4]);
       // A solid footprint on the street side, so nobody walks through it.
       const block = (c0: number, c1: number, o0: number, o1: number, hgt: number) =>
         world.addPolygon([pen.at(c0, 0, o0), pen.at(c1, 0, o0), pen.at(c1, 0, o1), pen.at(c0, 0, o1)].map(([x, , z]) => ({ x, z })), hgt);
       spill(pen, (u0 + u1) / 2, uw, out);
       const wr = out('warung', true);
-      if (rnd() < 0.7) {
+      if (counter) {
         // Counter: glass snack case over a painted front with a poster and prices.
-        const c0 = u0 + 0.6, c1 = u1 - uw * 0.45;
+        const c0 = u0 + 0.6, c1 = Math.max(c0 + 0.7, Math.min(u1 - uw * 0.45, u1 - 0.3 - (uw - 0.5) * pick.door[1]));
         pen.box(fine, c0, c1, 0, 0.95, 0.1, 0.65, shade(accent, 1.1));
         pen.panel(wr, c0 + 0.01, c1 - 0.01, 0.02, 0.93, 0.655, [1, 1, 1], [0, 0.5, 1, 0.5, 1, 1, 0, 1]);
         pen.box(fine, c0 - 0.02, c1 + 0.02, 0.95, 0.98, 0.08, 0.68, rgb(0xd8d4c8)); // worn counter top
@@ -245,42 +252,41 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
         }
         block(c0, c1, 0.1, 0.65, 0.98);
         world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at((c0 + c1) / 2, 0, 1.2)));
-        rnd(); // keeps the rest of the street as it was
       }
-      if (rnd() < 0.5) {
-        // Stacked drink crates.
+      if (crates) {
+        // Stacked drink crates: three piles by the far post, or one between the counter and its post.
+        const from = counter ? u0 + 0.27 : u1 - 1.3, piles = counter ? 1 : 3;
         for (let k = 0; k < 3; k++) {
-          const k0 = u1 - uw * 0.38 + k * 0.36, k1 = k0 + 0.3, hgt = 0.35 + rnd() * 0.5;
+          const k0 = from + k * 0.36, k1 = k0 + 0.3, hgt = 0.35 + rnd() * 0.5;
+          if (k >= piles) continue;
           pen.box(fine, k0, k1, 0, hgt, 0.1, 0.5, rgb(0xc7262a));
           pen.panel(wr, k0 + 0.005, k1 - 0.005, 0.01, hgt - 0.01, 0.505, [1, 1, 1], [0, 0, 1, 0, 1, Math.min(0.5, hgt * 0.7), 0, Math.min(0.5, hgt * 0.7)]);
         }
-        block(u1 - uw * 0.38, u1 - uw * 0.38 + 1.02, 0.1, 0.5, 0.85);
+        block(from, from + piles * 0.36 - 0.06, 0.1, 0.5, 0.85);
       }
     } else {
       // Glass shopfront with a door.
       if (lit) spill(pen, (u0 + u1) / 2, uw, out);
       const n = 3;
       pen.panel(fine, u0 + 0.22, u1 - 0.22, 0.05, top, 0.02, rgb(0x34373a));
-      for (let k = 0; k < n; k++) {
+      // A shop somebody knows is lit, with its own kind of room behind the glass.
+      if (lit && room) pen.panel(out('fronts', true), u0 + 0.26, u1 - 0.26, 0.08, top - 0.03, 0.045, [1, 1, 1], pickFront(room, uw - 0.52, top - 0.11, (b.id % 10) / 10 + i * 0.34).uv);
+      else for (let k = 0; k < n; k++) {
         const p0 = u0 + 0.28 + ((uw - 0.56) / n) * k;
         const p1 = p0 + (uw - 0.56) / n - 0.04;
-        // Chain shops are lit and stocked; anonymous ones keep dark glass.
-        if (brand !== undefined && !BRANDS[brand].goods) {
-          // Café, bank or courier: warm wall, menu boards, counter.
+        // Anonymous shops keep dark glass.
+        if (lit) {
+          // Bank: warm wall, menu boards, counter.
           pen.panel(fine, p0 + 0.04, p1, 0.12, top - 0.06, 0.045, rgb(0xe8d9bd), undefined, rgb(0xfaf3e2));
           pen.panel(fine, p0 + 0.14, p1 - 0.1, top * 0.56, top * 0.8, 0.05, k === 1 ? rgb(0x2a2320) : shade(rgb(0x6b4a30), 0.9));
           pen.panel(fine, p0 + 0.04, p1, 0.12, 1.05, 0.05, rgb(0x7a5638));
           pen.panel(fine, p0 + 0.04, p1, 1.05, 1.1, 0.052, rgb(0xefe9dc));
-        } else if (lit) {
-          pen.panel(out('shelves', true), p0 + 0.04, p1, 0.55, top - 0.5, 0.045, [0.95, 0.94, 0.9], [k * 0.31, 0, k * 0.31 + 0.3, 0, k * 0.31 + 0.3, 0.68, k * 0.31, 0.68]);
-          pen.panel(fine, p0 + 0.04, p1, top - 0.5, top - 0.06, 0.045, rgb(0xf4f1e6));
-          pen.panel(fine, p0 + 0.04, p1, 0.12, 0.55, 0.045, shade(base, 0.8));
         } else pen.panel(out('glass', true), p0 + 0.04, p1, 0.14, top - 0.06, 0.045, rgb(0x3b4c52), undefined, undefined, 2.5 + rnd() * 0.48);
       }
     }
     // Pilaster, sign band, canopy.
     pen.box(trim, u0 - 0.02, u0 + 0.24, 0, b.height, 0, 0.14, shade(base, 0.93));
-    if (rnd() < 0.9 || brand !== undefined) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, brand ?? b.id * 5 + i * 7 + Math.round(L));
+    if (rnd() < 0.9 || brand !== undefined) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, sign);
     if (rnd() < 0.75 && brand === undefined) awning(pen, u0 + 0.15, u1 - 0.1, g - 0.9, Math.min(1.5, Math.max(0.7, pen.w.gap - 0.3)), out, rnd() < 0.55 ? null : accent, rnd);
     // Upper floors.
     for (let l = 1; l < b.levels; l++) {
@@ -307,11 +313,6 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
 /** Light from an open shop on the ground in front of it, after dark. */
 function spill(pen: WallPen, u: number, w: number, out: Batches): void {
   out('pool').quad(pen.at(u + w * 0.8, 0.17, 3.6), pen.at(u - w * 0.8, 0.17, 3.6), pen.at(u - w * 0.8, 0.17, -2.2), pen.at(u + w * 0.8, 0.17, -2.2), [0.3, 0.27, 0.2]);
-}
-
-/** Upright stretch of the stocked-shelf texture. */
-function shelfUV(u: number, w: number): number[] {
-  return [u, 0.02, u + w, 0.02, u + w, 0.98, u, 0.98];
 }
 
 function awning(pen: WallPen, u0: number, u1: number, y: number, depth: number, out: Batches, stripe: RGB | null, rnd: () => number): void {

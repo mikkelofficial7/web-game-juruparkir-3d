@@ -8,18 +8,21 @@ import { centroid, pointInPolygon, type P2 } from '../geo/geometry2d';
 import { rgb, shade, type RGB } from './MeshBatch';
 import { patternUV } from './PatternArt';
 import { placeUV } from './PlaceArt';
+import { pickFront } from './ShopArt';
 import type { SignKey } from './SignArt';
 import type { Site } from './Site';
 import type { WallPen } from './Walls';
 
 const WHITE = rgb(0xf4f3ee), STEEL = rgb(0xd9dcdd);
 
+const ROOMS = ['store', 'coffee', 'resto', 'mart'] as const;
+
 /** Shop windows along the ground floor with goods or a lit lobby behind them. */
 function shops(s: Site, pen: WallPen, high: number, frame: RGB): void {
   const L = pen.w.len, n = Math.max(1, Math.round(L / 4.5)), w = L / n, t = s.out('trim');
   for (let i = 0; i < n; i++) {
     pen.panel(t, i * w + 0.2, (i + 1) * w - 0.2, 0.05, high, 0.02, frame);
-    if (s.rnd() < 0.55) pen.panel(s.out('shelves'), i * w + 0.28, (i + 1) * w - 0.28, 0.35, high - 0.4, 0.035, [0.95, 0.94, 0.9], [s.b.id % 7 * 0.1, 0.02, s.b.id % 7 * 0.1 + 0.8, 0.02, s.b.id % 7 * 0.1 + 0.8, 0.98, s.b.id % 7 * 0.1, 0.98]);
+    if (s.rnd() < 0.55) pen.panel(s.out('fronts'), i * w + 0.28, (i + 1) * w - 0.28, 0.08, high - 0.08, 0.035, WHITE, pickFront(ROOMS[(s.b.id + i) % 4], w - 0.56, high - 0.16, (s.b.id % 7) / 7).uv);
     else pen.panel(s.out('patternsLit'), i * w + 0.28, (i + 1) * w - 0.28, 0.08, high - 0.08, 0.035, WHITE, patternUV('glassDoor'));
   }
 }

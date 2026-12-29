@@ -80,6 +80,9 @@ import { buildBuilding } from '../src/world/BuildingBuilder';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
 import { MeshBatch } from '../src/world/MeshBatch';
 import { paintArea } from '../src/world/ParkingPaint';
+import { pickFront, type FrontKind } from '../src/world/ShopArt';
+import { frontOf, SIGNS as SHOP_SIGNS } from '../src/world/Textures';
+import { BRANDS } from '../src/world/Brands';
 import { validateParking } from '../src/sim/ParkingValidator';
 
 /** Other streets, to have more kinds of town in the tests than the five start places. */
@@ -1914,4 +1917,30 @@ test('the drawn land covers exactly the land', () => {
     if (l !== lawn.some((r) => pointInPolygon(p, r))) wrong++;
   }
   assert.ok(dry > 200 && dry < 1900 && wrong < 8, `${dry} dry, ${wrong} wrong`);
+});
+
+test('a shop shows the room its sign promises, unsqueezed and with its doors in view', () => {
+  const of = (name: string) => { const i = SHOP_SIGNS.findIndex(([n]) => n === name); assert.ok(i >= 0, name); return frontOf(BRANDS.length + i); };
+  const brand = (id: string) => frontOf(BRANDS.findIndex((b) => b.id === id));
+  assert.equal(brand('indomerat'), 'mart');
+  assert.equal(brand('tuko'), 'coffee');
+  assert.equal(brand('kfg'), 'resto');
+  assert.equal(brand('guardiun'), 'store');
+  assert.equal(brand('bce'), undefined);
+  assert.equal(of('TOKO SEMBAKO BERKAH'), 'mart');
+  assert.equal(of('BAKSO PAK MIN'), 'resto');
+  assert.equal(of('TOKO KUE MANIS'), 'coffee');
+  assert.equal(of('TOKO BANGUNAN MAJU'), 'store');
+  const cells = new Set<string>();
+  for (const kind of ['mart', 'coffee', 'resto', 'store'] as FrontKind[]) for (let w = 2.6; w < 6.5; w += 0.3) for (const vary of [0, 0.4, 0.8]) for (const clear of [undefined, 'left', 'right'] as const) {
+    const { uv, door } = pickFront(kind, w, 2.6, vary, clear);
+    assert.ok(uv.every((v) => v >= 0 && v <= 1), 'on the sheet');
+    assert.ok(door[0] >= 0 && door[1] <= 1 && door[1] > door[0], 'doors in view');
+    if (clear === 'left') assert.ok(door[0] > 0.2, 'room beside the doors for crates');
+    if (clear === 'right') assert.ok(door[1] < 0.7, 'room beside the doors for a counter');
+    const drawn = (uv[2] - uv[0]) * 2 * (5.8 / 2.69) * 2.6; // width it was drawn for (m)
+    if (!clear) assert.ok(w / drawn > 0.75 && w / drawn < 1.35, `${kind} ${w.toFixed(1)} m drawn for ${drawn.toFixed(1)}`);
+    cells.add(`${uv[0] >= 0.5} ${uv[1] >= 0.5}`);
+  }
+  assert.equal(cells.size, 4, 'four rooms');
 });

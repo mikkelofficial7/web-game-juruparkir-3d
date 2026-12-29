@@ -7,6 +7,7 @@ import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS, paintBadges } from './Brands';
 import { LIGHT } from '../game/Light';
 import { paintPatterns, PATTERN_SIZE } from './PatternArt';
 import { paintPlaces, PLACE_SHEET } from './PlaceArt';
+import { FRONT_SHEET, paintFronts, paintShelves, type FrontKind } from './ShopArt';
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
 
@@ -81,6 +82,14 @@ export const SIGNS = [
   ['TOKO ELEKTRONIK ABADI', 'Service TV • Kulkas', '#b71c1c', '#ffffff'], ['SATE MADURA CAK DUL', 'Ayam • Kambing', '#fdd835', '#1b5e20'],
   ['AGEN GALON & GAS', 'Antar Gratis', '#0277bd', '#ffffff'],
 ];
+/** The room behind each of those names; any other is a general store. */
+const ROOMS: Array<[RegExp, FrontKind]> = [[/warung|bakso|ayam|padang|sate/i, 'resto'], [/kue|kopi/i, 'coffee'], [/sembako/i, 'mart']];
+/** What stands behind the glass under sign `n`; none for a bank. */
+export function frontOf(n: number): FrontKind | undefined {
+  const i = ((n % SIGN_COUNT) + SIGN_COUNT) % SIGN_COUNT;
+  return i < BRANDS.length ? BRANDS[i].front : ROOMS.find(([m]) => m.test(SIGNS[i - BRANDS.length][0]))?.[1] ?? 'store';
+}
+
 
 /** Sign atlas: look-alike brands first, then the independent shops. */
 export const SIGN_COLS = 4;
@@ -324,49 +333,9 @@ export function createTextures() {
     paintBadges(c, w, h);
   }, { repeat: false });
 
-  // Shelves stocked with colourful goods, seen through shop windows.
-  const shelves = make(1024, 512, 21, (c, w, h, r) => {
-    fill(c, '#efe9dc', w, h);
-    const colors = ['#d32f2f', '#1976d2', '#fbc02d', '#388e3c', '#f57c00', '#7b1fa2', '#eceff1', '#0097a7', '#5d4037', '#e91e63'];
-    for (let row = 0; row < 6; row++) {
-      const y = row * (h / 6);
-      c.fillStyle = 'rgba(40,32,24,0.30)';
-      c.fillRect(0, y, w, 20);
-      let x = 4;
-      while (x < w) {
-        const col = colors[Math.floor(r() * colors.length)];
-        const bw = 12 + r() * 20;
-        const bh = 34 + r() * 26;
-        const n = 2 + Math.floor(r() * 5);
-        for (let k = 0; k < n && x < w; k++) {
-          c.fillStyle = col;
-          c.fillRect(x, y + h / 6 - 9 - bh, bw, bh);
-          c.fillStyle = 'rgba(255,255,255,0.75)';
-          c.fillRect(x + 3, y + h / 6 - 9 - bh * 0.7, bw - 6, bh * 0.24);
-          c.fillStyle = 'rgba(0,0,0,0.16)';
-          c.fillRect(x + bw - 3, y + h / 6 - 9 - bh, 3, bh);
-          x += bw + 1.5;
-        }
-        x += 5;
-      }
-      // Familiar cartons among the anonymous packs.
-      for (let q = 0; q < 3; q++) {
-        const [s, back, fore] = PACKS[(row * 3 + q) % PACKS.length];
-        const px = 40 + q * 340 + r() * 160;
-        c.fillStyle = back;
-        c.fillRect(px, y + h / 6 - 65, 108, 56);
-        c.fillStyle = fore;
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.font = 'italic 900 27px Arial, sans-serif';
-        c.fillText(s, px + 54, y + h / 6 - 38, 98);
-      }
-      c.fillStyle = '#c9c5bb';
-      c.fillRect(0, y + h / 6 - 9, w, 9);
-      c.fillStyle = '#f7d23e';
-      for (let q = 10; q < w; q += 74) c.fillRect(q, y + h / 6 - 8, 30, 7);
-    }
-  });
+  // Stocked shelves inside a shop, and whole shop fronts with the room behind the glass.
+  const shelves = make(1024, 512, 21, paintShelves);
+  const fronts = make(FRONT_SHEET[0], FRONT_SHEET[1], 23, paintFronts, { repeat: false });
 
   const plates = make(512, 512, 22, (c, w, h, r) => {
     const L = 'ABDEFGHJKLNPRSTUVWXYZ';
@@ -928,7 +897,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, grime, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
+  return { asphalt, grime, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 
