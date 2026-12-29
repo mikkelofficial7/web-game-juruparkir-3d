@@ -10,6 +10,15 @@ import { centroid, closestOnSegment, dist, Grid, pointInPolygon, signedArea, typ
 import type { LandmarkId } from './Landmarks';
 import type { Building, MapData } from './types';
 
+/** A bay of a mapped parking area and the aisle between two rows (m). */
+export const BAY = { width: 2.7, length: 5, aisle: 6 };
+
+/** Green, water and the like mapped inside a parking area (not one that holds it): no bays there. */
+export function islands<A extends { kind: string; ring: P2[] }>(lot: P2[], areas: readonly A[]): A[] {
+  const size = Math.abs(signedArea(lot));
+  return areas.filter((a) => a.kind !== 'parking' && a.ring.length > 2 && Math.abs(signedArea(a.ring)) < size && (pointInPolygon(centroid(a.ring), lot) || a.ring.every((p) => pointInPolygon(p, lot))));
+}
+
 export interface ParkingSpot extends P2 {
   /** On the map as a parking area, not worked out from the kind of place. */
   mapped: boolean;

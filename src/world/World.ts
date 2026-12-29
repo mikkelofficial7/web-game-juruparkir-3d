@@ -12,6 +12,7 @@ import { GRAPHICS, type Preset } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Building, MapData } from '../geo/types';
+import { islands } from '../geo/ParkingSpots';
 import { streetRoutes, type WorldData } from '../geo/WorldSource';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
@@ -104,7 +105,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'basin', 'path', 'asphalt', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
 
 type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
@@ -412,7 +413,7 @@ export class World {
     }.bind(this));
     r.jobs.push(function* (this: World): Steps {
       const { get, flush } = batches;
-      this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('ground')));
+      this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('lot'), get('lotLow')));
       // Each step runs under this region's layer; what comes between does not.
       const street = this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
       for (let done = false; !done; ) {
@@ -554,14 +555,15 @@ export class World {
     this.lodTimer = 0;
   }
 
-  private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, ground: MeshBatch): void {
+  private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, lots: MeshBatch, low: MeshBatch): void {
+    lots.tag = low.tag = 0.88; // dusty all over (SurfaceSkin)
     for (const a of r.map.areas) {
       if (a.ring.length < 3) continue;
       if (a.kind === 'water') {
         water.polygon(a.ring, 0.006, rgb(0x4d6b62));
         this.collision.addWater(a.ring);
       }
-      else if (a.kind === 'parking') ground.polygon(a.ring, 0.004, rgb(0xb9b7b2), 0.2);
+      else if (a.kind === 'parking') (islands(a.ring, r.map.areas).length ? low : lots).polygon(a.ring, 0.005, rgb(0xaaa8a4), 1 / 6);
       else grass.polygon(a.ring, 0.006, a.kind === 'pitch' ? rgb(0xc9e0b4) : [1, 1, 1], 0.22);
     }
     for (const w of r.map.waterways) {
@@ -597,6 +599,9 @@ export class World {
     for (const g of map.clear ?? []) grounds.insert(g, Math.min(...g.map((p) => p.x)), Math.min(...g.map((p) => p.z)), Math.max(...g.map((p) => p.x)), Math.max(...g.map((p) => p.z)));
     const laidOut = (x: number, z: number) => grounds.some(x, z, x, z, (g) => pointInPolygon({ x, z }, g));
     const nearLot = (x: number, z: number) => laidOut(x, z) || (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2));
+    // Carts, pots and banners would stand in the bays.
+    const carParks = map.areas.filter((a) => a.kind === 'parking' && a.ring.length > 2);
+    const inCarPark = (x: number, z: number) => carParks.some((a) => pointInPolygon({ x, z }, a.ring));
     const taken = new Grid<P2>(8);
     const free = (x: number, z: number, r: number) => {
       for (const p of taken.query(x - r, z - r, x + r, z + r)) if (Math.hypot(p.x - x, p.z - z) < r) return false;
@@ -686,7 +691,7 @@ export class World {
           const roomy = r.cls !== 'tertiary' && index.isOpen(k.x + k.nx * 4.2, k.z + k.nz * 4.2, 1.5) && free(tx, tz, 6);
           if (index.isOpen(tx, tz, 0.45)) put(roomy && kind < 0.5 ? 'treeWide' : kind < 0.7 ? 'treeTall' : 'treeRound', tx, tz, 0.2, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.35, tint: 0.85 + rnd() * 0.3 });
           nextTree = k.s + 9 + rnd() * 9;
-        } else if (k.s >= nextMisc && free(x, z, 2)) {
+        } else if (k.s >= nextMisc && free(x, z, 2) && !inCarPark(k.x + k.nx, k.z + k.nz)) {
           const c = rnd();
           const mx = k.x + k.nx * (wide ? 1.35 : 0.5);
           const mz = k.z + k.nz * (wide ? 1.35 : 0.5);

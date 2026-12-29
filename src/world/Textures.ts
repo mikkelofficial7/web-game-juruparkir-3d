@@ -112,6 +112,43 @@ export function createTextures() {
       c.stroke();
     }
   });
+  // What gathers in a parking bay, a quarter each: oil, tyre marks / dust, dry leaves and litter.
+  const grime = make(1024, 1024, 61, (c, w, h, r) => {
+    c.clearRect(0, 0, w, h);
+    const q = w / 2;
+    const part = (x: number, y: number, draw: () => void) => { c.save(); c.beginPath(); c.rect(x * q, y * q, q, q); c.clip(); c.translate(x * q, y * q); draw(); c.restore(); };
+    const blot = (x: number, y: number, rad: number, col: string, a: number, flat = 1) => {
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, rad);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(0.55, `rgba(${col},${a * 0.7})`); g.addColorStop(1, `rgba(${col},0)`);
+      c.save(); c.translate(x, y); c.scale(1, flat); c.fillStyle = g; c.fillRect(-rad, -rad, rad * 2, rad * 2); c.restore();
+    };
+    part(0, 0, () => {
+      for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = r() * r() * q * 0.3; blot(q / 2 + Math.cos(a) * d, q / 2 + Math.sin(a) * d, 18 + r() * 62, '20,18,17', 0.16 + r() * 0.2); }
+      for (let i = 0; i < 46; i++) { const a = r() * 6.28, d = q * (0.1 + r() * 0.34); blot(q / 2 + Math.cos(a) * d, q / 2 + Math.sin(a) * d, 2 + r() * 8, '16,15,14', 0.7); }
+    });
+    part(1, 0, () => {
+      for (const x of [q * 0.13, q * 0.87]) for (let n = 0; n < 3; n++) {
+        const o = (r() - 0.5) * 14, bend = (r() - 0.5) * 22, a = 0.1 + r() * 0.12;
+        for (let y = 26; y < q - 26; y += 3) {
+          const k = y / q, fade = Math.sin(k * Math.PI) ** 0.6 * (0.55 + r() * 0.45);
+          for (let s = -3; s <= 3; s++) { c.fillStyle = `rgba(18,17,17,${a * fade * (s % 2 ? 1 : 0.55)})`; c.fillRect(x + o + bend * k * k + s * 5.4, y, 4.4, 3); }
+        }
+      }
+    });
+    part(0, 1, () => {
+      // A drift: thick at one side, thinning out in streaks and single grains.
+      for (let i = 0; i < 90; i++) { const y = q * (0.5 + (r() - 0.5) * r() * 0.8); blot(50 + r() * (q - 100), y, 26 + r() * 46, r() < 0.5 ? '172,156,128' : '148,133,108', 0.16 + r() * 0.14, 0.45); }
+      for (let i = 0; i < 5200; i++) { const y = q * (0.5 + (r() - 0.5) * (0.2 + r() * 0.72)), x = 14 + r() * (q - 28), v = 95 + r() * 90, e = Math.min(1, Math.min(x, q - x) / 70); c.fillStyle = `rgba(${v},${v * 0.86},${v * 0.66},${(0.2 + r() * 0.5) * e})`; c.fillRect(x, y, 1 + r() * 2, 1 + r() * 2); }
+    });
+    part(1, 1, () => {
+      for (let i = 0; i < 900; i++) { const v = 70 + r() * 90; c.fillStyle = `rgba(${v},${v * 0.88},${v * 0.7},${0.25 + r() * 0.4})`; const a = r() * 6.28, d = Math.sqrt(r()) * q * 0.46; c.fillRect(q / 2 + Math.cos(a) * d, q / 2 + Math.sin(a) * d, 1 + r() * 3, 1 + r() * 3); }
+      for (let i = 0; i < 17; i++) {
+        const a = r() * 6.28, d = Math.sqrt(r()) * q * 0.4; c.save(); c.translate(q / 2 + Math.cos(a) * d, q / 2 + Math.sin(a) * d); c.rotate(r() * 6.28);
+        const l = 13 + r() * 13; c.fillStyle = ['#7a5a2c', '#94702f', '#5f4a26', '#6f7434'][Math.floor(r() * 4)]; c.beginPath(); c.moveTo(-l, 0); c.quadraticCurveTo(0, -l * 0.55, l, 0); c.quadraticCurveTo(0, l * 0.55, -l, 0); c.fill();
+        c.strokeStyle = 'rgba(40,28,12,0.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-l, 0); c.lineTo(l * 1.2, 0); c.stroke(); c.restore();
+      }
+    });
+  }, { repeat: false });
   const paving = make(256, 256, 12, (c, w, h, r) => {
     fill(c, '#8d8982', w, h);
     for (let y = 0; y < 16; y++) {
@@ -891,7 +928,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
+  return { asphalt, grime, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

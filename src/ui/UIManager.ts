@@ -142,12 +142,21 @@ export class UIManager {
     this.$('btn-map-close').addEventListener('click', () => this.closeModal('modal-map'));
     this.$('btn-credits').addEventListener('click', () => this.openModal('modal-credits'));
     this.$('btn-credits-close').addEventListener('click', () => this.closeModal('modal-credits'));
-    this.$('btn-install').addEventListener('click', () => {
+    const installNow = () => {
       if (installWay() === 'steps') this.openModal('modal-install');
       else void install();
+    };
+    this.$('btn-install').addEventListener('click', installNow);
+    this.$('btn-install-info').addEventListener('click', () => this.openModal('modal-install-info'));
+    this.$('btn-install-info-close').addEventListener('click', () => this.closeModal('modal-install-info'));
+    this.$('btn-install-now').addEventListener('click', () => {
+      this.closeModal('modal-install-info');
+      installNow();
     });
     this.$('btn-install-close').addEventListener('click', () => this.closeModal('modal-install'));
-    watchInstall(() => this.$('btn-install').classList.toggle('hidden', !installWay()));
+    watchInstall(() => {
+      for (const id of ['btn-install', 'btn-install-info']) this.$(id).classList.toggle('hidden', !installWay());
+    });
   }
 
   private wireSettings(): void {

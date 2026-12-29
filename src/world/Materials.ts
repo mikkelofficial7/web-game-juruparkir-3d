@@ -23,7 +23,13 @@ export function createMaterials() {
     // Water in a basin, which lies over the paving round it.
     basin: surface(layer({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
     asphalt: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
+    // Parking areas: the same asphalt, over grass but under paths and streets.
+    lot: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 1.5), 'asphalt'),
+    // One with a mapped green inside it, which has to show.
+    lotLow: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 0.5), 'asphalt'),
     paint: surface(layer({ roughness: 0.75 }, 6), 'paint'),
+    // Oil, tyre marks, dust and leaves lying over the paint of a parking bay.
+    grime: layer({ map: t.grime, roughness: 0.96, transparent: true, depthWrite: false }, 7),
     paving: surface(std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }), 'paving'),
     plaster: surface(std({ map: t.plaster, roughness: 0.93 }), 'plaster'),
     // Well-kept roofs: the same tiles without moss.

@@ -40,6 +40,7 @@ import type { VehicleFactory } from '../world/VehicleFactory';
 import { VehicleView } from '../world/VehicleView';
 import type { VendorType } from '../game/VendorTypes';
 import { VendorCartView } from '../world/VendorCart';
+import { ParkingPaint } from '../world/ParkingPaint';
 import { World, type Region, type Stall } from '../world/World';
 import { obbOverlap } from '../sim/obb';
 import type { ParkingBay } from '../game/ParkingManager';
@@ -90,6 +91,7 @@ export class WorldSession {
   readonly stops: StallStops;
   /** Parked cars in the map's other parking areas. */
   readonly areas: AreaParking;
+  private readonly bayPaint: ParkingPaint;
   /** Cars standing beside the smaller streets, free to drive. */
   readonly streetCars: StreetCars;
   /** The attendant on a borrowed bike. */
@@ -141,13 +143,14 @@ export class WorldSession {
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
+    this.bayPaint = new ParkingPaint(mats, (x, z) => this.world.collision.paveAt(x, z));
   }
 
   async prepare(onProgress: (f: number) => void): Promise<void> {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
-    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group);
+    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group);
     this.addSellers('start', this.world.stalls);
     this.stops.addStalls('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
@@ -561,6 +564,7 @@ export class WorldSession {
     this.traffic.update(dt);
     this.stops.update(dt, this.traffic.vehicles, player);
     this.areas.update(dt, player);
+    this.bayPaint.sync(this.areas.painted);
     this.streetCars.update(dt, player);
     this.ride.updateLoans(dt, this.dynamic.canVanish);
     this.syncMovers();
@@ -852,6 +856,7 @@ export class WorldSession {
     this.footprints.splash.removeFromParent();
     this.footprints.dispose();
     this.cones.dispose();
+    this.bayPaint.dispose();
     for (const s of this.sellers) this.dropSeller(s);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();

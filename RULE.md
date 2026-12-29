@@ -402,6 +402,9 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
 - **Installing**: Pasang on the main menu. Android's browser asks; on an iPhone or
   iPad a popup explains the share menu, since Safari cannot be asked. Hidden
   when the browser offers neither, and in the installed game (`INSTALLED`).
+  Beside it, shown and hidden with it, an info icon with the blinking text
+  "Pelajari lanjut tentang pasang" opens a popup on what installing does, with
+  Pasang sekarang in it. With reduced motion the text does not blink.
 - **Screen**: the installed game opens full screen in landscape. In an Android
   browser Mulai Jaga and Lanjut do the same. Safari on an iPhone allows neither.
   The screen stays on while a shift is played, not in menus or Jeda.
@@ -715,8 +718,19 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   the attendant within 9 m when leaving waits up to 10 s to pay.
 
 ### Other parking areas (OSM `amenity=parking`)
-- Every mapped parking area (except the main lot) gets up to 28 bays (2.7×5 m)
-  in rows, 30% of them for motorbikes, filled at about 55% at the start.
+- Every mapped parking area (except the main lot) is filled with painted bays
+  (2.7×5 m, 30% for motorbikes) inside its real outline: along both sides of the
+  service lanes mapped through it, square to them, and in rows with 6 m aisles
+  where no lane comes near. Never on a lane, a wall, a landmark's ground, or a
+  green or pond mapped inside it (`islands`). Same map, same bays.
+- Vehicles use up to 28 of these bays, nearest the street and the middle first,
+  filled at about 55% at the start.
+- The paint (`src/world/ParkingPaint.ts`) is drawn from the very bays in use, so a
+  vehicle always stands between its lines: white for cars, yellow slots for
+  motorbikes, arrows keeping left in the aisles, wheel stops where cars drive in.
+  Worn paint, oil, tyre marks, drifts of dust and dry leaves lie over it
+  (`grime` texture). In front of a place each bay is its own strip of asphalt.
+- Food carts, pots and banners are not set out inside a mapped parking area.
 - New vehicles arrive only out of view; each stays 40–200 s.
 - The driver walks back from out of view, waits at the door (up to 10 s if the
   attendant is within 10 m), and E collects the parking money (street rate).

@@ -51,12 +51,13 @@ import { centroid } from '../src/geo/geometry2d';
 import { addLandmarks, LANDMARKS, measured, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
 import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
 import { Surroundings } from '../src/geo/Surroundings';
-import { famousSpots, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
+import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
 import { TRANSIT } from '../src/geo/TransitData';
 import type { Building, MapData } from '../src/geo/types';
 import { buildBuilding } from '../src/world/BuildingBuilder';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
 import { MeshBatch } from '../src/world/MeshBatch';
+import { paintArea } from '../src/world/ParkingPaint';
 import { validateParking } from '../src/sim/ParkingValidator';
 
 const worlds = LOCATIONS.map((l) => buildWorldData(l, JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), CONFIG.lot.sizes));
@@ -750,6 +751,48 @@ test('a blue P is a real parking lot only, and the attendant can work at it', ()
     }
     assert.ok(work >= lots.length * 0.85, `${l.id}: ${work} of ${lots.length} lots can be used`);
   }
+});
+
+test('bays are painted along the real lanes of a car park, and vehicles stand between the lines', () => {
+  let lots = 0, bays = 0, byLane = 0;
+  for (const { l, map } of wide) {
+    const col = new CollisionWorld();
+    for (const b of map.buildings) if (!b.open) col.addPolygon(b.ring, b.height);
+    const g = { map, index: new StreetIndex(map), walkways: [], routes: [], stalls: [], closedStalls: [], fuel: [] };
+    const cars = new StreetCars(col, new DynamicWorld(), () => g, () => false);
+    for (const a of map.areas.filter((q) => q.kind === 'parking')) {
+      const areas = new AreaParking(col, new DynamicWorld(), () => false, seededRandom(3), () => false, { spots: () => [], ground: () => g, room: (q, b, inArea) => cars.room(q, b, inArea) });
+      areas.addAreas('0', [a, ...map.areas.filter((q) => q.kind !== 'parking')]);
+      areas.update(0.1, centroid(a.ring));
+      const d = areas.painted[0];
+      if (!d?.grid?.length) continue;
+      lots++;
+      const green = islands(a.ring, map.areas);
+      for (const b of d.grid) {
+        bays++;
+        const box = { x: b.x, z: b.z, h: b.h, hw: BAY.width / 2 - 0.1, hl: BAY.length / 2 - 0.1 };
+        for (const c of corners(box)) {
+          assert.ok(pointInPolygon(c, a.ring), `${l.id} ${a.id}: a bay sticks out of the mapped outline`);
+          assert.ok((g.index.nearestRoad(c.x, c.z, 0.2)?.edge ?? 1) > 0, `${l.id} ${a.id}: a bay on a lane`);
+          assert.ok(!green.some((i) => pointInPolygon(c, i.ring)), `${l.id} ${a.id}: a bay on the grass`);
+          assert.ok(!map.clear?.some((r) => pointInPolygon(c, r)), `${l.id} ${a.id}: a bay on a landmark's ground`);
+        }
+        assert.ok(!d.grid.some((o) => o !== b && Math.hypot(o.x - b.x, o.z - b.z) < 6 && obbOverlap(box, { x: o.x, z: o.z, h: o.h, hw: box.hw, hl: box.hl })), `${l.id} ${a.id}: two bays on top of each other`);
+        // Open to a lane in front: turned the way it is driven into.
+        const front = g.index.nearestRoad(b.x - Math.sin(b.h) * 3.2, b.z - Math.cos(b.h) * 3.2, 1.2, (r) => r.cls === 'service');
+        if (front) byLane++;
+      }
+      // Vehicles use those very bays.
+      if (d.bays!.some((b) => d.grid!.includes(b))) assert.ok(d.bays!.every((b) => d.grid!.includes(b)), `${l.id} ${a.id}: a bay in use without lines`);
+      else assert.fail(`${l.id} ${a.id}: painted but never used`);
+      // And what is drawn stays within the lot.
+      const out = { lot: new MeshBatch(), paint: new MeshBatch(), trim: new MeshBatch(), grime: new MeshBatch() };
+      paintArea(d, out, () => 0);
+      assert.ok(!out.paint.empty && out.lot.empty);
+    }
+  }
+  assert.ok(lots > 20 && bays > 1500, `${bays} bays in ${lots} lots`);
+  assert.ok(byLane > bays * 0.3, `${byLane} of ${bays} by a lane`);
 });
 
 test('a visit at another P: drives in, waits for the sign, parks, comes back, pays and leaves', () => {

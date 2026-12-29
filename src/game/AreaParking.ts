@@ -7,6 +7,7 @@
 
 import type { P2 } from '../geo/geometry2d';
 import { pointInPolygon } from '../geo/geometry2d';
+import { BAY, islands } from '../geo/ParkingSpots';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import { Mover, type DynamicWorld } from '../sim/Mover';
 import { circleVsObb, obbOverlap, type OBB, type Pose } from '../sim/obb';
@@ -108,6 +109,10 @@ interface Area {
   building?: Building;
   c: P2;
   bays: Bay[] | null;
+  /** Greens and ponds mapped inside it. */
+  islands?: P2[][];
+  /** Every bay there is room for, used or not, as painted on the ground. */
+  grid?: Bay[];
   /** While its bays are being chosen: room still to try, those with a way in, those without. */
   todo?: Bay[];
   found?: Bay[];
@@ -139,10 +144,10 @@ export interface Post {
 const ABOARD = new Set<AreaCar['phase']>(['coming', 'asking', 'parking', 'aboard', 'leaving', 'going']);
 const OWES = new Set<AreaCar['phase']>(['back', 'ready', 'aboard']);
 
-const BAY_W = 2.7;
-const BAY_L = 5.0;
-const AISLE = 6.0;
+const { width: BAY_W, length: BAY_L, aisle: AISLE } = BAY;
+/** Bays of one area that vehicles use, and those painted at most. */
 const MAX_BAYS = 28;
+const MAX_PAINTED = 2000;
 
 export class AreaParking {
   private areas: Area[] = [];
@@ -165,7 +170,7 @@ export class AreaParking {
       if (a.kind !== 'parking' || a.ring.length < 3 || this.areas.some((o) => o.id === a.id)) continue;
       const c = a.ring.reduce((s, p) => ({ x: s.x + p.x / a.ring.length, z: s.z + p.z / a.ring.length }), { x: 0, z: 0 });
       if (this.inLot(c)) continue;
-      this.areas.push({ id: a.id, region, ring: a.ring, closed: a.closed, c, bays: null, next: 0, visitIn: 3 + this.rnd() * 5 });
+      this.areas.push({ id: a.id, region, ring: a.ring, closed: a.closed, islands: islands(a.ring, areas).map((i) => i.ring), c, bays: null, next: 0, visitIn: 3 + this.rnd() * 5 });
     }
   }
 
@@ -178,6 +183,11 @@ export class AreaParking {
     for (const c of [...this.cars]) this.remove(c);
     this.filling = true;
     this.lookIn = 0;
+  }
+
+  /** For the lines on the ground (ParkingPaint). */
+  get painted(): ReadonlyArray<Pick<Area, 'id' | 'ring' | 'bays' | 'grid'>> {
+    return this.areas;
   }
 
   get vehicles(): ParkedVehicle[] {
@@ -348,7 +358,7 @@ export class AreaParking {
       const far = Math.hypot(a.c.x - player.x, a.c.z - player.z);
       if (far > 230) continue;
       if (a.ring && !a.bays) {
-        if (!this.posts) a.bays = this.layout(a);
+        if (!this.posts) a.grid = a.bays = this.layout(a);
         else {
           const g = this.posts.ground(a.c);
           if (g && (this.filling || !chosen)) this.choose(a, g, this.filling ? Infinity : performance.now() + 3);
@@ -381,44 +391,72 @@ export class AreaParking {
     for (const c of [...this.cars]) this.step(c, dt, player);
   }
 
-  /** Rows of bays along the area's longest side with aisles between, each fully inside it and clear of walls: all, or the first `most`. */
-  private layout(a: Area, most = MAX_BAYS): Bay[] {
-    const ring = a.ring!;
-    let h = 0;
-    let longest = 0;
-    for (let i = 0; i < ring.length; i++) {
-      const p = ring[i];
-      const q = ring[(i + 1) % ring.length];
-      const l = Math.hypot(q.x - p.x, q.z - p.z);
-      if (l > longest) {
-        longest = l;
-        h = Math.atan2(q.x - p.x, q.z - p.z);
+  /**
+   * Every bay there is room for, up to `most`, each fully inside the outline and
+   * clear of walls and streets. First along both sides of the mapped lanes that
+   * run through the area, square to them; then, where no lane comes near, rows
+   * with an aisle between every two. Always the same for the same map.
+   */
+  private layout(a: Area, most = MAX_BAYS, index?: StreetGround['index']): Bay[] {
+    const ring = a.ring!, bays: Bay[] = [];
+    const xs = ring.map((p) => p.x), zs = ring.map((p) => p.z);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    /** Points of a bay: its middle and outline. */
+    const outline = (x: number, z: number, h: number) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => {
+      const [u, v] = [i * BAY_W * 0.48, j * BAY_L * 0.48];
+      return { x: x + Math.cos(h) * u + Math.sin(h) * v, z: z - Math.sin(h) * u + Math.cos(h) * v };
+    }));
+    const fits = (x: number, z: number, h: number) => {
+      const o = outline(x, z, h);
+      return o.every((p) => pointInPolygon(p, ring) && !a.islands?.some((i) => pointInPolygon(p, i)) && !index?.map.clear?.some((i) => pointInPolygon(p, i)) && (index?.nearestRoad(p.x, p.z, 0.2)?.edge ?? 1) > 0.15)
+        && !this.collision.blocked(x, z, 1.3) && !o.some((p) => this.collision.blocked(p.x, p.z, 0.3));
+    };
+    // The same three of every ten for motorbikes: they are painted.
+    const add = (x: number, z: number, h: number, n: number) => bays.push({ x, z, h, moto: n % 10 > 2 && n % 10 < 6, car: null });
+    const box = (b: P2 & { h: number }, more = 0): OBB => ({ x: b.x, z: b.z, h: b.h, hw: BAY_W / 2 - 0.03, hl: BAY_L / 2 - 0.03 + more });
+    const hits = (b: OBB, more = 0) => bays.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 14 && obbOverlap(b, box(o, more)));
+
+    let h = 0, longest = 0;
+    const direct = (p: P2, q: P2, share = 1) => {
+      const l = Math.hypot(q.x - p.x, q.z - p.z) * share;
+      if (l > longest) [longest, h] = [l, Math.atan2(q.x - p.x, q.z - p.z)];
+    };
+    for (const r of index?.map.roads ?? []) {
+      if (r.cls !== 'service' || !r.drivable) continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const p = r.pts[i - 1], q = r.pts[i], l = Math.hypot(q.x - p.x, q.z - p.z);
+        if (l < BAY_W || Math.max(p.x, q.x) < x0 - 9 || Math.min(p.x, q.x) > x1 + 9 || Math.max(p.z, q.z) < z0 - 9 || Math.min(p.z, q.z) > z1 + 9) continue;
+        const u = { x: (q.x - p.x) / l, z: (q.z - p.z) / l };
+        const was = bays.length;
+        for (const s of [1, -1]) {
+          const v = { x: -u.z * s, z: u.x * s }, off = r.width / 2 + 0.5 + BAY_L / 2, face = Math.atan2(v.x, v.z);
+          const count = Math.floor(l / BAY_W), start = (l - count * BAY_W) / 2 + BAY_W / 2;
+          for (let n = 0; n < count && bays.length < most; n++) {
+            const d = start + n * BAY_W, x = p.x + u.x * d + v.x * off, z = p.z + u.z * d + v.z * off;
+            if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+            if (fits(x, z, face) && !hits(box({ x, z, h: face }))) add(x, z, face, n);
+          }
+        }
+        if (bays.length > was) direct(p, q);
       }
     }
+    const byLane = bays.slice();
+    if (!byLane.length) ring.forEach((p, i) => direct(p, ring[(i + 1) % ring.length]));
+
     // u along the rows, w across them.
-    const ux = Math.sin(h), uz = Math.cos(h);
-    const wx = uz, wz = -ux;
-    let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
-    for (const p of ring) {
-      const u = (p.x - a.c.x) * ux + (p.z - a.c.z) * uz;
-      const w = (p.x - a.c.x) * wx + (p.z - a.c.z) * wz;
-      u0 = Math.min(u0, u);
-      u1 = Math.max(u1, u);
-      w0 = Math.min(w0, w);
-      w1 = Math.max(w1, w);
-    }
-    const bays: Bay[] = [];
+    const ux = Math.sin(h), uz = Math.cos(h), wx = uz, wz = -ux;
+    const us = ring.map((p) => (p.x - a.c.x) * ux + (p.z - a.c.z) * uz), ws = ring.map((p) => (p.x - a.c.x) * wx + (p.z - a.c.z) * wz);
+    const [u0, u1, w0, w1] = [Math.min(...us), Math.max(...us), Math.min(...ws), Math.max(...ws)];
     // A row of bays, an aisle, a row facing the other way, and so on.
     let row = 0;
     for (let w = w0 + BAY_L / 2 + 0.3; w < w1 - BAY_L / 2 && bays.length < most; w += row % 2 ? BAY_L + AISLE : BAY_L) {
       const facing = row % 2 ? h - Math.PI / 2 : h + Math.PI / 2;
-      for (let u = u0 + BAY_W / 2 + 0.3; u < u1 - BAY_W / 2 && bays.length < most; u += BAY_W) {
-        const x = a.c.x + ux * u + wx * w;
-        const z = a.c.z + uz * u + wz * w;
-        const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ x: x + ux * i * BAY_W * 0.45 + wx * j * BAY_L * 0.45, z: z + uz * i * BAY_W * 0.45 + wz * j * BAY_L * 0.45 })));
-        if (!corners.every((p) => pointInPolygon(p, ring))) continue;
-        if (this.collision.blocked(x, z, 1.3) || corners.some((p) => this.collision.blocked(p.x, p.z, 0.3))) continue;
-        bays.push({ x, z, h: facing, moto: this.rnd() < 0.3, car: null });
+      for (let u = u0 + BAY_W / 2 + 0.3, n = 0; u < u1 - BAY_W / 2 && bays.length < most; u += BAY_W, n++) {
+        const x = a.c.x + ux * u + wx * w, z = a.c.z + uz * u + wz * w;
+        if (!fits(x, z, facing)) continue;
+        // Not up against the bays by the lanes, nor in their way or they in its.
+        if (byLane.some((o) => Math.hypot(o.x - x, o.z - z) < 20 && obbOverlap(box({ x, z, h: facing }, AISLE / 2), box(o, AISLE / 2)))) continue;
+        add(x, z, facing, n);
       }
       row++;
     }
@@ -427,12 +465,13 @@ export class AreaParking {
 
   /**
    * Which of them to use: those a car can drive into from the street, nearest
-   * the street first, never across the way into another. What is left of the
+   * the street and the middle first, never across the way into another. What is left of the
    * number goes to bays where vehicles only stand. Takes turns: `until` is when to stop for now.
    */
   private choose(a: Area, g: StreetGround, until: number): void {
     const road = (b: P2) => g.index.nearestRoad(b.x, b.z, 90, (r) => r.drivable)?.edge ?? 90;
-    a.todo ??= this.layout(a, 500).map((b) => ({ b, d: road(b) })).filter(({ d }) => d > 1).sort((x, y) => y.d - x.d).map(({ b }) => b); // the last is next
+    a.grid ??= this.layout(a, MAX_PAINTED, g.index);
+    a.todo ??= a.grid.map((b) => ({ b, d: road(b) + Math.hypot(b.x - a.c.x, b.z - a.c.z) * 0.1 })).sort((x, y) => y.d - x.d).map(({ b }) => b); // the last is next
     const bays = (a.found ??= []), rest = (a.rest ??= []);
     const cuts = (b: Bay) => {
       const box = bayBox(b);
