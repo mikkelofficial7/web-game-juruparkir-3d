@@ -126,6 +126,15 @@
   padding: 6px 10px;
   border-radius: 20px;
 }
+.touch #fuel-act {
+  --lside: calc(var(--l) + var(--key) * 3 + 10px);
+  --rside: calc(var(--r) + var(--key) * 4 + var(--gap) * 3 + 10px);
+  left: calc((100% + var(--lside) - var(--rside)) / 2); bottom: calc(var(--b) + 58px);
+  min-height: 44px; padding: 7px 16px 7px 9px; font-size: 14px; pointer-events: auto; touch-action: none; cursor: pointer;
+  background: rgba(191, 95, 13, 0.92); color: #fff;
+}
+/* Right under the figures at the top, clear of both thumbs. */
+.touch #border-note { top: 26%; bottom: auto; padding: 8px 18px; font-size: 15px; }
 .touch .prompt-key { min-width: 28px; height: 28px; padding: 0 4px; }
 .touch .prompt-key svg { width: 20px; height: 20px; }
 .touch #prompt-label { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 37px); text-align: center; text-wrap: balance; } /* stays beside its picture */
@@ -194,7 +203,10 @@
   .touch .menu-place { margin: 6px 0 10px; font-size: 14px; }
   .touch .menu-best { margin-top: 8px; font-size: 13px; }
   .touch #btn-start { font-size: 18px; padding: 12px 18px; }
-  .touch .loc-item { padding: 10px 12px; }
+  /* The board takes the whole height of a phone on its side. */
+  .touch .citymap-panel { width: min(96vw, calc((100vh - 74px) * 1.52)); padding: 10px 12px; }
+  .touch .citymap-panel h3 { margin-bottom: 6px; font-size: 16px; }
+  .touch .citymap-panel .credits-text { display: none; }
   .touch .setting-row { padding: 6px 0; }
   .touch .quality-card img { max-width: 52px; }
   .touch .character-panel { padding-top: 9px; padding-bottom: 10px; }

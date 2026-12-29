@@ -111,6 +111,9 @@ export function driverLook(v: { def: VehicleDef }): HumanLook {
   return l;
 }
 
+/** Somebody else drives it from now on. */
+export const forgetDriver = (v: object): void => void drivers.delete(v);
+
 export function sellerLook(rnd: () => number, female = false): HumanLook {
   return vary(female ? SELLERS.woman : SELLERS.man, rnd);
 }

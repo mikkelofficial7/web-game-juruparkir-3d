@@ -5,6 +5,7 @@
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, wrapAngle, type OBB, type Pose } from '../sim/obb';
+import { isWreck, repair, takeHit } from './Damage';
 import { CONFIG } from './GameConfig';
 
 type Round = { x: number; z: number; r: number };
@@ -30,6 +31,20 @@ export interface SavedLoan {
   z: number;
   h: number;
   ridden: boolean;
+  /** Crashes: all, at the front, at the rear. */
+  hits?: [number, number, number];
+  /** Petrol left, 0..1. */
+  fuel?: number;
+}
+
+/** What one frame of driving ran into. */
+export interface Crash {
+  /** The vehicle that was hit, if it was one. */
+  other: Mover | null;
+  /** Speed lost (m/s). */
+  force: number;
+  /** Whichever of the two this finished off. */
+  destroyed: Mover[];
 }
 
 const CORNER = 0.16; // radius of a car's corner circles
@@ -41,6 +56,9 @@ export class BikeRide {
   stopping = false;
   /** People ridden up against this frame (to startle). */
   readonly bumped: Round[] = [];
+  /** The crash of this frame, if there was one. */
+  crash: Crash | null = null;
+  private sinceHit = 9;
   /** Bikes away from their place, ridden or left standing. */
   readonly loans = new Map<Mover, Loan>();
 
@@ -49,6 +67,7 @@ export class BikeRide {
     let best: Mover | null = null;
     let bd = CONFIG.ride.reach;
     for (const m of bikes) {
+      if (isWreck(m)) continue;
       const push = circleVsObb(x, z, CONFIG.ride.reach, m.body());
       if (!push) continue;
       const d = CONFIG.ride.reach - Math.hypot(push.x, push.z);
@@ -68,16 +87,32 @@ export class BikeRide {
     this.stopping = false;
   }
 
+  /** Standing still beside a pump, with something to drive that burns petrol. */
+  atPump(pumps: ReadonlyArray<{ x: number; z: number }>): boolean {
+    const m = this.bike;
+    if (!m || m.def.pedal || isWreck(m) || Math.abs(m.v) > 0.15) return false;
+    return pumps.some((p) => Math.hypot(p.x - m.axle.x, p.z - m.axle.z) < 20 && circleVsObb(p.x, p.z, CONFIG.fuel.reach, m.body()));
+  }
+
+  /** Petrol going in; false once the tank is full. */
+  refuel(dt: number): boolean {
+    const m = this.bike!;
+    m.fuel = Math.min(1, m.fuel + CONFIG.fuel.fill * dt);
+    return m.fuel < 1;
+  }
+
   /** Every vehicle away from its place, to find it again after a reload. */
   save(): SavedLoan[] {
-    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden }));
+    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden, fuel: Math.round(m.fuel * 1000) / 1000, ...(m.hits ? { hits: [m.hits, m.hitEnds.front, m.hitEnds.rear] as [number, number, number] } : {}) }));
   }
 
   /** A vehicle from before a reload: under the attendant again, or standing where it was left. */
   bringBack(m: Mover, s: SavedLoan, restore?: () => void): void {
     Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, axle: { x: s.x, z: s.z, h: s.h }, borrowed: true });
+    if (Number.isFinite(s.fuel)) m.fuel = Math.max(0, Math.min(1, s.fuel!));
+    if (s.hits?.length === 3 && s.hits.every((n) => Number.isInteger(n) && n >= 0)) [m.hits, m.hitEnds.front, m.hitEnds.rear] = s.hits;
     this.loans.set(m, { home: null, restore, idle: 0, settle: null });
-    if (s.ridden) this.mount(m);
+    if (s.ridden && !isWreck(m)) this.mount(m);
   }
 
   /** Whether the bike under the attendant is back beside its own place. */
@@ -92,13 +127,21 @@ export class BikeRide {
     const m = this.bike;
     if (!m) return null;
     const loan = this.loans.get(m)!;
-    if (this.atHome) loan.settle = { from: { ...m.axle }, t: 0 };
+    if (this.atHome && !isWreck(m)) loan.settle = { from: { ...m.axle }, t: 0 };
     loan.idle = 0;
     m.ridden = m.braking = false;
     m.v = 0;
     this.bike = null;
     this.stopping = false;
     return m;
+  }
+
+  /** Destroyed: it stays where it is, left alone, until it is towed off unseen; a whole one is then back in its place. */
+  private leaveWreck(m: Mover): void {
+    if (!this.loans.has(m)) this.loans.set(m, { home: { ...m.axle }, idle: 0, settle: null });
+    m.borrowed = true;
+    m.braking = false;
+    m.v = 0;
   }
 
   /** A place to stand beside the bike: left first, as riders do, then right, then behind. */
@@ -110,12 +153,13 @@ export class BikeRide {
     // A car's driver sits on the right in Indonesia; a rider gets off to the left.
     const first = m.def.type === 'motorcycle' ? side : -side;
     const spots = [at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
-    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.seaAt(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.offLimits(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
   reset(): void {
     this.bike = null;
     this.stopping = false;
+    this.crash = null;
     for (const l of this.loans.values()) l.restore?.();
     this.loans.clear();
   }
@@ -134,6 +178,7 @@ export class BikeRide {
         l.idle += dt;
         if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || (l.home && !canVanish(l.home.x, l.home.z))) continue;
         if (l.home) m.axle = { ...l.home };
+        if (isWreck(m)) repair(m);
       }
       m.steer = 0;
       m.borrowed = false;
@@ -149,11 +194,16 @@ export class BikeRide {
    */
   update(dt: number, throttle: number, turn: number, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
     this.bumped.length = 0;
+    this.crash = null;
     const m = this.bike;
     if (!m || dt <= 0) return;
+    this.sinceHit += dt;
     const c = CONFIG.ride;
     const pedal = !!m.def.pedal;
     if (this.stopping) throttle = 0;
+    // Out of petrol: it rolls on and brakes, but nothing drives it any more.
+    const dry = !pedal && m.fuel <= 0;
+    if (dry && (throttle > 0 || m.v <= 0)) throttle = 0;
     const car = m.def.type !== 'motorcycle';
     const top = car ? c.car : c.speed * (pedal ? c.pedal : 1);
     let v = m.v;
@@ -178,17 +228,21 @@ export class BikeRide {
     const parts = Array.from({ length: n }, (_, i) => ({ u: 0, d: first + ((last - first) * i) / (n - 1), r }));
     // A car is square at the corners, where the round circles stop short.
     if (car) for (const u of [-r + CORNER, r - CORNER]) for (const d of [CORNER - m.def.rearOverhang, m.frontLen - CORNER]) parts.push({ u, d, r: CORNER });
-    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => o.body());
+    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => ({ o, box: o.body() }));
+    let solid = false; // a wall, post, cart or vehicle in the way, not just people
+    let struck: { o: Mover; box: OBB; x: number; z: number } | null = null;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
       for (const { u, d, r } of parts) {
         const at = { x: p.x + Math.sin(h) * d + Math.cos(h) * u, z: p.z + Math.cos(h) * d - Math.sin(h) * u };
         const q = { ...at };
-        for (const b of [...near, ...carts]) {
-          const push = circleVsObb(q.x, q.z, r, b);
+        for (const { o, box } of [...near, ...carts.map((box) => ({ o: null, box }))]) {
+          const push = circleVsObb(q.x, q.z, r, box);
           if (push) {
             q.x += push.x;
             q.z += push.z;
+            solid = true;
+            if (o) struck ??= { o, box, x: at.x, z: at.z };
           }
         }
         // Someone walking into a standing bike does not shove it along.
@@ -200,7 +254,9 @@ export class BikeRide {
           q.z += (dz / gap) * (min - gap);
           if (!this.bumped.includes(o)) this.bumped.push(o);
         }
+        const free = { ...q };
         world.resolve(q, r);
+        if (Math.hypot(q.x - free.x, q.z - free.z) > 1e-4) solid = true;
         if (Math.hypot(q.x - at.x, q.z - at.z) < 1e-4) continue;
         p.x += q.x - at.x;
         p.z += q.z - at.z;
@@ -208,18 +264,38 @@ export class BikeRide {
       }
       if (!hit) break;
     }
-    // No wheel leaves the shore; one already over the edge (a pier not loaded yet) may come back.
+    // No wheel leaves the shore or crosses a closed city border; one already over the edge (a pier not loaded yet) may come back.
     const w = m.def.width / 2, edge = [-w, 0, w].flatMap((u) => [-m.def.rearOverhang, m.frontLen].map((d) => ({ u, d })));
-    const over = (q: Pose) => edge.filter(({ u, d }) => world.seaAt(q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, q.z + Math.cos(q.h) * d - Math.sin(q.h) * u)).length;
+    const wheel = (q: Pose, { u, d }: { u: number; d: number }) => ({ x: q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, z: q.z + Math.cos(q.h) * d - Math.sin(q.h) * u });
+    const over = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return world.offLimits(w.x, w.z); }).length;
     const now = over(p);
     if (now) {
       const was = over(from), far = (q: Pose) => world.coast?.shore(q.x, q.z)?.d ?? 0;
-      if (now > was || (now === was && far(p) >= far(from))) Object.assign(p, from);
+      const barred = world.barred && edge.map((e) => wheel(p, e)).filter((w) => world.barred!(w.x, w.z));
+      if (barred?.length) {
+        // Across a closed border only the way out is free: ahead of it lies open ground.
+        const [dx, dz] = [p.x - from.x, p.z - from.z], l = Math.hypot(dx, dz) || 1;
+        if (barred.some((w) => world.barred!(w.x + (dx / l) * 7, w.z + (dz / l) * 7))) Object.assign(p, from);
+      } else if (now > was || (now === was && far(p) >= far(from))) Object.assign(p, from);
     }
     // Whatever stopped it takes the speed too: no engine racing against a wall.
     const real = ((p.x - from.x) * Math.sin(h) + (p.z - from.z) * Math.cos(h)) / dt;
     if (Math.abs(real) < Math.abs(v)) v = Math.sign(real) === Math.sign(v) ? real : 0;
+    if (!pedal) m.fuel = Math.max(0, m.fuel - (Math.abs(real) * dt) / (car ? CONFIG.fuel.car : CONFIG.fuel.bike) - dt / CONFIG.fuel.idle);
+    const lost = Math.abs(m.v) - (Math.sign(real) === Math.sign(m.v) ? Math.abs(real) : 0);
+    const hard = solid && this.sinceHit > CONFIG.damage.pause && lost > (m.v < 0 ? CONFIG.damage.reverse : CONFIG.damage.speed);
+    const end = m.v < 0 ? 'rear' : 'front';
     m.v = Math.abs(v) < 0.02 && !throttle ? 0 : v;
     m.axle = p;
+    if (!hard) return;
+    this.sinceHit = 0;
+    const hit = struck as { o: Mover; box: OBB; x: number; z: number } | null, destroyed: Mover[] = [];
+    if (takeHit(m, end)) destroyed.push(m);
+    if (hit) {
+      const ahead = (hit.x - hit.box.x) * Math.sin(hit.box.h) + (hit.z - hit.box.z) * Math.cos(hit.box.h);
+      if (takeHit(hit.o, ahead >= 0 ? 'front' : 'rear')) destroyed.push(hit.o);
+    }
+    for (const w of destroyed) this.leaveWreck(w);
+    this.crash = { other: hit?.o ?? null, force: lost, destroyed };
   }
 }

@@ -3,7 +3,7 @@
 // checks that none is missing.
 
 import { AGAIN, FIRST, type DazzledKind } from '../game/Dazzle';
-import { FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
+import { FED_UP, FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
 import { ASK, CHAT, PAY, THANKS } from '../game/SmallTalk';
 import { VENDOR_TYPES } from '../game/VendorTypes';
 
@@ -38,7 +38,7 @@ export function voiceLines(): Record<Voice, string[]> {
   add(both, [THANKS, ...mind('seller'), ...mind('driver'), ...ASK]);
   add(['man'], [...mind('officer'), ...CHAT.officer]);
   add(VOICES, mind('foot'));
-  add(['man', 'woman', 'grandpa', 'grandma'], [...FREE_PARKED, ...FREE_LEAVING, ...PAY]);
+  add(['man', 'woman', 'grandpa', 'grandma'], [...FREE_PARKED, ...FREE_LEAVING, ...FED_UP, ...PAY]);
   add(['grandpa', 'grandma'], [...mind('driver'), ...ASK]);
   add(['boy', 'girl'], CHAT.child);
   add(both, CHAT.adult);

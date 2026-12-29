@@ -198,7 +198,7 @@ export class AudioManager {
     const now = c.currentTime;
     this.followTalks(now);
     const near = movers
-      .filter((m) => !m.parkedLike || m.ridden)
+      .filter((m) => (m.ridden ? m.fuel > 0 : !m.parkedLike))
       .map((m) => ({ m, d: Math.hypot(m.axle.x - ear.x, m.axle.z - ear.z) }))
       .filter((x) => x.d < RANGE)
       .sort((a, b) => a.d - b.d)
@@ -545,6 +545,22 @@ export class AudioManager {
     this.tone(230 + Math.random() * 50, 120, 0.1, 0.16 * v, 'sine', 0, s.pan);
     this.tone(520, 340, 0.05, 0.05 * v, 'triangle', 0, s.pan);
     this.hiss(1300, 1.4, 0.13, 0.08 * v, s.pan, 0.02);
+  }
+  /** Metal on something hard; `force` is the speed lost in m/s. */
+  crash(force: number): void {
+    const k = Math.min(1, 0.35 + force / 14);
+    this.tone(95, 42, 0.28, 0.3 * k, 'sine');
+    this.tone(310, 140, 0.14, 0.1 * k, 'square');
+    this.hiss(900, 0.8, 0.22, 0.26 * k, 0);
+    // Glass and bits of trim coming down.
+    for (let i = 0; i < 3 + k * 6; i++) this.hiss(3800 + Math.random() * 3200, 9, 0.05, 0.05 * k, 0, 0.06 + i * 0.045 + Math.random() * 0.05);
+  }
+  /** A vehicle blowing up. */
+  explosion(): void {
+    this.tone(70, 24, 1.1, 0.5, 'sine');
+    this.hiss(260, 0.5, 1.2, 0.5, 0);
+    this.hiss(1400, 0.6, 0.5, 0.25, 0);
+    for (let i = 0; i < 10; i++) this.hiss(2600 + Math.random() * 3000, 8, 0.06, 0.05, 0, 0.35 + i * 0.09 + Math.random() * 0.06);
   }
   /** A kicked rubbish bin: hollow thump with a rattle of what is inside. */
   bang(): void {

@@ -67,7 +67,7 @@ export interface SessionState {
   raided: boolean;
 }
 
-export type AppState = 'loading' | 'main-menu' | 'playing' | 'paused' | 'session-complete' | 'error';
+export type AppState = 'loading' | 'main-menu' | 'playing' | 'paused' | 'session-complete' | 'game-over' | 'error';
 
 export type NotifyKind = 'info' | 'good' | 'warn' | 'bad';
 

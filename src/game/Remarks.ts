@@ -44,3 +44,15 @@ export const FREE_LEAVING = [
   'Beres, nggak perlu bayar sepeser pun.',
   'Mantap, parkir gratis sampai jalan pulang.'
 ];
+
+/** Drivers who sounded the horn three times at somebody in the way. */
+export const FED_UP = [
+  'Woi, minggir dong!',
+  'Jangan berhenti di tengah jalan, woi!',
+  'Ini jalan umum, bukan garasi!',
+  'Udah diklakson masih diem aja!',
+  'Budek ya? Minggir!',
+  'Buset, ngalangin jalan aja!',
+  'Ah, kelamaan! Lewat samping aja!',
+  'Yang lain juga mau lewat, woi!'
+];

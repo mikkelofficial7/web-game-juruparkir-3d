@@ -22,7 +22,10 @@ import { buildBuilding } from './BuildingBuilder';
 import { buildLandmark } from './landmarks';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { fuelStation, STATION, stationSite } from './FuelStation';
-import type { Kit } from './Kit';
+import { MINI, miniStation } from './MiniStation';
+import { pumpRoutes, type PumpLane } from '../geo/FuelLanes';
+import { RoadGraph } from '../geo/RoadGraph';
+import { Kit } from './Kit';
 import { buildLot } from './LotBuilder';
 import { LOW, type MaterialKey, type Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
@@ -89,6 +92,8 @@ export interface Region {
   stalls: Stall[];
   /** Filling stations standing here. */
   fuel: P2[];
+  /** Middle of each pump island. */
+  pumps: P2[];
   closedStalls: Stall[];
   /** The stalls' carts as drawn. */
   carts: Array<{ x: number; z: number; view: VendorCartView }>;
@@ -179,6 +184,11 @@ export class World {
   /** Filling stations, everywhere loaded. */
   get fuel(): P2[] {
     return [this.start, ...this.tiles.values()].flatMap((r) => r.fuel);
+  }
+
+  /** Pump islands, everywhere loaded. */
+  get pumps(): P2[] {
+    return [this.start, ...this.tiles.values()].flatMap((r) => r.pumps);
   }
 
   /** The finished stretch of map at a point; null where houses are still going up. */
@@ -305,11 +315,6 @@ export class World {
     return [this.start, ...this.tiles.values()].some((r) => r.ready && !r.pending.length && r.contains(p));
   }
 
-  /** Whether a tile is built or being built, not only on the map. */
-  isAwake(id: string): boolean {
-    return !!this.tiles.get(id)?.awake;
-  }
-
   private near(r: Region, viewer: P2): boolean {
     const p = this.data.frame.fromLot(viewer);
     const t = this.tileOf(r);
@@ -405,7 +410,7 @@ export class World {
     const batches = this.batches();
     const props = new PropField();
     const r: Region & { batches: ReturnType<World['batches']> } = {
-      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
+      id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], pumps: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
       for (const b of map.buildings) if (!b.open) this.collision.addPolygon(b.ring, b.height);
@@ -457,7 +462,7 @@ export class World {
       yield* flush(group, false, true);
       this.drawn.touch();
       yield;
-      if (id !== 'start') r.routes = streetRoutes(map, 4, seededRandom(layer * 7919 + 13));
+      if (id !== 'start') r.routes.push(...streetRoutes(map, 4, seededRandom(layer * 7919 + 13)));
     }.bind(this));
 
     const cells = new Map<string, Chunk>();
@@ -656,10 +661,12 @@ export class World {
     const half = lot.width / 2;
     /** Forecourts of filling stations: laid out first, everything else keeps off them. */
     const yards: Kit[] = [];
+    /** The way traffic takes to the pumps and back. */
+    const lanes = new Grid<P2>(8);
     const grounds = new Grid<P2[]>(60);
     for (const g of map.clear ?? []) grounds.insert(g, Math.min(...g.map((p) => p.x)), Math.min(...g.map((p) => p.z)), Math.max(...g.map((p) => p.x)), Math.max(...g.map((p) => p.z)));
     const laidOut = (x: number, z: number) => grounds.some(x, z, x, z, (g) => pointInPolygon({ x, z }, g));
-    const nearLot = (x: number, z: number) => laidOut(x, z) || (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2));
+    const nearLot = (x: number, z: number) => laidOut(x, z) || (reg.id === 'start' && Math.abs(x) < half + 3 && z > -lot.depth && z < lot.roadZ) || yards.some((k) => k.covers(x, z, STATION.canopy[0] + 1.2, STATION.canopy[1] + 1.2)) || lanes.some(x, z, x, z, (p) => Math.hypot(p.x - x, p.z - z) < 1.9);
     // Carts, pots and banners would stand in the bays.
     const carParks = map.areas.filter((a) => a.kind === 'parking' && a.ring.length > 2);
     const inCarPark = (x: number, z: number) => carParks.some((a) => pointInPolygon({ x, z }, a.ring));
@@ -688,12 +695,36 @@ export class World {
       for (const p of l.props) if (p.key === 'pole') for (const s of [1, -1]) this.houseDrop(trim, p, { nx: -Math.sin(p.yaw) * s, nz: -Math.cos(p.yaw) * s }, index);
       for (const p of l.rocks) put('rock', p.x, p.z, p.r, { yaw: p.yaw, scale: p.r * 2 });
     }
+    let graph: RoadGraph | null = null;
+    /** Other people's way to the pumps, at most `most` of these lanes. */
+    const serve = (at: PumpLane[], most: number, mini = false) => {
+      const open = (p: P2) => reg.contains(p) && !laidOut(p.x, p.z) && !this.collision.blocked(p.x, p.z, 1) && !this.collision.wetAt(p.x, p.z);
+      for (const r of pumpRoutes((graph ??= new RoadGraph(map.roads)), at, open).slice(0, most)) {
+        if (mini) r.mini = true;
+        reg.routes.push(r);
+        for (let s = r.leave!; s < r.pump! * 2 - r.leave!; s += 1) { const p = r.track.at(s); lanes.insert(p, p.x - 2, p.z - 2, p.x + 2, p.z + 2); }
+      }
+    };
     const settled = (p: P2) => plots.some((l) => pointInPolygon(p, l.outer));
     for (const p of map.pois) {
       if (p.kind !== 'fuel' || !reg.contains(p.at) || nearLot(p.at.x, p.at.z) || map.buildings.some((b) => pointInPolygon(p.at, b.ring) || (b.tenants?.includes(p.name) && Math.hypot(b.ring[0].x - p.at.x, b.ring[0].z - p.at.z) < 60))) continue;
       const sites = this.fuelStation(reg, p.at, get, (x, z) => !nearLot(x, z) && !this.collision.blocked(x, z, 0.4));
+      reg.pumps.push(...sites.map((c) => ({ x: c.x, z: c.z })));
       reg.fuel.push({ x: sites.reduce((s, c) => s + c.x, 0) / sites.length, z: sites.reduce((s, c) => s + c.z, 0) / sites.length });
       yards.push(...sites);
+      // The outer side of each island; the lane between two is left to whoever comes.
+      const z = STATION.island[1] + 1.4;
+      serve((sites.length > 1 ? [[sites[0], -z], [sites[1], z]] as const : [[sites[0], z], [sites[0], -z]] as const).map(([k, d]) => ({ ...k.spot(0, d), yaw: k.yaw + Math.PI / 2 })), sites.length > 1 ? 2 : 1);
+    }
+    for (const l of plots) {
+      if (!l.mini) continue;
+      const k = new Kit(l.mini.x, l.mini.z, l.mini.yaw);
+      miniStation(k, get, this.collision);
+      yards.push(k);
+      const p = k.spot(-0.75, MINI.front);
+      reg.pumps.push(p);
+      reg.fuel.push(p);
+      serve([{ ...k.spot(-0.75, MINI.front + 1.35), yaw: k.yaw + Math.PI / 2 }], 1, true);
     }
 
     // Nobody hangs advertisements across the front of a public building.

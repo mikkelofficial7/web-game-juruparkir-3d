@@ -6,15 +6,17 @@ import { INSTALLED, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
+import type { CityId } from '../geo/Cities';
 import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
 import type { SavedLoan } from './BikeRide';
 import type { ParkingTransaction, Settings } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
-const SUMMARY_KEY = 'pas.summary.v1';
-const LOCATION_KEY = 'pas.location.v2';
+// v2 and up: one of Jakarta's five cities is played in. What was saved before that is removed (`pruneOld`).
+const SUMMARY_KEY = 'pas.summary.v2';
+const LOCATION_KEY = 'pas.location.v3';
 const CHARACTER_KEY = 'pas.character.v1';
-const LIVE_KEY = 'pas.live.v1';
+const LIVE_KEY = 'pas.live.v2'; // index.html looks at it too
 const HOLIDAYS_KEY = 'pas.holidays.v1';
 
 /**
@@ -24,6 +26,8 @@ const HOLIDAYS_KEY = 'pas.holidays.v1';
  */
 export interface LiveShift {
   location: string;
+  /** The city the attendant was in: perhaps not the one they started from. */
+  city?: CityId | null;
   /** Where the lot was (`lotKey`): x, z and the loans are measured from it. */
   lot?: string;
   x: number;
@@ -39,6 +43,8 @@ export interface LiveShift {
   flashlight?: boolean;
   /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
   spot?: string;
+  /** Where the attendant was going, as chosen on the map. */
+  pin?: { x: number; z: number } | null;
   /** Vehicles taken from their place, the one being driven among them. */
   loans?: SavedLoan[];
 }
@@ -114,7 +120,7 @@ export const SaveManager = {
   loadLocation(): GeoLocation {
     try {
       const id = localStorage.getItem(LOCATION_KEY);
-      return LOCATIONS.find((l) => l.id === id && !l.closed) ?? LOCATIONS[0];
+      return LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0];
     } catch {
       return LOCATIONS[0];
     }

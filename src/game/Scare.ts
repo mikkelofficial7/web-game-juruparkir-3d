@@ -19,6 +19,8 @@ export interface Lane extends P2 {
   /** From its middle: how far back and ahead it is heard as meant for you. */
   back: number;
   reach: number;
+  /** No horn but the vehicle itself, about to run them down: only those in its way, and faster. */
+  urgent?: true;
 }
 
 /** On the way out: a moment of fright, then a run to the side. */
@@ -37,14 +39,23 @@ export function laneOf(m: Mover): Lane {
   return { by: m, x: b.x, z: b.z, fx: Math.sin(b.h) * s, fz: Math.cos(b.h) * s, half: b.hw + 0.9, back: b.hl + 2, reach };
 }
 
+/**
+ * About to run into whoever is there: the stretch a metre in front of a moving
+ * vehicle, and at speed as far as it gets in under a second, or a jump would come too late.
+ */
+export function pathOf(m: Mover): Lane | null {
+  const v = Math.abs(m.v);
+  if (v < 0.6) return null;
+  return { ...laneOf(m), reach: m.body().hl + Math.max(1, v * 0.85), urgent: true };
+}
+
 /** Metres ahead of the vehicle's middle, and to its left (+) or right (-). */
 export function inLane(l: Lane, p: P2): { ahead: number; side: number; inWay: boolean; heard: boolean } {
   const dx = p.x - l.x, dz = p.z - l.z;
-  const ahead = dx * l.fx + dz * l.fz, side = dx * l.fz - dz * l.fx;
+  const ahead = dx * l.fx + dz * l.fz, side = dx * l.fz - dz * l.fx, inWay = ahead > 0 && ahead < l.reach && Math.abs(side) < l.half;
   return {
-    ahead, side,
-    inWay: ahead > 0 && ahead < l.reach && Math.abs(side) < l.half,
-    heard: ahead > -l.back && ahead < l.reach && Math.abs(side) < l.half + 3,
+    ahead, side, inWay,
+    heard: l.urgent ? inWay : ahead > -l.back && ahead < l.reach && Math.abs(side) < l.half + 3,
   };
 }
 
@@ -70,10 +81,14 @@ export const hears = (l: Lane, p: P2, collision: CollisionWorld): boolean =>
 
 /** Someone on foot hears the horn: a start for those beside it, and a run for those in the way. */
 export function scare(p: Person, l: Lane, collision: CollisionWorld, world: DynamicWorld, rnd: () => number): void {
+  // Already out of an earlier way, and it comes at them again: off once more.
+  if (l.urgent && p.scare && p.scare.stay !== null && inLane(l, p).inWay) p.scare = null;
+  // Running from a horn: faster now.
+  if (l.urgent && p.scare && !p.scare.lane.urgent) p.scare = null;
   if (!p.visible || p.scare || !hears(l, p, collision)) return;
   p.dodge = null;
   const to = p.sitAt === null && inLane(l, p).inWay ? wayOut(l, p, collision, world) : null;
-  const wait = 0.25 + rnd() * 0.25;
+  const wait = l.urgent ? 0.06 + rnd() * 0.06 : 0.25 + rnd() * 0.25;
   p.faceTo = { x: l.x, z: l.z };
   p.startled = to ? wait + 0.45 : 1.1;
   if (to) p.scare = { lane: l, wait, left: 2.6, to, stay: null };
@@ -108,7 +123,7 @@ export function flee(p: Person, dt: number, collision: CollisionWorld, world: Dy
     return true;
   }
   p.turnTo(Math.atan2(dx, dz), dt, 60);
-  p.speed += Math.min(9 * dt, 3.2 - p.speed);
+  p.speed += s.lane.urgent ? Math.min(26 * dt, 5.4 - p.speed) : Math.min(9 * dt, 3.2 - p.speed);
   const step = Math.min(d, p.speed * dt), q = { x: p.x + (dx / d) * step, z: p.z + (dz / d) * step };
   for (const m of world.movers) {
     if (dist(m.axle, q) > 14) continue;

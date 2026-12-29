@@ -202,22 +202,29 @@ export class CollisionWorld {
     if (this.bays.some((b) => pointInPolygon(p, b.ring))) return !this.crossed(x, z);
     return !!this.coast && !this.coast.isLand(x, z) && this.surfaceAt(x, z) <= BARE;
   }
+  /** Where the attendant may not go for now: a neighbouring city not entered yet. */
+  barred: ((x: number, z: number) => boolean) | null = null;
+  /** The sea, or barred: the attendant and what they drive stay out. */
+  offLimits(x: number, z: number): boolean {
+    return this.seaAt(x, z) || !!this.barred?.(x, z);
+  }
+
   /** On a street or path. */
   private crossed(x: number, z: number): boolean {
     return this.surfaces.some(x, z, x, z, (w) => !w.ring && closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d <= w.hw);
   }
 
   /**
-   * Keep someone who moves out of the sea: along the shore where that is
+   * Keep the attendant out of the sea and of where it is barred: along the edge where that is
    * possible, otherwise where they were. Who is in it already (their pier not
    * loaded yet) can only go towards land.
    */
   ashore(from: P2, p: P2, r: number): void {
     const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz);
     if (l < 1e-6) return;
-    const wet = (a: number, k: number) => { const c = Math.cos(a), s = Math.sin(a), ux = (dx * c - dz * s) / l, uz = (dx * s + dz * c) / l; return this.seaAt(from.x + ux * (l * k + r), from.z + uz * (l * k + r)) || this.seaAt(from.x + ux * l * k, from.z + uz * l * k); };
+    const wet = (a: number, k: number) => { const c = Math.cos(a), s = Math.sin(a), ux = (dx * c - dz * s) / l, uz = (dx * s + dz * c) / l; return this.offLimits(from.x + ux * (l * k + r), from.z + uz * (l * k + r)) || this.offLimits(from.x + ux * l * k, from.z + uz * l * k); };
     if (!wet(0, 1)) return;
-    if (this.seaAt(from.x, from.z)) {
+    if (this.offLimits(from.x, from.z)) {
       const a = this.coast?.shore(from.x, from.z), b = this.coast?.shore(p.x, p.z);
       if (a && b && b.d < a.d) return;
     } else for (const t of [0.35, 0.7, 1.05, 1.4]) for (const a of [t, -t]) {

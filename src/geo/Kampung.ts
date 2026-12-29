@@ -8,6 +8,7 @@
 import { GEO } from './GeoConfig';
 import { Coast } from './Coast';
 import { closestOnSegment, Grid, pointInPolygon, polygonsOverlap, seededRandom, signedArea, type P2 } from './geometry2d';
+import { MINI_FUEL } from './MiniFuel';
 import { CORNER, GROUNDS, LAND, RAILS } from './KeepClear';
 import type { WorldFrame } from './Tiles';
 import type { Area, Building, MapData, Plot, PlotKind, PlotProp, Road } from './types';
@@ -68,11 +69,16 @@ class Taken {
   private places = new Grid<P2[]>(30);
   private areas = new Grid<P2[]>(60);
   private lines = new Grid<Seg>(30);
+  /** Asphalt alone, without the room kept beside it: streets, and parking areas. */
+  private asphalt = new Grid<Seg>(30);
+  private lots: P2[][];
 
   constructor(map: MapData, also: readonly P2[][]) {
     for (const b of map.buildings) (b.use === 'house' && !b.tenants ? this.houses : this.places).insert(b.ring, ...box(b.ring));
     for (const r of [...map.areas.map((a) => a.ring), ...(map.clear ?? []), ...also]) this.areas.insert(r, ...box(r));
     for (const r of map.roads) this.line(r.pts, r.width / 2 + (r.cls === 'path' ? 0.8 : r.cls === 'service' || r.cls === 'residential' || r.cls === 'living' ? 2.4 : 5));
+    for (const r of map.roads) for (let i = 1; i < r.pts.length; i++) this.asphalt.insert({ a: r.pts[i - 1], b: r.pts[i], hw: r.width / 2 }, ...box([r.pts[i - 1], r.pts[i]]));
+    this.lots = map.areas.filter((a) => a.kind === 'parking').map((a) => a.ring);
     for (const w of map.waterways) this.line(w.pts, w.width / 2 + 2.5);
     // Room for the forecourt of a filling station, or a car park known as a point only.
     for (const p of map.pois) if (p.kind === 'fuel' || p.kind === 'parking') this.line([p.at, p.at], p.kind === 'fuel' ? 34 : 18);
@@ -82,6 +88,12 @@ class Taken {
   }
   addLine(pts: P2[], hw: number): void {
     this.line(pts, hw);
+  }
+  /** Whether an outline keeps at least `m` metres off all asphalt. */
+  offAsphalt(r: P2[], m: number): boolean {
+    const b = box(r), far = 20;
+    for (const s of this.asphalt.query(b[0] - far, b[1] - far, b[2] + far, b[3] + far)) if (gap(r, s) < s.hw + m) return false;
+    return !this.lots.some((q) => polygonsOverlap(r, q) || pointInPolygon(r[0], q));
   }
   /** Whether an alley can pass: other streets are no obstacle. */
   walk(p: P2, r: number): boolean {
@@ -121,6 +133,22 @@ function gap(r: readonly P2[], s: Seg): number {
 // --- Laying out -------------------------------------------------------------
 
 const hash = (i: number, j: number, k: number): number => seededRandom((Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) >>> 0)();
+
+/** Room a roadside pump takes round its middle (m): half its width, behind, in front. */
+export const MINI_ROOM = { half: 3, back: 3.6, front: 2, /** and to the nearest asphalt */ street: 1 };
+/** The roadside pumps by block, as the script found them; looked up by the numbers of the block. */
+let minis: Map<string, (typeof MINI_FUEL)[number]> | null = null;
+const miniOf = (i: number, j: number) => (minis ??= new Map(MINI_FUEL.map((m) => [`${Math.floor(m[1] / BLOCK.deg)},${Math.floor(m[0] / BLOCK.deg)}`, m]))).get(`${i},${j}`);
+/** A roadside pump in the lot frame; `bearing` is where its front looks, degrees clockwise from north. */
+export function placeMini(m: (typeof MINI_FUEL)[number], wf: WorldFrame): P2 & { yaw: number } {
+  const p = wf.toLot(wf.proj.toLocal(m[0], m[1])), a = (m[2] * Math.PI) / 180, l = wf.fromLot(p);
+  const q = wf.toLot({ x: l.x + Math.sin(a), z: l.z - Math.cos(a) });
+  return { ...p, yaw: Math.atan2(q.x - p.x, q.z - p.z) };
+}
+export function miniRing(m: P2 & { yaw: number }): P2[] {
+  const [s, c] = [Math.sin(m.yaw), Math.cos(m.yaw)], r = MINI_ROOM;
+  return [[-r.half, -r.back], [r.half, -r.back], [r.half, r.front], [-r.half, r.front]].map(([x, z]) => ({ x: m.x + x * c + z * s, z: m.z - x * s + z * c }));
+}
 
 /** The kind of ground of a block: neighbours often share it. */
 export function kindOf(i: number, j: number): PlotKind {
@@ -170,6 +198,16 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
     return true;
   };
   const roads: Road[] = [], buildings: Building[] = [], areas: Area[] = [];
+  // A roadside pump comes first; everything else keeps off it.
+  const spot = miniOf(i, j), mini = spot && ((m) => {
+    // Never on or over a street: a step back where one has been drawn nearer since, else none here.
+    for (let back = 0; back <= 2; back += 0.25) {
+      const p = { x: m.x - Math.sin(m.yaw) * back, z: m.z - Math.cos(m.yaw) * back, yaw: m.yaw };
+      if (taken.offAsphalt(miniRing(p), MINI_ROOM.street)) return p;
+    }
+    return undefined;
+  })(placeMini(spot, wf));
+  if (mini) taken.add(miniRing(mini));
 
   if (kind === 'weeds') {
     for (let k = 0; k < 2; k++) {
@@ -195,7 +233,7 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
       else if (q < 0.8) plant('shrub', p, 0.5, 0.8 + size * 0.7);
       else if (taken.open(p, 0.9)) for (let w = 0; w < 1 + size * 3; w++) rocks.push({ x: p.x + (rnd() - 0.5) * 1.8, z: p.z + (rnd() - 0.5) * 1.8, r: 0.25 + rnd() * 0.55, yaw: rnd() * 6 });
     }
-    if (props.length + rocks.length < 6) return null;
+    if (props.length + rocks.length < 6 && !mini) return null;
   } else {
     const node = (k: number) => -(3e9 + ((i & 0x3fff) * 16384 + (j & 0x3fff)) * 16 + k);
     const alley = (pts: P2[], ids: number[]) => roads.push({ id: base + 220 + roads.length, cls: 'path', name: '', pts, nodeIds: ids, width: BLOCK.alley, widthTagged: true, oneway: 0, sidewalk: false, drivable: false });
@@ -218,7 +256,7 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
         buildings.push({ id: base + buildings.length, ring, use: 'house', name: '', levels, height: levels * 3.1 + 0.2, heightTagged: false });
       }
     }
-    if (homes.length < 3) return null;
+    if (homes.length < 3 && !mini) return null;
     // Alleys as far as there are houses on them, with one across that joins them.
     const rows = [-1, 0, 1].map((row) => homes.filter((q) => q.row === row)).map((l) => (l.length ? { from: Math.min(0, ...l.map((q) => q.u - q.hu)), to: Math.max(0, ...l.map((q) => q.u + q.hu)) } : null));
     const clear = (a: P2, b: P2): boolean => {
@@ -294,7 +332,7 @@ function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, aroun
   const ring = (more: number) => rect(0, 0, H + 2, H + 2)(more);
   const outer = round(ring(5));
   const shore = outer.some((p) => { const q = wf.geo(p), m = metric(q.lat, q.lon); return !keepClear().land.some((r) => pointInPolygon(m, r)); });
-  return { roads, buildings, areas, plot: { kind, inner: round(ring(-6)), outer, props, rocks, wires, ...(shore ? { shore } : {}) } };
+  return { roads, buildings, areas, plot: { kind, inner: round(ring(-6)), outer, props, rocks, wires, ...(mini ? { mini } : {}), ...(shore ? { shore } : {}) } };
 }
 
 /** A square with its sides cut into short pieces, so the paint on it can fade unevenly. */

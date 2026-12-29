@@ -11,21 +11,28 @@ import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
 import { LANDMARKS, measured, placeLandmark, toMap, type LandmarkId } from '../geo/Landmarks';
 import type { GeoLocation } from '../geo/types';
+import { closestOnSegment, pointInPolygon, type P2 } from '../geo/geometry2d';
+import { placeMini } from '../geo/Kampung';
+import { FUEL_STATIONS } from '../geo/FuelStations';
+import { MINI_FUEL } from '../geo/MiniFuel';
 import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
 import { outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
+import type { Crash } from '../game/BikeRide';
+import { isWreck, lasts } from '../game/Damage';
 import { CONFIG } from '../game/GameConfig';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
 import { pruneMaps } from '../geo/MapStore';
+import { CITIES, isCity, type CityId } from '../geo/Cities';
 import { lotKey, SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
-import { FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
+import { FED_UP, FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
 import { ASK, PAY } from '../game/SmallTalk';
 import { FESTIVE } from '../world/Festive';
 import { decorate } from '../world/Props';
@@ -75,7 +82,7 @@ export class GameApp {
   private touch: TouchControls | null = null;
   private flashlight!: Flashlight;
   private dazzled = new Dazzle();
-  private bigMap = new BigMap();
+  private bigMap = new BigMap((p) => (this.pin = p));
   private miniMap = new MiniMap(document.getElementById('minimap') as HTMLCanvasElement);
   private ui: UIManager;
 
@@ -165,6 +172,11 @@ export class GameApp {
     (window as unknown as { __app?: unknown }).__app = this;
     requestAnimationFrame(this.loop);
     window.addEventListener('pagehide', () => this.saveLive());
+    // What older versions of the game saved goes: places, shifts, results and all map. Settings and the attendant stay.
+    const old = SaveManager.pruneOld();
+    void pruneMaps().then((n) => {
+      if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
+    });
     const live = SaveManager.loadLive();
     if (live) {
       // A refresh in the middle of a shift picks it up again, skipping the menu.
@@ -224,7 +236,7 @@ export class GameApp {
     if (this.ui.closeOpenModal()) return true;
     if (this.menuJedaOpen || this.state === 'paused') this.resume();
     else if (this.state === 'playing') this.pause();
-    else if (this.state === 'session-complete') this.toMenu();
+    else if (this.state === 'session-complete' || this.state === 'game-over') this.toMenu();
     else return this.state === 'loading';
     return true;
   }
@@ -287,7 +299,7 @@ export class GameApp {
       notice = err instanceof NoSiteError ? err.message : 'Peta OpenStreetMap lagi gagal dimuat.';
       // Fall back to what is already on screen, or to a bundled place.
       if (!this.session) {
-        for (const l of LOCATIONS.filter((x) => x.id !== loc.id && !x.closed)) {
+        for (const l of LOCATIONS.filter((x) => x.id !== loc.id)) {
           try {
             next = await build(l);
             used = l;
@@ -393,6 +405,57 @@ export class GameApp {
   }
 
   private placePlayer(): void {
+    this.putAtStart();
+    // The spot in the address may be in another city.
+    const p = this.player.position;
+    this.settleIn(this.session!.border.at(p));
+  }
+
+  /** The attendant is in this city, without having crossed a border. */
+  private settleIn(city: CityId | null): void {
+    const { border } = this.session!;
+    border.current = city;
+    if (city) void this.session!.openCity(city).catch((err) => console.warn('[kota]', city, err));
+  }
+
+  /** The city whose map is on its way, and how much of it is there. */
+  private entering: { city: CityId; part: number } | null = null;
+  /** After a failed download, when to try again. */
+  private enterAgainAt = 0;
+
+  /** At a border: yes, go in. Its map is loaded (and kept), then the way is free. */
+  private async enterCity(): Promise<void> {
+    const s = this.session, city = s?.border.near;
+    if (!s || !city || this.entering || this.overIn > 0 || this.elapsed < this.enterAgainAt) return;
+    const entering = (this.entering = { city, part: 0 });
+    const x = CITIES[city].name;
+    try {
+      await s.openCity(city, (part) => (entering.part = part));
+      if (this.session !== s) return;
+      s.border.enter(city);
+    } catch (err) {
+      console.warn('[kota]', city, err);
+      if (this.session === s) this.hud.notify(tr('Peta {x} gagal diunduh. Cek internet, nanti dicoba lagi.', { x }), 'bad');
+      this.enterAgainAt = this.elapsed + 12;
+    } finally {
+      this.entering = null;
+    }
+  }
+
+  /** Where the attendant is among the cities, each frame. */
+  private updateBorder(): void {
+    const s = this.session!, m = s.ride.bike;
+    const v = m ? m.v : this.player.speed, h = m ? m.axle.h : this.player.heading;
+    const p = this.player.position;
+    if (s.border.update({ x: p.x, z: p.z }, { x: Math.sin(h) * v, z: Math.cos(h) * v })) {
+      this.hud.notify(tr('Sekarang kamu di {x}', { x: CITIES[s.border.current!].name }), 'info');
+    }
+    if (s.border.near) void this.enterCity();
+    const e = this.entering; // a saved map is there at once, without a word
+    this.hud.showBorder(e && e.part > 0 ? tr('Unduh peta {x}… {p}%', { x: CITIES[e.city].short, p: Math.floor(e.part * 100) }) : null);
+  }
+
+  private putAtStart(): void {
     const s = this.session!.start;
     // To look at one of the real places: ?landmark=monas (ids in geo/Landmarks.ts).
     const id = new URLSearchParams(location.search).get('landmark');
@@ -440,7 +503,8 @@ export class GameApp {
   private startSession(): void {
     if (!this.session) return;
     this.reputation = clamp(SaveManager.loadSummary()?.reputation ?? CONFIG.player.startReputation, 20, 100);
-    this.risk = this.incidents = this.elapsed = 0;
+    this.risk = this.incidents = this.elapsed = this.enterAgainAt = 0;
+    this.pin = null;
     this.raided = false;
     this.guiding = null;
     this.target = null;
@@ -452,6 +516,7 @@ export class GameApp {
     this.remarks = [];
     this.held.clear();
     this.flashlight.on = false;
+    this.overIn = 0;
     this.placePlayer();
     this.updateDuty(true);
     this.input.clear();
@@ -510,6 +575,8 @@ export class GameApp {
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
     if (!moved && (!this.askedSpot || this.askedSpot === live.spot)) {
+      if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z)) this.pin = live.pin;
+      this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(live));
       this.player.place(live.x, live.z, live.heading);
       this.session!.bringBack(live.loans);
       this.sitOnBike();
@@ -517,11 +584,6 @@ export class GameApp {
     }
     void this.weather.check();
     this.updateDuty(true);
-    // A fresh page: tidy what older versions left in browser storage. Saved map stays.
-    const old = SaveManager.pruneOld();
-    void pruneMaps().then((n) => {
-      if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
-    });
     this.syncHud();
     // Sound may only start after the player touches something.
     const wake = () => {
@@ -535,14 +597,14 @@ export class GameApp {
   /** Remember the shift in this tab, in case the page is reloaded. */
   private saveLive(): void {
     const s = this.session;
-    if (!s || (this.state !== 'playing' && this.state !== 'paused')) return;
+    if (!s || this.overIn > 0 || (this.state !== 'playing' && this.state !== 'paused')) return;
     const p = this.player.position;
     SaveManager.saveLive({
-      location: s.data.location.id, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
+      location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
-      spot: this.askedSpot, loans: s.ride.save(),
+      spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
     });
   }
 
@@ -566,7 +628,7 @@ export class GameApp {
     void fillScreen();
     this.state = 'playing';
     this.ui.showScreen(null);
-    this.input.setEnabled(true);
+    this.input.setEnabled(!this.overIn);
     this.audio.freeze(false);
     this.audio.unlock(); // not started yet when Jeda came first
     this.audio.setActive(true);
@@ -592,6 +654,19 @@ export class GameApp {
     this.hud.hidePrompt();
     this.ui.setBest(SaveManager.loadSummary()?.bestRevenue ?? 0);
     this.ui.showScreen('menu');
+  }
+
+  /** Seconds until the popup, once what the attendant was in has blown up; 0 while all is well. */
+  private overIn = 0;
+  private wreckedIn = '';
+
+  /** Destroyed with the attendant still in it: the shift is lost, start again or leave. */
+  private gameOver(): void {
+    this.state = 'game-over';
+    this.overIn = 0;
+    this.hud.setVisible(false);
+    this.hud.hidePrompt();
+    this.ui.showGameOver(tr('{x} hancur, dan kamu ikut jadi korban.', { x: tr(this.wreckedIn) }));
   }
 
   private endSession(): void {
@@ -740,7 +815,7 @@ export class GameApp {
   private showDrive(): void {
     const m = this.session!.ride.bike;
     const kind = !m ? null : m.def.pedal ? 'bicycle' : m.def.type === 'motorcycle' ? 'moto' : 'car';
-    this.hud.setDrive(kind, m ? Math.abs(m.v) * 3.6 : 0);
+    this.hud.setDrive(kind, m ? Math.abs(m.v) * 3.6 : 0, m?.fuel, !!m && m.fuel < CONFIG.fuel.low);
   }
 
   /** Keep the attendant in the saddle, or at the wheel, of what is drawn this frame. */
@@ -756,15 +831,62 @@ export class GameApp {
 
   /** Driving: W/S to go and brake, A/D to steer, Shift for the horn. */
   private driveBike(dt: number, people: Person[]): void {
+    if (this.overIn > 0) return; // nothing left to drive
     const s = this.session!;
     const ride = s.ride;
     const move = this.input.getMoveVector();
     ride.update(dt, Math.sign(move.y), Math.sign(move.x), s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
     for (const o of ride.bumped) s.people.bump(o as Person, this.player.position);
-    if (!ride.stopping || Math.abs(ride.bike!.v) > 0.15) return;
+    if (ride.crash) this.crashed(ride.crash);
+    if (!ride.bike!.def.pedal) {
+      this.pumpNear = this.overIn <= 0 && ride.atPump(s.world.pumps);
+      if (!this.pumpNear) this.fuelling = false; // drove off with the job half done
+      this.mindFuel(ride.bike!, this.fuelling);
+      if (this.fuelling && !ride.refuel(dt)) this.fuelling = false;
+    }
+    if (isWreck(ride.bike!) || !ride.stopping || Math.abs(ride.bike!.v) > 0.15) return;
     const at = ride.stepOff(ride.bike!, s.world.collision, s.dynamic.movers);
+    this.fuelling = this.pumpNear = false;
     ride.dismount();
     this.player.getOff(at.x, at.z);
+  }
+
+  /** Beside a pump, and petrol going in: started and stopped with E. */
+  private pumpNear = false;
+  private fuelling = false;
+  /** What was last said about the petrol of what is driven. */
+  private fuelSaid: { m: Mover; what: 'ok' | 'low' | 'empty' | 'filling' } | null = null;
+
+  /** A word when the tank runs low or dry, and at the pump. */
+  private mindFuel(m: Mover, filling: boolean): void {
+    const was = this.fuelSaid?.m === m ? this.fuelSaid.what : 'ok';
+    const what = filling ? 'filling' : m.fuel <= 0 ? 'empty' : m.fuel < CONFIG.fuel.low ? 'low' : 'ok';
+    this.fuelSaid = { m, what };
+    if (what === was) return;
+    if (what === 'filling') this.hud.notify(tr('Isi bensin…'), 'good');
+    else if (what === 'empty') this.hud.notify(tr('Bensin habis! Cari kendaraan lain.'), 'bad');
+    else if (what === 'low') this.hud.notify(tr('Bensin mau habis. Isi di pom bensin: berhenti di samping pompanya.'), 'warn');
+    else if (was === 'filling' && m.fuel >= 0.99) this.hud.notify(tr('Tangki penuh.'), 'good');
+  }
+
+  /** A hit: the noise of it, everyone near starts, and a word when the vehicle is going or gone. */
+  private crashed(c: Crash): void {
+    const s = this.session!, m = s.ride.bike!;
+    this.audio.crash(c.force);
+    for (const d of c.destroyed) {
+      if (!d.def.pedal) this.audio.explosion();
+      s.destroyed(d);
+    }
+    if (c.other) s.honked(m);
+    if (isWreck(m)) {
+      // A moment to see it go up, then the popup. A reload does not undo it.
+      this.wreckedIn = m.def.label;
+      this.overIn = 1.8;
+      this.input.setEnabled(false);
+      SaveManager.clearLive();
+    } else if (!m.def.pedal && m.hits === (m.def.type === 'motorcycle' ? CONFIG.damage.bike : CONFIG.damage.car).smoke) {
+      this.hud.notify(tr('Mesinnya berasap! Tabrak {n} kali lagi, hancur.', { n: lasts(m) - m.hits }), 'warn');
+    }
   }
 
   /** Food from a cart or stall (P), paid from the money collected. */
@@ -786,6 +908,10 @@ export class GameApp {
   private interact(): void {
     const t = this.target;
     const s = this.session;
+    if (this.state === 'playing' && s?.ride.bike && this.pumpNear) {
+      this.fuelling = !this.fuelling && s.ride.bike.fuel < 0.99;
+      return;
+    }
     if (this.state !== 'playing' || !s || this.player.riding) return; // hands on the bars
     if (!t && this.askTarget) {
       const v = this.askTarget.v;
@@ -948,6 +1074,9 @@ export class GameApp {
       this.play(dt);
       this.weather.update(Math.min(raw, 1)); // real seconds, also when frames run long
       this.scene.adapt(raw);
+    } else if (this.state === 'game-over') {
+      // The wreck burns on behind the popup.
+      s.update(dt, this.player.position, this.player.position, false, null);
     } else if (this.state !== 'paused') {
       this.menuTime += this.ui.getSettings().reducedMotion ? 0 : dt;
       s.update(dt, { x: 0, z: -200 }, { x: 0, z: 0 }, false, null);
@@ -985,7 +1114,7 @@ export class GameApp {
     const near = s.ride.bike ? 5 : 3;
     for (const w of s.people.walkers) if (Math.abs(w.x - p.x) < near && Math.abs(w.z - p.z) < near) bodies.push(w);
     for (const c of s.people.customers.values()) if (c.person.visible && Math.abs(c.person.x - p.x) < near && Math.abs(c.person.z - p.z) < near) bodies.push(c.person);
-    for (const d of [...s.stops.people, ...s.areas.people]) if (Math.abs(d.x - p.x) < near && Math.abs(d.z - p.z) < near) bodies.push(d);
+    for (const d of [...s.stops.people, ...s.areas.people, ...s.victims]) if (Math.abs(d.x - p.x) < near && Math.abs(d.z - p.z) < near) bodies.push(d);
     if (s.ride.bike) this.driveBike(dt, bodies);
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
     if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
@@ -1042,14 +1171,21 @@ export class GameApp {
     else if (this.food) this.hud.showPrompt(tr('Beli {x} seharga {p}', { x: tr(this.food.name), p: formatRupiah(this.food.price) }), false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');
     else this.hud.hidePrompt();
+    this.updateBorder();
+    const tank = s.ride.bike && this.pumpNear && (this.fuelling || s.ride.bike.fuel < 0.99) ? s.ride.bike.fuel : null;
+    this.hud.showFuel(tank === null ? null : this.fuelling ? tr('Stop isi bensin ({n}%)', { n: Math.floor(tank * 100) }) : tr('Isi bensin'));
     this.touch?.update(this.flashlight.on);
     this.hud.placeCallout(p, this.scene.camera);
+    this.followPin();
     this.updateRemarks(dt);
     this.hud.bubbles([...s.people.vendors, ...this.remarks, ...s.sellerBubbles], this.scene.camera, p);
     this.hud.mapNote(s.streamNote);
     this.drawMap(dt);
     this.syncHud();
-    if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
+    if (this.overIn > 0) {
+      this.overIn -= dt;
+      if (this.overIn <= 0) this.gameOver();
+    } else if (this.onDuty && (this.raided || this.time.isOver)) this.endSession();
   }
 
   /** The only time drivers sound the horn: stuck for `hornAfter` seconds, and again after as long. Never two at once. */
@@ -1059,15 +1195,18 @@ export class GameApp {
     for (const m of this.session!.dynamic.movers) {
       if (m.blockedFor < CONFIG.hornAfter) {
         this.hooted.delete(m);
+        m.honks = 0;
         continue;
       }
       if (this.hornCooldown > 0 || m.parkedLike || m.ridden || m.borrowed || m.blockedFor - (this.hooted.get(m) ?? 0) < CONFIG.hornAfter) continue;
       // Not stuck: waiting for the attendant, or at the end of its road.
-      if ((m as Partial<Vehicle>).needsAction?.() || (m as Partial<TrafficVehicle>).done) continue;
+      if ((m as Partial<Vehicle>).needsAction?.() || (m as Partial<TrafficVehicle>).done || (m as Partial<TrafficVehicle>).queueing) continue;
       if (Math.hypot(m.axle.x - p.x, m.axle.z - p.z) > 70) continue;
       this.hooted.set(m, m.blockedFor);
       this.hornCooldown = 1.5;
       this.audio.horn(m.axle.x, m.axle.z, m.def);
+      // Fed up: words for whoever is in the way, and round them (Mover.goRound).
+      if (++m.honks >= CONFIG.fedUpAfter) this.remark(m, FED_UP);
     }
   }
 
@@ -1105,8 +1244,38 @@ export class GameApp {
     const [o, n] = [frame.toLot({ x: 0, z: 0 }), frame.toLot({ x: 0, z: -1 })];
     return {
       at: flat(this.player.position), heading: this.player.heading, north: { x: n.x - o.x, z: n.z - o.z },
-      maps: s.world.maps, lot, blips, parking: s.parkingSigns(all), official: s.officialParking, fuel: s.world.fuel,
+      maps: s.world.maps, lot, blips, parking: s.parkingSigns(all), official: s.officialParking, fuel: [...s.world.fuel, ...(all ? this.pumpsAfar(s) : [])],
+      pin: this.pin, borders: s.borders, ...(all ? { sheets: (at: P2, reach: number, fresh: () => void) => s.sheetsBy(at, reach, fresh) } : {}),
     };
+  }
+
+  /** Where every filling station and roadside pump of Jakarta is, in this session's metres. */
+  private allPumps = new WeakMap<WorldSession, P2[]>();
+  /** Those that are not loaded yet; the loaded ones are known as they really stand. */
+  private pumpsAfar(s: WorldSession): P2[] {
+    let all = this.allPumps.get(s);
+    const { frame } = s.data;
+    if (!all) this.allPumps.set(s, (all = [...FUEL_STATIONS.map(([la, lo]) => frame.toLot(frame.proj.toLocal(la, lo))), ...MINI_FUEL.map((m) => placeMini(m, frame))]));
+    const near = s.world.fuel;
+    return all.filter((q) => !near.some((n) => Math.hypot(n.x - q.x, n.z - q.z) < 45));
+  }
+
+  /** The spot chosen on the big map, until the attendant gets there. */
+  private pin: P2 | null = null;
+  private atPin(pin: P2, p: P2): boolean {
+    const d = Math.hypot(pin.x - p.x, pin.z - p.z);
+    if (d < 10 || d > 200) return d < 10;
+    // In the middle of a building: at its walls is there.
+    const b = this.session!.world.maps.flatMap((m) => m.buildings).find((o) => pointInPolygon(pin, o.ring));
+    return !!b && b.ring.some((a, i) => { const e = b.ring[(i + 1) % b.ring.length], q = closestOnSegment(p.x, p.z, a.x, a.z, e.x, e.z); return Math.hypot(q.x - p.x, q.z - p.z) < 6; });
+  }
+  private followPin(): void {
+    const p = this.player.position;
+    if (this.pin && this.atPin(this.pin, p)) {
+      this.pin = null;
+      this.hud.notify(tr('Kamu sampai di tujuan.'), 'good');
+    }
+    this.hud.showGoal(this.pin, this.scene.camera, p);
   }
 
   /** A driver says one of `lines`, in a bubble over their head. */

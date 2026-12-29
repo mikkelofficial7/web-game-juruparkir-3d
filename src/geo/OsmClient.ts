@@ -1,17 +1,12 @@
-// Fetching OSM data: bundled snapshot -> browser cache -> Overpass mirrors.
+// Map outside the five cities: from the browser cache, else the Overpass mirrors.
 // Everything is keyless and client-side, so no backend is needed.
 
-import { t } from '../i18n';
 import { GEO } from './GeoConfig';
-import type { GeoLocation, OsmExtract } from './types';
+import type { OsmExtract } from './types';
 import { asExtract, keepMaps, readMap, saveMap, tileKey, type GeoBox } from './MapStore';
 import { LIGHT } from '../game/Light';
 
-export function overpassQuery(lat: number, lon: number, radius: number): string {
-  return queryFor(`(around:${radius},${lat.toFixed(6)},${lon.toFixed(6)})`);
-}
-
-/** The same features inside a south, west, north, east box (cheaper for the server). */
+/** The features the game draws inside a south, west, north, east box. scripts/build-cities.py picks the same. */
 export function overpassBoxQuery(s: number, w: number, n: number, e: number): string {
   return queryFor(`(${[s, w, n, e].map((v) => v.toFixed(6)).join(',')})`);
 }
@@ -40,24 +35,10 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
   }
 }
 
-const cacheKey = (loc: GeoLocation) =>
-  `https://cache.invalid/osm/${loc.lat.toFixed(4)},${loc.lon.toFixed(4)},${GEO.radius}`;
-
-export async function loadExtract(loc: GeoLocation, onStatus?: (msg: string) => void): Promise<OsmExtract> {
-  if (loc.snapshot) {
-    try {
-      return asExtract(await fetchJson(loc.snapshot, {}, GEO.requestTimeoutMs));
-    } catch (err) {
-      console.warn('[osm] snapshot gagal dimuat, mencoba Overpass.', err);
-    }
-  }
-  return fetchOverpass(overpassQuery(loc.lat, loc.lon, GEO.radius), cacheKey(loc), onStatus);
-}
-
 /** One tile of map past the starting area, by its box, from the map servers; kept in the browser for good. */
 export async function fetchTileExtract(id: string, box: GeoBox): Promise<OsmExtract> {
   // On a slow link a tile takes longer to arrive: give it the time.
-  const data = await fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileKey(id, box), undefined, LIGHT.net ? 45000 : 25000);
+  const data = await fetchOverpass(overpassBoxQuery(box.s, box.w, box.n, box.e), tileKey(id, box), LIGHT.net ? 45000 : 25000);
   keepMaps();
   return data;
 }
@@ -91,15 +72,14 @@ function rest(url: string, until: number): void {
   }
 }
 
-async function fetchOverpass(query: string, key: string, onStatus?: (msg: string) => void, timeoutMs = GEO.requestTimeoutMs): Promise<OsmExtract> {
+async function fetchOverpass(query: string, key: string, timeoutMs: number): Promise<OsmExtract> {
   const cached = await readMap(key);
   if (cached) return cached;
 
   let last: unknown = null;
   // The last good mirror first; those still resting not at all.
   const order = GEO.endpoints.map((_, k) => (lastGood + k) % GEO.endpoints.length).filter((i) => (restUntil.get(GEO.endpoints[i]) ?? 0) <= Date.now());
-  for (const [k, i] of order.entries()) {
-    onStatus?.(t(k === 0 ? 'Ambil data peta…' : 'Peta masih sibuk, coba server {n}…', { n: k + 1 }));
+  for (const i of order) {
     try {
       const data = asExtract(await fetchJson(GEO.endpoints[i], { method: 'POST', body: new URLSearchParams({ data: query }) }, timeoutMs));
       lastGood = i;

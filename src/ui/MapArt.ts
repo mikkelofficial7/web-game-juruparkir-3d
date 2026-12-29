@@ -29,6 +29,29 @@ export interface MapState {
   official: ReadonlySet<LandmarkId>;
   /** Filling stations: a jerrycan each. */
   fuel: readonly P2[];
+  /** Where the player wants to go: picked on the big map. */
+  pin: P2 | null;
+  /** The big map also goes beyond what is loaded: map only, of the tiles around a spot, as far as they are here; `fresh` runs when another has come. */
+  sheets?: (at: P2, reach: number, fresh: () => void) => readonly MapData[];
+  /** The borders of the five cities. */
+  borders: ReadonlyArray<readonly P2[]>;
+}
+
+/** The city borders: dashed, over the streets. */
+export function paintBorders(g: CanvasRenderingContext2D, borders: MapState['borders'], u: number): void {
+  g.save();
+  g.lineJoin = 'round';
+  for (const [w, colour, dash] of [[4.5, 'rgba(20, 16, 10, 0.55)', []], [2.4, '#ff9d2e', [9, 6]]] as const) {
+    g.lineWidth = w * u;
+    g.strokeStyle = colour;
+    g.setLineDash(dash.map((d) => d * u));
+    for (const b of borders) {
+      g.beginPath();
+      b.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
+      g.stroke();
+    }
+  }
+  g.restore();
 }
 
 export const LAND = '#6d7a5c';
@@ -82,6 +105,40 @@ export function burger(g: CanvasRenderingContext2D, x: number, y: number, u: num
   g.fill();
   g.fillRect(x - 3.4 * u, y + 0.4 * u, 6.8 * u, 1 * u);
   g.fillRect(x - 3 * u, y + 2.2 * u, 6 * u, 1.2 * u);
+}
+
+/** The chosen spot: a red pin with a golden rim and star, its tip on the spot. */
+export function goalPin(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.save();
+  g.translate(x, y);
+  g.beginPath();
+  g.ellipse(0, 0, r * 0.55, r * 0.22, 0, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  g.fill();
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.bezierCurveTo(-r * 0.25, -r * 0.75, -r, -r * 1.05, -r, -r * 1.75);
+  g.arc(0, -r * 1.75, r, Math.PI, 0);
+  g.bezierCurveTo(r, -r * 1.05, r * 0.25, -r * 0.75, 0, 0);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = r * 0.5;
+  g.strokeStyle = '#3a0a06';
+  g.stroke();
+  g.lineWidth = r * 0.3;
+  g.strokeStyle = '#ffc531';
+  g.stroke();
+  g.fillStyle = '#d91e18';
+  g.fill();
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5, q = r * (i % 2 ? 0.27 : 0.64);
+    g.lineTo(Math.sin(a) * q, -r * 1.75 - Math.cos(a) * q);
+  }
+  g.closePath();
+  g.fillStyle = '#ffd75a';
+  g.fill();
+  g.restore();
 }
 
 /** A filling station: white jerrycan on a red disc of radius `r`. */

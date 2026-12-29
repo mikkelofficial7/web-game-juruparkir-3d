@@ -8,7 +8,7 @@
 import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BLIP, type BlipKind, burger, cityOf, dot, famousMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
+import { arrow, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -122,6 +122,8 @@ export class MiniMap {
     const nl = Math.hypot(n[0], n[1]) || 1;
     sign(g, (n[0] / nl) * (rim - 2 * u), (n[1] / nl) * (rim - 2 * u), t('U'), '#0b0d10', 7 * u);
 
+    if (v.pin) goalPin(g, ...place(v.pin, true)!, 6.5 * u);
+
     // The attendant: a white arrow, always in the middle.
     const [hx, hy] = onMap(Math.sin(v.heading), Math.cos(v.heading));
     g.rotate(Math.atan2(hx, -hy));
@@ -139,5 +141,6 @@ export class MiniMap {
     g.fillRect(0, 0, this.ground.width, this.ground.height);
     g.setTransform(PPM, 0, 0, PPM, (HALF - mx) * PPM, (HALF - mz) * PPM);
     paintGround(g, mx, mz, HALF, v.maps, v.lot);
+    paintBorders(g, v.borders, 1);
   }
 }

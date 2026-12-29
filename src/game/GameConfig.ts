@@ -54,6 +54,8 @@ export const CONFIG = {
 
   /** A driver sounds the horn only after standing stuck this long (s), and again each time as long. */
   hornAfter: 8,
+  /** After this many horns they shout at whoever is in the way and go round them. */
+  fedUpAfter: 3,
 
   /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
@@ -70,6 +72,30 @@ export const CONFIG = {
     radius: 0.3,
     homeReach: 2.2, // this near its own place it is put back exactly
     returnAfter: 20, // seconds left elsewhere before the owner fetches it, unseen
+  },
+
+  /** Petrol of what the attendant drives (bicycles need none). */
+  fuel: {
+    car: 6000, // metres on a full tank
+    bike: 5000,
+    idle: 1200, // seconds a full tank lasts with the engine running at a standstill
+    low: 0.15, // share left when the warning comes
+    reach: 4.5, // from the middle of a pump island to the vehicle's body (m)
+    fill: 0.14, // share of a tank a second
+    // Other people's vehicles at the pumps.
+    stay: [9, 20], // seconds at the pump, from and to
+    line: 3, // most of them at or on the way to one lane
+    every: 9, // seconds from one customer to the next, about
+  },
+
+  /** Crashes: what happens at which hit. */
+  damage: {
+    /** Everything on three wheels or more. */
+    car: { dent: 2, bonnet: 4, crushed: 6, smoke: 7, destroyed: 10 },
+    bike: { smoke: 3, destroyed: 7 },
+    speed: 2.2, // speed lost at once (m/s) that counts as a hit
+    reverse: 1, // the same when backing up
+    pause: 0.8, // seconds: one crash is one hit
   },
 
   camera: {

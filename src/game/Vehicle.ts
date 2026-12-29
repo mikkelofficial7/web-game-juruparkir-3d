@@ -229,9 +229,18 @@ export class Vehicle extends Mover {
     this.steerFor(0, dt);
   }
 
+  /** Metres right of the main path, going round something. */
+  private lean = 0;
+
   /** Advance along the main path without passing `stopS` or hitting anything. */
   private follow(dt: number, ctx: VehicleContext, stopS: number, cruise: number): number {
     const main = ctx.lot.main;
+    const r = this.goRound((s) => main.at(s), this.s, this.lean, stopS - 1, dt, ctx.world);
+    if (r) {
+      this.s = r.s;
+      this.lean = r.lat;
+      return stopS - this.s;
+    }
     const horizon = Math.min(18, (this.v * this.v) / (2 * CONFIG.driving.brake) + 4);
     const seen = this.look((d) => main.at(this.s + d), ctx.world, horizon);
     let target = cruise;

@@ -29,6 +29,43 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const doorPanes = (pillars: CarLook['pillars']): Array<[number, number]> =>
   pillars.slice(0, 3).flatMap((p, i) => (pillars[i + 1] ? [[p[1], pillars[i + 1][0]] as [number, number]] : [])).filter(([a, b]) => b - a > 0.1);
 
+/** Everything under a bonnet, inside the outline `rim` (from the middle of the nose back to the cowl, left half). */
+function engineBay(trim: TrimBatch, paint: MeshBatch, rim: V3[], floor: number, cowlZ: number, cowlY: number, zf: number): void {
+  const IN = 0.86, at = zf - 0.15;
+  on(trim, V.plain, () => {
+    for (const s of [-1, 1]) {
+      // The tops of the wings and the nose, then down inside.
+      const lip = [rim.map(([x, y, z]) => [s * x, y, z] as V3), rim.map(([x, y, z]) => [s * x * IN, y - 0.012, Math.min(z, at)] as V3)];
+      paint.loft(lip, W, false, s > 0);
+      trim.loft([lip[1], lip[1].map(([x, , z]) => [x, floor, z] as V3)], DARK, false, s > 0);
+    }
+    const w = Math.max(...rim.map((p) => p[0])) * IN;
+    trim.quad([-w, floor, at], [w, floor, at], [w, floor, cowlZ], [-w, floor, cowlZ], rgb(0x0b0c0d));
+    trim.quad([-w, floor, cowlZ + 0.004], [w, floor, cowlZ + 0.004], [w, cowlY, cowlZ + 0.004], [-w, cowlY, cowlZ + 0.004], BLACK);
+    const top = Math.min(...rim.map((p) => p[1])) - 0.03, deep = at - cowlZ, mid = cowlZ + deep * 0.5;
+    // Battery, washer bottle, air filter, fuse box.
+    trim.box(w * 0.66, (floor + top - 0.02) / 2, mid + deep * 0.2, 0.2, top - floor - 0.02, 0.16, rgb(0x22252a));
+    for (const [x, c] of [[-0.05, 0xb3201c], [0.05, 0x1a1b1d]]) trim.tube([w * 0.66 + x, top - 0.02, mid + deep * 0.2], [w * 0.66 + x, top + 0.005, mid + deep * 0.2], 0.018, 0.018, 8, rgb(c), true);
+    trim.box(-w * 0.72, (floor + top) / 2, mid + deep * 0.28, 0.14, top - floor, 0.13, rgb(0xc9d0cf));
+    trim.tube([-w * 0.72, top, mid + deep * 0.28], [-w * 0.72, top + 0.02, mid + deep * 0.28], 0.03, 0.03, 10, rgb(0x2a5fae), true);
+    trim.box(-w * 0.62, top - 0.06, mid - deep * 0.16, 0.26, 0.1, 0.22, rgb(0x1d1f22));
+    trim.box(w * 0.7, top - 0.06, mid - deep * 0.18, 0.16, 0.09, 0.2, rgb(0x141517));
+    for (const s of [-1, 1]) trim.tube([s * w * 0.8, floor, cowlZ + 0.13], [s * w * 0.8, top + 0.01, cowlZ + 0.13], 0.075, 0.06, 12, GREY, true);
+    // Radiator hoses and wiring.
+    trim.tube([0.12, top - 0.04, mid + deep * 0.1], [0.26, top - 0.03, at - 0.05], 0.022, 0.022, 8, BLACK);
+    trim.tube([-w * 0.5, top - 0.04, mid - deep * 0.1], [-0.12, top - 0.02, mid], 0.035, 0.03, 10, BLACK);
+    trim.tube([w * 0.6, top + 0.004, mid + deep * 0.2], [0.18, top - 0.02, mid], 0.009, 0.009, 5, rgb(0x9a1f1b));
+    trim.box(0, (floor + top) / 2, at - 0.03, w * 1.3, top - floor, 0.045, rgb(0x2b2e31));
+  });
+  const y = Math.min(...rim.map((p) => p[1])) - 0.03, mid = cowlZ + (at - cowlZ) * 0.45, L = (at - cowlZ) * 0.42;
+  on(trim, V.steel, () => {
+    trim.box(0, (floor + y - 0.06) / 2, mid, 0.42, y - 0.06 - floor, L, GREY);
+    trim.tube([0.27, (floor + y) / 2, mid + 0.03], [0.27, (floor + y) / 2, mid + 0.12], 0.06, 0.06, 12, SILVER, true); // alternator
+  });
+  on(trim, V.plastic, () => trim.box(0, y - 0.035, mid, 0.36, 0.06, L * 0.86, DARK));
+  for (let i = -1; i <= 1; i++) trim.tube([i * 0.09, y - 0.005, mid], [i * 0.09, y + 0.006, mid], 0.022, 0.022, 8, BLACK, true);
+}
+
 /** Round or oval lamp glass facing forwards, slightly domed. */
 export function lens(b: MeshBatch, [x, y, z]: V3, rx: number, ry: number, deep: number, kind: number = LENS.round): void {
   const n = MeshBatch.lod < 1 ? 7 : 18;
@@ -41,7 +78,8 @@ export function lens(b: MeshBatch, [x, y, z]: V3, rx: number, ry: number, deep: 
   });
 }
 
-export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
+/** `open`: with the bonnet gone, or the panel under the windscreen where there is none. */
+export function carModel(d: VehicleDef, k: CarLook, open_ = false): VehicleParts {
   const paint = new MeshBatch(), trim = new TrimBatch(), glass = new MeshBatch(), tail = new MeshBatch(), lamp = new MeshBatch(), decals = new MeshBatch();
   const L = d.length, H = d.height, hw = d.width / 2 - 0.03;
   const zf = L / 2 - 0.02, end = -L / 2 + 0.02;
@@ -220,11 +258,48 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
   const tubZ = k.bed?.kind === 'tub' ? backZ : -Infinity;
   const top = half.filter((q) => q.z >= (open ? cowlZ - 0.25 : tubZ));
   const crown = k.crown ?? 0.035;
-  paint.loft(top.map((q) => {
+  const flat = big || k.hood < 0.7;
+  const sheetOf = (rows: Pt[], us = [-1, -0.72, -0.4, 0, 0.4, 0.72, 1]) => rows.map((q) => {
     const [x, y, z] = point(q, 1, 0.022);
     const c = crown * clamp01((x / cabW - 0.3) * 2) * (q.z > cowlZ ? 1 : 0.6);
-    return [-1, -0.72, -0.4, 0, 0.4, 0.72, 1].map((u) => [u * Math.max(0.01, x), y + c * (1 - u * u) + (k.power && Math.abs(Math.abs(u) - 0.72) < 0.01 && q.z > cowlZ && q.f < 0.9 ? k.power : 0), z] as V3);
-  }), W, false);
+    return us.map((u) => [u * Math.max(0.01, x), y + c * (1 - u * u) + (k.power && Math.abs(Math.abs(u) - 0.72) < 0.01 && q.z > cowlZ && q.f < 0.9 ? k.power : 0), z] as V3);
+  });
+  const bonnet = open_ && !flat ? top.filter((q) => q.z >= cowlZ - 1e-6) : [];
+  paint.loft(sheetOf(bonnet.length ? top.filter((q) => q.z <= cowlZ + 1e-6) : top), W, false);
+  let lid: VehicleParts['lid'];
+  /** What came off, seen from both sides and round its own middle. */
+  const loose = (rows: V3[][]) => {
+    const b = new MeshBatch(), all = rows.flat(), mid = [0, 1, 2].map((i) => (Math.min(...all.map((p) => p[i])) + Math.max(...all.map((p) => p[i]))) / 2) as V3;
+    const own = rows.map((r) => r.map((p) => [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]] as V3));
+    b.loft(own, W, false);
+    b.loft(own, rgb(0x55585c), false, true);
+    lid = { geo: b.build(), at: mid };
+  };
+  if (bonnet.length) {
+    loose(sheetOf(bonnet.filter((q) => q.xf > 0.3)).map((r) => r.map(([x, y, z]) => [x * 0.9, y, z] as V3)));
+    engineBay(trim, paint, bonnet.map((q) => point(q, 1, 0.022)), Math.max(k.sill + 0.12, k.nose - 0.36), cowlZ, beltF, zf);
+  } else if (open_) {
+    // A flat face: the cover under the windscreen is gone, radiator and pipes behind it.
+    const y1 = Math.min(k.nose, beltF) - 0.04, y0 = Math.max(k.sill + 0.28, y1 - 0.52), P = 0.6, h = y1 - y0;
+    const face = (b: MeshBatch, p0: number, p1: number, a: number, c: number, col: RGB, out: number) => {
+      const n = Math.max(1, Math.ceil((p1 - p0) / 0.12));
+      b.loft([0, 0.5, 1].map((v) => Array.from({ length: n + 1 }, (_, i) => front(lerp(p0, p1, i / n), y0 + h * lerp(a, c, v), out))), col, false);
+    };
+    on(trim, V.plain, () => {
+      face(trim, -P, P, 0, 1, rgb(0x08090a), 0.032);
+      for (const s of [-1, 1]) face(trim, Math.min(s * P, s * (P - 0.03)), Math.max(s * P, s * (P - 0.03)), 0, 1, SILVER, 0.036);
+      face(trim, -P, P, 0.96, 1, SILVER, 0.036);
+      face(trim, -P, P, 0, 0.05, SILVER, 0.036);
+    });
+    on(trim, V.mesh, () => face(trim, -0.34, 0.3, 0.14, 0.8, GREY, 0.038));
+    on(trim, V.steel, () => {
+      trim.tube(front(-0.34, y0 + h * 0.83, 0.05), front(0.3, y0 + h * 0.83, 0.05), 0.03, 0.03, 8, SILVER, true);
+      trim.tube(front(-0.34, y0 + h * 0.12, 0.05), front(0.3, y0 + h * 0.12, 0.05), 0.03, 0.03, 8, SILVER, true);
+    });
+    trim.tube(front(0.36, y0 + h * 0.8, 0.045), front(0.5, y0 + h * 0.2, 0.045), 0.024, 0.024, 8, BLACK, true);
+    trim.tube(front(-0.42, y0 + h * 0.85, 0.045), front(-0.5, y0 + h * 0.15, 0.045), 0.016, 0.016, 8, rgb(0x7a2019), true);
+    loose([0, 1].map((v) => Array.from({ length: 9 }, (_, i) => front(-P + (2 * P * i) / 8, y0 + h * v, 0.03))));
+  }
   // With the cabin open to view, only a narrow sill runs under the side windows.
   if (open) for (const s of [-1, 1]) {
     const run = half.filter((q) => q.z <= cowlZ);
@@ -287,7 +362,7 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
   if (!k.bed && !k.deck && !big) trim.tube(back(0.5, rg[1] - 0.02, 0.03), back(0.72, lerp(rg[1], rg[2], 0.45), 0.03), 0.008, 0.006, 4, BLACK);
   // Wipers.
   for (const q of big ? [0.3, 0.62] : [0.28, 0.58]) trim.tube(screen(q, 0.01, 0.02), screen(q + 0.27, big ? 0.3 : 0.16, 0.018), 0.009, 0.007, 4, BLACK);
-  if (!big) for (const u of [0.24, 0.5, 0.76]) trim.ball(...screen(u, 0.004, 0.05), 0.012, 0.008, 0.012, BLACK, 6, 4); // washer jets
+  if (!big) for (const u of bonnet.length ? [] : [0.24, 0.5, 0.76]) trim.ball(...screen(u, 0.004, 0.05), 0.012, 0.008, 0.012, BLACK, 6, 4); // washer jets
   on(glass, 0, () => lay(glass, (u, v) => screen(lerp(0.43, 0.57, u), lerp(0.9, 1, v), 0.004), 2, 1, rgb(0x0b0c0e), false)); // mirror mount
   // Bonnet and boot shut lines, on the sheet they are cut into.
   const sheetAt = (q: Pt, u: number): V3 => {
@@ -295,11 +370,11 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
     const ridge = k.power && q.z > cowlZ && q.f < 0.9 ? k.power * ((1 - u) / 0.28) : 0;
     return [u * x, y + lerp(0, c * (1 - 0.72 * 0.72), (1 - u) / 0.28) + ridge, z];
   };
-  const lid = (rows: Pt[]) => {
+  const shut = (rows: Pt[]) => {
     if (rows.length > 1) for (const s of [-1, 1]) on(trim, V.plain, () => trim.loft(rows.map((q) => [0.93, 0.915].map((u) => { const [x, y, z] = sheetAt(q, u); return [s * x, y + 0.0025, z] as V3; })), rgb(0x0a0b0c), false, s < 0));
   };
-  if (!big) lid(half.filter((q) => q.z >= cowlZ && q.xf > 0.9));
-  if (k.deck) lid(half.filter((q) => q.z <= backZ && q.xf > 0.9));
+  if (!big && !bonnet.length) shut(half.filter((q) => q.z >= cowlZ && q.xf > 0.9));
+  if (k.deck) shut(half.filter((q) => q.z <= backZ && q.xf > 0.9));
   // Roof skin.
   const roofRows: V3[][] = [];
   const nz = Math.max(4, Math.round((tf - tr) / 0.45));
@@ -422,7 +497,7 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
     wrapDecal(decals, key, (u, v) => surf(p + (end * (u - 0.5) * w) / cabW, y + (v - 0.5) * h, out));
   /** Lettering along the flank, centred at z. */
   const written = (s: number, key: DecalKey, z: number, y: number, w: number, h = w / 4) => wrapDecal(decals, key, (u, v) => side(s, z - s * (u - 0.5) * w, y + (v - 0.5) * h, 0.009), 8, 2);
-  if (k.emblem && k.logo) bent(front, 1, k.emblem, 0, k.logo[0], k.logo[1] * 2, k.logo[1] * 2, 0.026);
+  if (open_ && flat) { /* went with the panel */ } else if (k.emblem && k.logo) bent(front, 1, k.emblem, 0, k.logo[0], k.logo[1] * 2, k.logo[1] * 2, 0.026);
   else if (k.logo) {
     const c = front(0, k.logo[0], 0.022);
     trim.ball(0, c[1], c[2], k.logo[1], k.logo[1] * (k.logo[2] ?? 0.7), 0.014, CHROME, 14, 7);
@@ -464,7 +539,7 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
 
   // --- Badges and liveries --------------------------------------------------------
   const face = front(0, k.nameY ?? k.nose, 0.03);
-  if (big) badge(decals, d.badge[0], [0, face[1], face[2]], FRONT, Math.min(0.95, cabW * 0.9));
+  if (big && !open_) badge(decals, d.badge[0], [0, face[1], face[2]], FRONT, Math.min(0.95, cabW * 0.9));
   const onTail = !k.bed || k.bed.kind === 'tub';
   if (onTail && !k.bus) {
     const y = k.bed ? k.bed.rail! - 0.22 : (k.badgeY ?? beltR - 0.09);
@@ -599,7 +674,9 @@ export function carModel(d: VehicleDef, k: CarLook): VehicleParts {
     trim.box(0, rp[1] + 0.135, rp[2] - 0.01, 0.3, 0.02, 0.05, k.chrome ? CHROME : BLACK, 0, { bottom: true });
   }
   return {
-    beacon,
+    beacon, lid,
+    nose: flat ? 0.5 : k.hood,
+    engine: flat ? [0, Math.min(k.nose, beltF) - 0.15, zf + 0.02] : [0, k.nose + 0.02, zf - k.hood * 0.5],
     paint: paint.build(), trim: trim.build(), glass: glass.build(), decals: decals.build(), tail: tail.build(), lamp: lamp.build(),
     wheel: wheelModel(rw, tw, k.rim), wheelRear: big ? wheelModel(rw, tw + 0.1, 'dual') : undefined,
     wheels,

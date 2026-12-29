@@ -9,10 +9,13 @@
     "build": "tsc -b && vite build && node scripts/build-sw.mjs",
     "preview": "vite preview",
     "test": "esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/sim.test.mjs --log-level=warning && node --test-reporter=spec node_modules/.tmp/sim.test.mjs",
-    "osm": "node scripts/fetch-osm.mjs",
+    "cities": "python3 scripts/build-cities.py",
     "landmarks": "node scripts/fetch-landmarks.mjs",
     "transit": "node scripts/fetch-transit.mjs",
-    "kelurahan": "node scripts/fetch-kelurahan.mjs"
+    "fuel": "esbuild scripts/list-fuel.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/fuel.mjs --log-level=warning && node node_modules/.tmp/fuel.mjs",
+    "citymap": "esbuild scripts/draw-citymap.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/citymap.mjs --log-level=warning && node node_modules/.tmp/citymap.mjs",
+    "kelurahan": "node scripts/fetch-kelurahan.mjs",
+    "minifuel": "esbuild scripts/find-minifuel.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/minifuel.mjs --log-level=warning && node node_modules/.tmp/minifuel.mjs"
   },
   "dependencies": {
     "three": "0.160.0"

@@ -9,13 +9,14 @@ const DIST = 'dist';
 /** Not part of the game itself: hosting files, other pages, pictures for search and sharing. */
 const SKIP = new Set(['404.html', 'about-game.html', 'robots.txt', 'sitemap.xml', 'share.jpg', 'sw.js']);
 /** Fetched when used (or all together by an installed game), not before the first visit is over. */
-const LATER = /^(cast|osm|voice|icons)\/|^cover\.gif$/;
+const LATER = /^(cast|voice|icons)\/|^(cover\.gif|citymap\.webp)$/;
 
 const files = {};
 (function walk(dir) {
   for (const e of readdirSync(join(DIST, dir), { withFileTypes: true })) {
     const path = dir + e.name;
-    if (/^[._]/.test(e.name) || SKIP.has(path)) continue;
+    // The cities' maps keep themselves, one city at a time (src/geo/CityPack.ts).
+    if (/^[._]/.test(e.name) || SKIP.has(path) || path === 'city') continue;
     if (e.isDirectory()) walk(path + '/');
     else files[path === 'index.html' ? '' : path] = createHash('sha256').update(readFileSync(join(DIST, path))).digest('hex').slice(0, 12);
   }

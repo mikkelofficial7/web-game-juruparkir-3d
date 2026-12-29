@@ -5,9 +5,9 @@ import type { GeoLocation, RoadClass } from './types';
 export const GEO = {
   /** Radius of the start area, ready before play begins, in metres. */
   radius: 500,
-  /** The map ships with the game this far around a start place, and is shown this far around the player where it is known. */
-  reach: 1200,
-  // Public Overpass mirrors (all send CORS headers). The busy main servers
+  /** The map is shown this far around the player, in metres. */
+  reach: 400,
+  // Public Overpass mirrors (all send CORS headers), only for places outside the five cities. The busy main servers
   // often refuse with 429, so a less loaded mirror goes first.
   endpoints: [
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
@@ -16,7 +16,7 @@ export const GEO = {
     'https://overpass.private.coffee/api/interpreter',
   ],
   requestTimeoutMs: 45000,
-  cacheName: 'parkir-osm-v1',
+  cacheName: 'parkir-map-v2',
   minBuildings: 25,
 };
 
@@ -31,41 +31,25 @@ export const OVER_STREET = 5.4;
 
 export const LOCATIONS: GeoLocation[] = [
   {
-    id: 'langsat', label: 'Taman Langsat - Jaksel', street: 'Langsat I', lat: -6.245674, lon: 106.793175, snapshot: 'osm/langsat.json', around: 'osm/langsat-around.json', beside: true, fresh: true,
+    id: 'langsat', city: 'jaksel', label: 'Taman Langsat', street: 'Langsat I', lat: -6.245674, lon: 106.793175, beside: true, fresh: true,
     address: 'Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130',
   },
   {
-    id: 'monas', label: 'Monas - Jakpus', street: 'Medan Merdeka Selatan', lat: -6.180199, lon: 106.826747, snapshot: 'osm/monas.json', around: 'osm/monas-around.json', beside: true, fresh: true,
+    id: 'monas', city: 'jakpus', label: 'Monas', street: 'Medan Merdeka Selatan', lat: -6.180199, lon: 106.826747, beside: true, fresh: true,
     address: 'Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110',
   },
   {
     // An unnamed street of the mall's grounds, by its car park.
-    id: 'centralpark', label: 'Central Park - Jakbar', street: '', lat: -6.176843, lon: 106.792037, snapshot: 'osm/centralpark.json', around: 'osm/centralpark-around.json', beside: true, fresh: true,
+    id: 'centralpark', city: 'jakbar', label: 'Central Park', street: '', lat: -6.176843, lon: 106.792037, beside: true, fresh: true,
     address: 'Jl. Letjen S. Parman Kav.28, Tanjung Duren Selatan, Grogol Petamburan, Jakarta Barat 11470',
   },
   {
-    id: 'ancol', label: 'Ancol - Jakut', street: '', lat: -6.127415, lon: 106.840669, snapshot: 'osm/ancol.json', beside: true, closed: true,
-    address: 'Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430',
+    id: 'jiexpo', city: 'jakut', label: 'JIExpo Kemayoran', street: 'Pesanggrahan Raya', lat: -6.147654, lon: 106.848020, beside: true, fresh: true,
+    address: 'Jl. Pesanggrahan Raya, Pademangan Timur, Pademangan, Jakarta Utara 14410',
   },
   {
-    id: 'blokm', label: 'Blok M - Jaksel', street: 'Melawai Raya', lat: -6.2451131, lon: 106.79976, snapshot: 'osm/blokm.json', closed: true,
-    address: 'Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160',
-  },
-  {
-    id: 'glodok', label: 'Glodok - Jakbar', street: 'Hayam Wuruk', lat: -6.1459639, lon: 106.8155684, snapshot: 'osm/glodok.json', closed: true,
-    address: 'Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180',
-  },
-  {
-    id: 'kemang', label: 'Kemang - Jaksel', street: 'Kemang Raya', lat: -6.2704045, lon: 106.8154431, snapshot: 'osm/kemang.json', closed: true,
-    address: 'Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730',
-  },
-  {
-    id: 'cengkareng', label: 'Cengkareng - Jakbar', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322, snapshot: 'osm/cengkareng.json', closed: true,
-    address: 'Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730',
-  },
-  {
-    id: 'kelapagading', label: 'Kelapa Gading - Jakut', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915, snapshot: 'osm/kelapagading.json', closed: true,
-    address: 'Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240',
+    id: 'velodrome', city: 'jaktim', label: 'Velodrome Rawamangun', street: 'Pemuda', lat: -6.192406, lon: 106.890062, beside: true, fresh: true,
+    address: 'Jl. Pemuda, Rawamangun, Pulo Gadung, Jakarta Timur 13220',
   },
 ];
 
@@ -218,4 +202,25 @@ export const KELURAHAN: ReadonlyArray<readonly [code: string, name: string, lat:
   ['31.73.05.1007', 'Kedoya Selatan', -6.1825, 106.7604],
   ['31.73.05.1006', 'Kedoya Utara', -6.1686, 106.761],
   ['31.73.05.1002', 'Sukabumi Utara', -6.2088, 106.7776],
+  ['31.71.03.1008', 'Utan Panjang', -6.1654, 106.8543],
+  ['31.71.03.1004', 'Serdang', -6.1589, 106.8611],
+  ['31.71.03.1003', 'Harapan Mulia', -6.1705, 106.8559],
+  ['31.71.03.1006', 'Cempaka Baru', -6.1681, 106.8628],
+  ['31.71.03.1007', 'Sumur Batu', -6.1635, 106.871],
+  ['31.75.02.1003', 'Cipinang', -6.2076, 106.8913],
+  ['31.75.02.1002', 'Pisangan Timur', -6.2086, 106.8801],
+  ['31.75.01.1002', 'Utan Kayu Utara', -6.1955, 106.8683],
+  ['31.75.01.1006', 'Utan Kayu Selatan', -6.2035, 106.8689],
+  ['31.71.05.1003', 'Rawasari', -6.1904, 106.866],
+  ['31.75.03.1008', 'Cipinang Besar Utara', -6.2186, 106.8796],
+  ['31.75.01.1001', 'Pisangan Baru', -6.2117, 106.869],
+  ['31.75.01.1003', 'Kayu Manis', -6.2027, 106.8622],
+  ['31.75.03.1004', 'Rawa Bunga', -6.22, 106.8713],
+  ['31.75.07.1003', 'Klender', -6.2185, 106.9081],
+  ['31.75.01.1004', 'Palmeriam', -6.2036, 106.859],
+  ['31.75.03.1006', 'Cipinang Muara', -6.2261, 106.8892],
+  ['31.75.03.1003', 'Bali Mester', -6.2195, 106.8664],
+  ['31.75.03.1001', 'Kampung Melayu', -6.2174, 106.8613],
+  ['31.75.01.1005', 'Kebon Manggis', -6.2073, 106.8553],
+  ['31.75.03.1007', 'Cipinang Besar Selatan', -6.2298, 106.8808],
 ];

@@ -5,6 +5,9 @@ import { install, installWay, watchInstall } from '../app/AppShell';
 import { TOUCH } from '../app/device';
 import { label, language, onLanguage, setLanguage, t, type Lang } from '../i18n';
 import { LOCATIONS } from '../geo/GeoConfig';
+import { CITIES } from '../geo/Cities';
+import { cityMap } from './CityMap';
+import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
 import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
@@ -45,7 +48,7 @@ export interface UICallbacks {
   onClick: () => void;
 }
 
-type ScreenName = 'menu' | 'pause' | 'summary' | 'loading' | 'error' | null;
+type ScreenName = 'menu' | 'pause' | 'summary' | 'gameover' | 'loading' | 'error' | null;
 
 export class UIManager {
   private $ = (id: string) => document.getElementById(id)!;
@@ -56,6 +59,7 @@ export class UIManager {
     menu: this.$('screen-menu'),
     pause: this.$('screen-pause'),
     summary: this.$('screen-summary'),
+    gameover: this.$('screen-gameover'),
     loading: this.$('screen-loading'),
     error: this.$('screen-error'),
   };
@@ -99,7 +103,7 @@ export class UIManager {
       else {
         // The map loads once a place is picked; then straight on to the character.
         this.startNext = true;
-        this.openModal('modal-location');
+        this.openCities();
       }
     });
     this.openCharacter = () => {
@@ -122,6 +126,8 @@ export class UIManager {
       this.closeModal('modal-confirm');
       this.confirmed();
     });
+    on('btn-over-again', () => this.cb.onRestart());
+    on('btn-over-menu', () => this.cb.onMenu());
     on('btn-again', () => this.cb.onStart());
     on('btn-menu', () => this.cb.onMenu());
     on('btn-retry', () => this.cb.onRetry());
@@ -242,11 +248,26 @@ export class UIManager {
     (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
   }
 
+  /** The choice of city, with what is saved already. */
+  private openCities(): void {
+    this.openModal('modal-location');
+    void savedCities().then((have) => {
+      for (const l of LOCATIONS) {
+        const note = this.$('loc-list').querySelector<HTMLElement>(`[data-city=${l.city}]`)!;
+        label(note, () => `${t(l.label)} · ${have.has(l.city) ? t('tersimpan') : `${megabytes(l.city)} MB`}`);
+      }
+    });
+  }
+
   private wireLocations(): void {
-    this.listPlaces(LOCATIONS.filter((l) => !l.closed), this.$('loc-list'));
+    // The cover's own "Baru" badge takes itself away on its last day; these go with it.
+    cityMap(this.$('loc-list'), LOCATIONS, !!document.getElementById('menu-new'), (l) => {
+      this.closeModal('modal-location');
+      this.cb.onLocation(l);
+    });
     this.$('btn-location').addEventListener('click', () => {
       this.startNext = false;
-      this.openModal('modal-location');
+      this.openCities();
     });
     this.$('btn-location-close').addEventListener('click', () => this.closeModal('modal-location'));
   }
@@ -411,52 +432,10 @@ export class UIManager {
     });
   }
 
-  /** Same pin glyph as the "Mangkal di:" label beside the menu, reused for each row in the list. */
-  private static locationPin(): SVGSVGElement {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'pin');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('fill', 'currentColor');
-    path.setAttribute('fill-rule', 'evenodd');
-    path.setAttribute('d', 'M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 10.2a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z');
-    svg.append(path);
-    return svg;
-  }
-
-  private listPlaces(places: GeoLocation[], into: HTMLElement): void {
-    into.replaceChildren(
-      ...places.map((l) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'loc-item';
-        const row = document.createElement('span');
-        row.className = 'loc-item-row';
-        const name = document.createElement('strong');
-        label(name, () => t(l.label));
-        row.append(UIManager.locationPin(), name);
-        // The cover's own badge takes itself away on its last day; these go with it.
-        if (l.fresh && document.getElementById('menu-new')) {
-          const badge = document.createElement('b');
-          badge.className = 'loc-new';
-          label(badge, () => t('Baru'));
-          row.append(badge);
-        }
-        b.append(row);
-        b.addEventListener('click', () => {
-          this.closeModal('modal-location');
-          this.cb.onLocation(l);
-        });
-        return b;
-      }),
-    );
-  }
-
   setLocation(l: GeoLocation, notice: string): void {
     this.placed = true;
-    label(this.$('menu-place-name'), () => t(l.label));
-    label(this.$('btn-location'), () => t('Ganti jalan'));
+    label(this.$('menu-place-name'), () => `${t(CITIES[l.city].name)} (${t(l.label)})`);
+    label(this.$('btn-location'), () => t('Ganti wilayah'));
     const n = this.$('menu-notice');
     label(n, () => t(notice));
     n.classList.toggle('hidden', !notice);
@@ -604,6 +583,12 @@ export class UIManager {
   showError(message: string): void {
     this.$('error-text').textContent = message;
     this.showScreen('error');
+  }
+
+  showGameOver(why: string): void {
+    this.$('gameover-text').textContent = why;
+    this.showScreen('gameover');
+    if (!TOUCH) this.$('btn-over-again').focus(); // Enter starts again
   }
 
   showSummary(s: SummaryData): void {

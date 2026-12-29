@@ -7,9 +7,9 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
-/osm/*
+/city/*
   ! Cache-Control
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, max-age=31536000, immutable
 
 /cover.gif
   ! Cache-Control

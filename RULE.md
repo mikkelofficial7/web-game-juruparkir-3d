@@ -16,7 +16,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 - In-game text is in Indonesian (casual Jakarta tone) and English, chosen with
   ID/EN on the cover (section 11b). Code, comments and docs: English.
 - One shift lasts 5 real minutes and shows a clock running 08:00 to 17:00.
-- No account, no server, no downloads besides the map snapshot of the chosen
+- No account, no server, no downloads besides the map of the chosen
   street and the current weather.
 
 ---
@@ -29,15 +29,15 @@ money, and keep the street calm enough that the authorities do not raid you.
 | 3D | three.js 0.160.0 (WebGL, `MeshStandardMaterial`, instancing) |
 | Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`, then `scripts/build-sw.mjs`) |
 | Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
-| Map data | OpenStreetMap via Overpass API; start areas as bundled JSON snapshots |
+| Map data | OpenStreetMap via Overpass API; the five cities of Jakarta shipped with the game as packed files |
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
 | Audio | Web Audio API (synthesised sounds, recorded horns and voices) |
-| Storage | `localStorage` (settings, chosen street, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-osm-v1`, map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
+| Storage | `localStorage` (settings, chosen city, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-map-v2`, city maps and map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
-No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
-`npm run osm` (or `npm run osm -- <location id>`).
+No backend, no API keys, no secrets, no analytics. Refreshing the city maps:
+`npm run cities`, then `npm run citymap` (section 10, "Map data").
 
 ### Folder layout
 
@@ -52,8 +52,8 @@ No backend, no API keys, no secrets, no analytics. Refreshing the snapshots:
 | `src/i18n` | The ID/EN switch and all English texts |
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
-| `public/osm` | Start-area map snapshots |
-| `scripts` | `fetch-osm.mjs` (snapshot refresher), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
+| `public/city` | The map of each city, packed (about 79 MB in all) |
+| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
@@ -64,27 +64,40 @@ coordinates in the code are those of real places, in two files written by
 scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
 `src/geo/TransitData.ts` (`npm run transit`). See "City detail" in section 9.
 
-| id | Menu label | Address | Lot street (OSM name contains) |
-|---|---|---|---|
-| `langsat` | Taman Langsat - Jaksel | Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130 | `Langsat I` |
-| `monas` | Monas - Jakpus | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (beside the IRTI car park) |
-| `centralpark` | Central Park - Jakbar | Jl. Letjen S. Parman Kav.28, Tanjung Duren Selatan, Grogol Petamburan, Jakarta Barat 11470 | any: an unnamed street of the mall's grounds, by its car park |
-| `ancol` | Ancol - Jakut | Jl. Lodan Timur No.7, Ancol, Pademangan, Jakarta Utara 14430 | any: an unnamed street of the grounds, between two car parks |
-| `blokm` | Blok M - Jaksel | Jl. Melawai Raya, Melawai, Kebayoran Baru, Jakarta Selatan 12160 | `Melawai Raya` |
-| `glodok` | Glodok - Jakbar | Jl. Hayam Wuruk, Mangga Besar, Taman Sari, Jakarta Barat 11180 | `Hayam Wuruk` |
-| `kemang` | Kemang - Jaksel | Jl. Kemang Raya No.128, RT.3/RW.2, Bangka, Mampang Prapatan, Jakarta Selatan 12730 | `Kemang Raya` |
-| `cengkareng` | Cengkareng - Jakbar | Jl. Nurul Amal Raya No.63, RT.15/RW.5, Cengkareng Timur, Jakarta Barat 11730 | `Masjid Nurul Amal` (the OSM name of the main Nurul Amal road) |
-| `kelapagading` | Kelapa Gading - Jakut | Jl. Boulevard Raya No.10–11, RT.10/RW.15, Kelapa Gading Timur, Jakarta Utara 14240 | `Boulevard Raya` |
+**Jakarta is five cities** (`src/geo/Cities.ts`), and choosing where to work is
+choosing one of them. Each has one start place:
+
+| City | id | Start place | Address | Lot street (OSM name contains) |
+|---|---|---|---|---|
+| Jakarta Selatan (Jaksel) | `langsat` | Taman Langsat | Jl. Langsat I, Kramat Pela, Kebayoran Baru, Jakarta Selatan 12130 | `Langsat I` |
+| Jakarta Pusat (Jakpus) | `monas` | Monas | Jl. Medan Merdeka Selatan, Gambir, Jakarta Pusat 10110 | `Medan Merdeka Selatan` (beside the IRTI car park) |
+| Jakarta Barat (Jakbar) | `centralpark` | Central Park | Jl. Letjen S. Parman Kav.28, Tanjung Duren Selatan, Grogol Petamburan, Jakarta Barat 11470 | any: an unnamed street of the mall's grounds, by its car park |
+| Jakarta Utara (Jakut) | `jiexpo` | JIExpo Kemayoran | Jl. Pesanggrahan Raya, Pademangan Timur, Pademangan, Jakarta Utara 14410 | `Pesanggrahan Raya` |
+| Jakarta Timur (Jaktim) | `velodrome` | Velodrome Rawamangun | Jl. Pemuda, Rawamangun, Pulo Gadung, Jakarta Timur 13220 | `Pemuda` |
+
+**The popup "Pilih wilayah Jakarta"** (`src/ui/CityMap.ts`) is a map board after the
+owner's picture: the five cities raised, each in its own colour, with a sign giving the
+start place and the size of its map ("tersimpan" once saved). The picture
+(`public/citymap.webp`) is drawn from the real borders, streets and coast by
+`npm run citymap`, never by hand.
+
+**City borders** (`src/game/CityBorder.ts`): the attendant simply goes across, without
+a question or a key.
+- The map of the next city is fetched when they are 60 m from its border, or six
+  seconds of driving; a saved one is there at once. Only while a download is still running does the
+  border stop them (a vehicle can back out), with "Unduh peta Jaktim… 40%" on screen. A
+  failed download is tried again after 12 s.
+- **The big map goes across all of Jakarta that is downloaded**: beyond the loaded streets it draws map-only
+  sheets while it is dragged (`WorldSession.sheetsBy`, at most 90 kept); nothing of them is built in 3D.
+- **Destination**: a click or tap on the big map puts a red and golden pin there, a tap on the pin takes
+  it away. In play the pin stands over the spot, or at the edge of the screen on that side, with the
+  distance; on the round map it is on the rim. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
+- Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
 
 Rules:
 - OSM has no house numbers here, so each point is the right stretch of the
   street (same RW); the lot is placed on that street near the point.
-- Each location has a snapshot `public/osm/<id>.json` (`GEO.radius`, 500 m), ready
-  before play. An open one also has `public/osm/<id>-around.json`: the map from
-  there out to `GEO.reach` (1200 m), loaded once play has begun.
-- `closed: true` takes a place off the list (Ancol, Blok M, Glodok, Kemang, Cengkareng,
-  Kelapa Gading). No new shift starts there and a saved choice falls back to the first place; a shift in
-  progress goes on.
+- The map of the whole city is loaded before play (`GEO.radius` round the lot is built first).
 - The first entry is the default. An unknown saved id falls back to it.
 - `fresh: true` puts a "Baru" badge on a new place in the list. It shows for
   exactly as long as the "Baru" badge on the cover (one date, in `index.html`).
@@ -93,18 +106,16 @@ Rules:
   lot, preferring lively frontages (buildings around and across the street).
 - **An open place starts at an official parking area** (`beside: true`): the lot goes
   to the frontage nearest to the point, within 45 m of a public parking area mapped
-  in OSM, and **never takes a building away**. Blok M and Glodok have no such spot
-  within 200 m of their parking, so Taman Langsat and Ancol took their place. Ancol
-  gave way to Central Park, which has far more parking lots around it (162 Ps within 1.2 km, against 28).
+  in OSM, and **never takes a building away**.
 - A saved shift knows where its lot was (`lotKey`). When an update has moved the lot,
   money and time stay, and the attendant starts at the lot again.
 - Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
 
 **Rule: adding or moving a location always updates `src/geo/GeoConfig.ts` in both
 places, `LOCATIONS` and `KELURAHAN`.** Do all of this in the same change:
-1. `LOCATIONS`: id, label, street text, coordinates, snapshot path and the full
+1. `LOCATIONS`: id, label, street text, city, coordinates and the full
    address, with the kelurahan spelled as BMKG does.
-2. `npm run osm -- <id>` for its map snapshot.
+2. Its city's map already holds the place; nothing to download.
 3. `KELURAHAN`: every kelurahan within about 4 km, or the weather there is that of
    another part of town. `npm run kelurahan -- <id> <kecamatan codes>` prints the
    rows to paste; give the kecamatan of the place and those around it.
@@ -113,7 +124,7 @@ places, `LOCATIONS` and `KELURAHAN`.** Do all of this in the same change:
    fewer than five are within 4 km. Then start a shift there and check Jeda shows
    that kelurahan, or a direct neighbour (the closest centre counts).
 
-When a location is removed, remove its snapshot and the kelurahan only it used.
+When a location is removed, remove the kelurahan only it used.
 
 ---
 
@@ -121,7 +132,7 @@ When a location is removed, remove its snapshot and the kelurahan only it used.
 
 1. **No map is loaded until the player picks a location.** On first open the
    menu shows only the backdrop. **Mulai Jaga** or the location button opens
-   the location list; choosing one loads that map and then opens the character
+   the map board with the five cities; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
    **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 1.2 MB;
@@ -345,10 +356,54 @@ Rules:
   taken, so they are not put back there: once left for 20 s and out of sight,
   the owner fetches them. Turning the screen, resizing, changing the graphics
   quality or new map tiles do not touch the vehicle either.
-- The **speed dial** (`src/ui/Speedometer.ts`, 0–200 km/h, blue up to the
-  speed, red from 160) shows for motorbikes and cars, not bicycles: bottom right
+- **Crashes damage vehicles** (`src/game/Damage.ts`, `CONFIG.damage`). One crash =
+  one hit: at least 2.2 m/s (8 km/h) lost at once against a wall, post, tree, cart or
+  vehicle, 1 m/s when backing up, then 0.8 s in which nothing counts. Leaning on a wall
+  with the engine running, scraping along it, people and the shore are no hits. **A vehicle
+  that is driven into takes a hit too**, at the end nearer to the blow.
+
+  | Hit | Three wheels and more | Motorbikes |
+  | --- | --- | --- |
+  | 2 | dent at the end that was hit, front or rear (deeper from the 6th) | |
+  | 3 | | smoke from the body |
+  | 4 | bonnet flies off, engine in view | |
+  | 7 | smoke, darker with every hit | destroyed |
+  | 10 | destroyed | |
+
+  Without a bonnet (vans, trucks, buses) the panel under the windscreen goes; on a bajaj,
+  whose engine is at the back, the rear hatch. A bicycle breaks at 7, without smoke or fire.
+  Destroyed: a burst of fire, a scorched wreck in flames for 25 s, then smouldering; nobody
+  can take it any more. After 20 s and out of sight the wreck is towed away and a whole
+  vehicle is in its place, so no lot or street stays blocked.
+  - **The attendant is in it: game over.** After 1.8 s a popup with two buttons, *Main Ulang*
+    and *Menu Utama*. The money of the shift is lost and it does not count as a record; a
+    page reload does not undo it.
+  - **Whoever else drove it is dead** and lies beside the wreck (no blood) until it is towed;
+    the vehicle there afterwards has another colour, plate and driver. A parked one was empty.
+- **Everyone on foot jumps out of the way** of what the attendant drives (`pathOf` in
+  `src/game/Scare.ts`): walkers, joggers, customers, drivers, cart and stall sellers in
+  its path within 1 m of the bumper, at speed as far as it gets in 0.85 s. Hands
+  up, then a run (5.4 m/s) to the nearer side with room; cart sellers let go of the cart and
+  walk back to it afterwards. Never through walls; with no room they only start. The vehicle still cannot drive through anyone.
+- Damage is kept through a page reload. No fine, no change in reputation.
+  Damaged models are the normal ones bent (`src/world/VehicleDamage.ts`), made when first
+  needed; all smoke and fire is one draw call (`src/world/CrashEffects.ts`).
+- The **speed dial** (`src/ui/Speedometer.ts`, 0–200 km/h with a red
+  needle and the speed in figures; at its foot the fuel dial, E to F, with a yellow needle;
+  the owner's own design, `a.jpeg`) shows for motorbikes and cars, not bicycles: bottom right
   above the parking and reputation card on computers, above the steering arrows
   on phones and tablets.
+- **Petrol** (`CONFIG.fuel`): a vehicle taken has a full tank. A full one lasts 6 km
+  in a car, 5 km on a motorbike, a little less with the engine running at a standstill.
+  Below 15% the pump on the dial blinks and a message says so. Empty: the engine stops, it
+  rolls out and can still brake, nothing more. **Isi bensin (E**, or its button on phones**)** is offered
+  while standing still beside a pump (within 4.5 m of its island): 7 s from empty to full,
+  free; E again or driving off stops it. Petrol is kept through a page reload. Bicycles and all other traffic need none.
+- **Others fill up too** (`src/geo/FuelLanes.ts`, `TrafficManager.sendToPump`): motorbikes
+  and cars turn off the street from the left lane, wait in line and stand 9-20 s at the
+  pump. At most 3 per lane; with two islands the lane between them stays free for the
+  player. They do not hoot in the line. Any vehicle near the end of its route goes on along
+  another that runs through there, so none is left standing in the way. Where the map leaves no room to turn in, nobody comes.
 - The owner waits meanwhile. Getting out within 2.2 m of the vehicle's place
   puts it back there; left elsewhere for 20 s, it goes back by itself once
   neither place is in view. A car's driver gets out on the right, a rider to
@@ -414,8 +469,8 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
   each under a hash of its content. Opening the game stores the page, code and
   still pictures (about 1.5 MB); streets and people are stored when used. The installed
   game stores everything 15 s after opening (about 31 MB unpacked, not with Data Saver).
-  The map works offline out to 1200 m round an open start place and wherever the
-  player has been; elsewhere it needs a connection.
+  The map works offline in every city whose map was downloaded once;
+  elsewhere it needs a connection.
 - **New versions** download in the background, only the changed files, and take
   over when the game is out of sight on its main menu or fully closed. Never
   reload during a shift.
@@ -755,6 +810,15 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - Dark earth (`#7d6f5d`) and light earth (`#958874`): ordinary houses with fence and
   gate along alleys; a bin, bushes and trees by each. Old cement (`#918f89`): houses
   and alleys only. Weeds (`#738147`): trees, bushes, rocks, small ponds, no houses.
+- **Roadside pumps** ("pom mini", `src/world/MiniStation.ts`, after the owner's picture): one
+  about every 6 km, on a block of weeds or old cement beside a street. The spots are in
+  `src/geo/MiniFuel.ts`, made by `npm run minifuel`, never by hand. The block is laid out
+  round it. They sell petrol like any station and are on the big map wherever they are.
+  One never stands on asphalt: it keeps 1 m off every street and parking area, or is
+  not built (`MINI_ROOM.street` in `Kampung.ts`).
+  **Every station of Jakarta is on the big map** where it stands (`src/geo/FuelStations.ts`, made by
+  `npm run fuel`; run it after `npm run cities`). Nothing points to one by itself: the player chooses.
+  Its petrol goes by the game's own names (Pertalait, Pertamex), never the real ones.
 - Electric poles with cables and a lamp stand down one side of every such alley.
 - Nothing is put on streets, buildings, mapped areas, water, landmark grounds, the
   lot, in front of shops, or where `src/geo/KeepClear.ts` knows of sea, rails,
@@ -1020,23 +1084,20 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   Data Saver, never more than 0.5.
 
 **Map data**
-- The start area ships as a snapshot (`public/osm/*.json`, gzipped, cached for
-  a day). Never fetch the start area from Overpass at load.
-- Beyond the start, the map comes in 400 m tiles (`src/geo/Tiles.ts`), known out to
-  1200 m round the player (`STREAM.reach`), always looked for in this order:
-  1. saved in the browser (`src/geo/MapStore.ts`, Cache API `parkir-osm-v1`), also
-     put together from tiles saved from another start place;
-  2. shipped with the game (`src/geo/Surroundings.ts`, the `-around` file);
-  3. the map servers, one request at a time, only within `STREAM.loadAt`.
-  A tile at the rim of the shipped map shows what is known and gets the rest from
-  the servers at 520 m (`completeAt`), out of view.
-- **A tile once downloaded is kept for good.** Never prune by distance or age: only
-  when the browser is out of room do the oldest go, and entries of an older form.
-  Not localStorage: it holds about 5 MB in all, one dense tile up to 1 MB.
-- Far tiles are map only. They are built in 3D once within the longest view of the
-  preset + 80 m (at least 330 m), and taken down past 900 m (`razeAt`). Building all
-  1200 m doubled the memory (485 to 1158 MB at Glodok; now 600) for nothing in view.
+- **The game stores the map, never buildings**: a city is one packed file of map data
+  (`public/city/<id>.0.bin`, 9 to 23 MB, more parts past 24 MB since the host takes 25 MB a file),
+  and all 3D is built from it while playing.
+- `CityPack` (`src/geo/CityPack.ts`) keeps the file compressed in the Cache API
+  (`parkir-map-v2`) and in memory, and unpacks squares of about 400 m only as they are needed.
+  A new version of a map replaces the old one.
+- Each city reaches 850 m past its border, so the streets go on while the player is asked.
+- The map comes in 400 m tiles (`src/geo/Tiles.ts`) out to 400 m round the player
+  (`GEO.reach`), built in 3D at once and dropped past 600 m (`STREAM.dropAt`).
   People, traffic and sellers live in tiles within 330 m (`liveAt`).
+- Only outside the five cities (Tangerang, Depok, Bekasi) are the map servers asked,
+  one request at a time; such tiles are kept in the same cache. Never ask them inside Jakarta.
+- `npm run cities -- <java.osm.pbf> <work dir>` writes the files from a Geofabrik extract of
+  Java, with the same tags as `OsmClient.queryFor`: change both together.
 - A building with a street through its outline stands over it on columns
   (`raiseOverStreets`, drawn by `skybridge`): `building=bridge`, `layer` 1 or more,
   or a real street clearly passing through. Never put it on the road.
@@ -1047,7 +1108,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   tile is asked again after 8 s, rounds that all fail back off up to 30 s, and
   the player sees "Server peta lagi sibuk, sedang dicoba lagi…".
 - Over a slow link (`LIGHT.net`: Data Saver, 2G/3G, or under 5 Mbit/s), fetch
-  tiles earlier (`STREAM.loadAt` 420 m instead of 330 m) and give each 45 s
+  tiles earlier (`STREAM.liveAt` 420 m instead of 330 m) and give each 45 s
   instead of 25 s before trying another endpoint.
 
 **Scene**
@@ -1071,7 +1132,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
   worked out again each frame.
 - `SceneManager.warm` prepares every city material and texture before play.
 - Draw people within `SEE` = 150 m. Take down built tiles beyond
-  `STREAM.razeAt` (900 m); forget map-only ones beyond `dropAt` (1400 m).
+  `STREAM.dropAt` (600 m).
 
 ---
 
@@ -1260,6 +1321,12 @@ Rules:
 - **Drivers sound the horn only after standing stuck for 8 s**, and again every 8 s
   (`CONFIG.hornAfter`, `hoot` in `GameApp`): not when bumped, dazzled or leaving
   angry, nor while waiting for the attendant. The attendant's own horn sounds at will.
+- **After the third horn (`CONFIG.fedUpAfter`) a driver has had enough**: shouts at whoever is
+  in the way (`FED_UP` in `Remarks.ts`, in a bubble and out loud) and goes round them
+  (`Mover.goRound`): backs up if there is no room to turn, swings out, right before left, and
+  comes back into the lane past them. Never into oncoming traffic, a person, anything fixed or the sea,
+  and only two wheels over a pavement. With no way past, the driver waits and goes on shouting. In a line at a pump
+  nobody does this.
 - Horns are recordings too (`public/sfx`), for the attendant and traffic
   alike: `bicycle.mp3` for bicycles (its first ring), `truck.mp3` for trucks and
   buses (more than four wheels, `heavy`), `car-bike.mp3` for everything else.
@@ -1294,19 +1361,27 @@ Rules:
 
 ---
 
+**Every button is glass** (`src/styles/glass.css`, loaded last): one plain see-through colour, what is
+behind it blurred, a bright rim lit from above. Never stripes or a gradient. Orange = main choice or chosen,
+red = cannot be undone. The buttons over the running game on phones are see-through without the blur, which
+would be worked out again every frame. The line "Pelajari lebih lanjut" about Pasang is not glass.
+
 ## 12. Saving
 
 | Key | Store | Holds |
 |---|---|---|
 | `pas.settings.v1` | localStorage | Settings (quality low/medium/high/ultra, sensitivity, volume, …) |
-| `pas.location.v2` | localStorage | Chosen street id |
+| `pas.location.v3` | localStorage | Chosen start place, and with it the city |
 | `pas.character.v1` | localStorage | Name and outfit |
-| `pas.summary.v1` | localStorage | Best and last results |
+| `pas.summary.v2` | localStorage | Best and last results |
 | `pas.holidays.v1` | localStorage | This year's public holidays, for days without a connection |
 | `pas.lang` | localStorage | Language, `id` or `en` |
-| `pas.live.v1` | sessionStorage (installed game: localStorage) | The shift in progress (time, money, reputation, transactions) |
-| `parkir-osm-v1` | Cache API | Every map tile downloaded, kept for good |
+| `pas.live.v2` | sessionStorage (installed game: localStorage) | The shift in progress (city, time, money, reputation, transactions, vehicle) |
+| `parkir-map-v2` | Cache API | City maps, and tiles from outside Jakarta |
 | `parkir-app-v1` | Cache API | The game's own files, for offline play (phones and tablets) |
+
+Play saved by versions before the five cities (places, records, shifts, the
+`parkir-osm-*` caches) is removed at the start; settings, name, outfit and language stay.
 
 ---
 

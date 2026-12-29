@@ -12,6 +12,11 @@ export interface TrafficRoute {
   track: PathTrack;
   weight: number;
   speed: number;
+  /** By way of a filling station: where the middle of a vehicle stands at the pump, and where it leaves the street. */
+  pump?: number;
+  leave?: number;
+  /** A roadside pump: mostly motorbikes. */
+  mini?: true;
 }
 
 export class TrafficVehicle extends Mover {
@@ -21,11 +26,22 @@ export class TrafficVehicle extends Mover {
   private overtakeLeft = 0;
   private readonly cruise: number;
 
-  constructor(key: string, def: VehicleDef, readonly route: TrafficRoute, rnd: () => number) {
+  constructor(key: string, def: VehicleDef, public route: TrafficRoute, rnd: () => number) {
     super(key, def, rnd);
     this.cruise = Math.min(route.speed * (0.8 + rnd() * 0.35), def.pedal ? 3.6 + rnd() : def.trike ? 7.5 + rnd() * 1.5 : 99);
     this.v = this.cruise * 0.8;
     this.axle = this.pose(0);
+    if (route.pump !== undefined) {
+      this.stop = { s: route.pump - (this.frontLen - def.rearOverhang) / 2, lat: 0, parked: false };
+      this.fillFor = CONFIG.fuel.stay[0] + rnd() * (CONFIG.fuel.stay[1] - CONFIG.fuel.stay[0]);
+    }
+  }
+
+  /** Seconds still to stand at the pump. */
+  private fillFor = 0;
+  /** On its way to the pump or at it; those in front are being served. */
+  get queueing(): boolean {
+    return this.route.pump !== undefined && !!this.stop && this.s > this.route.leave! - 12;
   }
 
   /** Pulling up by the kerb (at a food stall), and whether it has stopped there. */
@@ -50,10 +66,29 @@ export class TrafficVehicle extends Mover {
     this.latTarget = 0;
   }
   get canBreakTie(): boolean {
-    return true;
+    return !this.queueing; // nobody pushes past in the line
   }
   get done(): boolean {
     return this.s >= this.route.track.length - 2;
+  }
+
+  /** Has looked for a way on from the end of its route. */
+  private asked = false;
+  /** Near the end of its route: on along another one that runs through here, if any does, so it does not stand in the way. */
+  goOn(routes: readonly TrafficRoute[]): void {
+    const t = this.route.track;
+    if (this.asked || t.length - this.s > 14 || this.stop) return;
+    this.asked = true;
+    const p = t.at(this.s);
+    for (const r of routes) {
+      if (r === this.route || r.pump !== undefined) continue;
+      const s = r.track.project(p.x, p.z), q = r.track.at(s);
+      if (r.track.length - s < 45 || Math.hypot(q.x - p.x, q.z - p.z) > 0.7 || Math.cos(q.h - p.h) < 0.98) continue;
+      this.route = r;
+      this.s = s;
+      this.asked = false;
+      return;
+    }
   }
 
   pose(s: number, lat = this.lat): Pose {
@@ -68,9 +103,20 @@ export class TrafficVehicle extends Mover {
       this.v = 0;
       this.braking = false;
       this.blockedFor = 0;
+      // Tank full: off again as soon as the way is clear.
+      if (this.route.pump !== undefined && !this.held && (this.fillFor -= dt) <= 0) this.pullOut();
       return;
     }
     const t = this.route.track;
+    if (!this.queueing) {
+      const r = this.goRound((s) => t.at(s), this.s, this.lat, Math.min(t.length - 2, this.stop ? this.stop.s - 16 : Infinity), dt, world);
+      if (r) {
+        this.s = r.s;
+        this.lat = r.lat;
+        this.latTarget = this.overtakeLeft = 0;
+        return;
+      }
+    }
     const d = CONFIG.driving;
     const horizon = Math.min(26, (this.v * this.v) / (2 * d.brake) + 6);
     const seen = this.look((x) => this.pose(this.s + x, x < 7 ? this.lat + ((this.latTarget - this.lat) * x) / 7 : this.latTarget), world, horizon);
@@ -95,10 +141,12 @@ export class TrafficVehicle extends Mover {
     if (this.stop) {
       // Ease over to the kerb over the last stretch and stop beside the stall.
       const to = this.stop.s - this.s;
-      target = Math.min(target, Mover.stopSpeed(to, 0), 6);
+      target = Math.min(target, Mover.stopSpeed(to, 0), this.route.pump === undefined || to < 40 ? 6 : 99);
       if (to < 16) this.latTarget = this.stop.lat;
       if (to < 0.6 && Math.abs(this.v) < 0.25) this.stop.parked = Math.abs(this.lat - this.stop.lat) < 0.5;
     }
+    // Someone keeps alongside, so there is no way back in: drop behind them.
+    if (this.latTarget > 0 && this.overtakeLeft < -12) target = Math.min(target, 3);
     const moved = this.drive(target, dt);
     this.s += moved;
     const rate = moved * 0.42;
@@ -165,11 +213,56 @@ export class TrafficManager {
     this.filling = true;
     for (let i = 0; i < CONFIG.traffic.vehicles * 3 && this.vehicles.length < CONFIG.traffic.vehicles; i++) this.spawn(this.rnd());
     this.filling = false;
+    this.fillPumps(this.routes);
+  }
+
+  /** Vehicles already standing in line at these pumps, where nobody sees them come. */
+  private fillPumps(routes: readonly TrafficRoute[]): void {
+    for (const r of routes) {
+      if (r.pump === undefined) continue;
+      let end = r.pump + 2.4;
+      for (let n = 1 + Math.floor(this.rnd() * 3); n > 0; n--) {
+        const v = new TrafficVehicle(...this.customer(r), this.rnd);
+        v.s = n && end === r.pump + 2.4 ? v.stop!.s : end - v.frontLen;
+        v.v = 0;
+        v.axle = r.track.at(v.s);
+        const box = v.body(0.3);
+        if (v.s < 2 || !this.world.canVanish(v.axle.x, v.axle.z) || [...this.world.movers, ...this.vehicles].some((m) => obbOverlap(box, m.body()))) break;
+        this.vehicles.push(v);
+        end = v.s - v.def.rearOverhang - 1.3;
+      }
+    }
+  }
+
+  /** Who comes to fill up: motorbikes and cars, nothing long. */
+  private customer(r: TrafficRoute): [string, VehicleDef, TrafficRoute] {
+    const bike = this.rnd() < (r.mini ? 0.85 : 0.5);
+    const key = pickVehicleKey((d) => !d.pedal && !d.heavy && !d.long && !d.patrol && !d.noStop && d.length < 5.6 && (d.type === 'motorcycle') === bike, this.rnd());
+    return [key, VEHICLE_DEFS[key], r];
+  }
+
+  private pumpIn = 4;
+  /** Another customer sets out for a pump near the player, unless the line there is full. */
+  private sendToPump(): void {
+    const f = this.focus, c = CONFIG.fuel;
+    const open = this.routes.filter((r) => r.pump !== undefined && (!f || Math.hypot(r.track.at(r.pump).x - f.x, r.track.at(r.pump).z - f.z) < 200) && this.vehicles.filter((v) => v.route === r && v.stop).length < c.line);
+    if (!open.length) return;
+    const r = open[Math.floor(this.rnd() * open.length)];
+    const v = new TrafficVehicle(...this.customer(r), this.rnd);
+    for (let i = 0; i < 6; i++) {
+      v.s = this.rnd() * Math.max(0, r.leave! - 6);
+      v.axle = r.track.at(v.s);
+      const box = v.body(3);
+      if (!this.world.canVanish(v.axle.x, v.axle.z) || [...this.world.movers, ...this.vehicles].some((m) => obbOverlap(box, m.body()))) continue;
+      this.vehicles.push(v);
+      return;
+    }
   }
 
   /** Routes of a map tile that just loaded. */
   addRoutes(routes: TrafficRoute[]): void {
     this.routes.push(...routes);
+    this.fillPumps(routes);
   }
 
   /** A map tile went away: its routes and the cars on them. */
@@ -220,7 +313,7 @@ export class TrafficManager {
 
   private spawn(at: number, forced?: string): TrafficVehicle | null {
     const f = this.focus;
-    const pool = f ? this.routes.filter((r) => this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes;
+    const pool = f ? this.routes.filter((r) => r.pump === undefined && this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes.filter((r) => r.pump === undefined);
     if (!pool.length) return null;
     // Taxis, bajaj and angkot go where the passengers are.
     const { hubShare, elsewhere, hubReach } = CONFIG.traffic;
@@ -255,7 +348,12 @@ export class TrafficManager {
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = CONFIG.traffic.spawnGap * (0.6 + this.rnd());
-      if (this.vehicles.filter((v) => !v.def.patrol).length < CONFIG.traffic.vehicles) this.spawn(0);
+      if (this.vehicles.filter((v) => !v.def.patrol && v.route.pump === undefined).length < CONFIG.traffic.vehicles) this.spawn(0);
+    }
+    this.pumpIn -= dt;
+    if (this.pumpIn <= 0) {
+      this.pumpIn = CONFIG.fuel.every * (0.6 + this.rnd() * 0.8);
+      this.sendToPump();
     }
     this.patrolIn -= dt;
     if (this.patrolIn <= 0) {
@@ -263,7 +361,11 @@ export class TrafficManager {
       this.patrolIn = 40 + this.rnd() * 240;
       this.sendPatrol();
     }
-    for (const v of this.vehicles) v.update(dt, this.world);
+    for (const v of this.vehicles) {
+      if (v.borrowed) continue; // a wreck stands still
+      v.goOn(this.routes);
+      v.update(dt, this.world);
+    }
     // Cars far from the player are let go, so new ones come where it is.
     const f = this.focus;
     const lost = (v: TrafficVehicle) => !!f && Math.hypot(v.axle.x - f.x, v.axle.z - f.z) > 340;

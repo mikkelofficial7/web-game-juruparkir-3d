@@ -2,13 +2,14 @@
 // lights, suspension, rider and the floating status badge.
 
 import * as THREE from 'three';
+import { isWreck, wearKey } from '../game/Damage';
 import { damp } from '../game/utils';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
 import { Human, policeLook } from './Human';
 import { driverLook } from './People';
 import { NIGHT } from './SurfaceSkin';
-import type { VehicleFactory } from './VehicleFactory';
+import type { VehicleFactory, VehicleParts } from './VehicleFactory';
 
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
@@ -29,6 +30,12 @@ export class VehicleView {
   private lean = 0;
   private lastV = 0;
   private lastH = 0;
+  private readonly parts: VehicleParts;
+  /** The damage it is drawn with; once it differs a new view is made. */
+  readonly worn: string;
+  private readonly wrecked: boolean;
+  /** Its bonnet has just come off. */
+  lost = false;
   /** Frames it has stood exactly as it is; a parked car needs no new matrices. */
   private still = 0;
   private pose = '';
@@ -38,9 +45,11 @@ export class VehicleView {
 
   constructor(readonly mover: Mover, private factory: VehicleFactory, private ground: (x: number, z: number) => number = () => 0) {
     this.group.rotation.order = 'YXZ'; // tipped along its own length
-    const parts = factory.get(mover.def);
+    const parts = (this.parts = factory.damaged(mover.def, mover));
+    const wreck = (this.wrecked = isWreck(mover));
+    this.worn = wearKey(mover);
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
-      const m = new THREE.Mesh(geo, mat);
+      const m = new THREE.Mesh(geo, wreck ? (geo === parts.paint ? factory.scorched : factory.burnt) : mat);
       m.castShadow = shadow;
       m.receiveShadow = shadow;
       this.chassis.add(m);
@@ -51,11 +60,11 @@ export class VehicleView {
     add(parts.paint, factory.paint(mover.color, grime));
     add(parts.trim, factory.trim);
     if (parts.glass) add(parts.glass, factory.glass);
-    add(parts.decals, factory.mats.decals, false);
+    if (!wreck) add(parts.decals, factory.mats.decals, false);
     this.lamp = add(parts.lamp, factory.lamp, false);
     this.tail = add(parts.tail, factory.tailOff, false);
     if (parts.beacon) this.beacon = [add(parts.beacon.red, factory.beaconOff, false), add(parts.beacon.blue, factory.beaconOff, false)];
-    for (const p of parts.plates) {
+    for (const p of wreck ? [] : parts.plates) {
       const m = add(factory.plate(mover.skin, mover.def.yellowPlate), factory.mats.plates, false);
       m.scale.setScalar(p.w);
       m.position.set(0, p.y, p.z);
@@ -63,14 +72,14 @@ export class VehicleView {
     }
     const steered = (this.steered = parts.steered ?? (mover.def.type === 'motorcycle' ? 1 : 2));
     parts.wheels.forEach(([x, y, z], i) => {
-      const w = new THREE.Mesh((i >= steered && parts.wheelRear) || parts.wheel, factory.trim);
+      const w = new THREE.Mesh((i >= steered && parts.wheelRear) || parts.wheel, wreck ? factory.burnt : factory.trim);
       w.castShadow = true;
       w.position.set(x, y, z);
       w.rotation.order = 'YXZ';
       this.wheels.push(w);
       (mover.def.type === 'motorcycle' ? this.chassis : this.group).add(w);
     });
-    if (parts.seat) {
+    if (parts.seat && !wreck) {
       const look = mover.def.patrol === 'police' ? { ...policeLook(Math.random), model: 'policeBike', head: 'helmet' as const, headColor: 0xf3f4f3 } : driverLook(mover);
       this.rider = new Human(look, factory.mats.skinned, factory.mats.decals);
       this.rider.pose = 'ride';
@@ -92,14 +101,31 @@ export class VehicleView {
     this.update(0, true);
   }
 
+  /** Drawn without its bonnet. */
+  get open(): boolean {
+    return !!this.parts.lid;
+  }
+
   /** Where whoever rides it sits, leaning with it; null for anything without a saddle. */
   saddle(at: THREE.Object3D): { lean: number; feet: number; grip?: [number, number, number] } | null {
-    const parts = this.factory.get(this.mover.def);
+    const parts = this.parts;
     if (!parts.seat) return null;
     this.group.updateWorldMatrix(true, true);
     this.chassis.localToWorld(at.position.set(...parts.seat));
     this.chassis.getWorldQuaternion(at.quaternion);
     return parts.ride ?? { lean: 0.1, feet: 0 };
+  }
+
+  /** A point of the model, moved to where it is in the world. */
+  place(p: THREE.Vector3): THREE.Vector3 {
+    this.group.updateWorldMatrix(true, false);
+    this.chassis.updateMatrixWorld(true);
+    return this.chassis.localToWorld(p);
+  }
+
+  /** Where its smoke comes from. */
+  engine(p: THREE.Vector3): THREE.Vector3 {
+    return this.place(p.set(...(this.parts.engine ?? [0, 0.6, 0])));
   }
 
   update(dt: number, aboard: boolean): void {
@@ -128,21 +154,32 @@ export class VehicleView {
 
   private move(dt: number, aboard: boolean): void {
     const m = this.mover;
-    const occupied = aboard || m.ridden;
+    const occupied = !this.wrecked && (aboard || m.ridden);
     const b = bodyAt(m.axle, m.def);
     this.stand(dt, b);
     const night = occupied && NIGHT.value > 0;
-    this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
-    this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;
+    if (!this.wrecked) this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
+    if (!this.wrecked) this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;
     this.beam.visible = night;
     if (this.rider) this.rider.group.visible = this.rider.group.matrixWorldAutoUpdate = occupied && !m.ridden;
-    if (this.beacon && dt > 0) {
+    if (this.beacon && !this.wrecked && dt > 0) {
       // Red, red, blue, blue: two quick flashes each.
       this.flash = (this.flash + dt * 2.2) % 2;
       const half = this.flash < 1 ? 0 : 1;
       const on = occupied || m.ridden ? (this.flash % 1) < 0.18 || ((this.flash % 1) > 0.3 && (this.flash % 1) < 0.48) : false; // dark on an empty car
       this.beacon[0].material = on && half === 0 ? this.factory.beaconRed : this.factory.beaconOff;
       this.beacon[1].material = on && half === 1 ? this.factory.beaconBlue : this.factory.beaconOff;
+    }
+    if (this.wrecked) {
+      // Down on its flat tyres; a motorbike lies on its side.
+      if (m.def.type === 'motorcycle') {
+        this.chassis.rotation.z = -1.3;
+        this.chassis.position.set(-m.def.height * 0.35, 0.16, 0);
+      } else {
+        this.chassis.rotation.set(0.015, 0, 0.03);
+        this.chassis.position.y = -0.07;
+      }
+      return;
     }
     if (dt <= 0) return;
     const r = this.wheels[0].position.y;

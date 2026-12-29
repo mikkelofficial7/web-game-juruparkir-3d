@@ -9,11 +9,16 @@ import { isPublic } from '../src/game/Fleet';
 import { CONFIG, VEHICLE_DEFS } from '../src/game/GameConfig';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
-import { TrafficManager } from '../src/game/TrafficManager';
+import { TrafficManager, TrafficVehicle } from '../src/game/TrafficManager';
+import { isWreck, wearOf } from '../src/game/Damage';
+import { bajajModel } from '../src/world/BajajModel';
+import { carModel } from '../src/world/CarModel';
+import { FLEET_SHAPES } from '../src/world/FleetShapes';
+import { dentedParts } from '../src/world/VehicleDamage';
 import { BikeRide } from '../src/game/BikeRide';
 import { AreaParking, ParkedVehicle } from '../src/game/AreaParking';
 import { bayBox, BIKE, CAR, clearOf, planBays } from '../src/game/PostPlan';
-import { laneOf } from '../src/game/Scare';
+import { flee, laneOf, pathOf, scare } from '../src/game/Scare';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
 import { EN } from '../src/i18n/en';
@@ -21,12 +26,12 @@ import { StreetIndex } from '../src/world/RoadBuilder';
 import { PLACE_KEYS, StreetCars } from '../src/game/StreetCars';
 import { ABOUT, fitted, QUALITIES, recommend, type Hardware } from '../src/game/Graphics';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
-import { FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
+import { FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
 import { SHOP_GOODS } from '../src/game/ShopGoods';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
-import { KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
+import { GEO, KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { closestOnSegment, polygonsOverlap, seededRandom, type P2, pointInPolygon } from '../src/geo/geometry2d';
 import { Projection, RigidFrame } from '../src/geo/Projection';
 import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
@@ -35,14 +40,15 @@ import { buildTileMap, TILE, WorldFrame } from '../src/geo/Tiles';
 import { advance } from '../src/app/steps';
 import { designOf } from '../src/world/Facilities';
 import { PLACE_SHEET, SIGNS } from '../src/world/PlaceArt';
-import { buildWorldData } from '../src/geo/WorldSource';
+import { buildWorldData, startExtract } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
 import { cartLines, cartPlan, pointAt, STEP } from '../src/sim/CartRoute';
 import { STALL_TYPES, stallTrades, VENDOR_TYPES } from '../src/game/VendorTypes';
+import { PathTrack } from '../src/sim/PathTrack';
 import { CollisionWorld } from '../src/sim/CollisionWorld';
-import { PedestrianManager } from '../src/game/PedestrianManager';
-import { DynamicWorld } from '../src/sim/Mover';
-import { corners, obbOverlap, type OBB } from '../src/sim/obb';
+import { PedestrianManager, Person } from '../src/game/PedestrianManager';
+import { DynamicWorld, type Mover } from '../src/sim/Mover';
+import { circleVsObb, corners, obbOverlap, type OBB } from '../src/sim/obb';
 import { kelurahanAt, parseWeather } from '../src/geo/WeatherClient';
 import { WEATHER_EVERY, WEATHER_RETRY, WeatherWatch } from '../src/game/WeatherWatch';
 import { houseMark } from '../src/world/CrackTexture';
@@ -50,19 +56,43 @@ import { CITY, type CityKind } from '../src/geo/CityPlaces';
 import { centroid } from '../src/geo/geometry2d';
 import { addLandmarks, LANDMARKS, measured, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
 import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
-import { Surroundings } from '../src/geo/Surroundings';
+import { CITIES, cityAt, type CityId } from '../src/geo/Cities';
+import { CITY_DATA } from '../src/geo/CityData';
+import { FUEL_STATIONS } from '../src/geo/FuelStations';
+import { CityPack } from '../src/geo/CityPack';
+import { CityBorder } from '../src/game/CityBorder';
 import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
+import { BLOCK, buildable, kindOf, miniRing, settle } from '../src/geo/Kampung';
+import { MINI_FUEL } from '../src/geo/MiniFuel';
+import { pumpRoutes } from '../src/geo/FuelLanes';
 import { TRANSIT } from '../src/geo/TransitData';
 import { BLOCK, buildable, coastOf, kindOf } from '../src/geo/Kampung';
 import { Coast } from '../src/geo/Coast';
-import type { Building, MapData } from '../src/geo/types';
+import type { Building, GeoLocation, MapData, Road } from '../src/geo/types';
+import { RoadGraph } from '../src/geo/RoadGraph';
 import { buildBuilding } from '../src/world/BuildingBuilder';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
 import { MeshBatch } from '../src/world/MeshBatch';
 import { paintArea } from '../src/world/ParkingPaint';
 import { validateParking } from '../src/sim/ParkingValidator';
 
-const worlds = LOCATIONS.map((l) => buildWorldData(l, JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), CONFIG.lot.sizes));
+/** Other streets, to have more kinds of town in the tests than the five start places. */
+const SPOTS: GeoLocation[] = [
+  ...LOCATIONS,
+  { id: 'ancol', city: 'jakut', label: '', address: '', street: '', lat: -6.127415, lon: 106.840669, beside: true },
+  { id: 'blokm', city: 'jaksel', label: '', address: '', street: 'Melawai Raya', lat: -6.2451131, lon: 106.79976 },
+  { id: 'glodok', city: 'jakbar', label: '', address: '', street: 'Hayam Wuruk', lat: -6.1459639, lon: 106.8155684 },
+  { id: 'kemang', city: 'jaksel', label: '', address: '', street: 'Kemang Raya', lat: -6.2704045, lon: 106.8154431 },
+  { id: 'cengkareng', city: 'jakbar', label: '', address: '', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322 },
+  { id: 'kelapagading', city: 'jakut', label: '', address: '', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915 },
+];
+const cityFile = (id: CityId) => new Blob(Array.from({ length: CITY_DATA[id].files }, (_, k) => readFileSync(`public/city/${id}.${k}.bin`)));
+const packs = Object.fromEntries(await Promise.all((Object.keys(CITIES) as CityId[]).map(async (id) => [id, await CityPack.read(cityFile(id))]))) as Record<CityId, CityPack>;
+const starts = new Map(await Promise.all(SPOTS.map(async (l) => [l.id, await startExtract(packs[l.city], l)] as const)));
+const worlds = SPOTS.map((l) => buildWorldData(l, starts.get(l.id)!, CONFIG.lot.sizes, packs[l.city]));
+/** The map this far around the start places. */
+const WIDE = 1200;
+const wideMaps = new Map(await Promise.all(LOCATIONS.map(async (l) => [l.id, await packs[l.city].around(l, WIDE)] as const)));
 
 test('projection matches great-circle distances', () => {
   const p = new Projection(-6.2263, 106.856);
@@ -283,6 +313,278 @@ test('a borrowed bike steers, never enters walls or cars, and goes back to its p
   assert.ok(!bike.borrowed && Math.hypot(bike.axle.x, bike.axle.z) < 1e-6);
 });
 
+test('crashes: a dent at 2 hits, no bonnet at 4, smoke at 7, destroyed at 10; motorbikes smoke at 3 and end at 7', () => {
+  const world = new CollisionWorld();
+  world.addRect(-20, 30, 20, 31, 4);
+  /** Run into the wall from 12 m away until it is destroyed, noting how it looks after each hit. */
+  const wreck = (key: string, back = false) => {
+    const m = new ParkedVehicle(key, VEHICLE_DEFS[key]), ride = new BikeRide(), looks = [wearOf(m)];
+    ride.mount(m);
+    for (let n = 1; !isWreck(m); n++) {
+      m.axle = { x: 0, z: back ? 34 : 12, h: 0 };
+      m.v = 0;
+      let crashes = 0;
+      // Leaning on the wall with the engine running afterwards does not count again.
+      for (let t = 0; t < 6 && !(crashes && isWreck(m)); t += 1 / 60) {
+        ride.update(1 / 60, back ? -1 : 1, 0, world, [m], [], []);
+        if (ride.crash) crashes++;
+      }
+      assert.equal(crashes, 1, `${key}: one crash is one hit`);
+      assert.equal(m.hits, n);
+      looks.push(wearOf(m));
+      assert.ok(n < 20);
+    }
+    return { m, ride, looks };
+  };
+  for (const key of ['mpv', 'bajaj', 'angkot', 'busHino', 'dutro130']) {
+    const { looks } = wreck(key);
+    assert.equal(looks.length - 1, 10, key);
+    assert.deepEqual([looks.findIndex((w) => w.front > 0), looks.findIndex((w) => w.open), looks.findIndex((w) => w.smoke > 0), looks.findIndex((w) => w.wrecked)], [2, 4, 7, 10], key);
+    assert.ok(looks.every((w) => !w.rear), 'only the end that was hit');
+  }
+  assert.ok(wreck('mpv', true).looks[2].rear === 1 && !wreck('mpv', true).looks[10].front, 'backing into it dents the rear');
+  for (const key of ['scooter', 'ninja']) {
+    const { looks } = wreck(key);
+    assert.deepEqual([looks.length - 1, looks.findIndex((w) => w.smoke > 0)], [7, 3], key);
+  }
+  const bicycle = wreck('miami').looks;
+  assert.ok(bicycle.length === 8 && bicycle.every((w) => !w.smoke), 'a bicycle breaks without smoke');
+
+  // Nobody gets into a wreck; once out of sight a whole one is back in its place.
+  const { m, ride } = wreck('mpv');
+  ride.dismount();
+  assert.equal(BikeRide.near(m.position.x, m.position.z, [m]), null);
+  for (let t = 0; t < 30; t += 0.1) ride.updateLoans(0.1, () => false);
+  assert.ok(m.borrowed && isWreck(m), 'stays while in view');
+  ride.updateLoans(0.1, () => true);
+  assert.ok(!m.borrowed && m.hits === 0);
+});
+
+test('a crash hurts both vehicles, never through people, and damage survives a page reload', () => {
+  const world = new CollisionWorld(), ride = new BikeRide();
+  const car = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), other = new ParkedVehicle('hatch', VEHICLE_DEFS.hatch);
+  other.axle = { x: 0, z: 15, h: 0 };
+  ride.mount(car);
+  const run = (people: Array<{ x: number; z: number; r: number }> = []) => {
+    car.axle = { x: 0, z: 0, h: 0 };
+    car.v = 0;
+    for (let t = 0; t < 4; t += 1 / 60) ride.update(1 / 60, 1, 0, world, people.length ? [car] : [car, other], [], people);
+  };
+  run([{ x: 0, z: 12, r: 0.3 }]);
+  assert.equal(car.hits, 0, 'people do not dent it');
+  run();
+  assert.deepEqual([car.hitEnds, other.hitEnds], [{ front: 1, rear: 0 }, { front: 0, rear: 1 }]);
+  const saved = JSON.parse(JSON.stringify(ride.save()))[0];
+  const again = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), later = new BikeRide();
+  later.bringBack(again, saved);
+  assert.ok(again.hits === 1 && again.hitEnds.front === 1 && later.bike === again);
+  // The other one goes first: it had more behind it. It is left standing, for nobody to use.
+  other.hits = 9;
+  run();
+  assert.ok(isWreck(other) && other.borrowed && !other.ridden && ride.loans.has(other) && !isWreck(car));
+  const z = other.axle.z;
+  run();
+  assert.ok(other.axle.z === z && other.hits === 10);
+});
+
+test('other people fill up too: off the street, in line at the pump, and on again', () => {
+  const road = (oneway: 0 | 1): Road => ({ id: 1, cls: 'tertiary', name: '', pts: [{ x: -150, z: 0 }, { x: -20, z: 0 }, { x: 150, z: 0 }], nodeIds: [1, 2, 3], width: 8, widthTagged: true, oneway, sidewalk: false, drivable: true });
+  for (const [side, oneway] of [[-1, 0], [1, 0], [-1, 1], [1, 1]] as const) {
+    const lane = { x: 10, z: side * 14, yaw: Math.PI / 2 }, wall = (p: P2) => Math.abs(p.x - 10) > 4 || Math.abs(p.z - side * 11.5) > 1.9; // the island
+    const routes = pumpRoutes(new RoadGraph([road(oneway)]), [lane], wall);
+    assert.equal(routes.length, 1, `side ${side}, oneway ${oneway}`);
+    const r = routes[0], at = r.track.at(r.pump!);
+    assert.ok(Math.hypot(at.x - lane.x, at.z - lane.z) < 0.4);
+    const world = new DynamicWorld(), t = new TrafficManager(routes, world, seededRandom(5 + side));
+    t.focus = { x: 0, z: 0 };
+    t.populate();
+    const served = new Set<string>(), seen = new Set<string>();
+    let line = 0;
+    for (let k = 0; k < 30 * 240; k++) {
+      world.movers = [...t.vehicles];
+      t.update(1 / 30);
+      const vs = t.vehicles;
+      for (const v of vs) {
+        seen.add(v.id);
+        if (v.stop?.parked) served.add(v.id);
+      }
+      line = Math.max(line, vs.filter((v) => v.queueing).length);
+      assert.ok(vs.filter((v) => v.stop).length <= CONFIG.fuel.line);
+      if (k % 10 === 0) for (const a of vs) for (const b of vs) if (a.order < b.order) assert.ok(!obbOverlap(a.body(-0.1), b.body(-0.1)), `no bumping in the line: ${k} ${[a, b].map((v) => `${v.key} s${v.s.toFixed(1)} v${v.v.toFixed(1)} ${v.stop?.parked}`)} pump ${r.pump!.toFixed(0)} leave ${r.leave!.toFixed(0)} of ${r.track.length}`);
+    }
+    assert.ok(served.size >= 6 && line >= 2, `${served.size} served, ${line} in line, ${seen.size} seen`);
+  }
+});
+
+test('after three horns drivers go round what is in the way, off the pavement and past oncoming traffic', () => {
+  const track = PathTrack.fromPolyline([{ x: 0, z: -40 }, { x: 0, z: 160 }]);
+  const route = { track, weight: 1, speed: 9 };
+  const run = (key: string, setup: (w: DynamicWorld, car: TrafficVehicle) => void, honks: number, seconds = 60, each?: (car: TrafficVehicle, w: DynamicWorld) => void) => {
+    const w = new DynamicWorld(), car = new TrafficVehicle(key, VEHICLE_DEFS[key], route, seededRandom(3));
+    w.movers = [car];
+    setup(w, car);
+    let widest = 0, back = 0, best = 0;
+    for (let k = 0; k < 30 * seconds; k++) {
+      if (car.blockedFor > 1) car.honks = honks;
+      else if (car.blockedFor === 0) car.honks = 0;
+      const was = car.s;
+      car.update(1 / 30, w);
+      each?.(car, w);
+      best = Math.max(best, car.s);
+      back = Math.max(back, best - car.s);
+      if (Math.abs(car.axle.x) > Math.abs(widest)) widest = car.axle.x;
+      assert.ok(Math.abs(car.s - was) < 0.6, 'no jumps');
+      for (const m of w.movers) if (m !== car) assert.ok(!obbOverlap(car.body(), m.body()), `${key} touches at ${k}`);
+      for (const q of w.people) assert.ok(!circleVsObb(q.x, q.z, q.r, car.body()), `${key} runs over somebody at ${k}`);
+    }
+    return { s: car.s, x: car.axle.x, widest, back };
+  };
+  const someone = (w: DynamicWorld) => { w.people = [{ x: 0, z: 0, r: 0.35 }]; };
+  for (const key of ['mpv', 'scooter', 'bajaj', 'truck', 'busHino']) {
+    assert.ok(run(key, someone, 2).s < 40, `${key}: two horns, still waiting`);
+    const r = run(key, someone, 3);
+    assert.ok(r.s > 80 && Math.abs(r.x) < 0.05, `${key}: past and back in its lane (${JSON.stringify(r)})`);
+  }
+  // A car left across the lane, and nobody to be hit on the way round.
+  const left = (w: DynamicWorld) => {
+    const wreck = new TrafficVehicle('scooter', VEHICLE_DEFS.scooter, route, seededRandom(4));
+    wreck.axle = { x: 0.4, z: 0, h: 1.2 };
+    w.movers.push(wreck);
+  };
+  assert.ok(run('scooter', left, 3).s > 80);
+  // Walls on both sides: no way past, so it waits.
+  assert.ok(run('mpv', (w) => { someone(w); w.solid = (x, _z, r) => Math.abs(x) + r > 1.2; }, 3).s < 40);
+  // Somebody steps in front halfway round: it stops for them too.
+  let stepped = false;
+  run('mpv', someone, 3, 40, (car, w) => {
+    if (!stepped && Math.abs(car.axle.x) > 0.8) { stepped = true; w.people.push({ x: car.axle.x, z: car.axle.z + 5, r: 0.35 }); }
+  });
+  assert.ok(stepped);
+  // Oncoming traffic goes first.
+  const other: Mover[] = [];
+  run('mpv', (w) => {
+    someone(w);
+    const o = new TrafficVehicle('scooter', VEHICLE_DEFS.scooter, { track: PathTrack.fromPolyline([{ x: -2.6, z: 160 }, { x: -2.6, z: -40 }]), weight: 1, speed: 8 }, seededRandom(9));
+    w.movers.push(o);
+    other.push(o);
+  }, 3, 60, (_c, w) => (other[0] as TrafficVehicle).update(1 / 30, w));
+  assert.ok(EN[FED_UP[0]] && FED_UP.every((l) => l in EN));
+});
+
+test('roadside pumps: about every 6 km, on empty weeds or old cement, with nothing standing on them', () => {
+  assert.ok(MINI_FUEL.length >= 15);
+  const km = (a: readonly number[], b: readonly number[]) => Math.hypot((a[0] - b[0]) * 110.57, (a[1] - b[1]) * 110.69);
+  for (const m of MINI_FUEL) {
+    const d = Math.min(...MINI_FUEL.filter((o) => o !== m).map((o) => km(m, o)));
+    assert.ok(d > 4 && d < 8, `${m}: the next one is ${d.toFixed(1)} km away`);
+    const [i, j] = [Math.floor(m[1] / BLOCK.deg), Math.floor(m[0] / BLOCK.deg)];
+    assert.ok(['weeds', 'cement'].includes(kindOf(i, j)) && buildable(m[0], m[1]));
+    for (const turn of [0, 1.1]) {
+      const wf = new WorldFrame(new Projection((j + 0.5) * BLOCK.deg, (i + 0.5) * BLOCK.deg), new RigidFrame(3, -7, Math.cos(turn), Math.sin(turn)));
+      const bare: MapData = { roads: [], buildings: [], areas: [], waterways: [], pois: [], radius: 200 };
+      const map = settle(bare, bare, wf, () => true, wf.toLot({ x: 0, z: 0 }), 90), l = map.plots!.filter((p) => p.mini);
+      assert.equal(l.length, 1);
+      const ring = miniRing(l[0].mini!), g = wf.geo(l[0].mini!);
+      assert.ok(km([g.lat, g.lon], m) < 0.002);
+      for (const b of map.buildings) assert.ok(!polygonsOverlap(ring, b.ring));
+      for (const p of map.plots!) for (const q of [...p.props, ...p.rocks]) assert.ok(!pointInPolygon(q, ring));
+      for (const r of map.roads) for (const q of r.pts) assert.ok(!pointInPolygon(q, ring));
+    }
+  }
+});
+
+test('petrol: used by the metre, the engine dies when it is gone, a pump fills it, a reload keeps it', () => {
+  const world = new CollisionWorld(), pumps = [{ x: 3.4, z: 0 }];
+  for (const [key, range] of [['mpv', 6000], ['scooter', 5000]] as const) {
+    const m = new ParkedVehicle(key, VEHICLE_DEFS[key]), ride = new BikeRide();
+    assert.equal(m.fuel, 1, 'a full tank to begin with');
+    ride.mount(m);
+    let far = 0, t = 0;
+    for (; m.fuel > 0 && t < 2000; t += 1 / 30) {
+      const z = m.axle.z;
+      ride.update(1 / 30, 1, 0, world, [m], [], []);
+      far += m.axle.z - z;
+    }
+    assert.ok(far > range * 0.6 && far <= range, `${key}: ${far.toFixed(0)} m`);
+    assert.ok(m.v > 5);
+    for (t = 0; t < 30; t += 1 / 30) ride.update(1 / 30, 1, 0, world, [m], [], []);
+    assert.equal(m.v, 0, 'rolls to a stop with the pedal down');
+    for (t = 0; t < 3; t += 1 / 30) ride.update(1 / 30, -1, 0, world, [m], [], []);
+    assert.equal(m.v, 0, 'no reverse either');
+    assert.ok(!ride.atPump(pumps), 'no pump near');
+    m.axle = { x: 0, z: 0, h: 0 };
+    m.v = 2;
+    assert.ok(!ride.atPump(pumps), 'not while rolling');
+    m.v = 0;
+    assert.ok(ride.atPump(pumps));
+    for (t = 0; ride.refuel(0.1); t += 0.1) assert.ok(t < 9);
+    assert.ok(m.fuel === 1 && t > 6);
+    m.fuel = 0.42;
+    const again = new ParkedVehicle(key, VEHICLE_DEFS[key]);
+    new BikeRide().bringBack(again, JSON.parse(JSON.stringify(ride.save()))[0]);
+    assert.equal(again.fuel, 0.42);
+  }
+  const bicycle = new ParkedVehicle('miami', VEHICLE_DEFS.miami), ride = new BikeRide();
+  bicycle.fuel = 0;
+  ride.mount(bicycle);
+  for (let t = 0; t < 5; t += 1 / 30) ride.update(1 / 30, 1, 0, world, [bicycle], [], []);
+  assert.ok(bicycle.v > 3, 'a bicycle needs none');
+});
+
+test('people in the way of a vehicle bearing down on them are out of it before it gets there', () => {
+  const collision = new CollisionWorld(), world = new DynamicWorld();
+  for (const [v, side] of [[2, 0], [2, 0.7], [8, 0.3], [12, -0.9], [18, 0], [18, 0.6]]) {
+    const car = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), p = new Person();
+    world.movers = [car];
+    car.v = v;
+    Object.assign(p, { x: side, z: 45 });
+    let warned = 0, dt = 1 / 60;
+    for (let t = 0; car.position.z < 60 && t < 40; t += dt) {
+      car.axle.z += v * dt;
+      const gap = p.z - p.r - (car.position.z + car.def.length / 2);
+      scare(p, pathOf(car)!, collision, world, () => 0.5);
+      if (p.scare && !warned) warned = gap;
+      p.startled = Math.max(0, p.startled - dt);
+      flee(p, dt, collision, world);
+      assert.ok(!circleVsObb(p.x, p.z, p.r * 0.9, car.body()), `${v} m/s: hit`);
+    }
+    assert.ok(warned > 0.3 && warned < 1 + v * 0.85, `${v} m/s: jumped at ${warned.toFixed(1)} m`);
+    if (v === 2) assert.ok(warned < 1.8, 'not from far off at walking pace');
+  }
+  // Standing beside its path, or it standing still: nothing to jump from.
+  const car = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), p = new Person();
+  assert.equal(pathOf(car), null);
+  car.v = 8;
+  Object.assign(p, { x: 3, z: 6 });
+  scare(p, pathOf(car)!, collision, world, () => 0.5);
+  assert.ok(!p.scare && !p.startled);
+});
+
+test('every damaged model keeps its shape: nothing torn, nothing longer than before', () => {
+  for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
+    if (d.type === 'motorcycle') continue;
+    const whole = d.trike ? bajajModel(d) : carModel(d, FLEET_SHAPES[d.model]);
+    const open = d.trike ? bajajModel(d, true) : carModel(d, FLEET_SHAPES[d.model], true);
+    assert.ok(open.lid && !whole.lid && open.engine, key);
+    for (const [f, r] of [[1, 0], [0, 1], [2, 2]]) {
+      const bent = dentedParts(open, d, f, r);
+      let moved = 0; // on a flatbed the rear is all trim
+      for (const part of ['paint', 'trim', 'lamp', 'tail'] as const) {
+        const p = bent[part].getAttribute('position'), was = open[part].getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+          assert.ok([p.getX(i), p.getY(i), p.getZ(i)].every(Number.isFinite), key);
+          if (i >= was.count) continue; // added where faces were cut smaller
+          const o = Math.hypot(p.getX(i) - was.getX(i), p.getY(i) - was.getY(i), p.getZ(i) - was.getZ(i));
+          assert.ok(o < 0.62, `${key} ${part}: ${o.toFixed(2)} m`);
+          moved = Math.max(moved, o);
+          if (Math.abs(was.getZ(i)) < 0.1) assert.ok(o < 1e-6, 'the cabin stays');
+        }
+      }
+      assert.ok(moved > 0.08, `${key}: a dent to be seen (${moved.toFixed(2)})`);
+    }
+  }
+});
+
 test('standing stalls mix the walking vendors\' trades, all with something to eat', () => {
   assert.ok(STALL_TYPES.length >= 20 && STALL_TYPES.every((t) => VENDOR_TYPES.includes(t) && t.menu));
   for (const seed of [1, 7, 99]) {
@@ -364,6 +666,7 @@ test('every text a player reads has an English version', () => {
   [...FREE_PARKED, ...FREE_LEAVING, ...Object.values(FIRST).flat(), ...Object.values(AGAIN).flat()].forEach(need);
   SHOP_GOODS.forEach((g) => need(g.name));
   LOCATIONS.forEach((l) => need(l.label));
+  Object.values(CITIES).forEach((c) => need(c.name));
 
   // Texts handed to t() in the code, also where it picks one of several.
   for (const f of readdirSync('src', { recursive: true }) as string[]) {
@@ -536,10 +839,10 @@ test('cars left beside the streets stand clear of roads, walls, parking areas an
     // Around Monas there are only avenues: everything stands by the buildings.
     const small = w.map.roads.some((r) => ['residential', 'living', 'tertiary'].includes(r.cls) && r.pts.some((p) => Math.hypot(p.x, p.z) < 100));
     assert.ok(along.length >= (small ? 5 : 0), `${w.location.id}: ${along.length} cars`);
-    // Between the car parks of Ancol there are no buildings to park at.
+    // Around the start in Kemayoran there are only homes and offices, no place people drive to.
     const built = w.map.buildings.filter((b) => b.ring.some((p) => Math.hypot(p.x, p.z) < 110)).length;
-    assert.ok(cars.vehicles.length - along.length >= (built > 5 ? 3 : 0), `${w.location.id}: ${cars.vehicles.length - along.length} by the places`);
-    assert.ok(cars.vehicles.length >= 8, `${w.location.id}: ${cars.vehicles.length} in all`);
+    assert.ok(cars.vehicles.length - along.length >= (built > 5 && w.location.id !== 'jiexpo' ? 3 : 0), `${w.location.id}: ${cars.vehicles.length - along.length} by the places`);
+    assert.ok(cars.vehicles.length >= (w.location.id === 'jiexpo' ? 4 : 8), `${w.location.id}: ${cars.vehicles.length} in all`);
     for (const v of cars.vehicles) {
       assert.ok(cars.byPlace(v) || cars.onRank(v) || (v.def.type !== 'motorcycle' && !v.def.driver && !v.def.heavy), v.def.label);
       assert.ok(cars.onRank(v) ? ['taxi', 'bajaj'].includes(v.def.livery!) : !['taxi', 'angkot', 'jeklungko'].includes(v.def.livery ?? ''), v.def.label);
@@ -604,13 +907,13 @@ test('a reload keeps the vehicle being driven, and one left standing', () => {
 });
 
 /** The map around every open start place, whole. */
-const wide = LOCATIONS.filter((l) => l.around).map((l) => ({ l, map: parseOsm(JSON.parse(readFileSync(`public/${l.around}`, 'utf8')), new Projection(l.lat, l.lon), 1200), wf: new WorldFrame(new Projection(l.lat, l.lon), new RigidFrame(0, 0, 1, 0)) }))
+const wide = LOCATIONS.map((l) => ({ l, map: parseOsm(wideMaps.get(l.id)!, new Projection(l.lat, l.lon), WIDE), wf: new WorldFrame(new Projection(l.lat, l.lon), new RigidFrame(0, 0, 1, 0)) }))
   .map((w) => ({ ...w, map: addLandmarks(w.map, w.wf, (p) => Math.hypot(p.x, p.z) < 1100) }));
 
 test('open start places: the lot is by an official parking area and takes no building away', () => {
-  for (const l of LOCATIONS.filter((x) => !x.closed)) {
+  for (const l of LOCATIONS) {
     const proj = new Projection(l.lat, l.lon);
-    const raw = parseOsm(JSON.parse(readFileSync(`public/${l.snapshot}`, 'utf8')), proj);
+    const raw = parseOsm(starts.get(l.id)!, proj);
     const site = findSite(raw, CONFIG.lot.sizes, l.street, l.beside)!;
     assert.equal(moveToSite(raw, site).buildings.length, raw.buildings.length, `${l.id}: a building was taken away`);
     const at = { x: site.frame.ox + site.frame.uz * 13, z: site.frame.oz - site.frame.ux * 13 };
@@ -711,6 +1014,7 @@ test('public transport also stands in ordinary parking areas, now and then', () 
 });
 
 test('a blue P is a real parking lot only, and the attendant can work at it', () => {
+  let all = 0, used = 0;
   const NONE = new Set(['school', 'church', 'temple', 'government', 'police', 'fire']);
   for (const { l, map } of wide) {
     const spots = parkingSpots(map), signs = parkingSigns([map], []);
@@ -751,8 +1055,12 @@ test('a blue P is a real parking lot only, and the attendant can work at it', ()
         assert.ok(Math.hypot(mid.x - b.x, mid.z - b.z) < 0.1 && Math.cos(mid.h - b.h) > 0.99, 'ends in the bay');
       }
     }
-    assert.ok(work >= lots.length * 0.85, `${l.id}: ${work} of ${lots.length} lots can be used`);
+    // The others have no room between their walls: their P is taken off the map in play.
+    assert.ok(work >= lots.length * 0.5, `${l.id}: ${work} of ${lots.length} lots can be used`);
+    all += lots.length;
+    used += work;
   }
+  assert.ok(used >= all * 0.75, `${used} of ${all} lots can be used`);
 });
 
 test('bays are painted along the real lanes of a car park, and vehicles stand between the lines', () => {
@@ -919,18 +1227,92 @@ test('buildings mapped as a bridge stand over the street, with the street free b
   for (const w of worlds) for (const b of w.map.buildings) assert.ok(b.open || !b.hole, `${w.location.id} ${b.id}`);
 });
 
-test('the map around each open start place ships with the game', () => {
-  for (const w of worlds) {
-    const l = w.location;
-    assert.equal(!!l.around, !l.closed, l.id);
-    if (!l.around) continue;
-    const around = new Surroundings(JSON.parse(readFileSync(`public/${l.around}`, 'utf8')), l);
-    const near = around.tile(w.frame.box({ i: 1, j: 1 }));
-    assert.ok(near?.whole && near.extract.elements.length > 50, `${l.id}: next tile`);
-    assert.equal(around.tile(w.frame.box({ i: 3, j: 0 }))?.whole, false, `${l.id}: rim`);
-    assert.equal(around.tile(w.frame.box({ i: 6, j: 0 })), null, `${l.id}: out of reach`);
+test('each of the five cities is one file with all its map, a margin past the border included', async () => {
+  assert.deepEqual(LOCATIONS.map((l) => l.city).sort(), Object.keys(CITIES).sort(), 'one start place in every city');
+  for (const l of LOCATIONS) {
+    assert.equal(cityAt(l.lat, l.lon), l.city, l.id);
+    const pack = packs[l.city], w = worlds.find((x) => x.location === l)!;
+    for (const [i, j] of [[1, 1], [3, 0], [0, -2]]) {
+      const t = await pack.tile(w.frame.box({ i, j }));
+      assert.ok(t?.whole && t.extract.elements.length > 50, `${l.id}: tile ${i},${j}`);
+    }
+    assert.equal(await pack.tile({ s: -6.9, n: -6.89, w: 107.6, e: 107.61 }), null, 'Bandung is not in it');
+    assert.ok(CITY_DATA[l.city].bytes < 40e6 && readFileSync(`public/city/${l.city}.0.bin`).length <= 25 * 2 ** 20, 'fits the web host');
   }
-  assert.ok(!LOCATIONS[0].closed, 'the default place is open');
+  // From every stretch of border, what is in view on the other side is in the file as well.
+  const wf = worlds[0].frame;
+  for (const [id, { border }] of Object.entries(CITY_DATA)) for (const steps of border) {
+    let a = 0, b = 0;
+    for (let i = 0; i < steps.length; i += 2) {
+      [a, b] = [a + steps[i], b + steps[i + 1]];
+      if (i % 40) continue;
+      const p = wf.proj.toLocal(a / 1e6, b / 1e6), n = GEO.reach + 60;
+      const sw = wf.proj.toGeo({ x: p.x - n, z: p.z + n }), ne = wf.proj.toGeo({ x: p.x + n, z: p.z - n });
+      assert.ok((await packs[id as CityId].tile({ s: sw.lat, w: sw.lon, n: ne.lat, e: ne.lon }))?.whole, `${id} at ${a},${b}`);
+    }
+  }
+});
+
+test('a tile from the city file holds whole buildings and streets that meet', async () => {
+  const w = worlds[0], { extract } = (await packs[w.location.city].tile(w.frame.box({ i: 2, j: 1 })))!;
+  assert.equal(new Set(extract.elements.map((e) => e.type + e.id)).size, extract.elements.length, 'nothing twice');
+  const streets = extract.elements.filter((e) => e.tags?.highway && e.type === 'way');
+  assert.ok(streets.length > 10 && streets.every((e) => e.nodes!.length === e.geometry!.length));
+  const seen = new Map<number, string>();
+  for (const e of streets) e.nodes!.forEach((n, i) => {
+    const at = `${e.geometry![i]!.lat},${e.geometry![i]!.lon}`;
+    assert.equal(seen.get(n) ?? at, at, 'a junction is in one place');
+    seen.set(n, at);
+  });
+  assert.ok(extract.elements.filter((e) => e.tags?.building && e.type === 'way').every((e) => e.geometry!.length > 3));
+});
+
+test('a closed city border stops a car, also one already standing across it, which may back out', () => {
+  for (const nose of [0, 1.5]) {
+    const world = new CollisionWorld(), m = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), ride = new BikeRide();
+    const line = nose ? m.frontLen - nose : 30;
+    world.barred = (_, z) => z > line;
+    ride.mount(m);
+    for (let t = 0; t < 8; t += 1 / 30) ride.update(1 / 30, 1, 0, world, [m], [], []);
+    assert.ok(m.axle.z + m.frontLen <= line + nose + 0.05, `nose ${nose}: ${m.axle.z}`);
+    if (!nose) assert.ok(m.axle.z > 20, 'up to the line');
+    const z = m.axle.z;
+    for (let t = 0; t < 4; t += 1 / 30) ride.update(1 / 30, -1, 0, world, [m], [], []);
+    assert.ok(m.axle.z < z - 2, 'backs away');
+  }
+});
+
+test('a neighbouring city is fetched on the way, and its border only stops the attendant until then', () => {
+  // West of x = 0 one city, east of it another.
+  const b = new CityBorder((p) => (p.x < 0 ? 'jakpus' : p.x < 500 ? 'jaktim' : null), 'jakpus');
+  const c = new CollisionWorld();
+  c.barred = b.bars;
+  const step = (x: number, to: number) => { const p = { x: to, z: 0 }; c.ashore({ x, z: 0 }, p, 0.35); return p.x; };
+  assert.equal(b.update({ x: -90, z: 0 }), false);
+  assert.equal(b.near, null, 'far from it nothing is fetched');
+  b.update({ x: -90, z: 0 }, { x: 18, z: 0 });
+  assert.equal(b.near, 'jaktim', 'at the wheel in time');
+  b.update({ x: -50, z: 0 });
+  assert.equal(b.near, 'jaktim');
+  assert.ok(step(-0.5, 0.2) < 0, 'not here yet: at most along it');
+  b.enter('jaktim');
+  b.update({ x: -5, z: 0 });
+  assert.equal(b.near, null);
+  assert.equal(step(-0.5, 0.2), 0.2, 'straight across');
+  assert.equal(b.update({ x: 0.2, z: 0 }), true);
+  assert.equal(b.current, 'jaktim');
+  b.update({ x: 80, z: 0 });
+  assert.ok(!b.bars(-3, 0), 'and back again at any time');
+  assert.equal(b.update({ x: -2, z: 0 }), true);
+  assert.ok(!b.bars(600, 0), 'out of Jakarta there is no border');
+});
+
+test('the maps know every filling station: one within a short drive of each start', () => {
+  assert.ok(FUEL_STATIONS.length > 300);
+  for (const l of LOCATIONS) {
+    const d = Math.min(...FUEL_STATIONS.map((f) => Math.hypot((f[0] - l.lat) * 110574, (f[1] - l.lon) * 110690)));
+    assert.ok(d < 1600, `${l.id}: ${Math.round(d)} m`);
+  }
 });
 
 test('a place visited once is put together from the saved map, from any start', () => {

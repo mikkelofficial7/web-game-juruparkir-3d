@@ -3,12 +3,15 @@
 
 import * as THREE from 'three';
 import type { VehicleDef } from '../game/Fleet';
+import { wearOf } from '../game/Damage';
+import type { Mover } from '../sim/Mover';
 import { bajajModel } from './BajajModel';
 import { bikeBatches } from './BikeModel';
 import { carModel } from './CarModel';
 import { FLEET_SHAPES } from './FleetShapes';
 import { MeshBatch, rgb, type RGB } from './MeshBatch';
 import type { Materials } from './Materials';
+import { dentedParts } from './VehicleDamage';
 import { glassMaterial, lampMaterial, paintMaterial, tailMaterial, trimMaterial } from './MotorSkin';
 
 type V3 = [number, number, number];
@@ -30,6 +33,12 @@ export interface VehicleParts {
   /** How the rider sits: lean forward, feet drawn back (0..1), and the left grip seen from the seat. */
   ride?: { lean: number; feet: number; grip?: V3 };
   /** Police light bar: the red and the blue half, flashed in turn. */
+  /** Where smoke comes from. */
+  engine?: V3;
+  /** How far the front may be pushed in: bonnet or flat face (m). */
+  nose?: number;
+  /** Only on a model without it: the bonnet, or the panel over the engine or radiator, and where it was. */
+  lid?: { geo: THREE.BufferGeometry; at: V3 };
   beacon?: { red: THREE.BufferGeometry; blue: THREE.BufferGeometry };
 }
 
@@ -48,7 +57,7 @@ export function parkedBike(def: VehicleDef, color: number, body: MeshBatch, rest
 
 function motorbike(d: VehicleDef): VehicleParts {
   const p = bikeBatches(d);
-  return { ...p, paint: p.paint.build(), trim: p.trim.build(), glass: null, decals: p.decals.build(), tail: p.tail.build(), lamp: p.lamp.build(), wheel: p.wheel.build(), wheelRear: p.wheelRear.build() };
+  return { ...p, engine: [0, 0.55, 0.05], paint: p.paint.build(), trim: p.trim.build(), glass: null, decals: p.decals.build(), tail: p.tail.build(), lamp: p.lamp.build(), wheel: p.wheel.build(), wheelRear: p.wheelRear.build() };
 }
 
 export class VehicleFactory {
@@ -61,6 +70,9 @@ export class VehicleFactory {
   readonly beaconBlue = new THREE.MeshStandardMaterial({ color: 0x2a6bff, emissive: 0x1050ff, emissiveIntensity: 3 });
   readonly tailOn = tailMaterial(0xff3b2a, 0xff2414, 1.8);
   readonly trim = trimMaterial();
+  /** All that is left of a wreck: scorched metal. */
+  readonly burnt = new THREE.MeshStandardMaterial({ color: 0x1c1a19, roughness: 0.95, metalness: 0.1 });
+  readonly scorched = paintMaterial(0x4a3b31, 1.5);
   readonly glass = glassMaterial();
   readonly lamp = lampMaterial(false);
   /** Headlights and tail lights switched on after dark, and the beam on the road ahead. */
@@ -83,7 +95,27 @@ export class VehicleFactory {
 
   get(def: VehicleDef): VehicleParts {
     let p = this.parts.get(def.label);
-    if (!p) this.parts.set(def.label, (p = def.type === 'motorcycle' ? motorbike(def) : def.trike ? bajajModel(def) : carModel(def, FLEET_SHAPES[def.model])));
+    if (!p) this.parts.set(def.label, (p = this.build(def, false)));
+    return p;
+  }
+
+  private build(def: VehicleDef, open: boolean): VehicleParts {
+    return def.type === 'motorcycle' ? motorbike(def) : def.trike ? bajajModel(def, open) : carModel(def, FLEET_SHAPES[def.model], open);
+  }
+
+  /** The model as its crashes left it; each state is made once, the first time it is needed. */
+  damaged(def: VehicleDef, m: Mover): VehicleParts {
+    const w = wearOf(m);
+    if (!w.front && !w.rear && !w.open) return this.get(def);
+    const key = `${def.label}|${w.front}${w.rear}${+w.open}`;
+    let p = this.parts.get(key);
+    if (!p) {
+      const whole = `${def.label}|00${+w.open}`;
+      const base = w.open ? this.parts.get(whole) ?? this.build(def, true) : this.get(def);
+      if (w.open) this.parts.set(whole, base);
+      p = w.front || w.rear ? dentedParts(base, def, w.front, w.rear) : base;
+      this.parts.set(key, p);
+    }
     return p;
   }
 

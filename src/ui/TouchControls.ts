@@ -103,6 +103,11 @@ export class TouchControls {
       input.press('KeyP');
       input.release('KeyP');
     });
+    this.$('fuel-act').addEventListener('click', () => {
+      if (!input.enabled) return;
+      input.press('KeyE');
+      input.release('KeyE');
+    });
     this.$('prompt-pause').addEventListener('click', (e) => {
       e.stopPropagation();
       if (input.enabled) input.onPause?.();

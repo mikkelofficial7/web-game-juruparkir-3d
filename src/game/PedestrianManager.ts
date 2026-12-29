@@ -39,6 +39,8 @@ export interface VendorState {
   waited: number;
   /** Seconds left of pushing on faster, out of the way of a horn. */
   hurry: number;
+  /** Let go of the cart to jump clear of a vehicle: where to come back to. */
+  back?: P2 | null;
   /** Metres to the next stop to wait for buyers (mangkal). */
   restAfter: number;
 }
@@ -68,6 +70,8 @@ export class Person {
   patrolLeft = 0;
   /** A vendor just paid: seconds left of standing still, waving thanks. */
   thanks = 0;
+  /** Killed in the vehicle they drove: lies beside it. */
+  dead = false;
   /** The vehicle this person drives. */
   of: Mover | null = null;
   private spin = 0; // rad/s
@@ -123,7 +127,7 @@ export interface Customer {
   /** Fraction of the path actually shown; trails `t`, easing starts and stops. */
   shown: number;
   /** Jumped aside for a horn: which way (m), how far of it (0..1), seconds left there. */
-  aside: { x: number; z: number; k: number; t: number } | null;
+  aside: { x: number; z: number; k: number; t: number; fast?: true } | null;
 }
 
 export class PedestrianManager {
@@ -326,10 +330,27 @@ export class PedestrianManager {
     return h;
   }
 
+  /** Off to the side while the vehicle goes by, then back to the handles; the cart stands. */
+  private returnToCart(w: Walker, back: P2, dt: number): void {
+    w.pause = Math.max(w.pause, 0.6);
+    if (flee(w, dt, this.collision, this.world)) return;
+    const d = dist(w, back), step = Math.min(d, 1.5 * dt);
+    if (d < 0.02) {
+      w.vendor!.back = null;
+      w.speed = 0;
+      return;
+    }
+    w.turnTo(Math.atan2(back.x - w.x, back.z - w.z), dt, 30);
+    w.speed = 1.5;
+    w.x += ((back.x - w.x) / d) * step;
+    w.z += ((back.z - w.z) / d) * step;
+  }
+
   /** Pushing the cart along its line: only ever forward, or standing still. */
   private push(w: Walker, dt: number, player: P2): void {
     const v = w.vendor!;
     w.startled = Math.max(0, w.startled - dt);
+    if (v.back) return this.returnToCart(w, v.back, dt);
     if (v.turn) return this.turnCart(w, dt, player);
     if (!v.end && lengthOf(v.route) - v.s < REACH * 2 + 4) v.end = !this.extend(w);
 
@@ -550,18 +571,26 @@ export class PedestrianManager {
       if (!p.visible || c.aside || !hears(l, p, this.collision)) continue;
       p.startled = 1.1;
       p.faceTo = { x: l.x, z: l.z };
-      const to = c.phase !== 'waiting' && inLane(l, p).inWay ? wayOut(l, p, this.collision, this.world) : null;
-      if (to) c.aside = { x: to.x - p.x, z: to.z - p.z, k: 0, t: 3 };
+      const to = (l.urgent || c.phase !== 'waiting') && inLane(l, p).inWay ? wayOut(l, p, this.collision, this.world) : null;
+      if (to) c.aside = { x: to.x - p.x, z: to.z - p.z, k: 0, t: 3, fast: l.urgent };
     }
   }
 
   /** A cart cannot jump: it is steered off to the side, pushed on across, or held back where it is about to come into the way. */
   private cartHears(w: Walker, l: Lane): void {
     const v = w.vendor!;
+    if (l.urgent && inLane(l, w).inWay) {
+      // No time for the cart: they let go and jump.
+      const from = v.back ?? { x: w.x, z: w.z };
+      scare(w, l, this.collision, this.world, this.rnd);
+      if (w.scare) v.back = from;
+      if (v.back) return;
+    }
+    if (v.back) return;
     if (![w, v.cart].some((p) => hears(l, p, this.collision))) return;
     w.startled = Math.max(w.startled, 0.7);
     w.faceTo = { x: l.x, z: l.z };
-    if (v.turn) return;
+    if (v.turn || (l.urgent && v.hurry > 1)) return; // on its way out already
     if (!inLane(l, w).inWay && !inLane(l, v.cart).inWay) {
       if ([2, 3.5, 5].some((d) => inLane(l, pointAt(v.route, v.s + REACH + d)).inWay)) v.hold = Math.max(v.hold, 3);
       return;
@@ -1156,7 +1185,7 @@ export class PedestrianManager {
           // A quick jump there, a calmer walk back.
           const l = Math.hypot(o.x, o.z) || 1;
           o.t -= dt;
-          o.k = o.t > 0 ? Math.min(1, o.k + (3 * dt) / l) : o.k - (1.2 * dt) / l;
+          o.k = o.t > 0 ? Math.min(1, o.k + ((o.fast ? 5 : 3) * dt) / l) : o.k - (1.2 * dt) / l;
           if (o.k <= 0) c.aside = null;
           const k = Math.max(0, o.k);
           p.x += o.x * k;

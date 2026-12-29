@@ -1,6 +1,6 @@
-// The map as already downloaded, kept in the browser (Cache API) for good: a
-// place visited once never has to come from the map servers again. localStorage
-// is far too small for this (about 5 MB in all; one dense tile takes up to 1).
+// Map downloaded from the public servers, for places outside the five cities
+// (their own map comes as one file each, see CityPack). Kept in the browser
+// (Cache API): a place visited once does not have to be fetched again.
 
 import { GEO } from './GeoConfig';
 import type { OsmElement, OsmExtract } from './types';
@@ -114,12 +114,12 @@ export function merge(parts: readonly OsmExtract[]): OsmExtract {
   return { elements: [...all.values()] };
 }
 
-/** Clear what older versions of the game left; saved places stay. Returns how many entries went. */
+/** Clear all map that older versions of the game saved; cities saved by this one stay. Returns how many entries went. */
 export async function pruneMaps(): Promise<number> {
   let removed = 0;
   try {
     for (const name of await caches.keys()) {
-      if (name.startsWith('parkir-osm-') && name !== GEO.cacheName && (await caches.delete(name))) removed++;
+      if (/^parkir-(osm|map)-/.test(name) && name !== GEO.cacheName && (await caches.delete(name))) removed++;
     }
     const cache = await caches.open(GEO.cacheName);
     for (const req of await cache.keys()) {

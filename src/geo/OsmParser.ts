@@ -33,8 +33,8 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
     if (el.type === 'node') {
       const poi = parsePoi(el, t, proj);
       if (poi) map.pois.push(poi);
-    } else if (t.amenity === 'fuel' && (!t.building || t.building === 'roof')) {
-      // A filling station drawn as its forecourt or canopy: one point in the middle.
+    } else if (t.amenity === 'fuel') {
+      // A filling station, drawn as its forecourt, canopy or building: one point in the middle, and the game's own station there.
       const ring = line(el);
       if (ring.length >= 3) map.pois.push({ id: el.id, kind: 'fuel', name: t.name ?? '', at: centroid(ring) });
     } else if (t.building && t.building !== 'no' && t.building !== 'roof') {

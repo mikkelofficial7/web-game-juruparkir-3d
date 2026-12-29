@@ -41,10 +41,21 @@ export class ParkedVehicle extends Mover {
     return !!this.trip;
   }
 
+  /** Metres right of the trip's path, going round something. */
+  private lean = 0;
+
   /** One step along the trip; true once there. */
   go(dt: number, world: DynamicWorld): boolean {
     const t = this.trip;
     if (!t) return true;
+    if (t.dir > 0) {
+      const r = this.goRound((s) => t.track.at(s), t.s, this.lean, Math.min(t.slow, t.to) - 1, dt, world);
+      if (r) {
+        t.s = r.s;
+        this.lean = r.lat;
+        return false;
+      }
+    }
     const d = CONFIG.driving, creep = t.dir < 0 || t.s > t.slow - 2;
     const horizon = Math.min(22, (this.v * this.v) / (2 * d.brake) + 5);
     const seen = this.look((x) => t.track.at(t.s + x * t.dir), world, horizon, undefined, creep ? 0.05 : 0.1);
@@ -735,6 +746,8 @@ export class AreaParking {
       return;
     }
     if (c.phase === 'ready') {
+      c.driver!.startled = Math.max(0, c.driver!.startled - dt);
+      if (flee(c.driver!, dt, this.collision, this.world)) return;
       // A driver who sees the attendant close by waits to pay; otherwise gets in.
       c.driver!.turnTo(Math.atan2(player.x - c.driver!.x, player.z - c.driver!.z), dt, 10);
       if (!c.paid && near < 10 && c.t < CONFIG.spawn.paymentPatience) return; // 10 s, then off without paying

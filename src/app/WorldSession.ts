@@ -5,10 +5,12 @@ import { t as tr } from '../i18n';
 import { shopGood } from '../game/ShopGoods';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
-import { readTile } from '../geo/MapStore';
+import { merge, readTile } from '../geo/MapStore';
 import { famousSpots, isOfficial, officialParking, parkingSigns, parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { LandmarkId } from '../geo/Landmarks';
-import { Surroundings } from '../geo/Surroundings';
+import { BORDERS, cityAt, type CityId } from '../geo/Cities';
+import { loadCity, type CityPack } from '../geo/CityPack';
+import { CityBorder } from '../game/CityBorder';
 import { fetchTileExtract } from '../geo/OsmClient';
 import { buildTileMap, loadedFrom, startLimit, TILE, tileId, type Loaded, type TileKey } from '../geo/Tiles';
 import type { P2 } from '../geo/geometry2d';
@@ -17,7 +19,7 @@ import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
-import { hears, inLane, laneOf, scare, wayOut } from '../game/Scare';
+import { hears, inLane, laneOf, pathOf, scare, wayOut, type Lane } from '../game/Scare';
 import { THANKS } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { PedestrianManager, Person } from '../game/PedestrianManager';
@@ -28,16 +30,18 @@ import { StreetCars, type StreetGround } from '../game/StreetCars';
 import { Vehicle } from '../game/Vehicle';
 import { BikeRide, type SavedLoan } from '../game/BikeRide';
 import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
+import { isWreck, wearKey, wearOf } from '../game/Damage';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, policeLook, soldierLook } from '../world/Human';
-import { driverLook, joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
+import { driverLook, forgetDriver, joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
 import type { Materials } from '../world/Materials';
 import type { VehicleFactory } from '../world/VehicleFactory';
 import { VehicleView } from '../world/VehicleView';
+import { CrashEffects } from '../world/CrashEffects';
 import type { VendorType } from '../game/VendorTypes';
 import { VendorCartView } from '../world/VendorCart';
 import { ParkingPaint } from '../world/ParkingPaint';
@@ -50,16 +54,10 @@ import { LIGHT } from '../game/Light';
 
 
 const STREAM = {
-  /** Ask the map servers for a tile once the player is this close to its edge (m); sooner on a slow link. */
-  loadAt: LIGHT.net ? 420 : 330,
-  /** Tiles that need no server (saved, or shipped with the game) come in from this far (m). */
+  /** The map is shown this far around the player (m); outside the cities it is asked from the servers then. */
   reach: GEO.reach,
-  /** A tile shown in part gets the rest from the servers from this far (m), before it comes into view. */
-  completeAt: 520,
   /** People, traffic, sellers and parked cars live in tiles nearer than this (m). */
   liveAt: LIGHT.net ? 420 : 330,
-  /** Take down a built tile once the player is this far from its edge (m). */
-  razeAt: 900,
   /** Forget a tile once the player is this far from its edge (m). */
   dropAt: GEO.reach + 200,
   /** Wait before asking again for a tile that failed (ms). */
@@ -106,6 +104,8 @@ export class WorldSession {
   readonly footprints = new Footprints();
   /** Traffic cones kicked over. */
   readonly cones: LooseCones;
+  private effects: CrashEffects;
+  private outOf = new Map<Mover, Person>();
   private markers: LotMarkers;
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
@@ -123,10 +123,16 @@ export class WorldSession {
     private factory: VehicleFactory,
   ) {
     this.world = new World(data, mats);
+    const fixed = this.world.collision;
+    this.dynamic.solid = (x, z, r, kerb) => fixed.blocked(x, z, r) || fixed.seaAt(x, z) || (kerb && fixed.paveAt(x, z) > 0);
+    this.packs.set(data.location.city, data.pack);
+    this.border = new CityBorder((p) => { const g = data.frame.geo(p); return cityAt(g.lat, g.lon); }, data.location.city);
+    this.world.collision.barred = this.border.bars;
+    this.borders = BORDERS.map((l) => l.map((g) => data.frame.toLot(data.frame.proj.toLocal(g.lat, g.lon))));
     this.cones = new LooseCones(mats, this.world.collision);
     this.parking = new ParkingManager(data.lot);
     this.vehicles = new VehicleManager(data.lot, this.parking, this.dynamic);
-    this.traffic = new TrafficManager(data.routes, this.dynamic);
+    this.traffic = new TrafficManager([...data.routes, ...this.world.start.routes], this.dynamic);
     this.traffic.hubs = data.map.landmarks ?? [];
     this.stops = new StallStops(this.world.collision, this.dynamic);
     const lot = data.lot;
@@ -145,6 +151,7 @@ export class WorldSession {
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
+    this.effects = new CrashEffects(factory, this.under);
     this.footprints.ground = this.under;
     this.bayPaint = new ParkingPaint(mats, (x, z) => this.world.collision.paveAt(x, z));
   }
@@ -153,7 +160,7 @@ export class WorldSession {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
-    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group);
+    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group, this.effects.mesh, this.effects.lids);
     this.addSellers('start', this.world.stalls);
     this.stops.addStalls('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
@@ -267,8 +274,7 @@ export class WorldSession {
       const [i, j] = id.split(',').map(Number);
       const d = gap({ i, j });
       const quiet = this.quiet.get(id);
-      // Far behind, a built tile goes; it comes back as map only while within reach.
-      if (d > (this.world.isAwake(id) ? STREAM.razeAt : STREAM.dropAt)) this.dropTile(id);
+      if (d > STREAM.dropAt) this.dropTile(id);
       else if (quiet && d < STREAM.liveAt) {
         this.quiet.delete(id);
         this.regionReady(quiet);
@@ -296,18 +302,18 @@ export class WorldSession {
           continue;
         }
         if (this.fetching === tileId(t) || (this.failed.get(tileId(t)) ?? 0) > performance.now()) continue;
-        if (d < (this.bare.has(tileId(t)) ? STREAM.completeAt : STREAM.loadAt) && d < wd) [want, wd] = [t, d];
+        if (d < STREAM.reach && d < wd && !this.across(t)) [want, wd] = [t, d];
       }
     }
     // Saved places come first and wait for no server.
-    if (look && !this.looking && (ld < STREAM.loadAt || !this.world.busy)) void this.lookUp(look, player);
+    if (look && !this.looking && (ld < STREAM.liveAt || !this.world.busy)) void this.lookUp(look, player);
     // The map servers are slow or refusing: what ships with the game need not wait for them.
     if (this.strikes || (this.fetching && performance.now() - this.fetchedAt > 4000)) {
       const near: TileKey[] = [];
       for (let i = c.i - 1; i <= c.i + 1; i++) for (let j = c.j - 1; j <= c.j + 1; j++) near.push({ i, j });
       const t = near.filter((q) => {
         const far = Math.hypot(Math.abs(q.i * TILE.size) + h, Math.abs(q.j * TILE.size) + h);
-        return far > startLimit() && gap(q) < STREAM.loadAt && !this.world.hasTile(q) && this.unsaved.has(tileId(q)) && !this.plain.has(tileId(q));
+        return far > startLimit() && gap(q) < STREAM.reach && !this.world.hasTile(q) && this.unsaved.has(tileId(q)) && !this.plain.has(tileId(q));
       }).sort((a, b) => gap(a) - gap(b))[0];
       if (t) (this.addTile(t, { elements: [] }, player, true) ? this.bare : this.plain).add(tileId(t));
     }
@@ -315,23 +321,48 @@ export class WorldSession {
     this.streamNote = edge ? tr(this.fetching || (look && ld < 80) ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
   }
 
-  /** The map around the start place that came with the game. */
-  private around: Promise<Surroundings | null> | null = null;
+  /** The cities whose map is at hand. */
+  private packs = new Map<CityId, CityPack>();
+  /** Where the attendant may go. */
+  readonly border: CityBorder;
+  /** The city borders in the lot frame, for the maps. */
+  readonly borders: ReadonlyArray<readonly P2[]>;
 
-  /** Bring in a tile visited before or shipped with the game, or note that it has to be fetched. */
+  /** Have the map of a city ready, and show what was missing without it. */
+  async openCity(c: CityId, onProgress?: (part: number) => void): Promise<void> {
+    if (this.packs.has(c)) return;
+    const pack = await loadCity(c, onProgress);
+    this.packs.set(c, pack);
+    this.sheets.clear();
+    this.unsaved.clear(); // look again, also for tiles shown only in part
+  }
+
+  /** Whether some of a tile lies in a city that is not loaded: its map comes with that city, not from the servers. */
+  private across(t: TileKey): boolean {
+    const b = this.data.frame.box(t);
+    return [b.s, (b.s + b.n) / 2, b.n].some((la) => [b.w, (b.w + b.e) / 2, b.e].some((lo) => { const c = cityAt(la, lo); return !!c && !this.packs.has(c); }));
+  }
+
+  /** Bring in a tile from the cities at hand or visited before, or note that it has to be fetched. */
   private async lookUp(t: TileKey, player: { x: number; z: number }): Promise<void> {
-    const id = tileId(t);
+    const id = tileId(t), box = this.data.frame.box(t);
     this.looking = true;
     try {
-      const extract = await readTile(id, this.data.frame.box(t));
-      if (this.disposed || this.world.hasTile(t)) return;
-      if (extract) return void this.addTile(t, extract, player);
-      const part = (await (this.around ??= Surroundings.load(this.data.location)))?.tile(this.data.frame.box(t));
-      if (this.disposed || this.world.hasTile(t)) return;
-      if (part?.whole) return void this.addTile(t, part.extract, player);
-      // At the rim the rest is fetched when the player gets there; until then what is known will do.
+      let part: OsmExtract | null = null;
+      for (const p of this.packs.values()) {
+        const got = await p.tile(box);
+        if (got?.whole) {
+          if (!this.disposed) this.fill(t, got.extract, player);
+          return;
+        }
+        if (got) part = part ? merge([part, got.extract]) : got.extract;
+      }
+      const saved = await readTile(id, box);
+      if (this.disposed) return;
+      if (saved) return this.fill(t, saved, player);
+      // The rest comes from the servers or with the next city; until then what is known will do.
       this.unsaved.add(id);
-      if (part && this.addTile(t, part.extract, player, true)) this.bare.add(id);
+      if (part && !this.world.hasTile(t) && this.addTile(t, part, player, true)) this.bare.add(id);
     } catch (err) {
       console.warn('[osm] saved tile', id, 'unusable', err);
       this.unsaved.add(id);
@@ -340,16 +371,63 @@ export class WorldSession {
     }
   }
 
+  /** Map-only tiles for the big map, newest last; null while there is nothing to show of one. */
+  private sheets = new Map<string, MapData | null>();
+  private wantSheets: { at: P2; reach: number; fresh: () => void } | null = null;
+  private drawingSheets = false;
+
+  /** The map around a spot where nothing is built, from the cities at hand; what is missing comes one by one. */
+  sheetsBy(at: P2, reach: number, fresh: () => void): MapData[] {
+    this.wantSheets = { at, reach, fresh };
+    if (!this.drawingSheets) void this.drawSheets();
+    return [...this.sheets].filter(([id, m]) => m && !this.world.tileIds.includes(id)).map(([, m]) => m!);
+  }
+
+  private async drawSheets(): Promise<void> {
+    this.drawingSheets = true;
+    try {
+      while (this.wantSheets && !this.disposed) {
+        const { at, reach, fresh } = this.wantSheets, wf = this.data.frame, c = wf.tileAt(at), n = Math.ceil(reach / TILE.size) + 1;
+        const away = (t: TileKey) => Math.hypot(t.i * TILE.size - this.tileFrame(at).x, t.j * TILE.size - this.tileFrame(at).z);
+        const here: TileKey[] = [];
+        for (let i = c.i - n; i <= c.i + n; i++) for (let j = c.j - n; j <= c.j + n; j++) here.push({ i, j });
+        const next = here.filter((t) => away(t) < reach + TILE.size * 0.71 && !this.sheets.has(tileId(t)) && !this.world.hasTile(t)).sort((a, b) => away(a) - away(b))[0];
+        if (!next) return;
+        let part: OsmExtract | null = null;
+        for (const p of this.packs.values()) {
+          const got = await p.tile(wf.box(next));
+          if (!got) continue;
+          part = part && !got.whole ? merge([part, got.extract]) : got.extract;
+          if (got.whole) break;
+        }
+        if (this.disposed) return;
+        this.sheets.set(tileId(next), part ? buildTileMap(part, next, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }) : null);
+        // The oldest go; enough stay for the widest view.
+        for (const id of this.sheets.keys()) if (this.sheets.size > 90) this.sheets.delete(id);
+        if (part) fresh();
+        await new Promise((r) => setTimeout(r, 0)); // the map stays quick to drag
+      }
+    } catch (err) {
+      console.warn('[peta]', err);
+    } finally {
+      this.drawingSheets = false;
+    }
+  }
+
+  /** A spot in the frame of the tiles. */
+  private tileFrame(p: P2): P2 {
+    return this.data.frame.fromLot(p);
+  }
+
   private async fetchTile(t: TileKey, player: { x: number; z: number }): Promise<void> {
     const id = tileId(t);
     this.fetching = id;
     this.fetchedAt = performance.now();
     try {
       const extract = await fetchTileExtract(id, this.data.frame.box(t));
-      if (this.disposed || (this.world.hasTile(t) && !this.bare.has(id))) return;
+      if (this.disposed) return;
       this.unsaved.delete(id);
-      if (this.bare.has(id)) this.dropTile(id); // the real streets are here now
-      this.addTile(t, extract, player);
+      this.fill(t, extract, player);
       this.strikes = 0;
     } catch (err) {
       console.warn('[osm] tile', id, 'failed', err);
@@ -359,6 +437,12 @@ export class WorldSession {
     } finally {
       if (this.fetching === id) this.fetching = null;
     }
+  }
+
+  /** A tile's whole map, in place of what was shown of it so far. */
+  private fill(t: TileKey, extract: OsmExtract, player: { x: number; z: number }): void {
+    if (this.bare.has(tileId(t))) this.dropTile(tileId(t));
+    if (!this.world.hasTile(t)) this.addTile(t, extract, player);
   }
 
   /** Put a tile in the world. A `bare` one, not all there yet, only if it has something to show. */
@@ -473,6 +557,8 @@ export class WorldSession {
     this.footprints.clear();
     this.dynamic.movers = [];
     this.ride.reset();
+    this.effects.clear();
+    this.outOf.clear();
     this.stops.reset();
     this.areas.reset();
     this.streetCars.reset();
@@ -561,7 +647,7 @@ export class WorldSession {
     this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
     this.followComplaints(dt);
     this.syncMovers();
-    this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people];
+    this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people, ...this.victims];
     if (customers) this.vehicles.update(dt);
     this.syncMovers();
     this.traffic.update(dt);
@@ -570,6 +656,8 @@ export class WorldSession {
     this.bayPaint.sync(this.areas.painted);
     this.streetCars.update(dt, player);
     this.ride.updateLoans(dt, this.dynamic.canVanish);
+    this.mindWrecks();
+    if (customers) this.warn();
     this.syncMovers();
     this.traffic.focus = player;
     this.people.update(dt, player);
@@ -592,6 +680,7 @@ export class WorldSession {
 
   /** Whether its driver sits in (or on) it. */
   private aboard(m: Mover): boolean {
+    if (isWreck(m)) return false;
     return m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m);
   }
 
@@ -669,13 +758,58 @@ export class WorldSession {
     return out;
   }
 
+  /** Drivers who died in a vehicle the attendant destroyed; they lie by it until it is towed away. */
+  get victims(): Person[] {
+    return [...this.outOf.values()];
+  }
+
+  /** Just destroyed: whoever drove it lies dead beside it. */
+  destroyed(m: Mover): void {
+    if (m.ridden || !this.driven.has(m)) return;
+    const p = new Person(m.def.type === 'motorcycle'), at = this.ride.stepOff(m, this.world.collision, this.dynamic.movers), { h } = m.axle;
+    // On their back along the vehicle: the feet are where the figure stands.
+    Object.assign(p, { x: at.x + Math.sin(h) * 0.8, z: at.z + Math.cos(h) * 0.8, h, of: m, dead: true });
+    this.outOf.set(m, p);
+  }
+
+  /** Vehicles that had their driver in them a moment ago. */
+  private driven = new Set<Mover>();
+  private mindWrecks(): void {
+    this.driven.clear();
+    for (const m of this.dynamic.movers) if (!m.borrowed && this.aboard(m)) this.driven.add(m);
+    for (const m of this.outOf.keys()) {
+      if (m.borrowed && this.dynamic.movers.includes(m)) continue;
+      // Towed away: what stands there now is another vehicle, with another driver.
+      this.outOf.delete(m);
+      forgetDriver(m);
+      m.color = m.def.colors[Math.floor(Math.random() * m.def.colors.length)];
+      m.skin += 7;
+      this.views.get(m)?.dispose();
+      this.views.delete(m);
+    }
+  }
+
+  /** What the attendant drives is about to run someone down: they start and jump out of the way. */
+  private warn(): void {
+    const l = this.ride.bike && pathOf(this.ride.bike);
+    if (l) this.flinch(l);
+  }
+
   /** The attendant sounds the horn: everyone on foot in front starts and gets out of the way. */
   honked(m: Mover): void {
-    const l = laneOf(m), col = this.world.collision;
+    this.flinch(laneOf(m));
+  }
+
+  private flinch(l: Lane): void {
+    const col = this.world.collision;
     this.people.honked(l);
     for (const p of [...this.stops.people, ...this.areas.people]) scare(p, l, col, this.dynamic, Math.random);
     for (const s of this.sellers) {
-      if (!s.human || s.aside || !hears(l, s, col)) continue;
+      if (!s.human || !hears(l, s, col)) continue;
+      if (s.aside) {
+        if (l.urgent) s.startled = 1.2; // stays out of it
+        continue;
+      }
       s.startled = 1.2;
       const to = inLane(l, s).inWay ? wayOut(l, s, col, this.dynamic) : null;
       if (to) s.aside = { x: to.x - s.x, z: to.z - s.z, k: 0 };
@@ -706,9 +840,12 @@ export class WorldSession {
     const movers = this.dynamic.movers;
     for (const m of movers) {
       let v = this.views.get(m);
-      if (!v) {
+      if (!v || v.worn !== wearKey(m)) {
+        const had = v;
         this.views.set(m, (v = new VehicleView(m, this.factory, this.under)));
         this.scene.add(v.group);
+        v.lost = !!had && !had.open && wearOf(m).open;
+        had?.dispose();
       }
       v.update(dt, this.aboard(m));
     }
@@ -717,6 +854,7 @@ export class WorldSession {
       v.dispose();
       this.views.delete(m);
     }
+    this.effects.update(dt, movers, (m) => this.views.get(m), viewer, this.dynamic.canVanish);
 
     for (const s of this.sellers) {
       const d = Math.hypot(s.x - viewer.x, s.z - viewer.z);
@@ -766,6 +904,7 @@ export class WorldSession {
     }
     for (const p of this.stops.people) people.add(p);
     for (const p of this.areas.people) people.add(p);
+    for (const p of this.victims) people.add(p);
     // Wet feet: anyone near enough to see who walks through a ditch or pond.
     const col = this.world.collision;
     for (const p of people) {
@@ -797,7 +936,15 @@ export class WorldSession {
       h.group.visible = h.group.matrixWorldAutoUpdate = p.visible && d < SEE;
       if (!h.group.visible) continue;
       h.group.position.set(p.x, this.under(p.x, p.z), p.z);
-      h.group.rotation.y = p.h;
+      h.group.rotation.set(0, p.h, 0);
+      if (p.dead) {
+        // Flat on the back, and quite still.
+        h.group.rotation.set(-Math.PI / 2, p.h, 0, 'YXZ');
+        h.group.position.y += 0.13;
+        h.pose = 'stand';
+        h.update(0, 0);
+        continue;
+      }
       h.sitAt = p.sitAt === null ? null : p.sitAt - h.group.position.y;
       h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
       h.update(dt, p.speed);
@@ -839,7 +986,7 @@ export class WorldSession {
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
-      h.pose = p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
+      h.pose = p.vendor.back ? (p.startled > 0.2 ? 'surprise' : 'stand') : p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.under(c.x, c.z));
     } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
@@ -858,6 +1005,7 @@ export class WorldSession {
     this.footprints.mesh.removeFromParent();
     this.footprints.splash.removeFromParent();
     this.footprints.dispose();
+    this.effects.dispose();
     this.cones.dispose();
     this.bayPaint.dispose();
     for (const s of this.sellers) this.dropSeller(s);

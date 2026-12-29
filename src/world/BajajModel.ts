@@ -33,7 +33,8 @@ function sheet(b: MeshBatch, rows: V3[][], from: V3, out: RGB, lining?: { b: Mes
   if (lining) lining.b.loft(rows, lining.col, false, sum >= 0);
 }
 
-export function bajajModel(d: VehicleDef): VehicleParts {
+/** `open`: without the hatch over the engine at the back. */
+export function bajajModel(d: VehicleDef, open = false): VehicleParts {
   const paint = new MeshBatch(), trim = new TrimBatch(), glass = new MeshBatch(), tail = new MeshBatch(), lamp = new MeshBatch(), decals = new MeshBatch();
   const L = d.length, end = -L / 2, rearZ = end + d.rearOverhang, frontZ = rearZ + d.wheelbase, r = 0.212;
   const core: V3 = [0, 0.8, 0];
@@ -170,6 +171,27 @@ export function bajajModel(d: VehicleDef): VehicleParts {
   });
   on(trim, V.mesh, () => sheet(trim, [0.53, 0.6].map((y) => lidded.slice(1, -1).map((t) => tub(t, y, 0.005))), [0, 0.6, -0.7], BLACK));
 
+  let lid: VehicleParts['lid'];
+  if (open) {
+    const across = Array.from({ length: 9 }, (_, i) => 0.37 + (0.26 * i) / 8), at = (y0: number, y1: number, out: number, t = across) => [y0, y1].map((y) => t.map((q) => tub(q, y, out)));
+    const from: V3 = [0, 0.6, -0.7];
+    mask(() => {
+      sheet(trim, at(0.44, 0.77, 0.012), from, rgb(0x08090a));
+      sheet(trim, at(0.76, 0.775, 0.016), from, rgb(0xaeb4b8));
+      trim.tube(tub(0.41, 0.72, 0.02), tub(0.47, 0.6, 0.02), 0.018, 0.018, 8, BLACK, true);
+      trim.tube(tub(0.6, 0.74, 0.02), tub(0.56, 0.58, 0.02), 0.01, 0.01, 6, rgb(0x9a1f1b), true);
+    });
+    on(trim, V.steel, () => {
+      // Finned cylinder and the clutch cover.
+      for (let i = 0; i < 6; i++) trim.box(-0.02, 0.6 + i * 0.026, tub(0.5, 0.6)[2] - 0.02, 0.2, 0.01, 0.04, rgb(0xaeb4b8), 0, { bottom: true });
+      const c = tub(0.42, 0.66);
+      trim.tube([c[0], 0.66, c[2] + 0.01], [c[0], 0.66, c[2] - 0.035], 0.07, 0.06, 14, rgb(0x8c9297), true);
+    });
+    const b = new MeshBatch(), rows = at(0.46, 0.77, 0), mid: V3 = [0, 0.615, rows[0][4][2]];
+    sheet(b, rows.map((r) => r.map(([x, y, z]) => [x, y - mid[1], z - mid[2]] as V3)), [0, 0, 1], W, { b, col: LINING });
+    lid = { geo: b.build(), at: mid };
+  }
+
   // --- Rear wheels and arches ---------------------------------------------------------------
   const wx = d.width / 2 - 0.058;
   for (const s of [-1, 1]) {
@@ -278,7 +300,7 @@ export function bajajModel(d: VehicleDef): VehicleParts {
     paint: paint.build(), trim: trim.build(), glass: glass.build(), decals: decals.build(), tail: tail.build(), lamp: lamp.build(),
     wheel: wheelModel(r, 0.105, 'steel'),
     wheels: [[0, r, frontZ], [wx, r, rearZ], [-wx, r, rearZ]],
-    steered: 1,
+    steered: 1, lid, nose: 0.45, engine: [0, 0.75, end + 0.02],
     plates: [{ y: plateY, z: pz, w: 0.32, front: true }, { y: 0.45, z: bz, w: 0.32, front: false }],
     seat: seatAt,
     ride: { lean: 0.04, feet: 0.05, grip: [0.27, 1.02 - seatAt[1], 0.625 - seatAt[2]] },

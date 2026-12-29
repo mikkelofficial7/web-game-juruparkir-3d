@@ -6,7 +6,8 @@ import { buildLot, type LotLayout } from '../sim/LotLayout';
 import { PathTrack } from '../sim/PathTrack';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { GEO } from './GeoConfig';
-import { loadExtract } from './OsmClient';
+import { CITIES } from './Cities';
+import { loadCity, type CityPack } from './CityPack';
 import { parseOsm } from './OsmParser';
 import { Projection } from './Projection';
 import { kerbOffset, lanePolyline, RoadGraph, type DirectedEdge } from './RoadGraph';
@@ -25,6 +26,8 @@ export interface WorldData {
   road: Road; // the street in front of the lot
   /** Between the lot frame and the map projection, for loading more map. */
   frame: WorldFrame;
+  /** All map data of the city. */
+  pack: CityPack;
 }
 
 /** A drivable lane along a chain of streets, or null when too short. */
@@ -51,7 +54,10 @@ export function streetRoutes(map: MapData, count: number, rnd: () => number, ski
 
 export class NoSiteError extends Error {}
 
-export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes: SiteSize[]): WorldData {
+/** What the start area is made of: lines are cut 40 m past its rim (`startLimit`). */
+export const startExtract = (pack: CityPack, at: { lat: number; lon: number }): Promise<OsmExtract> => pack.around(at, GEO.radius + 60);
+
+export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes: SiteSize[], pack: CityPack): WorldData {
   const proj = new Projection(location.lat, location.lon);
   const raw = parseOsm(extract, proj);
   if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
@@ -102,11 +108,12 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
     const w = edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7;
     addRoute(c, w);
   }
-  return { location, map, lot, routes, road: front.edge.road, frame };
+  return { location, map, lot, routes, road: front.edge.road, frame, pack };
 }
 
 export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onStatus?: (s: string) => void): Promise<WorldData> {
-  const extract = await loadExtract(location, onStatus);
+  const x = CITIES[location.city].short;
+  const pack = await loadCity(location.city, (n) => onStatus?.(t('Unduh peta {x}… {p}%', { x, p: Math.floor(n * 100) })));
   onStatus?.(t('Bikin peta 3D…'));
-  return buildWorldData(location, extract, sizes);
+  return buildWorldData(location, await startExtract(pack, location), sizes, pack);
 }

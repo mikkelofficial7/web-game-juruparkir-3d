@@ -1,14 +1,15 @@
 // The full map, opened with "Peta" in the Jeda popup: north up, drag to move,
-// wheel or buttons to zoom. The game stands still behind it, so it is only
+// wheel or buttons to zoom, click to choose where to go. The game stands still behind it, so it is only
 // drawn again when moved, zoomed or resized.
 
+import type { MapData } from '../geo/types';
+import { farText } from './HUD';
 import type { P2 } from '../geo/geometry2d';
-import { type CityMark, arrow, BLIP, burger, cityOf, dot, famousMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
+import { type CityMark, arrow, BLIP, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
 
-const MIN = 0.35; // CSS pixels per metre
+const MIN = 0.45; // CSS pixels per metre
 const MAX = 6;
 const START = 1.6;
-const CELL = 25;
 
 export class BigMap {
   private canvas = document.getElementById('big-map') as HTMLCanvasElement;
@@ -16,21 +17,26 @@ export class BigMap {
   private state: MapState | null = null;
   private mid: P2 = { x: 0, z: 0 };
   private scale = START;
-  /** What is drawn, in metres east and south: its outer edges, and the squares of `CELL` metres holding something. */
+  /** How far it goes, in metres east and south. */
   private box = [0, 0, 0, 0];
-  private cells: P2[] = [];
+  /** What is drawn now: the loaded streets, and map-only sheets further out. */
+  private maps: readonly MapData[] = [];
 
-  constructor() {
+  constructor(private onPick: (p: P2 | null) => void) {
     const c = this.canvas;
     const held = new Map<number, { x: number; y: number }>(); // mouse button or fingers
+    let tap: { x: number; y: number } | null = null; // pressed, and not dragged so far
     c.addEventListener('pointerdown', (e) => {
       held.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      tap = held.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       c.setPointerCapture(e.pointerId);
     });
     c.addEventListener('pointermove', (e) => {
       const was = held.get(e.pointerId);
       if (!was) return;
       const now = { x: e.clientX, y: e.clientY };
+      if (tap && Math.hypot(now.x - tap.x, now.y - tap.y) < 7) return; // a finger is never quite still
+      tap = null;
       held.set(e.pointerId, now);
       const d = this.toMap((was.x - now.x) / held.size, (was.y - now.y) / held.size);
       this.moveTo(this.mid.x + d.x, this.mid.z + d.z);
@@ -41,7 +47,16 @@ export class BigMap {
       const by = Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y));
       this.zoom(by, (now.x + other.x) / 2 - r.left - r.width / 2, (now.y + other.y) / 2 - r.top - r.height / 2);
     });
-    for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, (e) => held.delete((e as PointerEvent).pointerId));
+    c.addEventListener('pointerup', (e) => {
+      const r = c.getBoundingClientRect();
+      if (tap && held.size === 1) this.pick(tap.x - r.left - r.width / 2, tap.y - r.top - r.height / 2);
+      tap = null;
+      held.delete(e.pointerId);
+    });
+    c.addEventListener('pointercancel', (e) => {
+      tap = null;
+      held.delete(e.pointerId);
+    });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = c.getBoundingClientRect();
@@ -49,6 +64,7 @@ export class BigMap {
     }, { passive: false });
     c.addEventListener('keydown', (e) => {
       const step = ({ ArrowUp: [0, -60], ArrowDown: [0, 60], ArrowLeft: [-60, 0], ArrowRight: [60, 0] } as Record<string, [number, number]>)[e.key];
+      if (e.key === 'Enter') return this.pick(0, 0);
       if (!step) return;
       e.preventDefault();
       const d = this.toMap(...step);
@@ -64,7 +80,9 @@ export class BigMap {
   show(state: MapState): void {
     this.state = state;
     this.scale = START;
-    this.survey(state);
+    // As far as the five cities go, and wherever the attendant is.
+    const all = [state.at, ...state.borders.flat()].map((p) => this.compass(p));
+    this.box = [Math.min(...all.map((p) => p.x)), Math.min(...all.map((p) => p.z)), Math.max(...all.map((p) => p.x)), Math.max(...all.map((p) => p.z))];
     this.moveTo(state.at.x, state.at.z);
   }
 
@@ -85,65 +103,17 @@ export class BigMap {
     return { x: -n.z * p.x - n.x * p.z, z: n.x * p.x - n.z * p.z };
   }
 
-  private survey(state: MapState): void {
-    const b = [Infinity, Infinity, -Infinity, -Infinity];
-    const cells = new Map<string, P2>();
-    for (const m of state.maps) {
-      for (const p of [...m.buildings.map((o) => o.ring[0]), ...m.roads.flatMap((o) => o.pts)]) {
-        const c = this.compass(p);
-        b[0] = Math.min(b[0], c.x);
-        b[1] = Math.min(b[1], c.z);
-        b[2] = Math.max(b[2], c.x);
-        b[3] = Math.max(b[3], c.z);
-        const i = Math.round(c.x / CELL), k = Math.round(c.z / CELL);
-        cells.set(`${i},${k}`, { x: i * CELL, z: k * CELL });
-      }
-    }
-    this.box = b;
-    this.cells = [...cells.values()];
-  }
-
-  /** Zoomed out no further than the map fills the frame. */
-  private least(): number {
-    const [x0, z0, x1, z1] = this.box;
-    const { clientWidth: w, clientHeight: h } = this.canvas;
-    return x1 > x0 && z1 > z0 ? Math.min(MAX, Math.max(MIN, w / (x1 - x0), h / (z1 - z0))) : MIN;
-  }
-
-  /** Centre the view, but never past the edge of the streets that are loaded. */
+  /** Centre the view, never outside Jakarta. */
   private moveTo(x: number, z: number): void {
-    const [x0, z0, x1, z1] = this.box;
-    this.scale = Math.max(this.scale, this.least());
-    this.mid = { x, z };
-    if (this.cells.length) {
-      const hw = this.canvas.clientWidth / 2 / this.scale, hh = this.canvas.clientHeight / 2 / this.scale;
-      const keep = (c: P2) => {
-        c.x = Math.max(x0 + hw, Math.min(x1 - hw, c.x));
-        c.z = Math.max(z0 + hh, Math.min(z1 - hh, c.z));
-      };
-      const c = this.compass(this.mid);
-      keep(c);
-      // Corners inside that box can still be empty: something stays near the middle.
-      let near = c, d = Infinity;
-      for (const q of this.cells) {
-        const e = Math.hypot(q.x - c.x, q.z - c.z);
-        if (e < d) [d, near] = [e, q];
-      }
-      const most = Math.max(CELL, Math.min(hw, hh) * 0.4);
-      if (d > most) {
-        c.x = near.x + ((c.x - near.x) * most) / d;
-        c.z = near.z + ((c.z - near.z) * most) / d;
-        keep(c);
-      }
-      this.mid = this.back(c);
-    }
+    const [x0, z0, x1, z1] = this.box, c = this.compass({ x, z });
+    this.mid = this.back({ x: Math.max(x0, Math.min(x1, c.x)), z: Math.max(z0, Math.min(z1, c.z)) });
     this.draw();
   }
 
   /** Zoom, keeping the point under (dx, dy) from the middle where it is. */
   private zoom(by: number, dx = 0, dy = 0): void {
     const a = this.toMap(dx, dy);
-    this.scale = Math.max(this.least(), Math.min(MAX, this.scale * by));
+    this.scale = Math.max(MIN, Math.min(MAX, this.scale * by));
     const b = this.toMap(dx, dy);
     this.moveTo(this.mid.x + a.x - b.x, this.mid.z + a.z - b.z);
   }
@@ -165,7 +135,10 @@ export class BigMap {
     g.fillRect(0, 0, c.width, c.height);
     g.setTransform(-n.z * k, -n.x * k, n.x * k, -n.z * k, cx, cy);
     g.translate(-this.mid.x, -this.mid.z);
-    paintGround(g, this.mid.x, this.mid.z, Math.hypot(w, h) / 2 / this.scale, s.maps, s.lot);
+    const reach = Math.hypot(w, h) / 2 / this.scale;
+    this.maps = [...s.maps, ...(s.sheets?.(this.mid, reach, () => this.redraw()) ?? [])];
+    paintGround(g, this.mid.x, this.mid.z, reach, this.maps, s.lot);
+    paintBorders(g, s.borders, 1 / this.scale);
 
     g.setTransform(dpr, 0, 0, dpr, cx, cy);
     const place = (p: P2): [number, number] => {
@@ -174,21 +147,58 @@ export class BigMap {
     };
     this.names(place, w, h);
     const u = 1.25;
-    for (const m of s.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
-    for (const m of s.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
+    for (const m of this.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
+    for (const m of this.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     this.put = [];
-    for (const m of s.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u, s.official.has(q.id));
-    for (const m of s.maps) for (const q of cityOf(m)) this.known(q, ...place(q));
+    for (const m of this.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u, s.official.has(q.id));
+    for (const m of this.maps) for (const q of cityOf(m)) this.known(q, ...place(q));
     for (const a of s.parking) sign(g, ...place(a), 'P', '#1f6feb', this.scale < 0.8 ? 7 : 8 * u);
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
     for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);
     for (const b of s.blips) if (b.kind !== 'food') dot(g, ...place(b), 5.2 * u, BLIP[b.kind], u);
     sign(g, ...place({ x: 0, z: -s.lot.depth / 2 }), 'P', '#1f6feb', 11 * u);
+    if (s.pin) this.goal(s.pin, place);
     const [x, y] = place(s.at);
     const [ax, ay] = place({ x: s.at.x + Math.sin(s.heading), z: s.at.z + Math.cos(s.heading) });
     g.translate(x, y);
     g.rotate(Math.atan2(ax - x, y - ay));
     arrow(g, 1.4);
+  }
+
+  /** The chosen spot, with how far it is as the crow flies. */
+  private goal(pin: P2, place: (p: P2) => [number, number]): void {
+    const g = this.g, at = this.state!.at, [x, y] = place(pin);
+    goalPin(g, x, y, 11);
+    g.font = '800 13px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 4;
+    g.lineJoin = 'round';
+    g.strokeStyle = '#3a0a06';
+    const label = farText(Math.hypot(pin.x - at.x, pin.z - at.z));
+    g.strokeText(label, x, y + 13);
+    g.fillStyle = '#ffd75a';
+    g.fillText(label, x, y + 13);
+  }
+
+  private due = 0;
+  /** More of the map has come: drawn once a frame at most, and only while open. */
+  private redraw(): void {
+    cancelAnimationFrame(this.due);
+    this.due = requestAnimationFrame(() => this.canvas.clientWidth && this.draw());
+  }
+
+  /** A click or tap on the map: the chosen spot goes there, or away when it was clicked itself. */
+  private pick(dx: number, dy: number): void {
+    const s = this.state;
+    if (!s) return;
+    const d = this.toMap(dx, dy), p = { x: this.mid.x + d.x, z: this.mid.z + d.z };
+    // The pin stands on its tip: its head is what gets clicked.
+    const tip = s.pin && this.toMap(dx, dy + 14);
+    const hit = tip && Math.hypot(this.mid.x + tip.x - s.pin!.x, this.mid.z + tip.z - s.pin!.z) * this.scale < 20;
+    s.pin = hit ? null : p;
+    this.onPick(s.pin);
+    this.draw();
   }
 
   /** Names already written: middle and half size. */
@@ -229,7 +239,7 @@ export class BigMap {
     const { g } = this;
     const rank = { primary: 0, secondary: 1, tertiary: 2, residential: 3, living: 3, service: 4, path: 5 } as const;
     const most = this.scale < 1.3 ? 3 : 4;
-    const roads = this.state!.maps.flatMap((m) => m.roads).filter((r) => r.name && rank[r.cls] <= most).sort((a, b) => rank[a.cls] - rank[b.cls]);
+    const roads = this.maps.flatMap((m) => m.roads).filter((r) => r.name && rank[r.cls] <= most).sort((a, b) => rank[a.cls] - rank[b.cls]);
     const put: Array<{ x: number; y: number; r: number; name: string }> = [];
     g.textAlign = 'center';
     g.textBaseline = 'middle';

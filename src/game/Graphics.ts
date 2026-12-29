@@ -43,8 +43,8 @@ export interface Preset {
 const COMPUTER: Record<Quality, Preset> = {
   low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false },
   medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false },
-  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 420, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false },
-  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 480, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true },
+  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false },
+  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true },
 };
 // Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
 // smaller shadows, and no full-screen effects (they draw the street again).

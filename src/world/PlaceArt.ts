@@ -15,6 +15,8 @@ export const PLACE = {
   rsudBoard: [980, 164, 620, 250], rsud: [980, 420, 420, 90], igd: [1410, 420, 280, 90], igdLong: [980, 520, 700, 100], monument: [980, 630, 700, 130],
   rs: [980, 770, 900, 140], totemPrivate: [1700, 164, 215, 590], totemPublic: [0, 698, 190, 324],
   masuk: [200, 700, 110, 124], keluar: [320, 700, 110, 124], parkir: [200, 834, 110, 130], ambulance: [440, 850, 300, 60],
+  // The roadside pump (MiniStation).
+  miniMeter: [980, 914, 330, 110], miniName: [1314, 914, 300, 84], miniPom: [1618, 914, 132, 84], miniEceran: [1754, 914, 292, 62], miniBoard: [745, 742, 225, 280],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 type OwnKey = keyof typeof PLACE;
 export type PlaceKey = OwnKey | SignKey;
@@ -190,6 +192,43 @@ const DRAW: Record<OwnKey, (c: Ctx, w: number, h: number) => void> = {
       say(c, s, 14, y + rh / 2, i ? 25 : 31, '#ffffff', 'left', w * 0.66, `700 {}px ${SANS}`);
       arrow(c, w * 0.86, y + rh / 2, 11, '#ffffff');
     });
+  },
+  miniMeter: (c, w, h) => {
+    fill(c, '#c9201f', 0, 0, w, h);
+    fill(c, '#55585a', 24, 4, w - 48, 58);
+    fill(c, '#eceae4', 27, 7, w - 54, 52);
+    for (const y of [20, 45]) {
+      for (const x of [68, 210]) {
+        fill(c, '#2a2322', x, y - 10, 52, 20);
+        say(c, '88', x + 13, y + 1, 17, '#4a3432', 'center', 24, '700 {}px "Courier New", monospace');
+        say(c, '000', x + 37, y + 1, 17, '#ff4a35', 'center', 27, '700 {}px "Courier New", monospace');
+      }
+      say(c, 'LITER', w / 2, y + 1, 13, '#333333', 'center', 60, `700 {}px ${SANS}`);
+      say(c, y < 30 ? 'MEK' : 'MRK', 47, y + 1, 9, '#333333', 'center', 34, `700 {}px ${SANS}`);
+      say(c, 'MAK', w - 47, y + 1, 9, '#333333', 'center', 34, `700 {}px ${SANS}`);
+    }
+    fill(c, '#5fae22', 30, 70, 94, 34);
+    say(c, 'PERTALAIT', 77, 88, 17, '#ffffff', 'center', 84);
+    fill(c, '#174a9c', w - 124, 70, 94, 34);
+    say(c, 'PERTAMEX', w - 77, 88, 17, '#ffffff', 'center', 84);
+    fill(c, '#6d7072', w / 2 - 23, 66, 46, 42);
+    for (let i = 0; i < 12; i++) fill(c, i === 11 ? '#c83a30' : '#d9d9d4', w / 2 - 18 + (i % 3) * 13, 69 + Math.floor(i / 3) * 9.5, 10, 7);
+  },
+  miniName: (c, w, h) => { fill(c, '#fbf4dc', 0, 0, w, h); say(c, 'PERTAMINI', w / 2, h * 0.54, h * 0.78, '#c9201f', 'center', w * 0.8, `700 {}px "Arial Narrow", ${SANS}`); },
+  miniPom: (c, w, h) => { fill(c, '#f6e6b4', 0, 0, w, h); say(c, 'POM MINI', w / 2, h * 0.54, h * 0.62, '#c9201f', 'center', w * 0.9, `700 {}px "Arial Narrow", ${SANS}`); },
+  miniEceran: (c, w, h) => {
+    fill(c, '#6d4b31', 0, 0, w, h);
+    for (let i = 0; i < 9; i++) fill(c, i % 2 ? '#65452c' : '#775337', 0, i * 7 + 2, w, 2);
+    say(c, 'BENSIN ECERAN', w / 2, h * 0.54, h * 0.8, '#dedbd2', 'center', w * 0.92, `700 {}px "Arial Narrow", ${SANS}`);
+  },
+  miniBoard: (c, w, h) => {
+    fill(c, '#2f3335', 0, 0, w, h);
+    for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(255,255,255,${0.012 + (i % 4) * 0.006})`; c.fillRect((i * 53) % w, (i * 37) % h, 60, 14); }
+    const chalk = `700 {}px "Arial Narrow", ${SANS}`;
+    say(c, 'BENSIN', w / 2, h * 0.2, 58, '#e6e4dd', 'center', w * 0.76, chalk);
+    say(c, 'ECERAN', w / 2, h * 0.43, 58, '#e6e4dd', 'center', w * 0.8, chalk);
+    fill(c, '#d8d6cf', w * 0.42, h * 0.595, w * 0.16, 5);
+    say(c, 'PERTAMINI', w / 2, h * 0.78, 42, '#e6e4dd', 'center', w * 0.82, chalk);
   },
   masuk: (c, w, h) => { fill(c, '#1766bd', 0, 0, w, h); arrow(c, w / 2, h * 0.38, 32, '#ffffff'); say(c, 'MASUK', w / 2, h * 0.8, 26, '#ffffff'); },
   keluar: (c, w, h) => { fill(c, '#d3161d', 0, 0, w, h); arrow(c, w / 2, h * 0.38, 32, '#ffffff'); say(c, 'KELUAR', w / 2, h * 0.8, 24, '#ffffff'); },

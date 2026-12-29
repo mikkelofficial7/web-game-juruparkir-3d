@@ -40,6 +40,11 @@ export function dayPart(hour: number): { key: 'pagi' | 'siang' | 'sore' | 'malam
   return { key: 'malam', label: 'Malam' };
 }
 
+/** A distance in words: "80 m", "1,2 km". */
+export function farText(m: number): string {
+  return m < 995 ? `${Math.round(m / (m < 100 ? 1 : 10)) * (m < 100 ? 1 : 10)} m` : `${(m / 1000).toFixed(1).replace('.', language() === 'id' ? ',' : '.')} km`;
+}
+
 export class HUD {
   private $ = (id: string) => document.getElementById(id)!;
 
@@ -255,6 +260,27 @@ export class HUD {
     if (w) el.style.width = `${Math.ceil(w) + 1}px`;
   }
 
+  private fuelAct = this.$('fuel-act');
+  private borderNote = this.$('border-note');
+
+  /** Filling up, over the line about getting out; null while there is no pump beside the vehicle. */
+  showFuel(label: string | null): void {
+    if (this.last.fuel === (label ?? '')) return;
+    this.last.fuel = label ?? '';
+    this.fuelAct.classList.toggle('hidden', !label);
+    if (!label) return;
+    this.$('fuel-label').textContent = label;
+    if (TOUCH) this.$('fuel-key').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act"/></svg>';
+  }
+
+  /** Near another city whose map is still on its way: how far it is; null hides it. */
+  showBorder(label: string | null): void {
+    if (this.last.border === (label ?? '')) return;
+    this.last.border = label ?? '';
+    this.borderNote.classList.toggle('hidden', !label);
+    if (label) this.borderNote.textContent = label;
+  }
+
   hidePrompt(): void {
     if (this.last.prompt === '') return;
     this.promptEl.classList.add('hidden');
@@ -274,12 +300,12 @@ export class HUD {
   private driving: string | null = null;
 
   /** Driving: the buttons for it (phones and tablets) and the dial; a bicycle has none. */
-  setDrive(kind: 'moto' | 'bicycle' | 'car' | null, kmh: number): void {
+  setDrive(kind: 'moto' | 'bicycle' | 'car' | null, kmh: number, fuel = 1, low = false): void {
     if (!this.speedo.el.parentElement) {
       if (TOUCH) this.hud.append(this.speedo.el);
       else this.hud.querySelector('.capacity-card')!.before(this.speedo.el); // above the reputation card
     }
-    this.speedo.set(kind && kind !== 'bicycle' ? kmh : null);
+    this.speedo.set(kind && kind !== 'bicycle' ? kmh : null, fuel, low);
     if (this.driving === kind) return;
     this.driving = kind;
     if (kind) this.hud.dataset.drive = kind;
@@ -311,6 +337,24 @@ export class HUD {
     const x = (this.v.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-this.v.y * 0.5 + 0.5) * window.innerHeight;
     this.calloutEl.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+
+  private goalEl = this.$('goal');
+  /** The spot chosen on the map: its pin over the place itself, or at the edge of the screen on that side, and how far it is. */
+  showGoal(pin: { x: number; z: number } | null, camera: THREE.Camera, viewer: { x: number; z: number }): void {
+    this.goalEl.classList.toggle('hidden', !pin);
+    if (!pin) return;
+    const d = Math.hypot(pin.x - viewer.x, pin.z - viewer.z), text = farText(d);
+    if (this.last.goal !== text) this.$('goal-far').textContent = this.last.goal = text;
+    this.v.set(pin.x, 1.2, pin.z).applyMatrix4(camera.matrixWorldInverse);
+    const side = this.v.x < 0 ? -1 : 1, behind = this.v.z > -0.5;
+    if (!behind) this.v.applyMatrix4(camera.projectionMatrix);
+    // Below the figures at the top, above the buttons at the bottom, clear of both sides.
+    const edge = TOUCH ? 0.62 : 0.86;
+    const out = behind || Math.abs(this.v.x) > edge;
+    const x = out ? side * edge : this.v.x, y = behind ? 0 : Math.max(-0.2, Math.min(0.42, this.v.y));
+    this.goalEl.dataset.side = out ? (side < 0 ? 'left' : 'right') : '';
+    this.goalEl.style.transform = `translate(-50%, -100%) translate(${((x * 0.5 + 0.5) * window.innerWidth).toFixed(1)}px, ${((-y * 0.5 + 0.5) * window.innerHeight).toFixed(1)}px)`;
   }
 
   /** On duty or not, and how customers react: stacked above the right-hand buttons on phones and tablets. */

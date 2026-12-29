@@ -2,6 +2,7 @@
 
 import type { P2 } from './geometry2d';
 import type { Coast } from './Coast';
+import type { CityId } from './Cities';
 import type { Look } from './CityPlaces';
 import type { LandmarkId, PlacedLandmark } from './Landmarks';
 
@@ -11,18 +12,14 @@ export interface GeoLocation {
   address: string;
   /** Shown with the "Baru" badge, for as long as the one on the cover (date in index.html). */
   fresh?: true;
-  /** No longer offered in the list; a shift in progress there goes on. */
-  closed?: true;
+  /** The city whose map is loaded and played in. */
+  city: CityId;
   /** The lot must front onto a street whose name contains this. */
   street: string;
   /** The lot goes to the frontage nearest to the point (by an official parking area), not the liveliest one around, and never in the place of a building. */
   beside?: true;
   lat: number;
   lon: number;
-  /** Bundled extract under /public, used without any network API. */
-  snapshot?: string;
-  /** The map from there out to GEO.reach, loaded once play has begun. */
-  around?: string;
 }
 
 // --- Raw Overpass JSON (only the fields we read) ---
@@ -144,6 +141,8 @@ export interface Plot {
   rocks: Array<P2 & { r: number; yaw: number }>;
   /** Cables from pole to pole along an alley, as numbers of `props`. */
   wires: Array<[number, number]>;
+  /** A roadside pump on this block, its front towards the street (see MiniFuel). */
+  mini?: P2 & { yaw: number };
   /** Reaches over the water's edge: no ground of its own. */
   shore?: true;
 }
