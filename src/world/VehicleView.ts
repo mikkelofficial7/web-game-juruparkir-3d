@@ -32,8 +32,12 @@ export class VehicleView {
   /** Frames it has stood exactly as it is; a parked car needs no new matrices. */
   private still = 0;
   private pose = '';
+  /** Ground under the front and back wheels, easing over kerbs and edges. */
+  private front = 0;
+  private back = 0;
 
-  constructor(readonly mover: Mover, private factory: VehicleFactory) {
+  constructor(readonly mover: Mover, private factory: VehicleFactory, private ground: (x: number, z: number) => number = () => 0) {
+    this.group.rotation.order = 'YXZ'; // tipped along its own length
     const parts = factory.get(mover.def);
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
       const m = new THREE.Mesh(geo, mat);
@@ -102,18 +106,31 @@ export class VehicleView {
     this.move(dt, aboard);
     const m = this.mover;
     // Someone breathing in the saddle, or anything at all changed: work it out again.
-    const pose = this.rider?.group.visible ? '' : `${m.axle.x},${m.axle.z},${m.axle.h},${m.lift},${m.steer},${this.spin},${this.lean.toFixed(4)},${this.pitch.toFixed(4)}`;
+    const pose = this.rider?.group.visible ? '' : `${m.axle.x},${m.axle.z},${m.axle.h},${this.front.toFixed(4)},${this.back.toFixed(4)},${m.steer},${this.spin},${this.lean.toFixed(4)},${this.pitch.toFixed(4)}`;
     this.still = pose && pose === this.pose ? this.still + 1 : 0;
     this.pose = pose;
     this.group.matrixWorldAutoUpdate = this.still < 3;
+  }
+
+  /** On top of whatever is under its wheels, tipped where one end stands higher (half on a pavement). */
+  private stand(dt: number, b: { x: number; z: number; h: number }): void {
+    const { length, width } = this.mover.def, reach = length * 0.32, side = this.mover.def.type === 'motorcycle' ? 0 : width * 0.4;
+    const s = Math.sin(b.h), c = Math.cos(b.h);
+    const under = (d: number) => Math.max(...(side ? [-side, side] : [0]).map((w) => this.ground(b.x + s * d + c * w, b.z + c * d - s * w)));
+    const [front, back] = [under(reach), under(-reach)], p = this.group.position;
+    // Put somewhere else (or new): there at once.
+    const k = dt <= 0 || Math.hypot(p.x - b.x, p.z - b.z) > 1.5 ? 1 : 1 - Math.exp(-(6 + Math.abs(this.mover.v) * 6) * dt);
+    this.front += (front - this.front) * k;
+    this.back += (back - this.back) * k;
+    p.set(b.x, (this.front + this.back) / 2, b.z);
+    this.group.rotation.set(-Math.atan2(this.front - this.back, reach * 2), b.h, 0);
   }
 
   private move(dt: number, aboard: boolean): void {
     const m = this.mover;
     const occupied = aboard || m.ridden;
     const b = bodyAt(m.axle, m.def);
-    this.group.position.set(b.x, m.lift, b.z);
-    this.group.rotation.y = b.h;
+    this.stand(dt, b);
     const night = occupied && NIGHT.value > 0;
     this.tail.material = m.braking && occupied ? this.factory.tailOn : night ? this.factory.tailNight : this.factory.tailOff;
     this.lamp.material = night ? this.factory.lampOn : this.factory.lamp;

@@ -22,6 +22,7 @@ interface Ring {
 }
 
 interface Print {
+  y: number;
   x: number;
   z: number;
   h: number;
@@ -37,6 +38,8 @@ interface Walker {
 }
 
 export class Footprints {
+  /** Height of the ground at a point. */
+  ground: (x: number, z: number) => number = () => 0;
   readonly mesh: THREE.InstancedMesh;
   private prints: Print[] = [];
   private walkers = new Map<object, Walker>();
@@ -63,7 +66,7 @@ export class Footprints {
     geo.setAttribute('fade', this.fade);
     const mat = new THREE.MeshBasicMaterial({
       map: soleTexture(), transparent: true, depthWrite: false, color: 0x1e2428,
-      polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -40,
+      polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
     });
     // Each print carries its own opacity, so it can dry out on its own.
     mat.onBeforeCompile = (sh) => {
@@ -85,7 +88,7 @@ export class Footprints {
     rg.rotateX(-Math.PI / 2);
     this.ringFade = new THREE.InstancedBufferAttribute(new Float32Array(RINGS), 1);
     rg.setAttribute('fade', this.ringFade);
-    const rm = new THREE.MeshBasicMaterial({ map: ringTexture(), color: 0xe8f4f6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -40 });
+    const rm = new THREE.MeshBasicMaterial({ map: ringTexture(), color: 0xe8f4f6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 });
     rm.onBeforeCompile = mat.onBeforeCompile;
     this.ringMesh = new THREE.InstancedMesh(rg, rm, RINGS);
     this.ringMesh.count = 0;
@@ -144,7 +147,7 @@ export class Footprints {
     // Under the foot that just came down, a hand's width either side of the line.
     const ox = Math.cos(h) * 0.09 * side, oz = -Math.sin(h) * 0.09 * side;
     if (this.prints.length >= MAX) this.prints.shift();
-    this.prints.push({ x: x + ox, z: z + oz, h: h + (Math.random() - 0.5) * 0.12, left: w.left, age: 0 });
+    this.prints.push({ x: x + ox, z: z + oz, h: h + (Math.random() - 0.5) * 0.12, left: w.left, age: 0, y: this.ground(x + ox, z + oz) + 0.004 });
   }
 
   update(dt: number): void {
@@ -159,7 +162,7 @@ export class Footprints {
       this.fade.setX(n, 0.8 * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45));
       this.q.setFromAxisAngle(this.up, p.h);
       this.s.set(p.left ? 1 : -1, 1, 1);
-      this.mesh.setMatrixAt(n, this.m.compose(this.p.set(p.x, 0.025, p.z), this.q, this.s));
+      this.mesh.setMatrixAt(n, this.m.compose(this.p.set(p.x, p.y, p.z), this.q, this.s));
       n++;
     }
     this.prints = this.prints.filter((p) => p.age < WET.print);

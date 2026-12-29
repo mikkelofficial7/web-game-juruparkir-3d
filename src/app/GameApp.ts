@@ -990,6 +990,13 @@ export class GameApp {
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
     if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
     this.holdBumped();
+    // Out at sea from the start (an old save, a spot asked for in the address): back on land.
+    if (s.world.collision.seaAt(p.x, p.z) && s.world.isBuiltAt(p)) {
+      const land = s.world.collision.landing(p.x, p.z);
+      if (land && s.ride.bike) Object.assign(s.ride.bike.axle, land);
+      else if (land) this.player.place(land.x, land.z, this.player.heading);
+      if (land) this.cam.snapTo(this.player.position, this.player.heading + Math.PI);
+    }
     // The attendant leaves wet prints too after stepping through water (not mid-jump).
     if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.wetAt(p.x, p.z), dt);
 

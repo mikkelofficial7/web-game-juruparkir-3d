@@ -566,7 +566,7 @@ export class PlayerController {
     s.by = null;
     this.seat = null;
     this.human.sitAt = null;
-    this.position.set(s.x + Math.sin(s.heading) * 0.45, 0, s.z + Math.cos(s.heading) * 0.45);
+    this.position.set(s.x + Math.sin(s.heading) * 0.45, this.ground, s.z + Math.cos(s.heading) * 0.45);
   }
 
   /** Pavement height under the attendant (0 on the road). */
@@ -669,9 +669,10 @@ export class PlayerController {
       // What the feet are already above (a stool, a bench) is no obstacle.
       world.resolve(p, c.radius, this.y);
     }
+    world.ashore(before, p, c.radius);
     // Stand on low things: land on top after a jump, drop when walking off.
     // Raised pavements: step up and down the kerb instead of wading through it.
-    this.ground = world.paveAt(p.x, p.z);
+    this.ground = world.surfaceAt(p.x, p.z);
     this.floor = Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     if (this.airborne) {
@@ -721,8 +722,10 @@ export class PlayerController {
     const f = this.sitFrom;
     f.t = Math.min(1, f.t + dt / 0.45);
     const k = f.t * f.t * (3 - 2 * f.t);
-    this.y = this.vy = this.floor = 0;
-    this.position.set(f.x + (s.x - f.x) * k, 0, f.z + (s.z - f.z) * k);
+    this.vy = 0;
+    this.y = this.floor = this.ground;
+    this.position.set(f.x + (s.x - f.x) * k, this.ground, f.z + (s.z - f.z) * k);
+    this.human.sitAt = s.y - this.ground;
     const turn = Math.atan2(Math.sin(s.heading - f.heading), Math.cos(s.heading - f.heading));
     this.heading = f.heading + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;

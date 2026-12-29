@@ -24,11 +24,12 @@ import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { fuelStation, STATION, stationSite } from './FuelStation';
 import type { Kit } from './Kit';
 import { buildLot } from './LotBuilder';
-import type { MaterialKey, Materials } from './Materials';
+import { LOW, type MaterialKey, type Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
 import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
-import { buildRoads, StreetIndex, type RoadMeshes } from './RoadBuilder';
+import { buildRoads, LIFT, StreetIndex, type RoadMeshes } from './RoadBuilder';
+import { plotGround } from './PlotGround';
 import type { Batches } from './Walls';
 import { NIGHT, WIND } from './SurfaceSkin';
 
@@ -105,7 +106,10 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'plot', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'door', 'shutter', 'warung']);
+
+/** Height of the sea against the land (m). */
+const SEA_LEVEL = -0.35;
 
 type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
@@ -132,7 +136,8 @@ export class World {
     const limit = startLimit();
     this.floor = this.makeFloor();
     this.drawn = new PropRenderer(mats);
-    this.group.add(this.floor, this.drawn.group, ...this.lamps);
+    this.collision.coast = map.coast ?? null;
+    this.group.add(this.floor, this.bay, this.drawn.group, ...this.lamps);
     for (const l of this.lamps) l.visible = false;
     const start = this.region('start', map, (p) => Math.hypot(wf.fromLot(p).x, wf.fromLot(p).z) < limit, (rnd) => {
       const a = rnd() * Math.PI * 2;
@@ -257,6 +262,7 @@ export class World {
     const t0 = performance.now();
     // Ground under the player, snapped to its texture so it never slides.
     this.floor.position.set(Math.round(viewer.x / 10) * 10, 0, Math.round(viewer.z / 10) * 10);
+    this.shoreline(viewer);
     const all = [this.start, ...this.tiles.values()];
     // One piece of work at a time, cut into steps that fit in a frame.
     for (const until = t0 + WORLD.frameBudgetMs; performance.now() < until; ) {
@@ -292,6 +298,11 @@ export class World {
   /** Still laying out a tile: another one can wait. */
   get busy(): boolean {
     return !!this.work || [...this.tiles.values()].some((r) => r.awake && r.jobs.length > 0);
+  }
+
+  /** Whether everything at a spot stands: piers and bridges too. */
+  isBuiltAt(p: P2): boolean {
+    return [this.start, ...this.tiles.values()].some((r) => r.ready && !r.pending.length && r.contains(p));
   }
 
   /** Whether a tile is built or being built, not only on the map. */
@@ -405,6 +416,9 @@ export class World {
       r.walkways = roads.walkways;
       this.within(layer, () => {
         for (const p of roads.pavements) this.collision.addPavement(p.ring, p.top);
+        for (const d of roads.drains) this.collision.addSurface(d.ring, d.top);
+        // Up to the lines painted on it.
+        for (const o of map.roads) for (let i = 1; i < o.pts.length; i++) this.collision.addSurfaceLine(o.pts[i - 1], o.pts[i], o.width / 2, LIFT[o.cls] + 0.005);
       });
       for (const key of ['asphalt', 'path', 'paint', 'paving', 'trim'] as const) {
         yield;
@@ -413,6 +427,7 @@ export class World {
     }.bind(this));
     r.jobs.push(function* (this: World): Steps {
       const { get, flush } = batches;
+      plotGround(map.plots ?? [], get('plot'));
       this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('lot'), get('lotLow')));
       // Each step runs under this region's layer; what comes between does not.
       const street = this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
@@ -433,7 +448,7 @@ export class World {
         const view = new VendorCartView(s.trade, open ? 'open' : 'closed');
         // Half on a pavement: level with it, so no wheel sinks in.
         const cx = Math.cos(s.yaw), sz = Math.sin(s.yaw);
-        const y = Math.max(...[[0, 0], [-0.35, 0.5], [-0.35, -0.5], [0.7, 0.4]].map(([a, b]) => this.collision.paveAt(s.x + a * cx + b * sz, s.z - a * sz + b * cx)));
+        const y = Math.max(...[[0, 0], [-0.35, 0.5], [-0.35, -0.5], [0.7, 0.4]].map(([a, b]) => this.collision.surfaceAt(s.x + a * cx + b * sz, s.z - a * sz + b * cx)));
         view.place(s.x, s.z, s.yaw, y);
         this.group.add(view.group);
         r.carts.push({ x: s.x, z: s.z, view });
@@ -472,6 +487,36 @@ export class World {
     }
   }
 
+  private coastAt: P2 | null = null;
+  private readonly bay = new THREE.Group();
+  /** Where the sea is near, the floor gives way to the real shape of the land with water beside it. */
+  private shoreline(viewer: P2): void {
+    const coast = this.collision.coast, half = 900;
+    if (!coast || (this.coastAt && Math.hypot(viewer.x - this.coastAt.x, viewer.z - this.coastAt.z) < 250)) return;
+    const { x, z } = (this.coastAt = { x: viewer.x, z: viewer.z });
+    for (const m of this.bay.children.splice(0) as THREE.Mesh[]) m.geometry.dispose();
+    const land = coast.landIn(x, z, half);
+    this.floor.visible = !land;
+    if (!land) return;
+    const sea = new MeshBatch(), shore = new MeshBatch();
+    sea.tag = 0.3; // clean water under open sky (SurfaceSkin)
+    sea.quad([x - half, SEA_LEVEL, z + half], [x + half, SEA_LEVEL, z + half], [x + half, SEA_LEVEL, z - half], [x - half, SEA_LEVEL, z - half], rgb(0x35666b));
+    for (const r of land) {
+      shore.polygon(r, 0, [1, 1, 1], 1 / 5);
+      // The bank down to the water.
+      r.forEach((a, i) => {
+        const b = r[(i + 1) % r.length];
+        for (const [p, q] of [[a, b], [b, a]]) shore.quad([p.x, SEA_LEVEL, p.z], [q.x, SEA_LEVEL, q.z], [q.x, 0, q.z], [p.x, 0, p.z], [0.7, 0.7, 0.7]);
+      });
+    }
+    for (const [b, mat] of [[sea, this.mats.sea], [shore, this.mats.ground]] as const) {
+      if (b.empty) continue;
+      const m = new THREE.Mesh(b.build(), mat);
+      m.receiveShadow = true;
+      this.bay.add(m);
+    }
+  }
+
   private makeFloor(): THREE.Mesh {
     const R = 900;
     const b = new MeshBatch();
@@ -481,7 +526,7 @@ export class World {
     return m;
   }
 
-  private batches() {
+  private batches(site = false) {
     const main = new Map<MaterialKey, MeshBatch>();
     const fine = new Map<MaterialKey, MeshBatch>();
     const get = (key: MaterialKey, detail = false): MeshBatch => {
@@ -493,7 +538,7 @@ export class World {
     /** `all` puts fine detail in the same group (for region-wide batches). */
     const addMesh = this.addMesh.bind(this);
     const flush = function* (to: THREE.Object3D, detail: boolean, all = false): Steps {
-      for (const [k, b] of detail ? fine : main) yield* addMesh(to, k, b, !all);
+      for (const [k, b] of detail ? fine : main) yield* addMesh(to, k, b, !all, site);
       if (all) for (const [k, b] of fine) yield* addMesh(to, k, b);
       // On the graphics card now: let the working arrays go.
       if (all || !detail) main.clear();
@@ -502,9 +547,17 @@ export class World {
     return { get, flush };
   }
 
-  /** `whole`: no wider than a block already, so not worth cutting up. */
-  private *addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch, whole = false): Steps {
+  /**
+   * `whole`: no wider than a block already, so not worth cutting up. What lies flat on the
+   * ground goes in its ground material; `site`: a landmark's, with lawns and paths up to 0.2 m.
+   */
+  private *addMesh(to: THREE.Object3D, key: MaterialKey, b: MeshBatch, whole = false, site = false): Steps {
     if (b.empty) return;
+    const under = LOW[key];
+    if (under && (site || key !== 'trim')) {
+      yield* this.addMesh(to, under, b.takeLow(site ? 0.2 : 0.08), whole);
+      if (b.empty) return;
+    }
     if (!whole && b.vertexCount > 4000) {
       const cells = b.cells(WORLD.cell);
       yield;
@@ -512,7 +565,7 @@ export class World {
       return;
     }
     const m = new THREE.Mesh(b.build(), this.mats[key]);
-    m.castShadow = !FLAT.has(key);
+    m.castShadow = !FLAT.has(key) && !key.startsWith('low');
     m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     to.add(m);
@@ -520,15 +573,16 @@ export class World {
   }
 
   private *buildChunk(r: Region, c: Chunk): Steps {
-    const { get, flush } = this.batches();
+    const { get, flush } = this.batches(!!c.landmark);
     if (c.landmark) {
       const { clear = [], clearOf = [] } = r.map;
+      const surface = (ring: P2[], top: number, sea = false) => this.within(r.layer, () => (sea ? this.collision.addSea(ring) : this.collision.addSurface(ring, top)));
       yield* buildLandmark(c.landmark, get, (key, x, z, radius, o) => {
         // Its trees keep off the streets and off the next landmark's ground.
         if (/^tree|palm/.test(key) && (!r.index.isOpen(x, z, 0.2) || clear.some((g, i) => clearOf[i] !== c.landmark!.id && pointInPolygon({ x, z }, g)))) return;
         r.props.add(key, x, z, o);
         if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
-      });
+      }, surface);
     }
     for (const b of c.buildings) {
       // The footprint is already solid (added with the region); fences and gates go in now.
@@ -563,8 +617,15 @@ export class World {
         water.polygon(a.ring, 0.006, rgb(0x4d6b62));
         this.collision.addWater(a.ring);
       }
-      else if (a.kind === 'parking') (islands(a.ring, r.map.areas).length ? low : lots).polygon(a.ring, 0.005, rgb(0xaaa8a4), 1 / 6);
-      else grass.polygon(a.ring, 0.006, a.kind === 'pitch' ? rgb(0xc9e0b4) : [1, 1, 1], 0.22);
+      else if (a.kind === 'parking') {
+        this.collision.addSurface(a.ring, 0.02);
+        (islands(a.ring, r.map.areas).length ? low : lots).polygon(a.ring, 0.005, rgb(0xaaa8a4), 1 / 6);
+      }
+      else {
+        // Mapped parks may run on over the water: the lawn stops at the shore.
+        const faces = THREE.ShapeUtils.triangulateShape(a.ring.map((p) => new THREE.Vector2(p.x, p.z)), []).map(([i, j, k]) => [a.ring[i], a.ring[j], a.ring[k]] as [P2, P2, P2]);
+        for (const l of this.collision.coast?.dry(faces) ?? [a.ring]) grass.polygon(l, 0.006, a.kind === 'pitch' ? rgb(0xc9e0b4) : [1, 1, 1], 0.22);
+      }
     }
     for (const w of r.map.waterways) {
       const hw = w.width / 2;
@@ -618,6 +679,16 @@ export class World {
       addSeats(this.collision, key, x, z, o.yaw ?? 0, s, o.y ?? 0);
     };
 
+    // Empty land has its fixed trees, bushes, bins and rocks; what is strewn about later keeps off it.
+    const plots = map.plots ?? [];
+    for (const l of plots) {
+      yield;
+      for (const p of l.props) put(p.key, p.x, p.z, p.key === 'bin' ? 0.4 : p.key === 'pole' ? 0.18 : p.key === 'treeWide' ? 0.3 : 0.2, { yaw: p.yaw, scale: p.scale, tint: 0.85 + ((p.yaw * 7) % 1) * 0.25 });
+      for (const [a, b] of l.wires) this.cables(trim, l.props[a], l.props[b]);
+      for (const p of l.props) if (p.key === 'pole') for (const s of [1, -1]) this.houseDrop(trim, p, { nx: -Math.sin(p.yaw) * s, nz: -Math.cos(p.yaw) * s }, index);
+      for (const p of l.rocks) put('rock', p.x, p.z, p.r, { yaw: p.yaw, scale: p.r * 2 });
+    }
+    const settled = (p: P2) => plots.some((l) => pointInPolygon(p, l.outer));
     for (const p of map.pois) {
       if (p.kind !== 'fuel' || !reg.contains(p.at) || nearLot(p.at.x, p.at.z) || map.buildings.some((b) => pointInPolygon(p.at, b.ring) || (b.tenants?.includes(p.name) && Math.hypot(b.ring[0].x - p.at.x, b.ring[0].z - p.at.z) < 60))) continue;
       const sites = this.fuelStation(reg, p.at, get, (x, z) => !nearLot(x, z) && !this.collision.blocked(x, z, 0.4));
@@ -756,7 +827,7 @@ export class World {
       if (i % 60 === 0) yield;
       const p = reg.sample(rnd);
       const c = rnd();
-      if (!p || nearLot(p.x, p.z)) continue;
+      if (!p || nearLot(p.x, p.z) || settled(p) || this.collision.seaAt(p.x, p.z)) continue;
       const park = parks.some((q) => pointInPolygon(p, q.ring));
       if (!park && c > 0.5) continue;
       if (pitches.some((q) => pointInPolygon(p, q.ring))) continue;
@@ -837,7 +908,7 @@ export class World {
         }
       });
       if (!edge.length) continue;
-      const set = (c: P2) => open(c.x, c.z) && put('cone', c.x, c.z, 0.18, { y: this.collision.paveAt(c.x, c.z), yaw: rnd() * 6, tint: 0.82 + rnd() * 0.18 });
+      const set = (c: P2) => open(c.x, c.z) && put('cone', c.x, c.z, 0.18, { y: this.collision.surfaceAt(c.x, c.z), yaw: rnd() * 6, tint: 0.82 + rnd() * 0.18 });
       const gate = edge.reduce((m, c) => (c.road < m.road ? c : m));
       set(gate);
       const other = edge.filter((c) => { const d = Math.hypot(c.x - gate.x, c.z - gate.z); return d > 3.2 && d < 5.5; })[0];

@@ -120,7 +120,7 @@ export function ancolbeach(l: Land): void {
   for (const s of [-1, 1]) { const g = l.sub(s * 2.4, 31); for (const [i, [w, h]] of ([[5.4, 2.4], [4.6, 2.2], [3.8, 2], [3, 1.8], [2.2, 1.6], [1.4, 1.4]] as P[]).entries()) { const y = [0, 2.4, 4.6, 6.6, 8.4, 10][i]; g.box(s > 0 ? 0 : -w, s > 0 ? w : 0, y, y + h, -1.6 + i * 0.16, 1.6 - i * 0.16, i % 2 ? S : BR); g.box(s > 0 ? 0 : -w - 0.4, s > 0 ? w + 0.4 : 0, y + h - 0.3, y + h, -1.8 + i * 0.16, 1.8 - i * 0.16, S); g.plate([[s * w, y + h], [s * (w + 0.5), y + h], [s * (w + 0.5), y + h + 0.9]], -0.4, 0.4, S); } g.box(s > 0 ? 5.4 : -14, s > 0 ? 14 : -5.4, 0, 1.8, -0.5, 0.5, BR); g.box(s > 0 ? 5.4 : -14, s > 0 ? 14 : -5.4, 1.8, 2.1, -0.7, 0.7, S); }
   l.pave(rect(-4, 4, 18, 44), 0xc4b59c);
   // The strand along the lagoon: sand, palms, parasols.
-  const b = l.ring('lagoon'), sand = l.sub(0, 0); sand.flat([[-176, -106], [-120, -92], [-60, -78], [-52, -46], [52, -46], [52, -112], [20, -112], [-40, -124], [-100, -142], [-150, -166], [-176, -160]], 0.12, SAND); l.flat(b, 0.16, 0x4f9fae, 'basin');
+  const b = l.ring('lagoon'), sand = l.sub(0, 0); sand.flat([[-176, -106], [-120, -92], [-60, -78], [-52, -46], [52, -46], [52, -112], [20, -112], [-40, -124], [-100, -142], [-150, -166], [-176, -160]], 0.12, SAND); l.sea(b, 0.16, 0x4f9fae);
   for (const i of range(12)) parasol(l, -146 + i * 15, -112 + i * 3.2 + (i % 2) * 5, [0xd8432f, 0x3f8fd0, 0xf0c23a, WHITE][i % 4]);
   l.trees([[-160, -118], [-132, -104], [-104, -98], [-76, -92], [-46, -70], [-20, -76], [14, -84], [40, -96], [46, -60], [-48, -54]], 'palm', 1.7);
   // Round pier with thatched shelters.
@@ -183,7 +183,7 @@ export function cove(l: Land): void {
 /** San Antonio beach: white sand, wooden sofas, palms and bright feather flags. */
 export function sanantonio(l: Land): void {
   l.flat([...range(13).map((i): P => [-68 + i * 11.33, 42 + Math.sin(i * 0.9) * 3]), ...range(13).map((i): P => [68 - i * 11.33, -40 + Math.sin(i * 1.3) * 4])], 0.12, 0xeadcb4);
-  l.flat([...range(13).map((i): P => [-68 + i * 11.33, -30 + Math.sin(i * 0.8) * 3]), [68, -46], [-68, -46]], 0.16, 0x4fa3b0, 'basin');
+  l.sea([...range(13).map((i): P => [-68 + i * 11.33, -30 + Math.sin(i * 0.8) * 3]), [68, -46], [-68, -46]], 0.16, 0x4fa3b0);
   for (const i of range(8)) { const g = l.sub(-54 + i * 15.4, 4 + (i % 2) * 11, 0.2 - (i % 3) * 0.2); for (const [x, z, t] of [[0, -1.7, 0], [-2, 0, Math.PI / 2], [2, 0, -Math.PI / 2]] as const) { const s = g.sub(x, z, t); s.box(-1, 1, 0, 0.35, -0.4, 0.4, WOOD); s.box(-1, 1, 0.35, 0.55, -0.4, 0.4, 0xf0e8d6); s.box(-1, 1, 0.35, 1, -0.5, -0.36, WOOD); for (const e of [-0.5, 0.5]) s.box(e - 0.3, e + 0.3, 0.55, 0.95, -0.36, -0.22, [0xe8842c, 0x3f8fb0, 0xd8637a][i % 3]); } g.box(-0.6, 0.6, 0, 0.36, -0.4, 0.4, WOOD); }
   for (const i of range(10)) feather(l, -58 + i * 13, 34, [0xd8432f, 0xf0c23a, 0x3f8fd0, 0x3f9a5b, 0xe05a9a][i % 5]); for (const i of range(9)) parasol(l, -56 + i * 14, -15, [WHITE, 0xf0c23a, 0x3f8fd0][i % 3]);
   // Beach bar in bamboo and thatch.

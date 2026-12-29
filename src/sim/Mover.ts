@@ -43,8 +43,6 @@ export abstract class Mover {
   borrowed = false;
   /** The attendant is on it now. */
   ridden = false;
-  /** Height of the ground under it (a pavement), when ridden there. */
-  lift = 0;
   private tie: { with: Mover; left: number } | null = null;
   /** True while this vehicle is something others should not expect to move. */
   abstract readonly parkedLike: boolean;

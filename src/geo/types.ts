@@ -1,6 +1,7 @@
 // Data exchanged between the geographic pipeline and the rest of the game.
 
 import type { P2 } from './geometry2d';
+import type { Coast } from './Coast';
 import type { Look } from './CityPlaces';
 import type { LandmarkId, PlacedLandmark } from './Landmarks';
 
@@ -125,6 +126,28 @@ export interface Poi {
   facility?: Facility;
 }
 
+/** What empty land is made of. */
+export type PlotKind = 'dark' | 'light' | 'cement' | 'weeds';
+export interface PlotProp extends P2 {
+  key: 'treeRound' | 'treeWide' | 'palm' | 'banana' | 'shrub' | 'bin' | 'pole';
+  /** Room it takes (m). */
+  r: number;
+  yaw: number;
+  scale: number;
+}
+/** One block of empty land: its ground, fading out between the two outlines, and what grows and lies there. */
+export interface Plot {
+  kind: PlotKind;
+  inner: P2[];
+  outer: P2[];
+  props: PlotProp[];
+  rocks: Array<P2 & { r: number; yaw: number }>;
+  /** Cables from pole to pole along an alley, as numbers of `props`. */
+  wires: Array<[number, number]>;
+  /** Reaches over the water's edge: no ground of its own. */
+  shore?: true;
+}
+
 export interface MapData {
   roads: Road[];
   buildings: Building[];
@@ -138,4 +161,8 @@ export interface MapData {
   clear?: P2[][];
   /** The landmark each of those grounds belongs to. */
   clearOf?: LandmarkId[];
+  /** Blocks laid out on empty land (see Kampung). */
+  plots?: Plot[];
+  /** Where the land ends; known on the starting area, for the whole city. */
+  coast?: Coast;
 }

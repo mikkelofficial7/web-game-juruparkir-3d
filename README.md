@@ -115,6 +115,8 @@ More than 200 famous places (Monas, Istiqlal, Kota Tua, GBK, TMII, the palaces, 
 
 Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on free land next to a real street and an official parking area.
 
+Land that the map leaves empty is filled with fixed houses, alleys, plants and ponds (`src/geo/Kampung.ts`), the same on every visit. The sea, railways and large grounds it keeps off come from OpenStreetMap through `scripts/fetch-keepclear.py`.
+
 ## Deploying to Cloudflare Pages (free plan)
 
 Each push to `main` runs `.github/workflows/deploy.yml` (GitHub Actions): tests, build, then two uploads. If a test or the build fails, nothing is published. It can also be started by hand from the repository's **Actions** tab.

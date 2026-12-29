@@ -8,7 +8,8 @@ import type { Building, MapData, Road, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
 
-const LIFT: Record<RoadClass, number> = { path: 0.012, service: 0.016, living: 0.02, residential: 0.024, tertiary: 0.028, secondary: 0.032, primary: 0.036 };
+/** Height of each kind of street over open ground, so the bigger lies on top where they meet. */
+export const LIFT: Record<RoadClass, number> = { path: 0.012, service: 0.016, living: 0.02, residential: 0.024, tertiary: 0.028, secondary: 0.032, primary: 0.036 };
 const TONE: Record<RoadClass, RGB> = {
   path: rgb(0xd8d2c6), service: rgb(0xd2cfc8), living: rgb(0xcfccc6), residential: rgb(0xc9c7c3), tertiary: rgb(0xbdbcbb), secondary: rgb(0xb2b2b3), primary: rgb(0xacacae),
 };
@@ -87,10 +88,12 @@ export interface RoadMeshes {
   kerbs: Array<{ x: number; z: number; nx: number; nz: number; s: number; road: Road; run: number }>;
   /** Raised pavement slabs, one quad per stretch, to stand people on. */
   pavements: Array<{ ring: P2[]; top: number }>;
+  /** Drains and their lids beside the smaller streets: stepped on, but no pavement. */
+  drains: Array<{ ring: P2[]; top: number }>;
 }
 
 export function* buildRoads(map: MapData, index: StreetIndex, lot: LotLayout): Steps<RoadMeshes> {
-  const m: RoadMeshes = { asphalt: new MeshBatch(), path: new MeshBatch(), paint: new MeshBatch(), paving: new MeshBatch(), trim: new MeshBatch(), walkways: [], kerbs: [], pavements: [] };
+  const m: RoadMeshes = { asphalt: new MeshBatch(), path: new MeshBatch(), paint: new MeshBatch(), paving: new MeshBatch(), trim: new MeshBatch(), walkways: [], kerbs: [], pavements: [], drains: [] };
   const degree = new Map<number, number>();
   for (const r of map.roads) for (const id of r.nodeIds) degree.set(id, (degree.get(id) ?? 0) + 1);
 
@@ -250,6 +253,7 @@ function kerbSide(m: RoadMeshes, r: Road, side: 1 | -1, index: StreetIndex, lot:
         side > 0 ? m.trim.quad(h, g, d, e, shade(KERB, 0.7)) : m.trim.quad(g, h, e, d, shade(KERB, 0.7));
       } else {
         quad(m.trim, 0, 0.01, 0, top, 1, 1, shade(col, 0.7));
+        m.drains.push({ ring: [P(p, 0, top), P(p, 0.34, top), P(q, 0.34, top), P(q, 0, top)].map(([x, , z]) => ({ x, z })), top });
         // The got: a narrow open drain between two concrete lips, slabbed over here and there.
         const lid = Math.floor((p.s + run * 3.7) / 2.4) % 5;
         if (lid < 3) {

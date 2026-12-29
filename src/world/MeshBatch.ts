@@ -271,6 +271,37 @@ export class MeshBatch {
     return { pos: this.pos, nor: this.nor, uv: this.uv, col: this.col, idx: this.idx };
   }
 
+  /** Takes out the level pieces no higher than `top`: what lies on the ground. */
+  takeLow(top: number): MeshBatch {
+    const low = new MeshBatch(), keep: number[] = [], at = new Map<number, number>();
+    const flat = (i: number) => this.pos[i * 3 + 1] <= top && this.pos[i * 3 + 1] > -0.05 && this.nor[i * 3 + 1] > 0.98;
+    for (let t = 0; t < this.idx.length; t += 3) {
+      const tri = this.idx.slice(t, t + 3);
+      if (!tri.every(flat)) { keep.push(...tri); continue; }
+      for (const i of tri) {
+        let j = at.get(i);
+        if (j === undefined) {
+          j = low.vertex([this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]], [this.nor[i * 3], this.nor[i * 3 + 1], this.nor[i * 3 + 2]], this.uv[i * 2], this.uv[i * 2 + 1], [this.col[i * 3], this.col[i * 3 + 1], this.col[i * 3 + 2]], this.mark[i]);
+          at.set(i, j);
+        }
+        low.idx.push(j);
+      }
+    }
+    if (low.empty) return low;
+    // What is left, without the corners nobody uses any more.
+    const rest = new MeshBatch(), to = new Map<number, number>();
+    for (const i of keep) {
+      let j = to.get(i);
+      if (j === undefined) {
+        j = rest.vertex([this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]], [this.nor[i * 3], this.nor[i * 3 + 1], this.nor[i * 3 + 2]], this.uv[i * 2], this.uv[i * 2 + 1], [this.col[i * 3], this.col[i * 3 + 1], this.col[i * 3 + 2]], this.mark[i]);
+        to.set(i, j);
+      }
+      rest.idx.push(j);
+    }
+    [this.pos, this.nor, this.uv, this.col, this.mark, this.idx] = [rest.pos, rest.nor, rest.uv, rest.col, rest.mark, rest.idx];
+    return low;
+  }
+
   /** Normals go in as bytes and colours as half floats: 32 bytes a vertex, not 44. */
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();

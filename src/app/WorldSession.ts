@@ -92,6 +92,8 @@ export class WorldSession {
   /** Parked cars in the map's other parking areas. */
   readonly areas: AreaParking;
   private readonly bayPaint: ParkingPaint;
+  /** Height of the ground at a point: whatever moves stands on it. */
+  private readonly under = (x: number, z: number): number => this.world.collision.surfaceAt(x, z);
   /** Cars standing beside the smaller streets, free to drive. */
   readonly streetCars: StreetCars;
   /** The attendant on a borrowed bike. */
@@ -143,6 +145,7 @@ export class WorldSession {
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
+    this.footprints.ground = this.under;
     this.bayPaint = new ParkingPaint(mats, (x, z) => this.world.collision.paveAt(x, z));
   }
 
@@ -362,7 +365,7 @@ export class WorldSession {
   private addTile(t: TileKey, extract: OsmExtract, player: { x: number; z: number }, bare = false): boolean {
     const id = tileId(t);
     const before = { b: new Set(this.loaded.buildings), a: new Set(this.loaded.areas), p: new Set(this.loaded.pois) };
-    const map = buildTileMap(extract, t, this.data.frame, this.loaded);
+    const map = buildTileMap(extract, t, this.data.frame, this.loaded, !bare);
     if (bare && !map.landmarks?.length && !map.buildings.length && !map.roads.length) return false;
     this.tileIdsOf.set(id, {
       buildings: map.buildings.map((b) => b.id).filter((x) => !before.b.has(x)),
@@ -508,7 +511,7 @@ export class WorldSession {
       bike.axle = { x: spot.x - Math.sin(taken.yaw) * centre, z: spot.z - Math.cos(taken.yaw) * centre, h: taken.yaw };
       this.ride.mount(bike, taken.restore);
       this.syncMovers();
-      const view = new VehicleView(bike, this.factory);
+      const view = new VehicleView(bike, this.factory, this.under);
       this.views.set(bike, view);
       this.scene.add(view.group);
     } };
@@ -528,7 +531,7 @@ export class WorldSession {
       // Traffic is set out anew after a reload: nothing may stand in the same spot.
       const box = m.body(0.6);
       this.traffic.vehicles = this.traffic.vehicles.filter((v) => !obbOverlap(box, v.body()));
-      const view = new VehicleView(m, this.factory);
+      const view = new VehicleView(m, this.factory, this.under);
       this.views.set(m, view);
       this.scene.add(view.group);
     }
@@ -704,7 +707,7 @@ export class WorldSession {
     for (const m of movers) {
       let v = this.views.get(m);
       if (!v) {
-        this.views.set(m, (v = new VehicleView(m, this.factory)));
+        this.views.set(m, (v = new VehicleView(m, this.factory, this.under)));
         this.scene.add(v.group);
       }
       v.update(dt, this.aboard(m));
@@ -724,12 +727,12 @@ export class WorldSession {
       if (d > SEE) continue;
       if (!s.human) {
         s.human = new Human(sellerLook(Math.random, s.trade.female || Math.random() < 0.45), this.mats.skinned);
-        s.human.group.position.set(s.x, this.world.collision.paveAt(s.x, s.z), s.z);
-        s.human.group.rotation.y = s.yaw;
+                s.human.group.rotation.y = s.yaw;
         this.scene.add(s.human.group);
         s.human.update(0.016, 0);
         s.human.group.updateMatrixWorld(true);
       }
+      s.human.group.position.set(s.x, this.under(s.x, s.z), s.z);
       s.human.group.matrixWorldAutoUpdate = d <= 70; // thirty bones each, worth skipping
       if (d > 70) continue; // too far to see them move
       // Now and then busy at the counter: serving, wrapping, counting change.
@@ -793,9 +796,9 @@ export class WorldSession {
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
       h.group.visible = h.group.matrixWorldAutoUpdate = p.visible && d < SEE;
       if (!h.group.visible) continue;
-      h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);
+      h.group.position.set(p.x, this.under(p.x, p.z), p.z);
       h.group.rotation.y = p.h;
-      h.sitAt = p.sitAt;
+      h.sitAt = p.sitAt === null ? null : p.sitAt - h.group.position.y;
       h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
       h.update(dt, p.speed);
     }
@@ -832,13 +835,13 @@ export class WorldSession {
     if (s.cart) s.cart.group.visible = s.cart.group.matrixWorldAutoUpdate = near;
     if (!near) return;
     const h = s.human;
-    h.group.position.set(p.x, p.sitAt ? 0 : this.world.collision.paveAt(p.x, p.z), p.z);
+    h.group.position.set(p.x, this.under(p.x, p.z), p.z);
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
       h.pose = p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
-      s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.world.collision.paveAt(c.x, c.z));
+      s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.under(c.x, c.z));
     } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
     h.update(dt, p.speed);
   }

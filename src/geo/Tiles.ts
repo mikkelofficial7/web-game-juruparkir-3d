@@ -8,6 +8,7 @@ import { GEO } from './GeoConfig';
 import { centroid, polylineLength, type P2 } from './geometry2d';
 import { parseOsm } from './OsmParser';
 import { addLandmarks } from './Landmarks';
+import { settle, START_FILL } from './Kampung';
 import { Projection, RigidFrame } from './Projection';
 import type { MapData, OsmExtract, Road, Waterway } from './types';
 
@@ -147,9 +148,10 @@ export function loadedFrom(map: MapData): Loaded {
 /**
  * One tile of map in the lot frame: parsed around the tile's own centre,
  * moved into the world's projection, trimmed to the tile's square and out of
- * the starting circle, then turned into the lot frame.
+ * the starting circle, then turned into the lot frame. Empty land is filled in
+ * (see Kampung) only on a `whole` tile: elsewhere it may just be missing.
  */
-export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, loaded: Loaded): MapData {
+export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, loaded: Loaded, whole = true): MapData {
   const c = wf.centre(t);
   const local = new Projection(c.lat, c.lon);
   const raw = parseOsm(extract, local);
@@ -191,5 +193,17 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
   for (const b of buildings) loaded.buildings.add(b.id);
   for (const a of areas) loaded.areas.add(a.id);
   for (const p of pois) loaded.pois.add(p.id);
-  return addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, (p) => keep(wf.fromLot(p)));
+  const owns = (p: P2) => keep(wf.fromLot(p));
+  const map = addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, owns);
+  if (!whole) return map;
+  // Judged by all that is known here, over the edges too.
+  const put = (l: P2[]) => lot(l.map(move));
+  const around = addLandmarks({
+    ...raw,
+    roads: raw.roads.map((r) => ({ ...r, pts: put(r.pts) })), waterways: raw.waterways.map((w) => ({ ...w, pts: put(w.pts) })),
+    buildings: raw.buildings.map((b) => ({ ...b, ring: put(b.ring) })), areas: raw.areas.map((a) => ({ ...a, ring: put(a.ring) })),
+    pois: raw.pois.map((p) => ({ ...p, at: wf.toLot(move(p.at)) })),
+  }, wf, owns);
+  const mine = (p: P2) => { const q = wf.fromLot(p); return inRect(q, rect) && Math.hypot(q.x, q.z) > START_FILL; };
+  return settle(map, around, wf, mine, wf.toLot({ x: t.i * TILE.size, z: t.j * TILE.size }), TILE.size * 0.71);
 }

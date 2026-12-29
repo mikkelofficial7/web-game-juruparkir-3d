@@ -5,16 +5,19 @@
 import * as THREE from 'three';
 import { GRAPHICS } from '../game/Graphics';
 import type { Materials } from './Materials';
-import { propParts, type PropField, type PropKey } from './Props';
+import { propParts, type PropField, type PropKey, type Tier } from './Props';
 
 /** Metres: [full detail and shadows up to, drawn at all up to]. */
 const BIG: [number, number] = [46, 400];
 const MID: [number, number] = [32, 190];
 const SMALL: [number, number] = [24, 105];
+/** Trees further off than this (m, against the normal) are a few leaves on a stick. */
+const HORIZON = 105;
+const TREES = new Set<PropKey>(['treeRound', 'treeTall', 'treeWide', 'palm']);
 /** Things with a body stay drawn wherever the player could walk or drive into them. */
 const TOUCHABLE = 45;
 const RANGE: Record<PropKey, [number, number]> = {
-  treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
+  treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, rock: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
   bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: MID, bollard: SMALL, signNoPark: MID, signParking: MID,
   flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, motor: [24, 120], scooter: [24, 120],
   spanduk: MID, spanduk2: MID, spanduk3: MID, spanduk4: MID, billboard: BIG, festive: [40, 260],
@@ -39,7 +42,7 @@ class Slot {
   private body = new Float32Array(0);
   count = 0;
 
-  constructor(private key: PropKey, private far: boolean, private mats: Materials, private group: THREE.Group) {}
+  constructor(private key: PropKey, private tier: Tier, private mats: Materials, private group: THREE.Group) {}
 
   reserve(n: number): void {
     this.count = 0;
@@ -56,13 +59,13 @@ class Slot {
     const im = new THREE.InstancedBufferAttribute(this.matrix, 16).setUsage(THREE.DynamicDrawUsage);
     const ic = new THREE.InstancedBufferAttribute(this.color, 3).setUsage(THREE.DynamicDrawUsage);
     const ib = new THREE.InstancedBufferAttribute(this.body, 3).setUsage(THREE.DynamicDrawUsage);
-    for (const part of propParts(this.far)[this.key]) {
+    for (const part of propParts(this.tier)[this.key]) {
       const mesh = new THREE.InstancedMesh(part.geo, this.mats[part.mat], 0);
       mesh.instanceMatrix = im;
       mesh.instanceColor = part.mat === 'gloss' ? ib : ic;
       const flat = part.mat === 'pool' || part.mat === 'decals';
-      mesh.castShadow = !this.far && !flat && !NO_SHADOW.has(this.key);
-      mesh.receiveShadow = !this.far && part.mat !== 'pool';
+      mesh.castShadow = !this.tier && !flat && !NO_SHADOW.has(this.key);
+      mesh.receiveShadow = !this.tier && part.mat !== 'pool';
       mesh.frustumCulled = false; // always gathered round the viewer
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
@@ -91,7 +94,7 @@ class Slot {
 
 export class PropRenderer {
   readonly group = new THREE.Group();
-  private slots = new Map<PropKey, [Slot, Slot]>();
+  private slots = new Map<PropKey, Slot[]>();
   private at = { x: Infinity, z: Infinity };
   private dirty = true;
 
@@ -111,41 +114,41 @@ export class PropRenderer {
     for (const f of fields) for (const k of f.keys()) keys.add(k);
     for (const key of keys) {
       const [full, most] = RANGE[key];
-      const near = full * props;
+      const near = full * props, n2 = near * near;
       // Trees, poles and lamps are seen as far as the view goes, in every preset.
       const end = RANGE[key] === BIG ? Math.max(most * Math.min(1, props), Math.min(most, far)) : Math.max(TOUCHABLE, most * props);
       // Weeds are the only plants nobody can bump into, so only they are thinned out.
       const share = key === 'weeds' ? weeds : 1;
       const copies = Math.ceil(share);
       const kept = (x: number, z: number, copy: number) => share - copy >= 1 || Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 < share - copy;
-      let n = 0, m = 0;
+      const e2 = end * end;
+      const n3 = TREES.has(key) ? (HORIZON * props) ** 2 : Infinity;
+      const tier = (d: number) => (d < n2 ? 0 : d < n3 ? 1 : 2);
+      const need = [0, 0, 0];
       const lists = fields.map((f) => f.list(key)).flatMap((l) => (l ? [l] : []));
-      const n2 = near * near, e2 = end * end;
       for (const l of lists) {
         const mm = l.packed();
         for (let i = 0; i < l.tint.length; i++) {
           const dx = mm[i * 16 + 12] - viewer.x, dz = mm[i * 16 + 14] - viewer.z;
           const d = dx * dx + dz * dz;
           if (d >= e2) continue;
-          if (d < n2) n += copies;
-          else m += copies;
+          need[tier(d)] += copies;
         }
       }
       let s = this.slots.get(key);
-      if (!s) this.slots.set(key, (s = [new Slot(key, false, this.mats, this.group), new Slot(key, true, this.mats, this.group)]));
-      s[0].reserve(n);
-      s[1].reserve(m);
+      if (!s) this.slots.set(key, (s = ([0, 1, 2] as const).map((t) => new Slot(key, t, this.mats, this.group))));
+      const slots = s;
+      slots.forEach((q, i) => q.reserve(need[i]));
       for (const l of lists) {
         const mm = l.packed();
         for (let i = 0; i < l.tint.length; i++) {
           const dx = mm[i * 16 + 12] - viewer.x, dz = mm[i * 16 + 14] - viewer.z;
           const d = dx * dx + dz * dz;
           if (d >= e2) continue;
-          for (let c = 0; c < copies; c++) if (kept(mm[i * 16 + 12], mm[i * 16 + 14], c)) s[d < n2 ? 0 : 1].push(mm, i * 16, l.tint[i], c * 0.22);
+          for (let c = 0; c < copies; c++) if (kept(mm[i * 16 + 12], mm[i * 16 + 14], c)) slots[tier(d)].push(mm, i * 16, l.tint[i], c * 0.22);
         }
       }
-      s[0].flush();
-      s[1].flush();
+      for (const q of slots) q.flush();
     }
   }
 }

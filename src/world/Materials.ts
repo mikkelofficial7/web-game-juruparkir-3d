@@ -9,14 +9,30 @@ import { personSkin } from './PersonSkin';
 import { decorMaterial } from './DecorSkin';
 import { bagMaterial } from './BagSkin';
 
+/** Ground layers, bottom to top: open land, grass, paths, streets, basins, (free), paint, dirt on it. */
+const GROUND_LAYERS = 7;
+
 export function createMaterials() {
   const t = createTextures();
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, ...o });
-  // Ground layers are nearly coplanar; polygon offset keeps their order stable.
+  // Layers lying on something raised (a roof garden, a deck): polygon offset draws them over it.
   const layer = (o: THREE.MeshStandardMaterialParameters, k: number) => std({ polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k * 6, ...o });
+  // The ground itself is nearly coplanar too, but its layers are pushed back, the lowest
+  // most: the order is the same, and none is ever drawn over the feet or wheels on it.
+  const under = (o: THREE.MeshStandardMaterialParameters, k: number) => layer(o, k - GROUND_LAYERS);
   return {
     tex: t,
-    ground: surface(std({ map: t.ground, roughness: 1 }), 'ground'),
+    ground: surface(under({ map: t.ground, roughness: 1 }, 0), 'ground'),
+    sea: surface(under({ roughness: 0.16, metalness: 0.1 }, 0), 'water'),
+    // Blocks of empty land, each its own kind of ground (see Kampung).
+    plot: surface(under({ map: t.ground, roughness: 1 }, 0.4), 'ground'),
+    lowTrim: surface(under({ roughness: 0.78 }, 0), 'trim'),
+    lowGrass: surface(under({ map: t.grass, roughness: 1 }, 1), 'grass'),
+    lowWater: surface(under({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
+    lowPath: surface(under({ map: t.paving }, 2), 'path'),
+    lowAsphalt: surface(under({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
+    lowBasin: surface(under({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
+    lowPaint: surface(under({ roughness: 0.75 }, 6), 'paint'),
     grass: surface(layer({ map: t.grass, roughness: 1 }, 1), 'grass'),
     water: surface(layer({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
     path: surface(layer({ map: t.paving }, 2), 'path'),
@@ -24,12 +40,12 @@ export function createMaterials() {
     basin: surface(layer({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
     asphalt: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
     // Parking areas: the same asphalt, over grass but under paths and streets.
-    lot: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 1.5), 'asphalt'),
+    lot: surface(under({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 1.5), 'asphalt'),
     // One with a mapped green inside it, which has to show.
-    lotLow: surface(layer({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 0.5), 'asphalt'),
+    lotLow: surface(under({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 0.5), 'asphalt'),
     paint: surface(layer({ roughness: 0.75 }, 6), 'paint'),
     // Oil, tyre marks, dust and leaves lying over the paint of a parking bay.
-    grime: layer({ map: t.grime, roughness: 0.96, transparent: true, depthWrite: false }, 7),
+    grime: under({ map: t.grime, roughness: 0.96, transparent: true, depthWrite: false }, 7),
     paving: surface(std({ map: t.paving, bumpMap: t.paving, bumpScale: 0.8 }), 'paving'),
     plaster: surface(std({ map: t.plaster, roughness: 0.93 }), 'plaster'),
     // Well-kept roofs: the same tiles without moss.
@@ -73,7 +89,7 @@ export function createMaterials() {
     decor: decorMaterial(),
     // Light from lamps and shop fronts lying on the street; only seen after dark.
     pool: new THREE.MeshBasicMaterial({ map: t.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, visible: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -50 }),
-    blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -60 }),
+    blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 }),
   };
 }
 /** Turn the city's lights up (1) or off (0): signs, shop interiors, lamps and what they throw on the street. */
@@ -91,3 +107,6 @@ export function lightCity(m: Materials, night: number): void {
 
 export type Materials = ReturnType<typeof createMaterials>;
 export type MaterialKey = Exclude<keyof Materials, 'tex' | 'blob'>;
+
+/** The ground version of a material (see createMaterials): for flat pieces lying on the ground. */
+export const LOW: Partial<Record<MaterialKey, MaterialKey>> = { trim: 'lowTrim', grass: 'lowGrass', water: 'lowWater', path: 'lowPath', asphalt: 'lowAsphalt', basin: 'lowBasin', paint: 'lowPaint' };

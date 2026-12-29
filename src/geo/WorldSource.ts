@@ -14,6 +14,7 @@ import { findSite, moveToSite, type SiteSize } from './SiteFinder';
 import { dist, polylineLength, seededRandom } from './geometry2d';
 import type { GeoLocation, MapData, OsmExtract, Road } from './types';
 import { addLandmarks } from './Landmarks';
+import { coastOf, settle, START_FILL } from './Kampung';
 import { startLimit, WorldFrame } from './Tiles';
 
 export interface WorldData {
@@ -57,10 +58,10 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   const site = findSite(raw, sizes, location.street, location.beside);
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
   const frame = new WorldFrame(proj, site.frame);
-  const map = addLandmarks(moveToSite(raw, site), frame, (p) => {
-    const q = frame.fromLot(p);
-    return Math.hypot(q.x, q.z) <= startLimit();
-  });
+  const out = (p: { x: number; z: number }) => { const q = frame.fromLot(p); return Math.hypot(q.x, q.z); };
+  const real = addLandmarks(moveToSite(raw, site), frame, (p) => out(p) <= startLimit());
+  const w = site.width / 2 + 6, yard = [{ x: -w, z: -site.depth - 6 }, { x: w, z: -site.depth - 6 }, { x: w, z: site.roadZ }, { x: -w, z: site.roadZ }];
+  const map: MapData = { ...settle(real, real, frame, (p) => out(p) <= START_FILL, frame.toLot({ x: 0, z: 0 }), startLimit(), [yard]), coast: coastOf(frame) };
 
   // The frontage edge, oriented along +X.
   const graph = new RoadGraph(map.roads);

@@ -1,6 +1,7 @@
 // Static collision: building footprints, walls and round props in a grid.
 // Used by the player, pedestrians and the camera boom.
 
+import type { Coast } from '../geo/Coast';
 import { closestOnSegment, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 
 interface Solid {
@@ -44,6 +45,18 @@ export interface Seat {
 /** Anything at most this tall can be stood on (with a jump). */
 export const STEP_TOP = 0.7;
 
+interface Level {
+  ring: P2[] | null;
+  a: P2;
+  b: P2;
+  hw: number;
+  top: number;
+  layer: number;
+  box: [number, number, number, number];
+}
+/** Open land, grass and single bays of asphalt: a hair above zero. */
+const BARE = 0.01;
+
 export class CollisionWorld {
   private solids = new Grid<Solid>(12);
   private posts = new Grid<Post>(12);
@@ -57,6 +70,9 @@ export class CollisionWorld {
   private allPave: Array<{ ring: P2[]; top: number; layer: number; box: [number, number, number, number] }> = [];
   /** Everything added is tagged with this, so a map tile can be taken out again. */
   layer = 0;
+  /** Everything level that is laid on open ground (streets, lawns, paths, sand, lots) and how high its top is. */
+  private surfaces = new Grid<Level>(16);
+  private allSurfaces: Level[] = [];
 
   /** Remove everything added under one layer. */
   drop(layer: number): void {
@@ -70,7 +86,11 @@ export class CollisionWorld {
     this.allPave = this.allPave.filter((w) => w.layer !== layer);
     this.pave = new Grid(12);
     for (const w of this.allPave) this.pave.insert(w, ...w.box);
+    this.allSurfaces = this.allSurfaces.filter((w) => w.layer !== layer);
+    this.surfaces = new Grid(16);
+    for (const w of this.allSurfaces) this.surfaces.insert(w, ...w.box);
     this.allWet = this.allWet.filter((w) => w.layer !== layer);
+    this.bays = this.bays.filter((b) => b.layer !== layer);
     this.wet = new Grid(12);
     for (const w of this.allWet) this.wet.insert(w, ...w.box);
     for (const s of this.allSeats) if (s.layer === layer) s.by = null;
@@ -113,6 +133,35 @@ export class CollisionWorld {
     return top;
   }
 
+  addSurface(ring: P2[], top: number): void {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
+    this.level({ ring, a: ring[0], b: ring[0], hw: 0, top, layer: this.layer, box: [x0, z0, x1, z1] });
+  }
+
+  /** A stretch of street, `hw` either side of a to b, round at its ends. */
+  addSurfaceLine(a: P2, b: P2, hw: number, top: number): void {
+    this.level({ ring: null, a, b, hw, top, layer: this.layer, box: [Math.min(a.x, b.x) - hw, Math.min(a.z, b.z) - hw, Math.max(a.x, b.x) + hw, Math.max(a.z, b.z) + hw] });
+  }
+
+  private level(w: Level): void {
+    this.allSurfaces.push(w);
+    this.surfaces.insert(w, ...w.box);
+  }
+
+  /**
+   * How high the ground really is at a point, whatever it is made of: feet and
+   * wheels stand here. (`paveAt` knows raised pavements only.)
+   */
+  surfaceAt(x: number, z: number): number {
+    let top = Math.max(BARE, this.paveAt(x, z));
+    for (const w of this.surfaces.query(x, z, x, z)) {
+      if (w.top <= top) continue;
+      if (w.ring ? pointInPolygon({ x, z }, w.ring) : closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d <= w.hw) top = w.top;
+    }
+    return top;
+  }
+
   /** A pond or pool: whoever steps in gets wet feet. */
   addWater(ring: P2[]): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -136,6 +185,61 @@ export class CollisionWorld {
       if (w.ring ? pointInPolygon({ x, z }, w.ring) : closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d < w.hw + 0.25) return true;
     }
     return false;
+  }
+
+  /** The sea's edge, once known. */
+  coast: Coast | null = null;
+  private bays: Array<{ ring: P2[]; layer: number }> = [];
+
+  /** A stretch of sea drawn inside a real place (a lagoon, the surf). */
+  addSea(ring: P2[]): void {
+    this.bays.push({ ring, layer: this.layer });
+  }
+
+  /** Open sea, where nobody walks or drives: not on a pier, a bridge or anything else laid over the water. */
+  seaAt(x: number, z: number): boolean {
+    const p = { x, z };
+    if (this.bays.some((b) => pointInPolygon(p, b.ring))) return !this.crossed(x, z);
+    return !!this.coast && !this.coast.isLand(x, z) && this.surfaceAt(x, z) <= BARE;
+  }
+  /** On a street or path. */
+  private crossed(x: number, z: number): boolean {
+    return this.surfaces.some(x, z, x, z, (w) => !w.ring && closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d <= w.hw);
+  }
+
+  /**
+   * Keep someone who moves out of the sea: along the shore where that is
+   * possible, otherwise where they were. Who is in it already (their pier not
+   * loaded yet) can only go towards land.
+   */
+  ashore(from: P2, p: P2, r: number): void {
+    const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz);
+    if (l < 1e-6) return;
+    const wet = (a: number, k: number) => { const c = Math.cos(a), s = Math.sin(a), ux = (dx * c - dz * s) / l, uz = (dx * s + dz * c) / l; return this.seaAt(from.x + ux * (l * k + r), from.z + uz * (l * k + r)) || this.seaAt(from.x + ux * l * k, from.z + uz * l * k); };
+    if (!wet(0, 1)) return;
+    if (this.seaAt(from.x, from.z)) {
+      const a = this.coast?.shore(from.x, from.z), b = this.coast?.shore(p.x, p.z);
+      if (a && b && b.d < a.d) return;
+    } else for (const t of [0.35, 0.7, 1.05, 1.4]) for (const a of [t, -t]) {
+      const k = Math.cos(t);
+      if (wet(a, k)) continue;
+      p.x = from.x + (dx * Math.cos(a) - dz * Math.sin(a)) * k;
+      p.z = from.z + (dx * Math.sin(a) + dz * Math.cos(a)) * k;
+      return;
+    }
+    p.x = from.x;
+    p.z = from.z;
+  }
+
+  /** The nearest dry spot for someone out at sea. */
+  landing(x: number, z: number): P2 | null {
+    const h = this.coast?.shore(x, z);
+    if (!h) return null;
+    for (let d = 1.5; d < 14; d += 1.5) for (let k = 0; k < 16; k++) {
+      const p = { x: h.x + Math.sin(k * 0.3927) * d, z: h.z + Math.cos(k * 0.3927) * d };
+      if (!this.seaAt(p.x, p.z) && this.coast!.isLand(p.x, p.z) && !this.blocked(p.x, p.z, 0.6)) return p;
+    }
+    return null;
   }
 
   /** A seat facing `heading` (0 faces +z). */

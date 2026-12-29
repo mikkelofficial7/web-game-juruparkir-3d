@@ -37,6 +37,8 @@ export function buildLot(lot: LotLayout, index: StreetIndex, mats: Materials, ou
   const rect = (b: MeshBatch, x0: number, z0: number, x1: number, z1: number, y: number, c: RGB, uv = 1 / 6) =>
     b.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], c, [x0 * uv, -z1 * uv, x1 * uv, -z1 * uv, x1 * uv, -z0 * uv, x0 * uv, -z0 * uv]);
   rect(asphalt, -half, -lot.depth, half, 0.02, 0.03, rgb(0xa9a9aa));
+  world.addSurface([{ x: -half, z: -lot.depth }, { x: half, z: -lot.depth }, { x: half, z: 0.02 }, { x: -half, z: 0.02 }], PAINT_Y);
+  for (const m of [lot.mouthIn, lot.mouthOut]) world.addSurface([{ x: m.x0 - 0.6, z: 0 }, { x: m.x1 + 0.4, z: 0 }, { x: m.x1 + 0.4, z: lot.roadZ - 0.5 }, { x: m.x0 - 0.6, z: lot.roadZ - 0.5 }], PAINT_Y);
   // Driveway aprons across the pavement.
   for (const m of [lot.mouthIn, lot.mouthOut]) rect(asphalt, m.x0 - 0.6, 0, m.x1 + 0.4, lot.roadZ - 0.5, 0.027, rgb(0xb9b7b2));
   // Terrace in front of the shops.
@@ -261,7 +263,7 @@ function bayNumbers(bays: Bay[]): THREE.Mesh {
     const u = (i % cols) / cols, v = 1 - (Math.floor(i / cols) + 1) / rows;
     b.quad(p(-s, -s), p(s, -s), p(s, s), p(-s, s), [1, 1, 1], [u, v, u + 1 / cols, v, u + 1 / cols, v + 1 / rows, u, v + 1 / rows]);
   });
-  const m = new THREE.Mesh(b.build(), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8, opacity: 0.88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -40 }));
+  const m = new THREE.Mesh(b.build(), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8, opacity: 0.88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }));
   m.receiveShadow = true;
   return m;
 }

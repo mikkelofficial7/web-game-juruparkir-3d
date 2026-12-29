@@ -16,7 +16,7 @@ import { parkedBike } from './VehicleFactory';
 export type PropKey =
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
   | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal'
-  | 'treeWide' | 'weeds' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
+  | 'treeWide' | 'weeds' | 'rock' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
 
 type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
 const DARK = rgb(0x26282b);
@@ -30,8 +30,9 @@ export function leafCards(b: MeshBatch, blobs: Array<[number, number, number, nu
   const cy = blobs.reduce((s, q) => s + q[1], 0) / blobs.length;
   if (MeshBatch.lod < 1) {
     // Far version: fewer, larger cards cover the same crown.
-    per = Math.max(3, Math.round(per * 0.5));
-    size *= 1.35;
+    const most = MeshBatch.lod > 0.3;
+    per = Math.max(3, Math.round(per * (most ? 0.5 : 0.2)));
+    size *= most ? 1.35 : 2.1;
   }
   for (const [x, y, z, r] of blobs) {
     for (let i = 0; i < per; i++) {
@@ -333,6 +334,18 @@ function buildParts(): Record<PropKey, Part[]> {
     dressPole(g, 0.09, 0.0053);
   });
   def('festive', centrepiece);
+  def('rock', (g) => {
+    // About 1 m across at scale 1, half sunk in the ground: two lumps with flat faces.
+    const t = g('trim'), rnd = seededRandom(41);
+    for (const [cx, cz, r, h, col] of [[0, 0, 0.5, 0.5, 0x8b877d], [0.34, 0.2, 0.27, 0.26, 0x79766d]] as const) {
+      const at = (ring: number, k: number): [number, number, number] => { const a = (k / 7) * 6.283 + ring * 0.4; const q = [1, 0.86, 0.45][ring] * r * jag[ring][k % 7]; return [cx + Math.cos(a) * q, [-0.05, h * 0.55, h][ring] * (ring ? jag[ring][(k + 3) % 7] : 1), cz + Math.sin(a) * q]; };
+      const jag = [0, 1, 2].map(() => Array.from({ length: 7 }, () => 0.82 + rnd() * 0.3));
+      for (let k = 0; k < 7; k++) for (let ring = 0; ring < 2; ring++) t.quad(at(ring, k + 1), at(ring, k), at(ring + 1, k), at(ring + 1, k + 1), shade(rgb(col), 0.88 + rnd() * 0.24));
+      const top = Array.from({ length: 7 }, (_, k) => at(2, k));
+      for (let k = 1; k < 6; k += 2) t.triangle(top[0], top[k + 1], top[k], shade(rgb(col), 1.08));
+      for (let k = 2; k < 6; k += 2) t.triangle(top[0], top[k + 1], top[k], shade(rgb(col), 1.02));
+    }
+  });
   def('bin', (g) => {
     const t = g('trim');
     [[-0.5, 0x3a7d44], [0, 0xd9a92a], [0.5, 0xb8322a]].forEach(([x, c]) => {
@@ -447,24 +460,24 @@ function buildParts(): Record<PropKey, Part[]> {
   return P;
 }
 
-const built: { near?: Record<PropKey, Part[]>; far?: Record<PropKey, Part[]> } = {};
+/** 0: in full; 1: simplified; 2: a tree on the horizon. */
+export type Tier = 0 | 1 | 2;
+const LOD = [1, 0.4, 0.2];
+const built: Array<Record<PropKey, Part[]> | undefined> = [];
 /** Dress the props for a celebration, or for an ordinary day; before the world is built. */
 export function decorate(day: Holiday | null): void {
   if (FESTIVE.now === day) return;
   FESTIVE.now = day;
   if (day) paintDecor();
-  built.near = built.far = undefined;
+  built.length = 0;
 }
 
 /** Geometry of every prop, in full or simplified for the distance. Built once for each kind of day. */
-export function propParts(far: boolean): Record<PropKey, Part[]> {
-  if (!far) return (built.near ??= buildParts());
-  if (!built.far) {
-    MeshBatch.lod = 0.4;
-    built.far = buildParts();
-    MeshBatch.lod = 1;
-  }
-  return built.far;
+export function propParts(tier: Tier): Record<PropKey, Part[]> {
+  MeshBatch.lod = LOD[tier];
+  const parts = (built[tier] ??= buildParts());
+  MeshBatch.lod = 1;
+  return parts;
 }
 
 /**
@@ -477,6 +490,7 @@ export const STAND_TOP: Partial<Record<PropKey, number>> = {
   pot: 0.42,
   galon: 0.47,
   shrub: 0.5,
+  rock: 0.48,
 };
 
 /** Placements of one kind of prop: a 4x4 matrix and a brightness each. */

@@ -94,14 +94,17 @@ export const range = (n: number): number[] => Array.from({ length: n }, (_, i) =
 /** `n` places spread evenly from a to b, both ends included. */
 export const spread = (a: number, b: number, n: number): number[] => range(n).map((i) => (n < 2 ? (a + b) / 2 : a + ((b - a) * i) / (n - 1)));
 
+/** Told of every level piece of ground laid out, with its height. */
+export type Surface = (ring: Array<{ x: number; z: number }>, top: number, sea?: boolean) => void;
+
 export class Land {
   readonly rnd: () => number;
-  constructor(readonly k: Kit, readonly out: Batches, readonly place: Place, readonly m: Measured, seed = 7) {
+  constructor(readonly k: Kit, readonly out: Batches, readonly place: Place, readonly m: Measured, seed = 7, private readonly surface?: Surface) {
     this.rnd = seededRandom(seed);
   }
   /** Another frame standing in this one. */
   sub(x: number, z: number, turn = 0, y = 0): Land {
-    return new Land(this.k.put(x, z, turn, y), this.out, this.place, this.m, Math.abs(Math.round(x * 31 + z * 17 + y * 7)) + 3);
+    return new Land(this.k.put(x, z, turn, y), this.out, this.place, this.m, Math.abs(Math.round(x * 31 + z * 17 + y * 7)) + 3, this.surface);
   }
   /** A measured outline, in this site's metres. */
   ring(name = 'main'): P[] {
@@ -138,7 +141,15 @@ export class Land {
     this.out(key).ball(p[0], p[1], p[2], rx, ry, rz, rgb(col), seg, Math.max(6, Math.round(seg * 0.6)));
   }
   flat(ring: P[], y: number, col: number, key: MaterialKey = 'trim', uv = UV[key] ?? 1): void {
-    this.out(key).polygon(ring.map(([x, z]) => this.k.spot(x, z)), this.k.y + y, rgb(col), uv);
+    const at = ring.map(([x, z]) => this.k.spot(x, z)), top = this.k.y + y;
+    this.out(key).polygon(at, top, rgb(col), uv);
+    // Low enough to walk or drive on.
+    if (top > 0.01 && top <= 0.2) this.surface?.(at, top);
+  }
+  /** Sea inside a real place: seen, never entered. */
+  sea(ring: P[], y: number, col: number): void {
+    this.out('basin').polygon(ring.map(([x, z]) => this.k.spot(x, z)), this.k.y + y, rgb(col), UV.basin ?? 1);
+    this.surface?.(ring.map(([x, z]) => this.k.spot(x, z)), 0, true);
   }
   /** Upright walls on an outline, with a flat top. */
   prism(ring: P[], y0: number, y1: number, col: number, key: MaterialKey = 'trim', top: number | null = col, topKey: MaterialKey = key === 'glass' ? 'trim' : key): void {

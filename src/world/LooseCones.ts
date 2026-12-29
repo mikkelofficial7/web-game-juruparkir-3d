@@ -71,7 +71,7 @@ export class LooseCones {
 
   /** Take over a cone that was standing; `restore` puts it back in its place. */
   add(x: number, z: number, yaw: number, tint: number, restore: () => void): Cone {
-    const meshes = propParts(false).cone.map((part) => {
+    const meshes = propParts(0).cone.map((part) => {
       const mesh = new THREE.InstancedMesh(part.geo, this.mats[part.mat], 1);
       mesh.setColorAt(0, new THREE.Color(tint, tint, tint));
       mesh.castShadow = mesh.receiveShadow = true;
@@ -211,7 +211,7 @@ export class LooseCones {
     // The model stands on its foot; turn it about the balance point instead.
     this.p.set(0, -MID, 0).applyQuaternion(this.q);
     this.p.x += c.x;
-    this.p.y += c.y + this.col.paveAt(c.x, c.z);
+    this.p.y += c.y + this.col.surfaceAt(c.x, c.z);
     this.p.z += c.z;
     this.m.compose(this.p, this.q, this.one);
     for (const mesh of c.meshes) {

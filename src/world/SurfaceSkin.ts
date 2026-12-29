@@ -165,11 +165,24 @@ const BODY: Record<Surface, string> = {
     vec2 joint = abs(fract(p / 2.4) - 0.5);
     cement *= 1.0 - smoothstep(0.488, 0.497, max(joint.x, joint.y)) * 0.4;
     cement = concreteCracks(cement, p);
+    float green = 0.8;
+    float grown = 0.0;
+    vec3 tone = vec3(1.0);
+    if (vMark > 5.0) {
+      // A block of empty land: tens tell its kind, the fraction fades out at its rim.
+      float k = floor(vMark / 10.0);
+      if ((vMark - k * 10.0) + (b.g - 0.5) * 1.1 + (c.r - 0.5) * 0.5 < 0.5) discard;
+      earth = k < 1.5 ? vec3(0.175, 0.128, 0.084) * (0.86 + b.r * 0.28) : vec3(0.325, 0.262, 0.182) * (0.88 + b.r * 0.24);
+      slab = k > 2.5 && k < 3.5 ? 1.0 : 0.0;
+      tone = k < 1.5 ? vec3(0.87, 0.89, 0.89) : k < 2.5 ? vec3(0.60, 0.59, 0.55) : k < 3.5 ? vec3(0.61, 0.64, 0.69) : vec3(0.62, 0.675, 0.565);
+      green = k > 3.5 ? 0.95 : k > 2.5 ? 0.3 : 0.45;
+      grown = k > 3.5 ? 0.45 : k > 2.5 ? -0.06 : -0.08;
+    }
     vec3 col = mix(earth, cement, slab * 0.92) * (0.62 + 0.38 * l) * (0.85 + c.a * 0.3);
-    float weeds = smoothstep(0.55, 0.72, a.g * 0.6 + b.a * 0.45 + (c.g - 0.5) * 0.4) * (1.0 - slab * 0.75);
-    col = mix(col, diffuseColor.rgb * vec3(0.62, 0.86, 0.5), weeds * 0.8);
+    float weeds = smoothstep(0.55, 0.72, grown + a.g * 0.6 + b.a * 0.45 + (c.g - 0.5) * 0.4) * (1.0 - slab * 0.75);
+    col = mix(col, diffuseColor.rgb * vec3(0.62, 0.86, 0.5), weeds * green);
     // Pebbles and scraps.
-    col *= 1.0 + (step(0.80, c.a) - step(c.a, 0.2)) * 0.22;
+    col *= tone * (1.0 + (step(0.80, c.a) - step(c.a, 0.2)) * 0.22);
     diffuseColor.rgb = col;`,
   grass: /* glsl */ `
     vec2 p = vW.xz;
@@ -344,7 +357,8 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
       .replace('#include <color_fragment>', `#include <color_fragment>\n${KEPT[kind] ? `if (abs(vMark) < 0.5) { ${KEPT[kind]} } else ` : ''}{${BODY[kind]}\n}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (sfRough >= 0.0) roughnessFactor = sfRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sfGlow;');
-    if (panes || kind === 'water') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${skyline(0.3, 0.025)}`);
+    // The open sea (mark 0.3) has no skyline to mirror.
+    if (panes || kind === 'water') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${panes ? '' : 'if (vMark < 0.1 || vMark > 0.5) '}${skyline(0.3, 0.025)}`);
   };
   mat.customProgramCacheKey = () => `surface-${kind}`;
   return mat;

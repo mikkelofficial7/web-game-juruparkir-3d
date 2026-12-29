@@ -53,6 +53,8 @@ import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
 import { Surroundings } from '../src/geo/Surroundings';
 import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
 import { TRANSIT } from '../src/geo/TransitData';
+import { BLOCK, buildable, coastOf, kindOf } from '../src/geo/Kampung';
+import { Coast } from '../src/geo/Coast';
 import type { Building, MapData } from '../src/geo/types';
 import { buildBuilding } from '../src/world/BuildingBuilder';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
@@ -786,13 +788,47 @@ test('bays are painted along the real lanes of a car park, and vehicles stand be
       if (d.bays!.some((b) => d.grid!.includes(b))) assert.ok(d.bays!.every((b) => d.grid!.includes(b)), `${l.id} ${a.id}: a bay in use without lines`);
       else assert.fail(`${l.id} ${a.id}: painted but never used`);
       // And what is drawn stays within the lot.
-      const out = { lot: new MeshBatch(), paint: new MeshBatch(), trim: new MeshBatch(), grime: new MeshBatch() };
+      const out = { lot: new MeshBatch(), lowPaint: new MeshBatch(), trim: new MeshBatch(), grime: new MeshBatch() };
       paintArea(d, out, () => 0);
-      assert.ok(!out.paint.empty && out.lot.empty);
+      assert.ok(!out.lowPaint.empty && out.lot.empty);
     }
   }
   assert.ok(lots > 20 && bays > 1500, `${bays} bays in ${lots} lots`);
   assert.ok(byLane > bays * 0.3, `${byLane} of ${bays} by a lane`);
+});
+
+test('whatever moves stands on top of the ground: streets, lots, lawns, paths and sand', () => {
+  const col = new CollisionWorld();
+  assert.ok(col.surfaceAt(0, 0) > 0 && col.surfaceAt(0, 0) < 0.02, 'open land');
+  col.layer = 3;
+  col.addSurfaceLine({ x: 0, z: 0 }, { x: 20, z: 0 }, 3, 0.04);
+  col.addSurface([{ x: 30, z: 0 }, { x: 40, z: 0 }, { x: 40, z: 10 }, { x: 30, z: 10 }], 0.12);
+  col.addPavement([{ x: 0, z: 2 }, { x: 20, z: 2 }, { x: 20, z: 5 }, { x: 0, z: 5 }], 0.15);
+  assert.equal(col.surfaceAt(10, 0), 0.04);
+  assert.equal(col.surfaceAt(10, 2.5), 0.15, 'the pavement, not the street under it');
+  assert.equal(col.surfaceAt(35, 5), 0.12);
+  assert.equal(col.paveAt(35, 5), 0, 'a lawn is no pavement');
+  col.drop(3);
+  assert.ok(col.surfaceAt(35, 5) < 0.02 && col.surfaceAt(10, 0) < 0.02, 'gone with its part of the map');
+
+  // Every landmark reports the ground it lays: nothing level under 0.2 m is left out.
+  for (const id of Object.keys(LANDMARKS) as LandmarkId[]) {
+    const p = { id, x: 0, z: 0, yaw: 0.4, reach: 100 }, made = new Map<string, MeshBatch>(), told: number[] = [];
+    buildLandmarkNow(p, ((key: string) => made.get(key) ?? made.set(key, new MeshBatch()).get(key)!) as never, () => {}, (_r, top) => told.push(top));
+    for (const key of ['grass', 'path']) {
+      const low = made.get(key)?.takeLow(0.2).raw().pos ?? [];
+      for (let i = 1; i < low.length; i += 3) if (low[i] > 0.02) assert.ok(told.some((t) => Math.abs(t - low[i]) < 1e-6), `${id}: ${key} at ${low[i].toFixed(3)} m nobody stands on`);
+    }
+  }
+
+  // Taking the ground out of a mesh loses and changes nothing.
+  const b = new MeshBatch();
+  b.box(0, 1, 0, 2, 2, 2, [1, 1, 1]);
+  b.polygon([{ x: 0, z: 0 }, { x: 4, z: 0 }, { x: 4, z: 4 }, { x: 0, z: 4 }], 0.05, [1, 1, 1]);
+  const all = b.raw().idx.length, low = b.takeLow(0.2);
+  assert.equal(low.raw().idx.length, 6);
+  assert.equal(b.raw().idx.length + 6, all);
+  assert.ok(low.raw().pos.every((v, i) => i % 3 !== 1 || v === 0.05) && Math.max(...b.raw().idx) < b.vertexCount);
 });
 
 test('a visit at another P: drives in, waits for the sign, parks, comes back, pays and leaves', () => {
@@ -1038,4 +1074,150 @@ test('a campus dresses its own buildings and leaves the mosque and the neighbour
   const by = (n: number) => map.buildings.find((b) => b.id === n)!;
   assert.deepEqual([1, 2, 3, 4].map((n) => by(n).look?.kind), ['university', 'university', undefined, undefined]);
   assert.deepEqual([!!by(1).lead, !!by(2).lead], [true, false]);
+});
+
+// --- Empty land filled in (geo/Kampung), and the sea -------------------------
+
+const EMPTY = { lat: -6.1214, lon: 106.8545 }; // Ancol's empty east side, on dry land
+/** The tile there as laid out from a start place some way off, back in latitude and longitude. */
+function emptyTile(startLat: number, startLon: number, turn: number, elements: unknown[] = []) {
+  const proj = new Projection(startLat, startLon), at = proj.toLocal(EMPTY.lat, EMPTY.lon);
+  const wf = new WorldFrame(proj, new RigidFrame(30, -20, Math.cos(turn), Math.sin(turn)));
+  const maps = [];
+  const mid = { i: Math.round(at.x / TILE.size), j: Math.round(at.z / TILE.size) };
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) maps.push(buildTileMap({ elements } as never, { i: mid.i + i, j: mid.j + j }, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }));
+  return { wf, maps };
+}
+const metres = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => Math.hypot((a.lat - b.lat) * 110570, (a.lon - b.lon) * 110690);
+
+test('empty land holds the same houses, plants and ponds from every start and after every reload', () => {
+  const lists = [emptyTile(-6.1754, 106.8272, 0.3), emptyTile(-6.1754, 106.8272, 0.3), emptyTile(-6.2443, 106.7991, -1.1)].map(({ wf, maps }) => {
+    const near = (p: P2) => metres(wf.geo(p), EMPTY) < 260;
+    return {
+      houses: new Map(maps.flatMap((m) => m.buildings).filter((b) => near(centroid(b.ring))).map((b) => [b.id, { at: wf.geo(centroid(b.ring)), h: b.height }])),
+      props: maps.flatMap((m) => m.plots ?? []).flatMap((l) => l.props).filter(near).map((p) => ({ key: p.key, at: wf.geo(p) })),
+    };
+  });
+  assert.ok(lists[0].houses.size > 60, `${lists[0].houses.size} houses`);
+  assert.deepEqual([...lists[0].houses], [...lists[1].houses]);
+  for (const [id, h] of lists[0].houses) {
+    const o = lists[2].houses.get(id);
+    if (metres(h.at, EMPTY) > 255) continue; // may fall just outside the other way round
+    assert.ok(o && o.h === h.h && metres(o.at, h.at) < 0.5, `house ${id}`);
+  }
+  for (const p of lists[0].props) if (metres(p.at, EMPTY) < 255) assert.ok(lists[2].props.some((o) => o.key === p.key && metres(o.at, p.at) < 0.5), p.key);
+});
+
+test('each kind of empty land has what belongs there', () => {
+  const { maps } = emptyTile(-6.1754, 106.8272, 0.3);
+  const seen = new Set<string>();
+  let lush = 0;
+  for (const m of maps) for (const l of m.plots ?? []) {
+    seen.add(l.kind);
+    const homes = m.buildings.filter((b) => b.id >= 4e12 && pointInPolygon(centroid(b.ring), l.outer));
+    const count = (k: string) => l.props.filter((p) => p.key === k).length;
+    if (l.kind === 'weeds') {
+      assert.equal(homes.length, 0);
+      assert.ok(l.rocks.length + l.props.length >= 6, `${l.rocks.length} rocks, ${l.props.length} plants`);
+      if (l.rocks.length > 20 && count('shrub') > 15 && count('treeRound') > 8) lush++;
+      continue;
+    }
+    assert.ok(homes.length >= 3 && homes.every((b) => b.use === 'house'), homes.map((b) => `${b.id} ${b.use}`).join());
+    assert.ok(homes.length < 12 || count('pole') >= 2, `${count('pole')} poles by ${homes.length} houses`);
+    for (const [a, b] of l.wires) assert.ok(l.props[a].key === 'pole' && l.props[b].key === 'pole' && Math.hypot(l.props[a].x - l.props[b].x, l.props[a].z - l.props[b].z) < 45);
+    if (l.kind === 'cement') assert.equal(l.props.filter((p) => p.key !== 'pole').length, 0);
+    else assert.ok(count('bin') >= homes.length * 0.85 && l.props.filter((p) => p.key !== 'bin' && p.key !== 'pole').length >= homes.length * 2, `${count('bin')} bins, ${homes.length} houses`);
+  }
+  assert.equal(seen.size, 4, [...seen].join());
+  assert.ok(lush >= 2, `${lush} full green blocks`);
+  assert.ok(maps.some((m) => m.areas.some((a) => a.kind === 'water')), 'a pond');
+});
+
+test('nothing invented stands on a real street, building, park or landmark, or in the way of an alley', () => {
+  let houses = 0;
+  for (const { map } of worlds) {
+    const real = map.buildings.filter((b) => b.id < 4e12), made = map.buildings.filter((b) => b.id >= 4e12);
+    houses += made.length;
+    for (const b of made) {
+      const c = centroid(b.ring), near = (r: P2[]) => Math.hypot(r[0].x - c.x, r[0].z - c.z) < 400;
+      for (const o of [...real, ...made]) if (o !== b && Math.hypot(o.ring[0].x - c.x, o.ring[0].z - c.z) < 150) assert.ok(!polygonsOverlap(b.ring, o.ring) && !pointInPolygon(c, o.ring), `house ${b.id} in ${o.id}`);
+      for (const r of [...map.areas.map((a) => a.ring), ...(map.clear ?? [])]) if (near(r)) assert.ok(!pointInPolygon(c, r));
+      for (const r of map.roads) for (let i = 1; i < r.pts.length; i++) for (const p of b.ring) assert.ok(closestOnSegment(p.x, p.z, r.pts[i - 1].x, r.pts[i - 1].z, r.pts[i].x, r.pts[i].z).d >= r.width / 2 - 0.01, `house ${b.id} on ${r.cls}`);
+      assert.ok(Math.abs(c.x) > 14 || c.z > 3 || c.z < -30, 'on the parking lot');
+    }
+    for (const l of map.plots ?? []) for (const p of l.props) for (const r of map.roads) for (let i = 1; i < r.pts.length; i++) {
+      assert.ok(closestOnSegment(p.x, p.z, r.pts[i - 1].x, r.pts[i - 1].z, r.pts[i].x, r.pts[i].z).d >= r.width / 2, `${p.key} on ${r.cls}`);
+    }
+  }
+  assert.ok(houses > 300, `${houses}`);
+});
+
+test('nobody builds in the sea, on the rails or on the golf course, and part of a map is left alone', () => {
+  assert.ok(buildable(EMPTY.lat, EMPTY.lon));
+  for (const [lat, lon, what] of [[-6.08, 106.84, 'bay'], [-6.112, 106.84, 'off Ancol'], [-6.1767, 106.8306, 'Gambir station'], [-6.1754, 106.8272, 'Monas']] as const) assert.ok(!buildable(lat, lon), what);
+  const wf = new WorldFrame(new Projection(EMPTY.lat, EMPTY.lon - 0.05), new RigidFrame(0, 0, 1, 0)), at = wf.proj.toLocal(EMPTY.lat, EMPTY.lon);
+  const part = buildTileMap({ elements: [] }, { i: Math.round(at.x / TILE.size), j: Math.round(at.z / TILE.size) }, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }, false);
+  assert.equal(part.buildings.length, 0);
+  const kinds = new Set(Array.from({ length: 400 }, (_, i) => kindOf(118700 + (i % 20), -6800 + Math.floor(i / 20))));
+  assert.equal(kinds.size, 4);
+  assert.ok(BLOCK.yard > 2.2, 'room for a porch, fence and gate');
+});
+
+test('the attendant cannot walk or drive into the sea, only over it on a pier', () => {
+  const world = new CollisionWorld();
+  // Land south of z = 0, with a bay; a pier runs out at x = 50.
+  world.coast = new Coast([[{ x: -400, z: 0 }, { x: -20, z: 0 }, { x: -10, z: 15 }, { x: 10, z: 15 }, { x: 20, z: 0 }, { x: 400, z: 0 }, { x: 400, z: 400 }, { x: -400, z: 400 }]]);
+  world.addSurfaceLine({ x: 50, z: 5 }, { x: 50, z: -60 }, 1.5, 0.02);
+  assert.ok(world.seaAt(0, 5) && !world.seaAt(0, 20) && !world.seaAt(50, -30) && world.seaAt(54, -30));
+  for (let k = 0; k < 64; k++) {
+    const t = (k / 64) * Math.PI * 2, p = { x: (k % 8) * 5 - 17, z: 24 };
+    for (let i = 0; i < 900; i++) {
+      const q = { x: p.x + Math.sin(t) * 0.2, z: p.z + Math.cos(t) * 0.2 };
+      world.ashore(p, q, 0.3);
+      Object.assign(p, q);
+      assert.ok(!world.seaAt(p.x, p.z), `walked in at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+    }
+  }
+  const on = { x: 50, z: 4 };
+  for (let i = 0; i < 200; i++) { const q = { x: on.x, z: on.z - 0.2 }; world.ashore(on, q, 0.3); Object.assign(on, q); }
+  assert.ok(on.z < -30, 'out on the pier');
+  const slide = { x: 100, z: 1 };
+  for (let i = 0; i < 100; i++) { const q = { x: slide.x + 0.15, z: slide.z - 0.15 }; world.ashore(slide, q, 0.3); Object.assign(slide, q); }
+  assert.ok(slide.x > 105, 'along the shore, not stuck to it');
+  for (const key of ['motorcycle', Object.values(VEHICLE_DEFS).find((d) => d.type !== 'motorcycle')!.type]) for (const turn of [-1, 0, 0.4, 1]) {
+    const def = Object.values(VEHICLE_DEFS).find((d) => d.type === key)!;
+    const m = new ParkedVehicle('t', def), ride = new BikeRide();
+    m.axle = { x: -60, z: 25, h: Math.PI };
+    ride.mount(m);
+    for (let i = 0; i < 900; i++) {
+      ride.update(1 / 30, i % 300 < 240 ? 1 : -1, turn, world, [], [], []);
+      const b = m.body();
+      for (const c of corners(b)) assert.ok(!world.seaAt(c.x + (b.x - c.x) * 0.12, c.z + (b.z - c.z) * 0.12), `${key} in the sea`);
+    }
+  }
+});
+
+test('the drawn land covers exactly the land', () => {
+  const wf = new WorldFrame(new Projection(-6.1754, 106.8272), new RigidFrame(0, 0, 0.8, 0.6)), coast = coastOf(wf);
+  for (const [lat, lon] of [[-6.1185, 106.8495], [-6.0717, 106.715], [-6.1255, 106.8335], [-6.106, 106.80]]) {
+    const c = wf.toLot(wf.proj.toLocal(lat, lon)), land = coast.landIn(c.x, c.z, 900)!, b = new MeshBatch();
+    assert.ok(land.length, 'shore here');
+    let area = 0, sampled = 0;
+    for (const r of land) b.polygon(r, 0, [1, 1, 1]);
+    const g = b.build(), p = g.attributes.position, ix = g.index!;
+    for (let i = 0; i < ix.count; i += 3) { const [q, r, s] = [0, 1, 2].map((k) => ix.getX(i + k)); area += Math.abs((p.getX(r) - p.getX(q)) * (p.getZ(s) - p.getZ(q)) - (p.getX(s) - p.getX(q)) * (p.getZ(r) - p.getZ(q))) / 2; }
+    for (let x = -890; x < 900; x += 20) for (let z = -890; z < 900; z += 20) if (coast.isLand(c.x + x, c.z + z)) sampled += 400;
+    assert.ok(Math.abs(area - sampled) < 0.02 * 1800 * 1800, `${Math.round(area)} drawn, ${sampled} real`);
+  }
+  assert.equal(coast.landIn(0, 0, 900), null, 'Monas is far from the sea');
+  // A park over the shore keeps its lawn on the dry side only.
+  const c = wf.toLot(wf.proj.toLocal(-6.1192, 106.85)), q = [[-90, -90], [90, -90], [90, 90], [-90, 90]].map(([x, z]) => ({ x: c.x + x, z: c.z + z }));
+  const lawn = coast.dry([[q[0], q[1], q[2]], [q[0], q[2], q[3]]])!;
+  let dry = 0, wrong = 0;
+  for (let x = -88; x < 90; x += 4) for (let z = -88; z < 90; z += 4) {
+    const p = { x: c.x + x + 0.13, z: c.z + z + 0.07 }, l = coast.isLand(p.x, p.z);
+    if (l) dry++;
+    if (l !== lawn.some((r) => pointInPolygon(p, r))) wrong++;
+  }
+  assert.ok(dry > 200 && dry < 1900 && wrong < 8, `${dry} dry, ${wrong} wrong`);
 });

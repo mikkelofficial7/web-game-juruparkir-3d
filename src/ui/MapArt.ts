@@ -303,6 +303,18 @@ export function paintGround(g: CanvasRenderingContext2D, mx: number, mz: number,
     for (const a of m.areas) if (near(a, a.ring)) fill(a.ring, COLORS[a.kind]);
     for (const w of m.waterways) if (near(w, w.pts)) line(w.pts, Math.max(w.width, 2), COLORS.water);
   }
+  // The sea over it all: a mapped park may run on past the shore.
+  const land = maps.find((m) => m.coast)?.coast?.landIn(mx, mz, r);
+  if (land) {
+    g.beginPath();
+    g.rect(mx - r, mz - r, 2 * r, 2 * r);
+    for (const l of land) {
+      l.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
+      g.closePath();
+    }
+    g.fillStyle = COLORS.water;
+    g.fill('evenodd');
+  }
   g.lineWidth = 0.7;
   g.strokeStyle = '#6a6458';
   for (const m of maps) for (const b of m.buildings) if (near(b, b.ring)) {

@@ -29,7 +29,6 @@ export interface SavedLoan {
   x: number;
   z: number;
   h: number;
-  lift: number;
   ridden: boolean;
 }
 
@@ -71,12 +70,12 @@ export class BikeRide {
 
   /** Every vehicle away from its place, to find it again after a reload. */
   save(): SavedLoan[] {
-    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, lift: m.lift, ridden: m.ridden }));
+    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden }));
   }
 
   /** A vehicle from before a reload: under the attendant again, or standing where it was left. */
   bringBack(m: Mover, s: SavedLoan, restore?: () => void): void {
-    Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, lift: s.lift, axle: { x: s.x, z: s.z, h: s.h }, borrowed: true });
+    Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, axle: { x: s.x, z: s.z, h: s.h }, borrowed: true });
     this.loans.set(m, { home: null, restore, idle: 0, settle: null });
     if (s.ridden) this.mount(m);
   }
@@ -111,7 +110,7 @@ export class BikeRide {
     // A car's driver sits on the right in Indonesia; a rider gets off to the left.
     const first = m.def.type === 'motorcycle' ? side : -side;
     const spots = [at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
-    return spots.find((p) => !world.blocked(p.x, p.z, r) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.seaAt(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
   reset(): void {
@@ -130,14 +129,13 @@ export class BikeRide {
         const k = l.settle.t * l.settle.t * (3 - 2 * l.settle.t);
         const f = l.settle.from;
         m.axle = { x: f.x + (l.home.x - f.x) * k, z: f.z + (l.home.z - f.z) * k, h: f.h + wrapAngle(l.home.h - f.h) * k };
-        m.lift *= 1 - k;
         if (l.settle.t < 1) continue;
       } else {
         l.idle += dt;
         if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || (l.home && !canVanish(l.home.x, l.home.z))) continue;
         if (l.home) m.axle = { ...l.home };
       }
-      m.lift = m.steer = 0;
+      m.steer = 0;
       m.borrowed = false;
       l.restore?.();
       this.loans.delete(m);
@@ -210,11 +208,18 @@ export class BikeRide {
       }
       if (!hit) break;
     }
+    // No wheel leaves the shore; one already over the edge (a pier not loaded yet) may come back.
+    const w = m.def.width / 2, edge = [-w, 0, w].flatMap((u) => [-m.def.rearOverhang, m.frontLen].map((d) => ({ u, d })));
+    const over = (q: Pose) => edge.filter(({ u, d }) => world.seaAt(q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, q.z + Math.cos(q.h) * d - Math.sin(q.h) * u)).length;
+    const now = over(p);
+    if (now) {
+      const was = over(from), far = (q: Pose) => world.coast?.shore(q.x, q.z)?.d ?? 0;
+      if (now > was || (now === was && far(p) >= far(from))) Object.assign(p, from);
+    }
     // Whatever stopped it takes the speed too: no engine racing against a wall.
     const real = ((p.x - from.x) * Math.sin(h) + (p.z - from.z) * Math.cos(h)) / dt;
     if (Math.abs(real) < Math.abs(v)) v = Math.sign(real) === Math.sign(v) ? real : 0;
     m.v = Math.abs(v) < 0.02 && !throttle ? 0 : v;
     m.axle = p;
-    m.lift += (world.paveAt(p.x + Math.sin(h) * (L / 2), p.z + Math.cos(h) * (L / 2)) - m.lift) * (1 - Math.exp(-14 * dt));
   }
 }

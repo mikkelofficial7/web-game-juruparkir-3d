@@ -736,6 +736,42 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   attendant is within 10 m), and E collects the parking money (street rate).
   The vehicle then leaves when out of view.
 
+### Standing on the ground
+- Everything that moves (people, vehicles, carts, loose cones) stands on the real top
+  of what is under it: `CollisionWorld.surfaceAt`. Whoever lays a new level surface up
+  to 0.2 m high reports it (`addSurface`, `addSurfaceLine`; landmarks do it by
+  themselves in `Land.flat`). `paveAt` is for raised pavements only.
+- A vehicle half on a kerb is tipped along its length, never sunk into it.
+- Ground materials (`low…`, `ground`, `lot`, `grime`) are pushed back from the camera,
+  the lowest most (`GROUND_LAYERS`); none is ever pulled forward, or it would be
+  drawn over shoes and tyres. World meshes are sorted into them by `takeLow`.
+
+### Empty land
+- Land with nothing on the map is filled in by `src/geo/Kampung.ts`, in blocks of
+  0.0009 degrees (about 100 m) on a fixed grid of latitude and longitude. The kind
+  of ground, the houses and every plant follow from the block's coordinates and the
+  map alone: the same after each reload and from each start. No `Math.random`, no
+  loading order, nothing that depends on which way the lot frame is turned.
+- Dark earth (`#7d6f5d`) and light earth (`#958874`): ordinary houses with fence and
+  gate along alleys; a bin, bushes and trees by each. Old cement (`#918f89`): houses
+  and alleys only. Weeds (`#738147`): trees, bushes, rocks, small ponds, no houses.
+- Electric poles with cables and a lamp stand down one side of every such alley.
+- Nothing is put on streets, buildings, mapped areas, water, landmark grounds, the
+  lot, in front of shops, or where `src/geo/KeepClear.ts` knows of sea, rails,
+  runways, golf courses, cemeteries, schools and the like. That file is made by
+  `scripts/fetch-keepclear.py`, never by hand; the game's own map query stays as is.
+- Only whole tiles are filled: on a `bare` one the land may just not be loaded yet.
+- It must stay lighter than an ordinary dense street (Kemang) in every graphics
+  preset. Trees past 105 m (times `props`) are drawn from the third, simplest set.
+
+### The sea
+- `src/geo/Coast.ts` knows the shore of the whole city. The attendant cannot walk or
+  drive into the sea (`CollisionWorld.seaAt`, `ashore`): they slide along the shore.
+  Streets, paths and decks over the water (anything with `addSurface`) are open.
+- Sea drawn inside a landmark is laid with `Land.sea`, not `flat`.
+- Whoever is at sea from the start (an old save) is put on the nearest land.
+- Lawns of mapped parks stop at the shore, in the world and on both maps.
+
 ### Traffic cones
 - Orange cones are for parking only: the main lot and the mapped parking areas,
   never on ordinary streets or as roadworks.

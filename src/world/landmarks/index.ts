@@ -4,7 +4,7 @@ import { finish, type Steps } from '../../app/steps';
 import { measured, type LandmarkId, type PlacedLandmark } from '../../geo/Landmarks';
 import { Kit } from '../Kit';
 import type { Batches, Place } from '../Walls';
-import { Land } from './Land';
+import { Land, type Surface } from './Land';
 import * as civic from './Civic';
 import * as decks from './Decks';
 import * as faith from './Faith';
@@ -28,15 +28,15 @@ const { horns: __, ...taman } = tmii;
 export const MODELS: Record<LandmarkId, Model> = { ...parks, ...taman, ...shore, ...monuments, ...faith, ...civic, ...modern, ...kotaTua, ...state, ...heritage, ...museums, ...markets, ...halls, ...greens, ...decks };
 
 /** Build one real place where it stands. Large ones pause between their parts. */
-export function* buildLandmark(p: PlacedLandmark, out: Batches, place: Place): Steps {
+export function* buildLandmark(p: PlacedLandmark, out: Batches, place: Place, surface?: Surface): Steps {
   // Swept paving, clean pools and roofs: see KEPT in SurfaceSkin.
   const kept: Batches = (key, fine) => {
     const b = out(key, fine);
     b.tag = key === 'plaster' ? 1 : 0;
     return b;
   };
-  const l = new Land(new Kit(p.x, p.z, p.yaw), kept, place, measured(p.id));
+  const l = new Land(new Kit(p.x, p.z, p.yaw), kept, place, measured(p.id), 7, surface);
   const steps = MODELS[p.id]?.(l);
   if (steps) yield* steps;
 }
-export const buildLandmarkNow = (p: PlacedLandmark, out: Batches, place: Place): void => finish(buildLandmark(p, out, place));
+export const buildLandmarkNow = (p: PlacedLandmark, out: Batches, place: Place, surface?: Surface): void => finish(buildLandmark(p, out, place, surface));

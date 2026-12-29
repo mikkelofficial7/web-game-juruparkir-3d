@@ -26,13 +26,13 @@ export interface PaintedArea {
 }
 
 const WHITE = rgb(0xdedbd0), YELLOW = rgb(0xd9a62e), STOP = rgb(0xb9b5aa), PAD = rgb(0xaaa8a4);
-const LINE = 0.11, PAINT_Y = 0.04, GRIME_Y = 0.044;
+const LINE = 0.11, PAINT_Y = 0.02, GRIME_Y = 0.022;
 /** Pictures on the grime sheet (Textures.ts), a quarter each: u, v of the lower left corner. */
 const GRIME = { oil: [0, 0.5], tyre: [0.5, 0.5], dust: [0, 0], leaves: [0.5, 0] } as const;
 
 export interface PaintBatches {
   lot: MeshBatch;
-  paint: MeshBatch;
+  lowPaint: MeshBatch;
   trim: MeshBatch;
   grime: MeshBatch;
 }
@@ -49,7 +49,7 @@ export function paintArea(a: PaintedArea, out: PaintBatches, top: (x: number, z:
     const at = (u: number, v: number) => ({ x: b.x + r.x * u + f.x * v, z: b.z + r.z * u + f.z * v });
     const line = (u0: number, v0: number, u1: number, v1: number, c = WHITE) => {
       const p = at(u0, v0), q = at(u1, v1), l = Math.hypot(q.x - p.x, q.z - p.z);
-      stripe(out.paint, (p.x + q.x) / 2, (p.z + q.z) / 2, (q.x - p.x) / l, (q.z - p.z) / l, l + LINE, LINE, y + PAINT_Y, c);
+      stripe(out.lowPaint, (p.x + q.x) / 2, (p.z + q.z) / 2, (q.x - p.x) / l, (q.z - p.z) / l, l + LINE, LINE, y + PAINT_Y, c);
     };
     const post = !a.ring, hw = b.moto && post ? 0.55 : BAY.width / 2, hl = b.moto ? (post ? 1.05 : 1.3) : post ? 2.4 : BAY.length / 2;
     if (post) {
@@ -88,11 +88,11 @@ export function paintArea(a: PaintedArea, out: PaintBatches, top: (x: number, z:
       if (![c, wide(1.4), wide(-1.4), far].every((p) => pointInPolygon(p, a.ring!)) || arrows.some((o) => near(o, c, 17)) || all.some((o) => near(o, c, 2.7))) continue;
       arrows.push(c);
       const q = wide(-0.35), t = wide(1.25), y1 = y + PAINT_Y;
-      stripe(out.paint, q.x, q.z, d.x, d.z, 1.5, 0.15, y1, WHITE);
+      stripe(out.lowPaint, q.x, q.z, d.x, d.z, 1.5, 0.15, y1, WHITE);
       const [p0, p1] = [-1, 1].map((k) => ({ x: wide(0.35).x + f.x * 0.38 * k, z: wide(0.35).z + f.z * 0.38 * k }));
       const up = (p1.z - p0.z) * (t.x - p0.x) - (p1.x - p0.x) * (t.z - p0.z) > 0;
       const [i, j] = up ? [p0, p1] : [p1, p0];
-      out.paint.triangle([i.x, y1, i.z], [j.x, y1, j.z], [t.x, y1, t.z], WHITE);
+      out.lowPaint.triangle([i.x, y1, i.z], [j.x, y1, j.z], [t.x, y1, t.z], WHITE);
     }
   }
 }
@@ -109,10 +109,10 @@ export class ParkingPaint {
     for (const [a, d] of this.drawn) if (a.bays !== d.bays || !areas.includes(a)) this.drop(a);
     const next = areas.find((a) => a.bays && !this.drawn.has(a));
     if (!next) return;
-    const out: PaintBatches = { lot: new MeshBatch(), paint: new MeshBatch(), trim: new MeshBatch(), grime: new MeshBatch() };
+    const out: PaintBatches = { lot: new MeshBatch(), lowPaint: new MeshBatch(), trim: new MeshBatch(), grime: new MeshBatch() };
     paintArea(next, out, this.top);
     const group = new THREE.Group();
-    for (const key of ['lot', 'paint', 'trim', 'grime'] as const) {
+    for (const key of ['lot', 'lowPaint', 'trim', 'grime'] as const) {
       if (out[key].empty) continue;
       const mesh = new THREE.Mesh(out[key].build(), this.mats[key]);
       mesh.receiveShadow = true;

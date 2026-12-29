@@ -72,7 +72,7 @@ export class LotMarkers {
     for (const bay of parking.bays) {
       const { x, z, h, hw, hl } = bay.def.box;
       const g = new THREE.PlaneGeometry(hw * 2 - 0.1, hl * 2 - 0.1).rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -50 }));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 }));
       m.position.set(x, 0.038, z);
       m.rotation.y = h;
       m.visible = false;
