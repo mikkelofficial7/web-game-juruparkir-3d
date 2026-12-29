@@ -5,6 +5,7 @@
 
 import { centroid, pointInPolygon, type P2 } from './geometry2d';
 import { MEASURED, type Measured } from './LandmarkData';
+import { PILLARS } from './Pillars';
 import type { WorldFrame } from './Tiles';
 import type { Building, MapData } from './types';
 
@@ -24,6 +25,11 @@ interface Site {
 }
 const s = (name: string, solid: Site['solid'] = [], clear: Shape[] = []): Site => ({ name, solid, clear });
 const part = (name: string, solid: Site['solid'] = [], clear: Shape[] = []): Site => ({ name, solid, clear, part: true });
+
+/** The rows of stalls of Pasar Jembatan Besi, west and east of its lane. */
+export const ROWS = [...Array.from({ length: 10 }, (_, i) => `w${i}`), ...Array.from({ length: 11 }, (_, i) => `e${i}`)];
+/** Pillars under a deck: round, so that a foot never catches on a corner. */
+const pillars = (id: keyof typeof PILLARS, r: number, h: number): Array<[Shape, number]> => PILLARS[id].map(([x, z]) => [{ r, x, z }, h]);
 
 export const LANDMARKS: Record<LandmarkId, Site> = {
   monas: s('Monumen Nasional', [['base', 6]], [{ r: 118 }]),
@@ -133,6 +139,132 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   pantjoran: s('Pantjoran PIK', [['main', 13]], [[-24, 24, -14, 34]]),
   cove: s('Cove at Batavia PIK', [['main', 9]], [[-30, 30, -30, 34]]),
   sanantonio: s('San Antonio Beach PIK 2', [], [[-70, 70, -46, 46]]),
+  // Second round: state buildings.
+  istanamerdeka: s('Istana Merdeka', [['main', 10]], [[-42, 42, 24, 68]]),
+  istananegara: s('Istana Negara', [['main', 9]], [[-34, 36, 44, 90]]),
+  pancasila: s('Gedung Pancasila', [['main', 10]], [[-17, 17, 16, 33]]),
+  kemlu: part('Kementerian Luar Negeri', [['main', 44]]),
+  kebangkitan: s('Museum Kebangkitan Nasional', [['main', 6]]),
+  perpusnas: s('Perpustakaan Nasional', [['main', 126], ['podium', 22], ['back', 18], ['front', 6]], [[-28, 30, 40, 62]]),
+  posbloc: s('Pos Bloc (Gedung Filateli)', [['main', 10]], [[-30, 30, 44, 58]]),
+  djuanda: s('Gedung Djuanda', [['main', 13], ['one', 74], ['two', 74]]),
+  maramis: s('Gedung A.A. Maramis', [['main', 16]], [[-88, 88, 15, 33]]),
+  mk: s('Mahkamah Konstitusi', [['main', 20]], [[-14, 14, 34, 48]]),
+  balaikota: s('Balai Kota DKI Jakarta', [['main', 8], ['tower', 89], ['b', 8], ['c', 8], ['annex', 4]]),
+  dpr: s('Gedung DPR/MPR', [[{ r: 44 }, 18], [[-8, 8, 40, 66], 7], [{ r: 14, z: 84 }, 0.8], ['one', 85], ['two', 15], ['three', 37], ['four', 14], ['five', 14]], [[-52, 52, -52, 100]]),
+  manggala: s('Manggala Wanabakti', [['main', 11], ['block', 30], ['hall', 8]], [[-26, 26, 26, 40]]),
+  naskah: s('Museum Perumusan Naskah Proklamasi', [['main', 5]], [[-20, 20, 9, 34]]),
+  // Old houses and houses of worship.
+  arsip: s('Gedung Arsip Nasional', [['main', 10], [[-24.4, -15.6, 9.6, 18.4], 4], [[15.6, 24.4, 9.6, 18.4], 4]], [[-28, 28, 9, 34]]),
+  rumahheritage: s('Rumah Heritage Jakarta', [['main', 5]]),
+  ramlie: s('Masjid Ramlie Musofa', [['main', 13]]),
+  cutmeutia: s('Masjid Cut Meutia', [['main', 9]], [[-16, 16, 14, 26]]),
+  luarbatang: s('Masjid Luar Batang', [['main', 7]], [[-18, 18, 18, 27]]),
+  almahri: s('Masjid Dian Al-Mahri', [[[-23, 20, -59, 7], 12], [[-28, -22, 7, 53], 9], [[22, 28, 7, 53], 9], [[-28, -5, 47, 53], 9], [[5, 28, 47, 53], 9]], ['main', [-32, 32, 7, 64]]),
+  albina: s('Masjid Al-Bina', [['main', 8], [{ r: 1.8, x: 21, z: 20 }, 30]]),
+  theresia: s('Gereja Santa Theresia', [['main', 7]]),
+  paulus: s('GPIB Paulus', [['main', 6]]),
+  avalokitesvara: s('Vihara Avalokitesvara', [['main', 5]], [[-9, 9, -9, 14]]),
+  kotaintan: s('Jembatan Kota Intan', [[[-15, 15, -2.6, -2], 1.4], [[-15, 15, 2, 2.6], 1.4]], [[-16, 16, -5, 5]]),
+  tokomerah: s('Toko Merah', [['main', 10]]),
+  ciptaniaga: s('Gedung Cipta Niaga', [['main', 15]]),
+  kertaniaga: s('Gedung Kerta Niaga', [['main', 10]]),
+  candranaya: s('Candra Naya', [[[-24, 24, -13, 10], 5], [[-26, -3, -104, -52], 118], [[3, 26, -104, -52], 118]], ['green']),
+  // Museums and galleries.
+  galerinasional: s('Galeri Nasional Indonesia', [['main', 7], ['b', 9], ['c', 7]], [[-46, -12, -8, 28]]),
+  basoeki: s('Museum Basoeki Abdullah', [['main', 11]]),
+  harrydarsono: s('Museum Harry Darsono', [['main', 9]]),
+  alkitab: s('Museum Alkitab', [['main', 15]]),
+  museumpolri: s('Museum Polri', [['main', 15]]),
+  prasasti: s('Museum Taman Prasasti', [['main', 7]], ['yard', [-20, 20, -12, 13]]),
+  tengahkebun: s('Museum di Tengah Kebun', [['main', 5]], [[-22, 22, -26, 28]]),
+  salihara: s('Komunitas Salihara', [['main', 11], ['a', 12], ['b', 9], ['c', 11], ['d', 13]]),
+  art1: s('Art:1 New Museum', [['main', 13]]),
+  museumindonesia: s('Museum Indonesia', [['main', 14]], [[-34, 34, -25, 38]]),
+  prangko: part('Museum Prangko Indonesia', [['main', 8], ['west', 6], ['east', 6]], [[-10, 10, 34, 54]]),
+  transportasi: part('Museum Transportasi', [['main', 9], ['hall', 9]], [[36, 60, 18, 26]]),
+  listrik: part('Museum Listrik dan Energi Baru', [['main', 12]], [[-42, -20, 28, 58]]),
+  airtawar: part('Dunia Air Tawar', [['main', 13]]),
+  komodo: part('Museum Komodo', [['main', 9]], [[-22, 22, -36, 47]]),
+  bayt: s("Bayt Al-Qur'an & Museum Istiqlal", [['main', 14]], [[-22, 16, 72, 82]]),
+  // Markets, malls and streets.
+  mayestik: s('Pasar Mayestik', [['main', 22]]),
+  pasarsanta: s('Pasar Santa', [['main', 9]]),
+  tanahabang: s('Pasar Tanah Abang', [['main', 46], ['b', 46]]),
+  jatinegara: s('Pasar Jatinegara', [['main', 13]]),
+  cikinigold: s('Cikini Gold Center', [['main', 24]]),
+  rumput: s('Pasar Rumput', [['main', 88], ['north', 88], ['east', 88]]),
+  cipulir: s('Pasar Cipulir', [['main', 16]]),
+  kramatjati: s('Pasar Induk Kramat Jati', [['main', 8], ['b', 8], ['c', 8], ['d', 8], ['e', 8]]),
+  rawabelong: s('Pasar Bunga Rawa Belong', [['main', 8], ['hall', 7], ['shop', 5]]),
+  pramuka: s('Pasar Burung Pramuka', [['main', 8]]),
+  kuesubuh: s('Pasar Kue Subuh Senen', [['main', 18]]),
+  muarabaru: s('Pasar Ikan Modern Muara Baru', [['main', 11]]),
+  surabaya: s('Pasar Antik Jalan Surabaya', [[[-30.4, 30.4, -5.4, -1.4], 4]], ['main']),
+  sabang: s('Jalan Sabang', [[[-8.2, -7, -0.6, 0.6], 7], [[7, 8.2, -0.6, 0.6], 7]]),
+  jaksa: s('Jalan Jaksa', [[[-6.2, -5, -0.6, 0.6], 7], [[5, 6.2, -0.6, 0.6], 7]]),
+  cikiniraya: s('Jalan Cikini Raya', [[[-9.6, -8.4, -0.6, 0.6], 7], [[8.4, 9.6, -0.6, 0.6], 7]]),
+  pecenongan: s('Kuliner Pecenongan', [[[-9, -7.8, -0.6, 0.6], 7], [[7.8, 9, -0.6, 0.6], 7]]),
+  muarakarang: s('Kuliner Muara Karang', [[[-9.6, -8.4, -0.6, 0.6], 7], [[8.4, 9.6, -0.6, 0.6], 7]]),
+  suntermall: s('Sunter Mall', [['main', 15]]),
+  belpark: s('One Belpark', [['main', 15], ['tower', 63]]),
+  kalibatacity: s('Kalibata City Square', [['main', 11]]),
+  epiwalk: s('Epiwalk', [['main', 25]]),
+  ashta: s('ASHTA District 8', [[[-22, 17, -39, 22], 21], [[-11, 0, 13, 20], 0.7]], [[-24, 18, -40, 36]]),
+  pantaimaju: s('Pantai Maju (Golf Island)', [['main', 5], ['b', 5], ['c', 5], ['d', 5], ['pool', 0.6]]),
+  // Halls, stadiums, towers and terminals.
+  jis: s('Jakarta International Stadium', [['main', 67]]),
+  velodrome: s('Jakarta International Velodrome', [['main', 18]]),
+  jcc: s('Jakarta Convention Center', [['main', 16]]),
+  gama: s('Gama Tower', [['main', 22], [[-23, 23, -25, 13], 286]]),
+  imperium: s('Menara Imperium', [['main', 26], [[-20, 14, -17, 15], 135]]),
+  wtc: s('World Trade Centre', [['main', 90], ['five', 67], ['six', 67], [{ r: 6.6, z: 51 }, 0.6]]),
+  halim: s('Bandara Halim Perdanakusuma', [['main', 11]]),
+  jiexpo: s('JIExpo Kemayoran', [['main', 18], ['b', 14], ['c', 14], ['d', 17], ['e', 15], ['theatre', 18]]),
+  sarbini: s('Balai Sarbini', [['main', 24]]),
+  balaikartini: s('Balai Kartini', [['main', 15]]),
+  equestrian: s('Jakarta International Equestrian Park', [['main', 12]], ['arena']),
+  stasiunui: s('Stasiun Universitas Indonesia', [['main', 5]]),
+  muaraangke: s('Pelabuhan Kali Adem Muara Angke', [['main', 10]]),
+  bataviamarina: s('Batavia Marina', [['main', 8]], [[-13, 18, -9, 13]]),
+  pigolf: s('Pondok Indah Golf Course', [[[-26, 26, -10, 12], 8], [[-38, -22, -25, -7], 8]], [[-46, 46, -74, 28]]),
+  senayangolf: s('Senayan National Golf Club', [['main', 9]]),
+  royale: s('Royale Jakarta Golf Club', [['main', 9]], ['range']),
+  // Parks, shores and burial grounds.
+  literasi: s('Taman Literasi Martha Christina Tiahahu', [['pool', 0.3]], ['main']),
+  puring: s('Taman Puring', [], ['main']),
+  spathodea: s('Taman Spathodea', [], ['main']),
+  srengseng: s('Hutan Kota Srengseng', [], ['main']),
+  penjaringan: s('Hutan Kota Penjaringan', [], ['main']),
+  wadukpluit: s('Taman Waduk Pluit', [], ['main']),
+  jogging: s('Taman Jogging Kelapa Gading', [[{ r: 6.4, x: -20 }, 0.6]], ['main']),
+  sunter: s('Danau Sunter', []),
+  kalijodo: s('Taman Kalijodo', [[[-190, -10, -43.4, -43], 5]], ['main']),
+  riario: s('Taman Waduk Ria Rio', [], ['main']),
+  bkt: s('Taman BKT', [], ['main']),
+  mataram: s('Taman Mataram', [], ['main']),
+  sambas: s('Taman Sambas', [], ['main']),
+  tabebuya: s('Taman Tabebuya', [], ['main']),
+  tanjung: s('Taman Tanjung', [], ['main']),
+  buperta: s('Bumi Perkemahan Cibubur', [], [[-60, 60, -60, 62]]),
+  wiladatika: s('Taman Bunga Wiladatika', [[{ r: 5, x: 40, z: 44 }, 0.6]], ['main', 'pool']),
+  aloha: s('Aloha Pasir Putih PIK 2', [], ['main']),
+  landsend: s("Land's End PIK 2", [], ['main']),
+  jerukpurut: s('TPU Jeruk Purut', [], ['main']),
+  tanahkusir: s('TPU Tanah Kusir', [], ['main']),
+  karetbivak: s('TPU Karet Bivak', [], ['main']),
+  greenbelt: s('Greenbelt PIK 2', []),
+  dadapmerah: s('Taman Dadap Merah', [], [[-56, 24, -88, 36], [24, 84, -34, 32]]),
+  jembatanbesi: s('Pasar Jembatan Besi', [...ROWS.map((r): [Shape, number] => [r, 4])], ['main']),
+  // Flyovers and footbridges.
+  semanggi: s('Simpang Susun Semanggi', pillars('semanggi', 0.9, 8)),
+  antasari: s('Jalan Layang Antasari', pillars('antasari', 1, 10)),
+  skywalk: s('Skywalk Kebayoran', pillars('skywalk', 0.6, 6)),
+  jpogbk: s('JPO GBK', [[{ r: 0.6, x: 25.5, z: -4.1 }, 6], [{ r: 0.6, x: 2.7, z: 4.6 }, 6], [{ r: 0.6, x: -23.3, z: 5 }, 6]]),
+  jposenayan: s('JPO Senayan', []),
+  skywalkspark: part('Skywalk Senayan Park', []),
+  kendal: s('Terowongan Kendal', [[[-22, 22, 5.4, 6], 4], [[-22, 22, -6, -5.4], 4]], [[-23, 23, -6, 6]]),
+  skatepark: s('Taman Dukuh Atas', [], ['main']),
 };
 
 /** Every place people ask for by name, and the model it stands in. */
@@ -204,7 +336,7 @@ export function addLandmarks(map: MapData, wf: WorldFrame, owns: (lot: P2) => bo
   for (const p of near) {
     const site = LANDMARKS[p.id];
     const feet = (site.solid ?? []).map(([shape, height], i): Building => ({
-      id: -(IDS.indexOf(p.id) * 16 + i + 1), ring: outline(p.id, shape).map((q) => toMap(p, q)), use: 'civic', name: site.name, levels: Math.max(1, Math.round(height / 4)), height, heightTagged: true, landmark: p.id,
+      id: -(IDS.indexOf(p.id) * 64 + i + 1), ring: outline(p.id, shape).map((q) => toMap(p, q)), use: 'civic', name: site.name, levels: Math.max(1, Math.round(height / 4)), height, heightTagged: true, landmark: p.id,
     }));
     clear.push(...feet.map((b) => b.ring), ...(site.clear ?? []).map((c) => outline(p.id, c).map((q) => toMap(p, q))));
     while (clearOf.length < clear.length) clearOf.push(p.id);

@@ -808,9 +808,15 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   1. Its map ids and the way its front looks in `SITES`
      (`scripts/fetch-landmarks.mjs`), then `npm run landmarks`.
   2. An entry in `LANDMARKS`: name, `solid`, `clear` (`part` for a piece of a
-     bigger place, which gets no star on the map).
+     bigger place, which gets no star on the map). At most 63 solids; those of
+     two places may not overlap (tested). Under a raised deck only the pillars
+     are solid; long rows of them are in `src/geo/Pillars.ts`, each clear of the
+     carriageways.
   3. A function named after its id in a file of `src/world/landmarks`. Metres,
-     x to the right, z toward the viewer, y up; helpers in `Land.ts`.
+     x to the right, z toward the viewer, y up; helpers in `Land.ts` and, for
+     whole walls, porticos, minarets, stalls, courts, groves and bridge decks,
+     in `Shared.ts`. Less than 130,000 triangles. The material `metal` has rust
+     on it: only for old sheds and markets, `trim` for clean modern roofs.
   4. Look at it: `npm run dev`, then `/landmarks.html?ids=<id>` beside photos,
      and in the game with `?landmark=<id>` in the address.
 - **Well-known buildings** of the five cities (`src/geo/CityPlaces.ts`: towers,

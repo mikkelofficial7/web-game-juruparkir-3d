@@ -111,7 +111,7 @@ Three addresses in Jakarta are open, each beside an official parking area and wi
 
 To add one, edit `src/geo/GeoConfig.ts`: the place itself in `LOCATIONS`, and the kelurahan around it in `KELURAHAN` (for the weather). `npm run osm -- <id>` fetches its map, `npm run kelurahan -- <id> <kecamatan codes>` prints the kelurahan rows. The full steps are in `RULE.md`, section 3.
 
-Famous places (Monas, Istiqlal, Kota Tua, GBK, TMII and more) have 3D models of their own at their real coordinates. Well-known malls, towers, places of worship, campuses, hospitals and police offices across the city, and every station, bus terminal and Transjakarta halte, stand on their real outlines in a style after the real one. Add `?landmark=monas` or `?at=-6.1754,106.8272` to the address to start there; `RULE.md`, section 9 explains how to add more. `npm run landmarks` and `npm run transit` fetch their outlines again.
+More than 200 famous places (Monas, Istiqlal, Kota Tua, GBK, TMII, the palaces, museums, markets, parks, flyovers and more) have 3D models of their own at their real coordinates. Well-known malls, towers, places of worship, campuses, hospitals and police offices across the city, and every station, bus terminal and Transjakarta halte, stand on their real outlines in a style after the real one. Add `?landmark=monas` or `?at=-6.1754,106.8272` to the address to start there; `RULE.md`, section 9 explains how to add more. `npm run landmarks` and `npm run transit` fetch their outlines again.
 
 Map data © OpenStreetMap contributors, ODbL. Missing building heights are guessed from the building type. The parking lot itself is made up: it's placed on free land next to a real street and an official parking area.
 

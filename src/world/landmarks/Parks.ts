@@ -1,26 +1,10 @@
 // City parks, Setu Babakan and the primate centre.
 
 import { disc, inset, range, rect, spread, type Land, type P } from './Land';
+import { bench, gazebo, grove } from './Shared';
 
 type V3 = [number, number, number];
 const STONE = 0xb8b0a2, WOOD = 0x8a5f3c, PATH = 0xb9826a;
-
-/** Trees strewn over an outline, keeping off the given circles. */
-function grove(l: Land, r: P[], step: number, off: Array<[number, number, number]>, keys: Array<'treeWide' | 'treeRound' | 'treeTall' | 'palm'> = ['treeWide', 'treeRound'], scale = 1.5): void {
-  const xs = r.map((p) => p[0]), zs = r.map((p) => p[1]);
-  const inside = (x: number, z: number) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
-  for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) for (let z = Math.min(...zs) + step / 2; z < Math.max(...zs); z += step) {
-    const [a, b] = [x + (l.rnd() - 0.5) * step * 0.7, z + (l.rnd() - 0.5) * step * 0.7];
-    if ([[-2, 0], [2, 0], [0, -2], [0, 2]].every(([u, v]) => inside(a + u, b + v)) && !off.some(([u, v, q]) => Math.hypot(a - u, b - v) < q)) l.trees([[a, b]], keys[Math.floor(l.rnd() * keys.length)], scale);
-  }
-}
-function bench(l: Land, x: number, z: number, yaw = 0): void { l.prop('bench', x, z, 0.5, 1, yaw); }
-/** Open shelter with a hipped roof. */
-function gazebo(l: Land, x: number, z: number, r: number, col = 0x9c4f33, h = 2.9): void {
-  l.lathe(x, z, [[r, 0], [r, 0.3], [0.1, 0.3]], STONE, { seg: 8, flat: true });
-  for (const i of range(6)) { const a = (i / 6) * Math.PI * 2; l.tube([x + Math.sin(a) * r * 0.84, 0.3, z + Math.cos(a) * r * 0.84], [x + Math.sin(a) * r * 0.84, h, z + Math.cos(a) * r * 0.84], 0.1, WOOD); }
-  l.lathe(x, z, [[r * 1.15, h - 0.1], [r * 0.4, h + r * 0.42], [0.05, h + r * 0.72]], col, { seg: 8, flat: true });
-}
 
 /** Taman Suropati: round fountain, paths and the ASEAN sculptures beneath old mahoganies. */
 export function suropati(l: Land): void {

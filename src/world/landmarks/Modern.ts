@@ -1,45 +1,11 @@
 // Malls, towers and transport along the big avenues.
 
 import type { Steps } from '../../app/steps';
-import { arch, disc, inset, range, rect, spread, type GlassLook, type Land, type P } from './Land';
+import { arch, disc, inset, range, rect, spread, type Land, type P } from './Land';
+import { billboard, high, middle, podium, size } from './Shared';
 
 const WHITE = 0xf0f0ec, STEEL = 0xc9cdce;
 type V3 = [number, number, number];
-type Tower = GlassLook & { y0?: number; crown?: number; bands?: number; plant?: 'block' | 'inset' | 'none' };
-
-/** A tower on its mapped outline and height, with a parapet and plant room. */
-function high(l: Land, name: string, h: number, o: Tower = {}): void {
-  const r = l.ring(name), { y0 = 0, crown = 5, bands = 0, plant = 'block' } = o;
-  l.tower(r, y0, h - crown, { floor: 4.6, bay: 4.6, ...o });
-  l.walls(r, (w, n) => { w.box(0, n, h - crown, h - crown + 1.6, -0.5, 0.5, o.finCol ?? STEEL); for (let y = y0 + bands; bands && y < h - crown - 2; y += bands) w.box(0, n, y, y + 1.1, 0, 0.7, o.finCol ?? STEEL); }, 1.4);
-  const [x, z] = middle(r), [a, b] = size(r);
-  if (plant === 'block') l.block(x, z, a * 0.5, b * 0.5, h - crown, h, o.wall ?? 0x9aa3a7);
-  if (plant === 'inset') l.prism(inset(r, Math.min(a, b) * 0.14), h - crown, h, o.wall ?? 0x9aa3a7);
-}
-const middle = (r: P[]): P => { const [x, z] = [r.map((p) => p[0]), r.map((p) => p[1])]; return [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...z) + Math.max(...z)) / 2]; };
-const size = (r: P[]): P => { const [x, z] = [r.map((p) => p[0]), r.map((p) => p[1])]; return [Math.max(...x) - Math.min(...x), Math.max(...z) - Math.min(...z)]; };
-
-/** A mall: glazed ground floor, plain walls above with bands, plant on the roof. */
-function podium(l: Land, r: P[], h: number, o: { wall?: number; band?: number; glass?: number; ground?: number; bands?: number[]; slits?: number } = {}): void {
-  const { wall = 0xe3ded3, band = 0xf4f3ee, glass = 0x46606c, ground = 5.6, bands = [h - 1.4], slits = 0 } = o;
-  l.prism(r, 0, h, wall, 'trim', 0xb4b3ad);
-  l.walls(r, (w, n) => {
-    if (n > 3) w.curtain(n, 0.4, ground - 0.5, { floor: ground, bay: 4.4, glass, high: 0.9 });
-    w.box(-0.4, n + 0.4, ground - 0.4, ground + 0.5, -0.3, 1.3, band);
-    for (const y of bands) w.box(-0.1, n + 0.1, y, y + 1.4, -0.4, 0.5, band);
-    if (slits && n > 8) for (const x of spread(2.4, n - 2.4, Math.max(2, Math.round(n / slits)))) w.pane([[x - 0.35, ground + 2.2], [x + 0.35, ground + 2.2], [x + 0.35, h - 2.6], [x - 0.35, h - 2.6]], 0.05, glass, 4, null);
-  }, 0.8);
-  const [x, z] = middle(r), [a, b] = size(r);
-  for (const [u, v] of [[-0.2, -0.16], [0.18, -0.2], [0.08, 0.14]]) l.block(x + a * u, z + b * v, 9, 6, h, h + 2.6, 0xa9acaa);
-}
-
-/** Coloured advertising panels, without any words on them. */
-function billboard(w: Land, x: number, y: number, a: number, b: number, z: number, i: number): void {
-  const C = [[0xd8432f, 0xf4c84a], [0x2b6ca8, 0xe9eef0], [0x2f8f7a, 0xf0e2c0], [0x8a3f8f, 0xf2b8c6], [0x23282c, 0xe08a3a]][i % 5];
-  w.box(x - a / 2, x + a / 2, y, y + b, z - 0.3, z, 0x33383b); w.box(x - a / 2 + 0.2, x + a / 2 - 0.2, y + 0.2, y + b - 0.2, z, z + 0.05, C[0]);
-  w.plate(disc(Math.min(a, b) * 0.3, 20).map(([u, v]): P => [x + u + a * 0.12, y + b / 2 + v]), z + 0.05, z + 0.08, C[1]);
-}
-
 /** Sarinah, 1966: the first department store, a white grid tower over a bronze-louvred podium. */
 export function sarinah(l: Land): void {
   const BR = 0x8c6b4b;

@@ -915,7 +915,7 @@ function drawn(name: string, build: (out: (key: string) => MeshBatch) => void): 
   assert.ok(n > 0, `${name}: something to see`);
   return n;
 }
-const JAKARTA = (lat: number, lon: number) => lat > -6.38 && lat < -6.05 && lon > 106.68 && lon < 106.98;
+const JAKARTA = (lat: number, lon: number) => lat > -6.39 && lat < -6.05 && lon > 106.68 && lon < 106.98;
 
 test('famous places: every one asked for has a model of its own at their real coordinates', () => {
   assert.equal(Object.keys(PLACES).length, 80);
@@ -927,6 +927,23 @@ test('famous places: every one asked for has a model of its own at their real co
     const n = drawn(id, (out) => buildLandmarkNow(p, out as never, () => {}));
     assert.ok(n < 130000, `${id}: ${n} triangles`);
   }
+});
+
+test('famous places: none stands inside another, and every solid has a number of its own', () => {
+  const ids = Object.keys(LANDMARKS) as LandmarkId[];
+  assert.ok(ids.length >= 220, `${ids.length} models`);
+  for (const id of ids) assert.ok(LANDMARKS[id].solid.length < 64, `${id}: ${LANDMARKS[id].solid.length} solids`);
+  const all = addLandmarks({ roads: [], buildings: [], areas: [], waterways: [], pois: [], radius: 9e4 } as MapData, PLAIN_FRAME, () => true).buildings;
+  const placed = ids.map((id) => ({ id, solids: all.filter((b) => b.landmark === id) }));
+  const seen = new Set<number>(), hits: string[] = [];
+  for (const { solids } of placed) for (const b of solids) { assert.ok(!seen.has(b.id)); seen.add(b.id); }
+  const inside = (q: P2, r: readonly P2[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i].z > q.z !== r[j].z > q.z && q.x < ((r[j].x - r[i].x) * (q.z - r[i].z)) / (r[j].z - r[i].z) + r[i].x) c = !c; return c; };
+  // Neighbours share a wall, so the corners are taken half a metre inwards.
+  const corners = (r: readonly P2[]): P2[] => { const c = { x: r.reduce((n, q) => n + q.x, 0) / r.length, z: r.reduce((n, q) => n + q.z, 0) / r.length }; return r.map((q) => { const d = Math.hypot(q.x - c.x, q.z - c.z) || 1, k = Math.min(0.5, d) / d; return { x: q.x + (c.x - q.x) * k, z: q.z + (c.z - q.z) * k }; }); };
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+    if (placed[i].solids.some((a) => placed[j].solids.some((b) => corners(a.ring).some((q) => inside(q, b.ring)) || corners(b.ring).some((q) => inside(q, a.ring))))) hits.push(`${placed[i].id}/${placed[j].id}`);
+  }
+  assert.deepEqual(hits, ['gbk/moja'], 'only the museum inside the stadium');
 });
 
 test('a famous place takes over the buildings mapped on its site', () => {
