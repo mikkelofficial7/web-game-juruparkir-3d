@@ -82,6 +82,14 @@ export class Vehicle extends Mover {
     return this.status === 'parked' || this.status === 'customer-returning' || this.status === 'awaiting-payment' || this.status === 'misparked';
   }
 
+  get standing(): boolean {
+    return this.parkedLike || this.inQueue;
+  }
+  /** In the lot, and in the line for it, everybody waits their turn. */
+  protected inLine(m: Mover): boolean {
+    return m instanceof Vehicle && m.inQueue && this.status !== 'leaving';
+  }
+
   get canBreakTie(): boolean {
     return this.status === 'leaving' && this.offLot;
   }

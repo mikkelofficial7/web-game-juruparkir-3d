@@ -34,7 +34,8 @@ import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
-import { basketCount, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
+import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
+import { Smokes } from '../src/game/Smoking';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { GEO, KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { closestOnSegment, polygonsOverlap, seededRandom, type P2, pointInPolygon } from '../src/geo/geometry2d';
@@ -318,6 +319,27 @@ test('a borrowed bike steers, never enters walls or cars, and goes back to its p
   assert.ok(!bike.borrowed && Math.hypot(bike.axle.x, bike.axle.z) < 1e-6);
 });
 
+test('steering: round a corner at any speed, a tap is a small correction, and straight again at once', () => {
+  const world = new CollisionWorld();
+  const drive = (key: string, v: number, seconds: number, turn: (t: number) => number, until = Infinity) => {
+    const m = new ParkedVehicle(key, VEHICLE_DEFS[key]), ride = new BikeRide();
+    ride.mount(m);
+    m.v = v;
+    let t = 0;
+    for (; t < seconds && Math.abs(m.axle.h) < until; t += 1 / 60) ride.update(1 / 60, 1, turn(t), world, [m], [], []);
+    return { m, t, far: Math.hypot(m.axle.x, m.axle.z) };
+  };
+  for (const [key, v, most] of [['scooter', 12.5, 2], ['mpv', 18, 3], ['busHino', 18, 4]] as const) {
+    const right = drive(key, v, 9, () => 1, Math.PI / 2), left = drive(key, v, 9, () => -1, Math.PI / 2);
+    assert.ok(right.t < most, `${key}: ${right.t.toFixed(2)} s for a corner`);
+    assert.ok(right.m.axle.h < 0 && Math.abs(right.t - left.t) < 1e-6 && Math.abs(right.m.axle.x + left.m.axle.x) < 1e-6, 'left and right alike');
+    assert.ok(right.m.v < v * 0.85, 'slower in the bend');
+    const tap = drive(key, v * 0.8, 1, (t) => (t < 0.1 ? 1 : 0)).m;
+    assert.ok(Math.abs(tap.axle.h) > 0.005 && Math.abs(tap.axle.h) < 0.06 && tap.steer === 0, `${key}: a tap turns ${(tap.axle.h * 57.3).toFixed(1)} degrees`);
+    assert.ok(Math.abs(drive(key, v, 1, () => 0.4).m.axle.h) < Math.abs(drive(key, v, 1, () => 1).m.axle.h) * 0.7, 'half way over: a wider bend');
+  }
+});
+
 test('crashes: a dent at 2 hits, no bonnet at 4, smoke at 7, destroyed at 10; motorbikes smoke at 3 and end at 7', () => {
   const world = new CollisionWorld();
   world.addRect(-20, 30, 20, 31, 4);
@@ -427,6 +449,7 @@ test('after three horns drivers go round what is in the way, off the pavement an
   const run = (key: string, setup: (w: DynamicWorld, car: TrafficVehicle) => void, honks: number, seconds = 60, each?: (car: TrafficVehicle, w: DynamicWorld) => void) => {
     const w = new DynamicWorld(), car = new TrafficVehicle(key, VEHICLE_DEFS[key], route, seededRandom(3));
     w.movers = [car];
+    car.shake(); // one who looks out
     setup(w, car);
     let widest = 0, back = 0, best = 0;
     for (let k = 0; k < 30 * seconds; k++) {
@@ -444,7 +467,7 @@ test('after three horns drivers go round what is in the way, off the pavement an
     }
     return { s: car.s, x: car.axle.x, widest, back };
   };
-  const someone = (w: DynamicWorld) => { w.people = [{ x: 0, z: 0, r: 0.35 }]; };
+  const someone = (w: DynamicWorld) => { w.people = [(w.self = { x: 0, z: 0, r: 0.35 })]; }; // the attendant
   for (const key of ['mpv', 'scooter', 'bajaj', 'truck', 'busHino']) {
     assert.ok(run(key, someone, 2).s < 40, `${key}: two horns, still waiting`);
     const r = run(key, someone, 3);
@@ -584,6 +607,108 @@ test('a cart that is run into: broken at once, its seller runs away and nobody c
   assert.equal(people.cartBodies().length, bodies - 1);
   for (let k = 0; k < 60; k++) people.update(1 / 30, { x: 0, z: 500 });
   if (w.vendor?.broken) assert.ok(Math.hypot(w.x - at.x, w.z - at.z) > 5, 'well away after two seconds');
+});
+
+test('traffic runs into the attendant when it sees them too late, and does not push on', () => {
+  const track = PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 200 }]);
+  /** A car whose driver is, or is not, one of those who look out too late. */
+  const car = (late: boolean) => {
+    for (;;) {
+      const v = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, { track, weight: 1, speed: 8 }, seededRandom(3));
+      if ((v.order % CONFIG.knock.late === 0) === late) return v;
+    }
+  };
+  for (const late of [false, true]) {
+    // On foot, standing in the lane.
+    const v = car(late), w = new DynamicWorld(), me = { x: 0, z: 60, r: CONFIG.player.radius };
+    w.movers = [v];
+    w.people = [me];
+    w.self = me;
+    let speed = 0;
+    for (let k = 0; k < 600; k++) {
+      v.update(1 / 60, w);
+      if (circleVsObb(me.x, me.z, me.r, v.body())) { speed = v.v; break; }
+    }
+    assert.equal(speed > CONFIG.knock.speed, late, `on foot, late ${late}: ${speed.toFixed(1)} m/s`);
+
+    // In a car standing across the lane.
+    const o = car(late), mine = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), ride = new BikeRide(), road = new DynamicWorld();
+    mine.axle = { x: -1.3, z: 60, h: Math.PI / 2 };
+    ride.mount(mine);
+    road.movers = [o, mine];
+    road.guest = mine;
+    let crashes = 0;
+    for (let k = 0; k < 1200; k++) {
+      o.update(1 / 60, road);
+      ride.update(1 / 60, 0, 0, new CollisionWorld(), road.movers, [], []);
+      if (ride.crash) { crashes++; assert.ok(ride.crash.ran && ride.crash.other === o); }
+    }
+    assert.equal(crashes, late ? 1 : 0, `driving, late ${late}`);
+    assert.deepEqual([mine.hits, o.hits], late ? [1, 1] : [0, 0]);
+    assert.ok(Math.hypot(mine.axle.x + 1.3, mine.axle.z - 60) < 3, 'not shoved down the road');
+  }
+});
+
+test('others never keep each other standing for long: round them, or on through', () => {
+  const track = PathTrack.fromPolyline([{ x: 0, z: -40 }, { x: 0, z: 160 }]), route = { track, weight: 1, speed: 8 };
+  const run = (setup: (w: DynamicWorld) => void, seconds = 40) => {
+    const w = new DynamicWorld(), car = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, route, seededRandom(3));
+    w.movers = [car];
+    car.shake(); // one who looks out
+    setup(w);
+    let through = false;
+    for (let k = 0; k < 30 * seconds; k++) {
+      for (const m of w.movers) if (m instanceof TrafficVehicle) m.update(1 / 30, w);
+      through ||= car.ghostly;
+    }
+    return { s: car.s, through };
+  };
+  const parked = (w: DynamicWorld) => { const m = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv); m.axle = { x: 0, z: 0, h: 0 }; w.movers.push(m); };
+  const walls = (w: DynamicWorld) => { w.solid = (x, _z, r) => Math.abs(x) + r > 1.2; };
+  const round = run(parked);
+  assert.ok(round.s > 100 && !round.through, 'room beside it: round, no horn needed');
+  const on = run((w) => { parked(w); walls(w); });
+  assert.ok(on.s > 100 && on.through, 'no room: through');
+  assert.ok(run((w) => { w.people = [{ x: 0, z: 0, r: 0.35 }]; walls(w); }).s > 100, 'somebody standing there');
+  const cart = {};
+  assert.ok(run((w) => { w.people = [-0.42, 0.42].map((z) => ({ x: 0, z, r: 0.48, by: cart })); walls(w); }).s > 100, 'a cart');
+  // A ring of vehicles, each waiting for the next.
+  const w = new DynamicWorld(), ways = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => PathTrack.fromPolyline([{ x: -x * 40 + z * 1.4, z: -z * 40 - x * 1.4 }, { x: x * 60 + z * 1.4, z: z * 60 - x * 1.4 }]));
+  w.movers = ways.map((t, i) => new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, { track: t, weight: 1, speed: 6 }, seededRandom(i)));
+  w.solid = () => true;
+  for (const m of w.movers as TrafficVehicle[]) { m.s = 34; m.axle = m.pose(34); m.v = 0; }
+  for (let k = 0; k < 30 * 60; k++) for (const m of w.movers as TrafficVehicle[]) m.update(1 / 30, w);
+  for (const m of w.movers as TrafficVehicle[]) assert.ok(m.s > 80, `out of the crossing: ${m.s.toFixed(1)}`);
+  // The attendant is never driven through.
+  assert.ok(run((w) => { w.people = [(w.self = { x: 0, z: 0, r: 0.35 })]; walls(w); }).s < 40);
+  // Parked at the kerb with somebody waiting right behind: it may go.
+  const out = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, route, seededRandom(1)), back = new TrafficVehicle('mpv', VEHICLE_DEFS.mpv, route, seededRandom(2)), r = new DynamicWorld();
+  out.s = 60; out.axle = out.pose(60); back.s = 54; back.axle = back.pose(54); back.v = 0;
+  r.movers = [out, back];
+  assert.ok(out.canPullOut(r));
+  back.v = 5;
+  assert.ok(!out.canPullOut(r));
+});
+
+test('cigarettes: sixteen in a pack, four presses each, one press at a time', () => {
+  const s = new Smokes();
+  assert.equal(s.puff(), null);
+  assert.equal(SHOP_GOODS.filter((g) => g.smokes).length, 4);
+  s.sticks += basketPacks(SHOP_GOODS.map((g) => (g.smokes ? 1 : 2))) * CONFIG.smoke.sticks;
+  assert.equal(s.sticks, 64);
+  s.reset(16);
+  let presses = 0;
+  while (s.sticks) {
+    const p = s.puff()!;
+    presses++;
+    assert.equal(p.lit, presses % 4 === 1);
+    assert.equal(p.done, presses % 4 === 0);
+    assert.equal(s.puff(), null, 'still busy with this one');
+    s.update(CONFIG.smoke.seconds + 0.01);
+  }
+  assert.equal(presses, 64);
+  s.reset(NaN, 9);
+  assert.deepEqual([s.sticks, s.puffs], [0, 0]);
 });
 
 test('the line at a pump lets the attendant in, for a while', () => {

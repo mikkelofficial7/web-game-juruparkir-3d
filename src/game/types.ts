@@ -59,6 +59,11 @@ export interface SessionState {
   incidents: number;
   reputation: number; // 0..100
   risk: number; // 0..100
+  /** Hits by vehicles still to be survived, of how many. */
+  blood: number;
+  bloodMost: number;
+  /** Cigarettes in the pocket. */
+  smokes: number;
   timeRemaining: number;
   /** Shift length in seconds; 0 = no timer. */
   duration: number;

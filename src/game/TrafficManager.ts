@@ -59,18 +59,29 @@ export class TrafficVehicle extends Mover {
     return this.letFor < (Math.abs(g.v) > 0.2 ? 15 : 5); // not for ever: they may be there for something else
   }
 
+  protected get late(): boolean {
+    return this.order % CONFIG.knock.late === 0 && !this.shaken && !this.stop && !this.def.pedal && !this.def.patrol;
+  }
+
   /** Pulling up by the kerb (at a food stall), and whether it has stopped there. */
   stop: { s: number; lat: number; parked: boolean } | null = null;
 
   get parkedLike(): boolean {
     return !!this.stop?.parked;
   }
+  get standing(): boolean {
+    return this.parkedLike || this.queueing || this.done;
+  }
+  protected inLine(): boolean {
+    return this.queueing;
+  }
 
   /** Nothing coming up behind in the lane: safe to pull out from the kerb. */
   canPullOut(world: DynamicWorld): boolean {
     for (const x of [-16, -12, -8, -4, 0, 4]) {
       const b = bodyAt(this.pose(this.s + x, 0), this.def, 0.4);
-      if (world.movers.some((m) => m !== this && obbOverlap(b, m.body()))) return false;
+      // Whoever stands behind is waiting for this very vehicle: only what is on the move counts there.
+      if (world.movers.some((m) => m !== this && (x >= 0 || Math.abs(m.v) > 0.3) && obbOverlap(b, m.body()))) return false;
     }
     return true;
   }

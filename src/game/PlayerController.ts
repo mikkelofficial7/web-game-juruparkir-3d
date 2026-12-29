@@ -585,7 +585,7 @@ export class PlayerController {
       this.standUp();
       return false;
     }
-    if (this.airborne || this.depth > 0.5) return false;
+    if (this.airborne || this.down || this.depth > 0.5) return false;
     this.vy = CONFIG.player.jumpSpeed;
     this.human.takeOff();
     return true;
@@ -597,6 +597,7 @@ export class PlayerController {
       return this.getOff(x, z);
     }
     this.stopLeaning();
+    if (this.down) this.upright();
     if (this.seat) this.seat.by = null;
     this.seat = null;
     this.human.sitAt = null;
@@ -614,12 +615,36 @@ export class PlayerController {
     this.facing = toward ?? null;
   }
 
+  /** Knocked over by a vehicle: seconds since, and the way they face, towards it. */
+  down: { t: number; heading: number } | null = null;
+  /** Hit once too often: they do not get up again. */
+  dead = false;
+  /** A vehicle that ran into them this frame, how fast, and the way it throws them. */
+  struck: { by: Mover; force: number; nx: number; nz: number } | null = null;
+
+  /** Off their feet and onto their back, away from what hit them; they get up by themselves. */
+  knockDown(nx: number, nz: number, force: number): void {
+    this.down = { t: 0, heading: Math.atan2(-nx, -nz) };
+    const v = Math.min(6, force * 0.8);
+    this.vel.set(nx * v, nz * v);
+    this.human.pose = 'surprise';
+    this.poseHold = CONFIG.knock.fall;
+    this.facing = null;
+  }
+
+  /** Where the body lies while they are down; the feet are at `position`. */
+  get lying(): { x: number; z: number; r: number } | null {
+    return this.down && { x: this.position.x - Math.sin(this.heading) * 0.95, z: this.position.z - Math.cos(this.heading) * 0.95, r: 0.45 };
+  }
+
   /** People walked into this frame (to startle). */
   readonly bumped: Array<{ x: number; z: number; r: number }> = [];
 
   update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = [], people: ReadonlyArray<{ x: number; z: number; r: number }> = []): void {
     this.bumped.length = 0;
+    this.struck = null;
     const c = CONFIG.player;
+    if (this.down) move = { x: 0, y: 0, sprint: false };
     if (this.seat) {
       // Any move gets up again; so does the seat's map tile going away.
       if (Math.hypot(move.x, move.y) > 0.2 || !world.hasSeat(this.seat)) this.standUp();
@@ -648,6 +673,10 @@ export class PlayerController {
         if (Math.abs(m.axle.x - p.x) > 6 || Math.abs(m.axle.z - p.z) > 6) continue;
         const push = circleVsObb(p.x, p.z, c.radius, m.body());
         if (push) {
+          // Only what the vehicle does counts: running into a standing one hurts nobody.
+          const l = Math.hypot(push.x, push.z) || 1, nx = push.x / l, nz = push.z / l;
+          const force = m.v * (Math.sin(m.axle.h) * nx + Math.cos(m.axle.h) * nz);
+          if (!this.down && force > CONFIG.knock.speed && force > (this.struck?.force ?? 0)) this.struck = { by: m, force, nx, nz };
           p.x += push.x;
           p.z += push.z;
         }
@@ -702,11 +731,28 @@ export class PlayerController {
       this.human.pose = 'stand';
       this.facing = null;
     }
-    const want = this.vel.length() > 0.25 ? Math.atan2(this.vel.x, this.vel.y) : this.facing ? Math.atan2(this.facing.x - p.x, this.facing.z - p.z) : this.heading;
+    const want = this.down ? this.down.heading : this.vel.length() > 0.25 ? Math.atan2(this.vel.x, this.vel.y) : this.facing ? Math.atan2(this.facing.x - p.x, this.facing.z - p.z) : this.heading;
     const diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
     this.heading += diff * (1 - Math.exp(-c.turnRate * dt));
     this.human.group.rotation.y = this.heading;
-    this.animate(dt, real, diff * 0.5);
+    this.animate(dt, this.down ? 0 : real, this.down ? 0 : diff * 0.5);
+    if (this.down) this.lie(dt);
+  }
+
+  /** Going down, lying flat on the back, getting up. */
+  private lie(dt: number): void {
+    const d = this.down!, { fall, lie, rise } = CONFIG.knock;
+    d.t = this.dead ? Math.min(d.t + dt, fall + lie * 0.9) : d.t + dt;
+    if (d.t >= fall + lie + rise) return this.upright();
+    const up = Math.max(0, (d.t - fall - lie) / rise), k = d.t < fall ? (d.t / fall) ** 2 : 1 - up * up * (3 - 2 * up);
+    this.human.group.rotation.set((-Math.PI / 2) * k, this.heading, 0, 'YXZ');
+    this.position.y = this.y + 0.13 * k;
+  }
+
+  private upright(): void {
+    this.down = null;
+    this.dead = false;
+    this.human.group.rotation.set(0, this.heading, 0, 'XYZ');
   }
 
   private updateLeaning(dt: number): void {

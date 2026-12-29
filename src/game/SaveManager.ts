@@ -41,6 +41,9 @@ export interface LiveShift {
   risk: number;
   incidents: number;
   flashlight?: boolean;
+  /** What is left of the ten hits by vehicles, and of the cigarettes. */
+  blood?: number;
+  smokes?: { sticks: number; puffs: number };
   /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
   spot?: string;
   /** Where the attendant was going, as chosen on the map. */

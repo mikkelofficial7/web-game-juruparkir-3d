@@ -38,6 +38,8 @@ export interface VendorState {
   /** Stand still at least this much longer (s): something is in front. */
   hold: number;
   waited: number;
+  /** Metres it goes on past others that would not move. */
+  past: number;
   /** Seconds left of pushing on faster, out of the way of a horn. */
   hurry: number;
   /** Let go of the cart to jump clear of a vehicle: where to come back to. */
@@ -317,7 +319,7 @@ export class PedestrianManager {
     const at = (w.dir > 0 ? w.leg : w.way.length - 1 - w.leg) * STEP;
     w.vendor = {
       type, cart: { x: 0, z: 0, h: w.h }, rolled: 0, shoutIn: 0.5 + this.rnd() * 4, shout: '', shoutLeft: 0, away: 0, serial: ++this.serial,
-      route, s: Math.max(0, Math.min(at, lengthOf(route) - REACH * 2 - 1)), turn: null, end: false, hold: 0, waited: 0, hurry: 0, restAfter: 20 + this.rnd() * 60,
+      route, s: Math.max(0, Math.min(at, lengthOf(route) - REACH * 2 - 1)), turn: null, end: false, hold: 0, waited: 0, past: 0, hurry: 0, restAfter: 20 + this.rnd() * 60,
     };
     w.h = this.onLine(w);
   }
@@ -369,6 +371,7 @@ export class PedestrianManager {
     v.hurry -= dt;
     const rush = v.hurry > 0;
     const limit = this.ahead(w, player);
+    if (v.waited > 8) v.past = 5;
     if (limit === 0) v.hold = Math.max(v.hold, 0.8); // no starting and stopping while it moves off
     const held = v.hold > 0;
     v.waited = held ? v.waited + dt : 0;
@@ -382,6 +385,7 @@ export class PedestrianManager {
       v.s += step;
       v.rolled += step;
       v.restAfter -= step;
+      v.past -= step;
       const h = this.onLine(w);
       if (ready) w.h = h;
     }
@@ -405,6 +409,7 @@ export class PedestrianManager {
     const front = pointAt(v.route, v.s + REACH + CART.hl);
     const p = pointAt(v.route, v.s + REACH + CART.hl + 0.4);
     if (dist(player, p) < 0.8 || this.collision.blocked(p.x, p.z, 0.36)) return 0;
+    if (v.past > 0) return Infinity;
     if (this.world.movers.some((m) => Math.abs(m.axle.x - p.x) < 7 && Math.abs(m.axle.z - p.z) < 7 && circleVsObb(p.x, p.z, 0.42, m.body()))) return 0;
     const l = dist(front, p) || 1;
     if (this.vehicleNear(front, 1.6, (p.x - front.x) / l, (p.z - front.z) / l)) return 0;
@@ -799,11 +804,11 @@ export class PedestrianManager {
   }
 
   /** Circles that stand for a vendor's cart, front and back. */
-  private cartCircles(w: Walker): Array<{ x: number; z: number; r: number }> {
+  private cartCircles(w: Walker): Array<{ x: number; z: number; r: number; by: object }> {
     if (w.vendor!.broken) return [];
     const c = w.vendor!.cart;
     const [sx, sz] = [Math.sin(c.h), Math.cos(c.h)];
-    return [-0.42, 0.42].map((o) => ({ x: c.x + sx * o, z: c.z + sz * o, r: 0.48 }));
+    return [-0.42, 0.42].map((o) => ({ x: c.x + sx * o, z: c.z + sz * o, r: 0.48, by: w }));
   }
 
   /** Carts as boxes, for the attendant to bump into. */

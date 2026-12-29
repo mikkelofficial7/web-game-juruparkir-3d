@@ -3,6 +3,7 @@
 // world/VehicleView.ts and the rider's pose in PlayerController.
 
 import type { CollisionWorld } from '../sim/CollisionWorld';
+import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, wrapAngle, type OBB, type Pose } from '../sim/obb';
 import { isWreck, repair, takeHit } from './Damage';
@@ -45,6 +46,8 @@ export interface Crash {
   force: number;
   /** Whichever of the two this finished off. */
   destroyed: Mover[];
+  /** The other one drove into the attendant. */
+  ran: boolean;
 }
 
 const CORNER = 0.16; // radius of a car's corner circles
@@ -59,6 +62,8 @@ export class BikeRide {
   /** The crash of this frame, if there was one. */
   crash: Crash | null = null;
   private sinceHit = 9;
+  /** How far the wheel is turned: -1 all the way left .. 1 right. */
+  private wheel = 0;
   /** Bikes away from their place, ridden or left standing. */
   readonly loans = new Map<Mover, Loan>();
 
@@ -82,7 +87,7 @@ export class BikeRide {
     loan.settle = null;
     this.loans.set(m, loan);
     m.borrowed = m.ridden = true;
-    m.v = m.steer = 0;
+    m.v = m.steer = this.wheel = 0;
     this.bike = m;
     this.stopping = false;
   }
@@ -189,7 +194,7 @@ export class BikeRide {
 
   /**
    * Drive one step. `throttle` 1 forward, -1 brake and then back up; `turn` 1
-   * right, -1 left. The bike is three circles along its length against walls,
+   * right, -1 left, or anything between. The bike is three circles along its length against walls,
    * vehicles, carts and people, so it never passes through any of them.
    */
   update(dt: number, throttle: number, turn: number, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
@@ -211,12 +216,26 @@ export class BikeRide {
     if (throttle > 0) toward(top, v < 0 ? c.brake : v > top ? c.coast : c.accel * (pedal ? 0.6 : 1));
     else if (throttle < 0) toward(v > 0 ? 0 : -c.reverse, v > 0 ? c.brake : c.accel);
     else toward(0, this.stopping ? c.brake : c.coast);
+    // Bends are taken slower: with the wheel held over it eases off by itself.
+    const bend = top * (1 - (1 - c.bend) * Math.abs(this.wheel) ** 1.5);
+    if (v > bend) v = Math.max(bend, v - (c.scrub + (throttle > 0 ? c.accel : 0)) * dt);
     m.braking = v > 0.1 && (throttle < 0 || this.stopping);
 
-    // The faster, the less the bars turn: a bike leans through a wide curve.
-    const L = m.def.wheelbase;
-    const most = Math.min(c.maxSteer, Math.atan((c.grip * L) / Math.max(v * v, 0.01)));
-    m.steer += (-turn * most - m.steer) * (1 - Math.exp(-7 * dt));
+    // The wheel goes over steadily, so a tap is a small correction and holding it a full turn, and
+    // springs back faster. The other way: first back to straight.
+    const L = m.def.wheelbase, k = c.wheel, fast = Math.min(1, Math.abs(v) / top);
+    turn = Math.max(-1, Math.min(1, turn));
+    for (let left = dt; left > 1e-6 && Math.abs(turn - this.wheel) > 1e-6; ) {
+      const back = this.wheel !== 0 && (turn * this.wheel <= 0 || Math.abs(turn) < Math.abs(this.wheel));
+      const goal = back && turn * this.wheel < 0 ? 0 : turn, rate = 1 / (back ? k.back : k.in + (k.fast - k.in) * fast);
+      const step = Math.min(Math.abs(goal - this.wheel), rate * left);
+      this.wheel = step >= Math.abs(goal - this.wheel) - 1e-9 ? goal : this.wheel + Math.sign(goal - this.wheel) * step;
+      left -= step / rate;
+    }
+    // The faster, the less the front turns: as much as the tyres hold. A bike leans through a wide curve.
+    const grip = !car ? c.grip.bike : m.def.heavy ? c.grip.heavy : c.grip.car;
+    const lock = Math.max(c.lock.from, Math.min(c.lock.to, c.lock.from + (L - 2.7) * c.lock.per));
+    m.steer = -this.wheel * Math.min(lock, Math.atan((grip * L) / Math.max(v * v, 0.01)));
 
     const from = m.axle;
     const h = wrapAngle(from.h + (v / L) * Math.tan(m.steer) * dt);
@@ -230,7 +249,7 @@ export class BikeRide {
     if (car) for (const u of [-r + CORNER, r - CORNER]) for (const d of [CORNER - m.def.rearOverhang, m.frontLen - CORNER]) parts.push({ u, d, r: CORNER });
     const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => ({ o, box: o.body() }));
     let solid = false; // a wall, post, cart or vehicle in the way, not just people
-    let struck: { o: Mover; box: OBB; x: number; z: number } | null = null;
+    let struck: { o: Mover; box: OBB; x: number; z: number; by: number; nx: number; nz: number } | null = null;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
       for (const { u, d, r } of parts) {
@@ -242,7 +261,12 @@ export class BikeRide {
             q.x += push.x;
             q.z += push.z;
             solid = true;
-            if (o) struck ??= { o, box, x: at.x, z: at.z };
+            if (o) {
+              // How fast it comes at the attendant, less what they do to get away.
+              const l = Math.hypot(push.x, push.z) || 1, nx = push.x / l, nz = push.z / l;
+              const by = o.v * (Math.sin(o.axle.h) * nx + Math.cos(o.axle.h) * nz) - Math.max(0, m.v * (Math.sin(from.h) * nx + Math.cos(from.h) * nz));
+              if (!struck || (by > CONFIG.damage.speed && by > struck.by)) struck = { o, box, x: at.x, z: at.z, by, nx, nz };
+            }
           }
         }
         // Someone walking into a standing bike does not shove it along.
@@ -284,19 +308,25 @@ export class BikeRide {
     if (Math.abs(real) < Math.abs(v)) v = Math.sign(real) === Math.sign(v) ? real : 0;
     if (!pedal) m.fuel = Math.max(0, m.fuel - (Math.abs(real) * dt) / (car ? CONFIG.fuel.car : CONFIG.fuel.bike) - dt / CONFIG.fuel.idle);
     const lost = Math.abs(m.v) - (Math.sign(real) === Math.sign(m.v) ? Math.abs(real) : 0);
-    const hard = solid && this.sinceHit > CONFIG.damage.pause && lost > (m.v < 0 ? CONFIG.damage.reverse : CONFIG.damage.speed);
-    const end = m.v < 0 ? 'rear' : 'front';
+    const hit = struck as { o: Mover; box: OBB; x: number; z: number; by: number; nx: number; nz: number } | null;
+    const ran = !!hit && hit.by > CONFIG.damage.speed && hit.by > lost; // they drove into the attendant, not the other way round
+    const hard = solid && this.sinceHit > CONFIG.damage.pause && (ran || lost > (m.v < 0 ? CONFIG.damage.reverse : CONFIG.damage.speed));
+    const mid = bodyAt(p, m.def), end = (ran ? (hit!.x - mid.x) * Math.sin(h) + (hit!.z - mid.z) * Math.cos(h) < 0 : m.v < 0) ? 'rear' : 'front';
     m.v = Math.abs(v) < 0.02 && !throttle ? 0 : v;
     m.axle = p;
     if (!hard) return;
     this.sinceHit = 0;
-    const hit = struck as { o: Mover; box: OBB; x: number; z: number } | null, destroyed: Mover[] = [];
+    const destroyed: Mover[] = [];
+    if (ran) {
+      m.v += hit!.by * 0.35 * (Math.sin(h) * hit!.nx + Math.cos(h) * hit!.nz); // a shove along
+      hit!.o.shake();
+    }
     if (takeHit(m, end)) destroyed.push(m);
     if (hit) {
       const ahead = (hit.x - hit.box.x) * Math.sin(hit.box.h) + (hit.z - hit.box.z) * Math.cos(hit.box.h);
       if (takeHit(hit.o, ahead >= 0 ? 'front' : 'rear')) destroyed.push(hit.o);
     }
     for (const w of destroyed) this.leaveWreck(w);
-    this.crash = { other: hit?.o ?? null, force: lost, destroyed };
+    this.crash = { other: hit?.o ?? null, force: Math.max(lost, ran ? hit!.by : 0), destroyed, ran };
   }
 }

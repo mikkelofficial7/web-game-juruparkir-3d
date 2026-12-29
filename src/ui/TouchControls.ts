@@ -29,7 +29,10 @@ export class TouchControls {
   private arrange(): void {
     const top = document.createElement('div');
     top.className = 'touch-top';
-    top.append(this.$('minimap'), document.querySelector('.capacity-card')!);
+    const map = document.createElement('div');
+    map.className = 'touch-map';
+    map.append(this.$('minimap'), this.$('hud-blood')); // how much blood is left, right below the map
+    top.append(map, document.querySelector('.capacity-card')!);
     const clock = document.querySelector('.clock-card')!;
     document.querySelector('.hud-tr')!.prepend(clock); // left of the money and target
     const task = document.createElement('div');
@@ -49,7 +52,9 @@ export class TouchControls {
       if (d < 0.16) return this.steer(0, 0);
       // Driving: the arrows only steer; the pedals go and stop.
       const drive = !!this.$('hud').dataset.drive;
-      this.steer(Math.abs(x) / d > 0.38 ? Math.sign(x) : 0, !drive && Math.abs(y) / d > 0.38 ? Math.sign(y) : 0);
+      // As far as the finger is from the middle: a little for a wide bend, near the arrow's edge all the way.
+      if (drive) return this.steer(Math.sign(x) * Math.min(1, Math.max(0, Math.abs(x) - 0.12) / 0.5), 0);
+      this.steer(Math.abs(x) / d > 0.38 ? Math.sign(x) : 0, Math.abs(y) / d > 0.38 ? Math.sign(y) : 0);
     };
     pad.addEventListener('pointerdown', (e) => {
       if (!input.enabled || this.padFinger !== null) return;
@@ -93,6 +98,7 @@ export class TouchControls {
     on('tc-act', () => input.press('KeyE'), () => input.release('KeyE'));
     on('tc-act2', () => input.press('KeyP'), () => input.release('KeyP'));
     on('tc-light', () => input.onLight?.());
+    on('tc-smoke', () => input.onSmoke?.());
     on('tc-cam', () => input.onRecenter?.());
     on('tc-horn', () => input.onHorn?.());
     on('tc-brake', () => (input.pedals.brake = true), () => (input.pedals.brake = false));

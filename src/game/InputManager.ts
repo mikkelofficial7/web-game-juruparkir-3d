@@ -1,6 +1,8 @@
 // Keyboard + mouse input: movement, jump, interact, bay choice, recentre, pause, and
 // mouse look by pointer lock (click) or by dragging. Releases state on blur.
 
+import { clamp } from './utils';
+
 export class InputManager {
   keys = new Set<string>();
   // Accumulated mouse delta while looking; consumed by the camera each frame.
@@ -14,6 +16,8 @@ export class InputManager {
   onAction: (() => void) | null = null;
   /** O: flashlight on or off. */
   onLight: (() => void) | null = null;
+  /** I: a puff at a cigarette. */
+  onSmoke: (() => void) | null = null;
   onJump: (() => void) | null = null;
   /** Shift, or the horn button: only heard while driving. */
   onHorn: (() => void) | null = null;
@@ -91,6 +95,12 @@ export class InputManager {
     return { x, y, sprint };
   }
 
+  /** Steering a vehicle: 1 right, -1 left; the on-screen arrows also know in between. */
+  get turn(): number {
+    const on = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0);
+    return clamp(this.pad.x + on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), -1, 1);
+  }
+
   get interactHeld(): boolean {
     return this.keys.has('KeyE');
   }
@@ -145,6 +155,7 @@ export class InputManager {
     if (e.code === 'KeyE' && !this.keys.has(e.code)) this.onInteract?.();
     if (e.code === 'KeyP' && !this.keys.has(e.code)) this.onAction?.();
     if (e.code === 'KeyO' && !e.repeat) this.onLight?.();
+    if (e.code === 'KeyI' && !e.repeat) this.onSmoke?.();
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) this.onHorn?.(); // on foot Shift runs
     if (e.code === 'Space' && !e.repeat) this.onJump?.();
     if (e.code === 'KeyQ' && !e.repeat) this.onCycle?.();

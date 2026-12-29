@@ -230,6 +230,19 @@ export class HUD {
       this.set(this.riskVal, 'riskv', risk + '%');
       this.last.risk = risk;
     }
+    const blood = `${Math.round((s.blood / s.bloodMost) * 100)}%`;
+    if (this.last.blood !== blood) {
+      this.last.blood = blood;
+      this.$('blood-fill').style.width = blood;
+      this.$('blood-val').textContent = blood;
+      this.$('hud-blood').setAttribute('aria-label', `${t('Darah')} ${blood}`);
+    }
+    if (this.last.smokes !== s.smokes) {
+      this.last.smokes = s.smokes;
+      this.$('hud-smokes').hidden = !s.smokes;
+      this.$('smoke-val').textContent = this.$('tc-smoke-n').textContent = String(s.smokes);
+      this.hud.toggleAttribute('data-smokes', s.smokes > 0);
+    }
   }
 
   /** `press` is the key shown: E for parking, P for anything else (sitting). */

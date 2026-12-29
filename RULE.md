@@ -295,6 +295,7 @@ or control is added or changed, do all of this in the same change:
 | Q | Choose another bay |
 | **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
 | **O** | Flashlight on / off |
+| **I** | Smoke, with cigarettes in the pocket: 4 presses finish one |
 | Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
 | In Jeda: M, C, S, R, Q | Peta, Kontrol, Setelan, Ulang Jaga, Menu Utama |
 | In Jeda: arrows, Enter | Move between the buttons, press one (Lanjut is chosen first) |
@@ -331,6 +332,12 @@ Rules:
   building with a clear way to a street, not before the middle of a long front
   (the doors) nor on the squares of famous places. No fee. A place without room
   has fewer, or none. A police car's lights flash only with someone in it.
+- **Steering** (`CONFIG.ride`: `lock`, `grip`, `wheel`, `bend`), the same left and right for everything the attendant drives:
+  the wheel goes over in about a fifth of a second (a little slower at speed), so a tap is a small correction and holding it a full turn;
+  letting go or steering the other way straightens it faster still. Long vehicles turn their wheels further, heavy ones hold the road
+  less. In a full bend it eases off to 68% of the top speed by itself, so a 90° corner takes at most 2 s on two wheels,
+  3 s in a car and 4 s in a bus or truck. On phones the arrows know in between: the further the finger from the middle, the tighter
+  the bend. The camera swings round behind faster than on foot.
 - **Taxis and bajaj wait at every famous place** (`CONFIG.ranks`, `fillRanks`): up to 4
   on open ground within 110 m of its parking, and in half the car bays of a mapped
   parking area there. A bajaj can be driven, a taxi cannot. **Most public transport
@@ -388,6 +395,21 @@ Rules:
   its path within 1 m of the bumper, at speed as far as it gets in 0.85 s. Hands
   up, then a run (5.4 m/s) to the nearer side with room; cart sellers let go of the cart and
   walk back to it afterwards. Never through walls; with no room they only start. The vehicle still cannot drive through anyone.
+- **Other vehicles can run into the attendant** (`CONFIG.knock`). Drivers brake for them, but
+  whoever steps out or cuts in too close is hit, and one in four drivers in the street
+  traffic sees them too late (never bicycles, patrols, those pulling up at a stall or pump, nor
+  customers at the lot).
+  - **On foot**: hit at 2.5 m/s (9 km/h) or more they are thrown over, lie on their back
+    for 1.6 s and get up; nothing can be done meanwhile. No money, reputation or time is lost. Running into the side of a vehicle does nothing, and sitting or
+    leaning they are not hit.
+  - **Driving**: from 2.2 m/s it is a crash like any other: one hit for both, at the ends that
+    met, and a shove along. The last hit is game over as always.
+  - The driver stands still for a moment after it, never pushes on into them, and looks out from then on.
+  A message names the vehicle.
+- **Blood** (`CONFIG.knock.lives`): every time a vehicle runs into the attendant, on foot or in what they
+  drive, takes 10%. **The tenth is the end: game over.** Crashes the attendant causes do not count.
+  It does not come back during a shift, is kept through a page reload and is full again in a new shift. Shown as a
+  plain red bar (slightly rounded, with a shadow) with the percentage beside it and nothing else: below the clock card, on phones below the round map.
 - Damage is kept through a page reload. No fine, no change in reputation.
   Damaged models are the normal ones bent (`src/world/VehicleDamage.ts`), made when first
   needed; all smoke and fire is one draw call (`src/world/CrashEffects.ts`).
@@ -664,6 +686,13 @@ Snacks, drinks and cigarettes (`src/game/ShopGoods.ts`), the same everywhere, wi
 | Malboro (1 bks) | Rp 39.000 |
 | Gudang Garem (1 bks) | Rp 43.000 |
 | Essi (1 bks) | Rp 29.000 |
+
+**Smoking** (`src/game/Smoking.ts`, `CONFIG.smoke`): a pack is 16 cigarettes, one is finished in 4 presses of
+**I** (a puff each, 1.7 s), or of the cigarette button at the top left of the right-hand buttons on phones. That button, and the
+line with the I key below the blood bar on a computer, are there only while the attendant has cigarettes, and show how
+many. The hand comes up to the mouth, the cigarette glows and gets shorter, smoke is blown out. Standing,
+walking, sitting or leaning; not while driving or lying on the ground. It changes nothing else. What is left is kept
+through a page reload and gone with a new shift.
 
 ---
 
@@ -1406,7 +1435,13 @@ Rules:
 - **At a petrol station drivers understand**: whoever is in the line lets the attendant's
   vehicle in from the side and waits behind it, and nobody held up by it or by that line
   honks, shouts or goes round (`TrafficVehicle.lets`, `WorldSession.understands`).
-- **After the third horn (`CONFIG.fedUpAfter`) a driver has had enough**: shouts at whoever is
+- **Others never block each other for long** (`CONFIG.stuck`): vehicles, people on foot and carts. Behind somebody
+  who stays (parked at a stall, the end of the line for the lot, a person, a cart, a ring of vehicles all waiting for each other) a driver goes
+  round after 2 s, without the horn; with no way round they roll slowly on through after 6 s, and
+  nothing breaks. A cart does the same after 8 s if it cannot turn. A vehicle leaving a stall does not wait for whoever
+  stands behind it. Kept out of this: the attendant and what they drive (never driven through; a vehicle they left in the road
+  after 40 s), the line for the lot, where customers wait for the attendant, and the line at a pump.
+- **After the third horn (`CONFIG.fedUpAfter`) a driver held up by the attendant has had enough**: shouts at whoever is
   in the way (`FED_UP` in `Remarks.ts`, in a bubble and out loud) and goes round them
   (`Mover.goRound`): backs up if there is no room to turn, swings out, right before left, and
   comes back into the lane past them. Never into oncoming traffic, a person, anything fixed or the sea,

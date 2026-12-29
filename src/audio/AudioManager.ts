@@ -562,6 +562,17 @@ export class AudioManager {
     this.hiss(1400, 0.6, 0.5, 0.25, 0);
     for (let i = 0; i < 10; i++) this.hiss(2600 + Math.random() * 3000, 8, 0.06, 0.05, 0, 0.35 + i * 0.09 + Math.random() * 0.06);
   }
+  /** A puff at a cigarette; `light` with the lighter before it. */
+  smoke(light: boolean): void {
+    const at = light ? 0.32 : 0;
+    if (light) for (const d of [0, 0.13]) {
+      this.hiss(5200, 6, 0.035, 0.05, 0, d);
+      this.tone(1900, 1300, 0.02, 0.03, 'square', d);
+    }
+    this.hiss(3000, 1.2, 0.5, 0.016, 0, at + 0.3);
+    this.hiss(1100, 0.8, 0.6, 0.02, 0, at + 0.95);
+  }
+
   /** A kicked rubbish bin: hollow thump with a rattle of what is inside. */
   bang(): void {
     this.tone(120, 62, 0.22, 0.2, 'sine');

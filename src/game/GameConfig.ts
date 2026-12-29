@@ -56,6 +56,11 @@ export const CONFIG = {
   hornAfter: 8,
   /** After this many horns they shout at whoever is in the way and go round them. */
   fedUpAfter: 3,
+  /**
+   * Others in the way (never the attendant): seconds until a driver goes round them, and until,
+   * with no way round, they slowly drive on through; `left` is the same for a vehicle the attendant left there.
+   */
+  stuck: { round: 2, through: 6, left: 40, speed: 2.5 },
 
   /** The attendant on a borrowed motorbike, bicycle or car (m, m/s, m/s²). */
   ride: {
@@ -67,8 +72,14 @@ export const CONFIG = {
     brake: 8.5,
     coast: 2.2,
     reverse: 1.4,
-    maxSteer: 0.62,
-    grip: 5, // sideways acceleration the tyres hold
+    // How far the front wheels turn: more on a long wheelbase, or a bus would never get round a corner.
+    lock: { from: 0.66, to: 0.92, per: 0.075 },
+    grip: { bike: 9, car: 8.5, heavy: 6 }, // sideways acceleration the tyres hold
+    /** Seconds for the wheel to go from straight to as far as it goes, standing and at speed, and back to straight. */
+    wheel: { in: 0.18, fast: 0.27, back: 0.12 },
+    /** Share of the top speed kept in the tightest bend, and how quickly the rest is lost (m/s²). */
+    bend: 0.68,
+    scrub: 5.5,
     radius: 0.3,
     homeReach: 2.2, // this near its own place it is put back exactly
     returnAfter: 20, // seconds left elsewhere before the owner fetches it, unseen
@@ -98,6 +109,19 @@ export const CONFIG = {
     speed: 2.2, // speed lost at once (m/s) that counts as a hit
     reverse: 1, // the same when backing up
     pause: 0.8, // seconds: one crash is one hit
+  },
+
+  /** Cigarettes: how many in a pack, presses to finish one, and seconds a puff takes. */
+  smoke: { sticks: 16, puffs: 4, seconds: 1.7 },
+
+  /** The attendant on foot, run into by a vehicle. */
+  knock: {
+    speed: 2.5, // a vehicle going this fast (m/s) towards them knocks them over
+    fall: 0.35, // seconds going down, lying there and getting up again
+    lie: 1.6,
+    rise: 0.8,
+    lives: 10, // hit by a vehicle this many times in a shift: dead
+    late: 4, // one in so many drivers in the street traffic sees the attendant too late
   },
 
   camera: {

@@ -1210,6 +1210,10 @@ export class Human {
   torchYaw = 0;
   private torchW = 0;
 
+  /** 1 while a hand is at the mouth with a cigarette: the left, or the right when a flashlight is in that. */
+  smoking = 0;
+  private smokeW = 0;
+
   private kickT = 0;
   private static readonly KICK = 0.55;
 
@@ -1386,6 +1390,31 @@ export class Human {
   /** The bone of a thigh, from the hip down to the knee. */
   thigh(side: 1 | -1): THREE.Object3D {
     return side > 0 ? this.bones.legL : this.bones.legR;
+  }
+
+  get head(): THREE.Object3D {
+    return this.bones.head;
+  }
+
+  /** Metres per unit of the skeleton. */
+  get unit(): number {
+    return this.model ? this.size : 1;
+  }
+
+  /** Between the lips, from the head's joint: a little below the tip of the nose, on the skin. */
+  mouth(out: THREE.Vector3): THREE.Vector3 {
+    const { model } = this, pos = (model?.near ?? this.mesh.geometry).attributes.position, m = 1 / this.unit;
+    // The points of a finished model are packed; its skeleton says where they are, seen from the head.
+    const rest = model ? model.inverses[model.bones.findIndex((b) => b.name === 'head')] : new THREE.Matrix4().makeTranslation(-REST.head.at[0], -REST.head.at[1], -REST.head.at[2]);
+    const face: THREE.Vector3[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(rest);
+      if (Math.abs(p.x) < 0.02 * m && p.y > 0 && p.y < 0.2 * m && p.z > 0) face.push(p);
+    }
+    const nose = face.reduce((a, p) => (p.y > 0.04 * m && p.z > a.z ? p : a), new THREE.Vector3(0, 0.12 * m, 0));
+    const y = nose.y - 0.038 * m;
+    const skin = Math.max(...face.filter((p) => Math.abs(p.y - y) < 0.012 * m).map((p) => p.z), nose.z - 0.035 * m);
+    return out.set(0, y, skin - 0.008 * m);
   }
 
   get rightHand(): THREE.Object3D {
@@ -1690,6 +1719,12 @@ export class Human {
     // Flashlight: elbow by the ribs, forearm level and turned the way it shines.
     this.torchW = damp(this.torchW, this.torch, 12, dt);
     if (this.torchW > 0.001) mixTo(arm.L, [-0.42 - lean, this.torchYaw - yawChest, 0.12, -1.05], this.torchW * (1 - w.direct));
+    // A cigarette: the hand up to the lips.
+    this.smokeW = damp(this.smokeW, this.smoking, 9, dt);
+    if (this.smokeW > 0.001) {
+      if (this.torch) mixTo(arm.R, [-0.86, 0.3, 0.42, -2.2], this.smokeW);
+      else mixTo(arm.L, [-0.86, -0.3, -0.42, -2.2], this.smokeW);
+    }
     // Hand on the walking stick, moving little.
     if (this.cane) mixTo(arm.R, [-0.34 + arm.R[0] * 0.35, 0, -0.1, -0.42], 0.92 * (1 - w.surprise) * (1 - sit * 0.5));
     for (const s of ['L', 'R'] as const) {

@@ -10,6 +10,8 @@ export interface Pedestrianish {
   x: number;
   z: number;
   r: number;
+  /** Whose it is, where one body has several of these (a cart). */
+  by?: object;
 }
 
 /** Everything that moves this frame; rebuilt by the owner each tick. */
@@ -23,6 +25,10 @@ export class DynamicWorld {
   canVanish: (x: number, z: number) => boolean = () => true;
   /** What the attendant drives, if anything: let into the line at a pump. */
   guest: Mover | null = null;
+  /** The attendant among `people`, on foot or in what they drive. */
+  self: Pedestrianish | null = null;
+  /** Knocked over: where the attendant's body lies. Everyone stops for that. */
+  fallen: Pedestrianish | null = null;
   /** Something fixed within `r` of here that a driver leaving the lane must keep off; `kerb` also counts pavements. */
   solid: (x: number, z: number, r: number, kerb: boolean) => boolean = () => false;
 }
@@ -65,10 +71,29 @@ export abstract class Mover {
   honks = 0;
   /** The vehicle right in front that it has to wait for, if that is what stops it. */
   waitsFor: Mover | null = null;
+  /** Who or what of the others keeps it standing now, and for how long (s). */
+  private stuckOn: object | null = null;
+  private stuckFor = 0;
+  /** Held up by the attendant, who is to be waited for. */
+  private byAttendant = false;
+  /** What it drives on through, and for how many metres more. */
+  private through = new Map<object, number>();
   private detour: Detour | null = null;
   private replan = 0;
   /** Bumped by the attendant: stands still until they move off. */
   held = false;
+  /** Ran into the attendant: stands there for a moment, and looks out from then on. */
+  protected shaken = false;
+  private shock = 0;
+  shake(): void {
+    this.shaken = true;
+    this.shock = 1.5;
+    this.v *= 0.2;
+  }
+  /** A driver who sees the attendant only when it is too late to stop. */
+  protected get late(): boolean {
+    return false;
+  }
   /** Taken from its place by the attendant; whoever runs it leaves it alone until it is back. */
   borrowed = false;
   /** The attendant is on it now. */
@@ -81,6 +106,14 @@ export abstract class Mover {
   private tie: { with: Mover; left: number } | null = null;
   /** True while this vehicle is something others should not expect to move. */
   abstract readonly parkedLike: boolean;
+  /** Going to stand here for a while yet: no use waiting behind it. */
+  get standing(): boolean {
+    return this.parkedLike;
+  }
+  /** In a line behind this one, where everybody waits their turn. */
+  protected inLine(_m: Mover): boolean {
+    return false;
+  }
   /** On the open street, where stand-offs at junctions may be resolved by order. */
   abstract readonly canBreakTie: boolean;
 
@@ -110,35 +143,71 @@ export abstract class Mover {
 
   /** Free travel distance along predicted poses, and the speed of the blocker. */
   protected look(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore?: (m: Mover) => boolean, pad = 0.1): { dist: number; speed: number; blocker: Mover | null } {
-    const seen = this.see(predict, world, horizon, ignore, pad);
+    let seen = this.see(predict, world, horizon, ignore, pad);
+    for (let k = 0; k < 6 && this.giveUpOn(seen, world); k++) seen = this.see(predict, world, horizon, ignore, pad);
     this.waitsFor = seen.blocker;
     return seen;
   }
-  private see(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore: ((m: Mover) => boolean) | undefined, pad: number): { dist: number; speed: number; blocker: Mover | null } {
+
+  /** Stood long enough behind somebody who is not the attendant: from now on they are driven through. */
+  private giveUpOn(seen: { dist: number; blocker: Mover | null; person?: Pedestrianish | null }, world: DynamicWorld): boolean {
+    const m = seen.blocker, p = seen.person ?? null;
+    this.byAttendant = !!m && (m === world.guest || m.ridden) || !!p && (p === world.self || p === world.fallen);
+    const near = seen.dist < 3 && !this.byAttendant && !this.held;
+    this.stuckOn = !near ? null : m ? (Math.abs(m.v) < 0.3 && !this.inLine(m) && this.noUse(m) ? m : null) : p && (p.by ?? p);
+    if (!this.stuckOn || this.stuckFor < (m?.borrowed ? CONFIG.stuck.left : CONFIG.stuck.through)) return false;
+    this.through.set(this.stuckOn, this.def.length + (m ? m.def.length : 2) + 7);
+    return true;
+  }
+
+  /** Whether waiting for this one leads nowhere: it stays, or it waits, by way of others, for this very vehicle. */
+  private noUse(m: Mover): boolean {
+    if (m.standing || m.borrowed) return true;
+    let o: Mover | null = m;
+    let first = this.order;
+    for (let k = 0; k < 16 && o; k++) {
+      if (o === this) return this.order === first || this.stuckFor > CONFIG.stuck.through; // one of the ring starts
+      if (o.held || o.ridden || o.byAttendant || o.standing) return false;
+      first = Math.min(first, o.order);
+      o = o.waitsFor;
+    }
+    return false;
+  }
+  private see(predict: (d: number) => Pose, world: DynamicWorld, horizon: number, ignore: ((m: Mover) => boolean) | undefined, pad: number): { dist: number; speed: number; blocker: Mover | null; person?: Pedestrianish } {
     const here = this.body(pad);
     const reach = horizon + this.frontLen + 1;
+    // Whoever touches is left to separate, but nobody pushes on into the attendant.
+    const next = bodyAt(predict(1), this.def, pad);
+    const into = (x: number, z: number) => Math.hypot(next.x - x, next.z - z) < Math.hypot(here.x - x, here.z - z);
+    const unseen = this.late && !world.fallen ? (this.v * this.v) / 32 : Infinity; // half of what it takes to stop
     const near = world.movers.filter((m) => {
-      if (m === this || ignore?.(m) || this.breaksTie(m)) return false;
+      if (m === this || ignore?.(m) || this.through.has(m) || this.breaksTie(m)) return false;
       const dx = m.axle.x - this.axle.x;
       const dz = m.axle.z - this.axle.z;
       const far = reach + m.def.length; // a bus reaches well past its rear axle
       if (dx * dx + dz * dz > far * far) return false;
-      return !obbOverlap(here, m.body()); // already touching: let them separate
+      const b = m.body();
+      return !obbOverlap(here, b) || (m === world.guest && into(b.x, b.z)); // already touching: let them separate
     });
-    const people = world.people.filter((p) => Math.hypot(p.x - this.axle.x, p.z - this.axle.z) < reach && !circleVsObb(p.x, p.z, p.r, here));
+    const people = world.people.filter((p) => Math.hypot(p.x - this.axle.x, p.z - this.axle.z) < reach && !this.through.has(p.by ?? p) && (!circleVsObb(p.x, p.z, p.r, here) || ((p === world.self || p === world.fallen) && !world.guest && into(p.x, p.z))));
     if (!near.length && !people.length) return { dist: horizon, speed: 0, blocker: null };
     const bodies = near.map((m) => m.body());
     for (let d = 0.5; d <= horizon; d += 0.6) {
       const b = bodyAt(predict(d), this.def, pad);
       for (let i = 0; i < near.length; i++) {
-        if (obbOverlap(b, bodies[i])) {
+        if (obbOverlap(b, bodies[i]) && !(near[i] === world.guest && d > unseen)) {
           const along = Math.cos(near[i].axle.h - b.h);
           return { dist: d - 0.6, speed: Math.max(0, along * near[i].v), blocker: near[i] };
         }
       }
-      for (const p of people) if (circleVsObb(p.x, p.z, p.r + 0.45 - pad, b)) return { dist: d - 0.6, speed: 0, blocker: null };
+      for (const p of people) if (!(p === world.self && d > unseen) && circleVsObb(p.x, p.z, p.r + 0.45 - pad, b)) return { dist: d - 0.6, speed: 0, blocker: null, person: p };
     }
     return { dist: horizon, speed: 0, blocker: null };
+  }
+
+  /** Driving through what would not move: nothing gets broken. */
+  get ghostly(): boolean {
+    return this.through.size > 0;
   }
 
   /** On the way round something. */
@@ -154,7 +223,7 @@ export abstract class Mover {
    */
   protected goRound(at: (s: number) => Pose, s: number, lat: number, limit: number, dt: number, world: DynamicWorld): { s: number; lat: number } | null {
     this.replan -= dt;
-    if (this.replan <= 0 && !this.held && Math.abs(this.v) < 0.1 && (this.detour ? this.blockedFor > 3 : this.honks >= CONFIG.fedUpAfter)) {
+    if (this.replan <= 0 && !this.held && Math.abs(this.v) < 0.1 && (this.detour ? this.blockedFor > 3 : this.honks >= CONFIG.fedUpAfter || (this.stuckOn !== null && this.stuckFor > CONFIG.stuck.round))) {
       this.replan = 0.7;
       this.detour = this.wayRound(at, s, lat, limit, world) ?? this.detour;
     }
@@ -272,7 +341,12 @@ export abstract class Mover {
     const d = CONFIG.driving;
     const cur = Math.abs(this.v);
     let next: number;
+    if (this.shock > 0) {
+      this.shock -= dt;
+      target = 0;
+    }
     if (this.held) target = 0;
+    if (this.through.size) target = Math.min(target, CONFIG.stuck.speed);
     if (this.held) next = Math.max(0, cur - d.maxBrake * 1.5 * dt);
     else if (target > cur) next = Math.min(target, cur + d.accel * dt);
     else {
@@ -284,6 +358,11 @@ export abstract class Mover {
     if (target > 0.5 || next > 0.8) this.blockedFor = 0;
     else this.blockedFor += dt;
     const moved = ((cur + next) / 2) * dt;
+    this.stuckFor = this.stuckOn && next < 0.15 ? this.stuckFor + dt : 0;
+    for (const [o, left] of this.through) {
+      if (left > moved) this.through.set(o, left - moved);
+      else this.through.delete(o);
+    }
     if (this.tie) this.tie.left -= moved;
     return moved;
   }

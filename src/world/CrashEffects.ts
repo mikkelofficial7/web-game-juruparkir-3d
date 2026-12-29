@@ -74,6 +74,12 @@ export class CrashEffects {
     this.puffs.push({ x: p.x + r() * 0.25, y: p.y, z: p.z + r() * 0.25, vx: r() * 0.4, vy: 1.1 + Math.random() * 0.5, vz: r() * 0.4, t: 0, life: 2, size: 0.35, grow: 0.7, shade: 0.6, alpha: 0.4, fire: 0, turn: Math.random() * 6.3, ...o });
   }
 
+  /** Cigarette smoke; `much` is 1 for what is blown out, less for what curls off the tip. */
+  tobacco(p: THREE.Vector3, vx: number, vy: number, vz: number, much: number): void {
+    const r = () => (Math.random() - 0.5) * 0.12;
+    this.puff(p, { x: p.x, y: p.y, z: p.z, vx: vx + r(), vy: vy + r(), vz: vz + r(), life: 1 + much * 0.9, size: 0.02 + 0.03 * much, grow: 0.07 + 0.24 * much, shade: 0.86, alpha: 0.16 + 0.2 * much });
+  }
+
   /** Dust and flour going up where something is knocked to pieces. */
   dust(x: number, y: number, z: number): void {
     const p = new THREE.Vector3(x, y + 0.5, z), r = () => (Math.random() - 0.5) * 2;

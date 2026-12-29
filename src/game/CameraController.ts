@@ -76,10 +76,10 @@ export class CameraController {
       this.azimuth += d * (1 - Math.exp(-7 * dt));
       this.pitch = damp(this.pitch, c.defaultPitch, 7, dt);
       if (Math.abs(d) < 0.02) this.goal = null;
-    } else if (this.idle > (riding ? 0.7 : c.autoAlignDelay) && speed > 0.6) {
+    } else if (this.idle > (riding ? 0.5 : c.autoAlignDelay) && speed > 0.6) {
       // Follow turns, but never fight a player walking toward the camera.
       const d = Math.atan2(Math.sin(heading + Math.PI - this.azimuth), Math.cos(heading + Math.PI - this.azimuth));
-      if (Math.abs(d) < 2.2) this.azimuth += d * (1 - Math.exp(-(riding ? 2.8 : c.autoAlignRate) * dt));
+      if (Math.abs(d) < 2.2) this.azimuth += d * (1 - Math.exp(-(riding ? 4 : c.autoAlignRate) * dt));
     }
     this.distance = damp(this.distance, this.wantDistance, 9, dt);
     this.vectors();

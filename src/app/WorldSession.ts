@@ -650,6 +650,9 @@ export class WorldSession {
     } };
   }
 
+  /** A bit of cigarette smoke in the air. */
+  readonly tobacco = (...a: Parameters<CrashEffects['tobacco']>): void => this.effects.tobacco(...a);
+
   /** The drawn bike, to sit the attendant on it. */
   viewOf(m: Mover): VehicleView | undefined {
     return this.views.get(m);
@@ -661,7 +664,9 @@ export class WorldSession {
     this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
     this.followComplaints(dt);
     this.syncMovers();
-    this.dynamic.people = [...this.people.obstacles(player), ...this.stops.people, ...this.areas.people, ...this.victims];
+    const around = this.people.obstacles(player);
+    this.dynamic.self = around[0]; // the attendant comes first
+    this.dynamic.people = [...around, ...(this.dynamic.fallen ? [this.dynamic.fallen] : []), ...this.stops.people, ...this.areas.people, ...this.victims];
     if (customers) this.vehicles.update(dt);
     this.syncMovers();
     this.traffic.update(dt);
@@ -1067,7 +1072,7 @@ export class WorldSession {
     const hit = (m: Mover, x: number, z: number, h: number, hw: number, hl: number, round: number): boolean => {
       if (Math.abs(m.axle.x - x) > 14 || Math.abs(m.axle.z - z) > 14) return false;
       if (m === mine) return pace > 1.2 && !!circleVsObb(x, z, round, m.body(0.2 + pace * dt * 1.5));
-      return !m.parkedLike && Math.abs(m.v) > 0.8 && obbOverlap(m.body(), { x, z, h, hw, hl });
+      return !m.parkedLike && !m.ghostly && Math.abs(m.v) > 0.8 && obbOverlap(m.body(), { x, z, h, hw, hl });
     };
     const wreck = (m: Mover, type: VendorType, x: number, z: number, h: number, y: number, at?: 'open' | 'closed') => {
       const v = m === mine ? pace : Math.abs(m.v), s = m.v < 0 ? -1 : 1, b = m.body();

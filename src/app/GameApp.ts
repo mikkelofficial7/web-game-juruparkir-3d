@@ -24,7 +24,7 @@ import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
 import { CONFIG, fuelPrice } from '../game/GameConfig';
-import { basketCount, basketTotal, SHOP_GOODS } from '../game/ShopGoods';
+import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../game/ShopGoods';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
@@ -48,6 +48,7 @@ import { TouchControls } from '../ui/TouchControls';
 import { HUD } from '../ui/HUD';
 import { Dazzle } from '../game/Dazzle';
 import { Flashlight } from '../game/Flashlight';
+import { Cigarette, Smokes } from '../game/Smoking';
 import { BigMap } from '../ui/BigMap';
 import type { Blip, MapState } from '../ui/MapArt';
 import { MiniMap } from '../ui/MiniMap';
@@ -194,6 +195,7 @@ export class GameApp {
     this.input.onInteract = () => this.interact();
     this.input.onAction = () => this.act();
     this.input.onCycle = () => this.session?.interaction.cycle();
+    this.input.onSmoke = () => this.smoke();
     this.input.onLight = () => {
       if (this.state !== 'playing' || this.player.inCab) return;
       this.flashlight.on = !this.flashlight.on;
@@ -519,6 +521,8 @@ export class GameApp {
     this.held.clear();
     this.flashlight.on = false;
     this.overIn = 0;
+    this.blood = CONFIG.knock.lives;
+    this.smokes.reset();
     this.placePlayer();
     this.updateDuty(true);
     this.input.clear();
@@ -573,6 +577,8 @@ export class GameApp {
     this.risk = live.risk;
     this.incidents = live.incidents;
     this.flashlight.on = !!live.flashlight;
+    if (Number.isFinite(live.blood)) this.blood = clamp(Math.floor(live.blood!), 1, CONFIG.knock.lives);
+    this.smokes.reset(live.smokes?.sticks, live.smokes?.puffs);
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
@@ -606,6 +612,7 @@ export class GameApp {
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
+      blood: this.blood, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs },
       spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
     });
   }
@@ -660,7 +667,11 @@ export class GameApp {
 
   /** Seconds until the popup, once what the attendant was in has blown up; 0 while all is well. */
   private overIn = 0;
-  private wreckedIn = '';
+  private overWhy = '';
+  /** Hits by vehicles still to be survived. */
+  private blood: number = CONFIG.knock.lives;
+  private smokes = new Smokes();
+  private cigarette = new Cigarette();
 
   /** Destroyed with the attendant still in it: the shift is lost, start again or leave. */
   private gameOver(): void {
@@ -668,7 +679,7 @@ export class GameApp {
     this.overIn = 0;
     this.hud.setVisible(false);
     this.hud.hidePrompt();
-    this.ui.showGameOver(tr('{x} hancur, dan kamu ikut jadi korban.', { x: tr(this.wreckedIn) }));
+    this.ui.showGameOver(this.overWhy);
   }
 
   private endSession(): void {
@@ -756,7 +767,7 @@ export class GameApp {
 
   /** P: anything that is not parking work. Sit or get up, kick a bin, lean or stop leaning. */
   private act(): void {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' || this.player.down) return;
     const pl = this.player;
     const ride = this.session!.ride;
     if (ride.bike) {
@@ -837,7 +848,7 @@ export class GameApp {
     const s = this.session!;
     const ride = s.ride;
     const move = this.input.getMoveVector();
-    ride.update(dt, Math.sign(move.y), Math.sign(move.x), s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
+    ride.update(dt, Math.sign(move.y), this.input.turn, s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
     for (const o of ride.bumped) s.people.bump(o as Person, this.player.position);
     if (ride.crash) this.crashed(ride.crash);
     if (!ride.bike!.def.pedal) {
@@ -872,6 +883,41 @@ export class GameApp {
     else if (was === 'filling' && m.fuel >= 0.99) this.hud.notify(tr('Tangki penuh.'), 'good');
   }
 
+  /** Run over on foot: down on the ground for a moment, and the driver stops. */
+  private knocked(hit: NonNullable<PlayerController['struck']>): void {
+    this.player.knockDown(hit.nx, hit.nz, hit.force);
+    this.audio.crash(hit.force * 0.5);
+    this.hud.notify(tr('Ketabrak {x}! Awas, lihat kanan kiri.', { x: tr(hit.by.def.label) }), 'bad');
+    hit.by.shake();
+    this.hurt();
+    this.player.dead = this.blood <= 0;
+  }
+
+  /** Hit by a vehicle, on foot or in one: a tenth of their blood, and the last of it is the end. */
+  private hurt(): void {
+    this.blood = Math.max(0, this.blood - 1);
+    if (!this.blood) this.lose(tr('Kamu ketabrak kendaraan {n} kali dan nggak selamat.', { n: CONFIG.knock.lives }), 2.4);
+  }
+
+  /** The shift is lost: a moment to see it, then the popup. A reload does not undo it. */
+  private lose(why: string, seconds: number): void {
+    this.overWhy = why;
+    this.overIn = seconds;
+    this.input.setEnabled(false);
+    SaveManager.clearLive();
+  }
+
+  /** I: a puff, with both feet on the ground or on a seat. */
+  private smoke(): void {
+    if (this.state !== 'playing' || !this.session || this.player.riding || this.player.down) return;
+    const p = this.smokes.puff();
+    if (!p) return;
+    this.audio.smoke(p.lit);
+    if (!p.done) return;
+    const n = this.smokes.sticks;
+    this.hud.notify(n ? tr('Sebatang habis. Sisa {n} batang.', { n }) : tr('Rokoknya habis.'), 'warn');
+  }
+
   /** A hit: the noise of it, everyone near starts, and a word when the vehicle is going or gone. */
   private crashed(c: Crash): void {
     const s = this.session!, m = s.ride.bike!;
@@ -881,12 +927,10 @@ export class GameApp {
       s.destroyed(d);
     }
     if (c.other) s.honked(m);
+    if (c.ran && !isWreck(m)) this.hurt();
+    if (c.ran && !isWreck(m)) this.hud.notify(tr('Ditabrak {x}!', { x: tr(c.other!.def.label) }), 'bad');
     if (isWreck(m)) {
-      // A moment to see it go up, then the popup. A reload does not undo it.
-      this.wreckedIn = m.def.label;
-      this.overIn = 1.8;
-      this.input.setEnabled(false);
-      SaveManager.clearLive();
+      this.lose(tr('{x} hancur, dan kamu ikut jadi korban.', { x: tr(m.def.label) }), 1.8);
     } else if (!m.def.pedal && m.hits === (m.def.type === 'motorcycle' ? CONFIG.damage.bike : CONFIG.damage.car).smoke) {
       this.hud.notify(tr('Mesinnya berasap! Tabrak {n} kali lagi, hancur.', { n: lasts(m) - m.hits }), 'warn');
     }
@@ -925,6 +969,11 @@ export class GameApp {
       this.player.gesture('interact', 0.9);
       const kinds = SHOP_GOODS.filter((_, i) => basket[i]), n = basketCount(basket);
       this.hud.notify(tr('Beli {x}: -{p}', { x: kinds.length > 1 ? tr('{n} barang', { n }) : tr(kinds[0].name) + (n > 1 ? ` ×${n}` : ''), p: formatRupiah(basketTotal(basket)) }), 'warn');
+      const packs = basketPacks(basket);
+      if (packs) {
+        this.smokes.sticks += packs * CONFIG.smoke.sticks;
+        this.hud.notify(tr(TOUCH ? 'Punya {n} batang rokok. Tekan tombol rokok buat ngerokok.' : 'Punya {n} batang rokok. Tekan I buat ngerokok.', { n: this.smokes.sticks }), 'good');
+      }
       thank();
     });
   }
@@ -942,7 +991,7 @@ export class GameApp {
       }
       return;
     }
-    if (this.state !== 'playing' || !s || this.player.riding) return; // hands on the bars
+    if (this.state !== 'playing' || !s || this.player.riding || this.player.down) return; // hands on the bars, or flat on the ground
     if (!t && this.askTarget) {
       const v = this.askTarget.v;
       s.areas.direct(this.askTarget);
@@ -1156,6 +1205,8 @@ export class GameApp {
     }
     if (s.ride.bike) this.driveBike(dt, bodies);
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
+    if (!s.ride.bike && this.player.struck) this.knocked(this.player.struck);
+    s.dynamic.fallen = s.ride.bike ? null : this.player.lying;
     if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
     this.holdBumped();
     // Out at sea from the start (an old save, a spot asked for in the address): back on land.
@@ -1169,9 +1220,9 @@ export class GameApp {
     if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.depthAt(p.x, p.z) > 0, dt);
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
-    this.target = this.player.seat || this.player.riding ? null : s.interaction.find(p.x, p.z);
+    this.target = this.player.seat || this.player.riding || this.player.down ? null : s.interaction.find(p.x, p.z);
     this.stallTarget = this.askTarget = null;
-    if (!this.target && !this.player.seat && !this.player.riding) {
+    if (!this.target && !this.player.seat && !this.player.riding && !this.player.down) {
       const range = CONFIG.player.interactRange;
       const visit = s.stops.payable(p.x, p.z, range);
       const car = visit ? null : s.areas.payable(p.x, p.z, range);
@@ -1179,12 +1230,14 @@ export class GameApp {
       else if (car) this.stallTarget = { v: car.v, fee: s.areas.fee(car), where: 'parkiran', pay: () => s.areas.pay(car) };
       else this.askTarget = s.areas.askingNear(p.x, p.z, range);
     }
-    this.food = !this.player.riding && !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
-    this.chore = this.findChore();
+    this.food = !this.player.down && !this.player.riding && !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
+    this.chore = this.player.down ? null : this.findChore();
     this.guide(dt);
     s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
     this.sitOnBike();
     this.flashlight.update(dt, this.player, this.scene.camera);
+    this.smokes.update(dt);
+    this.cigarette.update(dt, this.smokes, this.player.human, this.player.heading, s.tobacco);
     this.dazzle(dt);
     if (!s.ride.bike) s.chat(dt, p);
     this.cam.update(dt, p, this.player.heading, s.ride.bike ? s.ride.bike.v : this.player.speed, s.world.collision, s.dynamic.movers, this.player.riding, this.player.inCab ? s.ride.bike!.def.length - 1.5 : 0);
@@ -1381,6 +1434,9 @@ export class GameApp {
       incidents: this.incidents,
       reputation: this.reputation,
       risk: this.risk,
+      blood: this.blood,
+      bloodMost: CONFIG.knock.lives,
+      smokes: this.smokes.sticks,
       timeRemaining: this.time.timeRemaining,
       clockMinutes: this.time.clockMinutes,
       dayLabel: this.time.dayLabel,

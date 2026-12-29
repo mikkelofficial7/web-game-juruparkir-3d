@@ -59,6 +59,10 @@
   display: grid; grid-template-columns: repeat(4, var(--key)); gap: var(--gap);
 }
 #tc-light { grid-column: 2; }
+/* Only with cigarettes in the pocket, and hands free. */
+#tc-smoke { grid-area: 1 / 1; position: relative; }
+#hud:not([data-smokes]) #tc-smoke, #hud[data-drive] #tc-smoke { display: none !important; }
+#tc-smoke-n { position: absolute; right: 5px; bottom: 4px; font-size: calc(var(--key) * 0.22); line-height: 1; }
 
 /* HUD: the bottom corners belong to the thumbs. */
 .touch .hud-tl { top: var(--t); left: var(--l); gap: 8px; }
@@ -79,6 +83,9 @@
 .touch #duty-notes:empty { display: none; }
 .touch .hud-br, .touch .hud-bl { display: none; }
 .touch-top { display: flex; align-items: flex-start; gap: 10px; }
+.touch-map { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.touch #hud-blood { width: clamp(96px, 27vh, 190px); gap: 5px; font-size: 11px; }
+.touch .blood-bar { flex: 1; width: auto; height: 9px; border-radius: 3px; }
 .touch #minimap { --round: clamp(96px, 27vh, 190px); flex: none; }
 .touch .hud-card { padding: 7px 11px; border-radius: 10px; }
 .touch .clock-time { font-size: 20px; }
