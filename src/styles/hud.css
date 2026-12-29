@@ -20,9 +20,12 @@
 /* Round radar, bottom-left. */
 #minimap {
   display: block;
-  width: clamp(150px, 26vh, 230px);
+  /* The circle is --round wide; the canvas goes past it all round for what sits on its rim (ROOM in MiniMap.ts). */
+  --round: clamp(150px, 26vh, 230px);
+  --room: 1.16;
+  width: calc(var(--round) * var(--room));
+  margin: calc(var(--round) * (1 - var(--room)) / 2);
   aspect-ratio: 1;
-  border-radius: 50%;
   filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
 }
 
@@ -153,12 +156,12 @@
 /* The spot chosen on the map. */
 #goal { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; pointer-events: none; will-change: transform; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); }
 #goal.hidden { display: none; }
-.goal-pin { width: 34px; height: 46px; }
-#goal b { order: -1; padding: 2px 9px; border: 1px solid #ffc531; border-radius: 99px; background: rgba(70, 10, 8, 0.86); color: #ffd75a; font-size: 14px; font-weight: 800; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal-pin { width: 27px; height: 36px; }
+#goal b { order: -1; padding: 2px 9px; border: 1px solid #ffc531; border-radius: 99px; background: rgba(70, 10, 8, 0.86); color: #ffd75a; font-size: 13px; font-weight: 800; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Not in view: which way to turn. */
 #goal[data-side='left']::before, #goal[data-side='right']::after { content: ''; position: absolute; top: 50%; border: 9px solid transparent; }
-#goal[data-side='left']::before { right: calc(50% + 24px); border-right-color: #ffc531; border-left: 0; }
-#goal[data-side='right']::after { left: calc(50% + 24px); border-left-color: #ffc531; border-right: 0; }
+#goal[data-side='left']::before { right: calc(50% + 20px); border-right-color: #ffc531; border-left: 0; }
+#goal[data-side='right']::after { left: calc(50% + 20px); border-left-color: #ffc531; border-right: 0; }
 
 #callout {
   position: absolute;
@@ -273,7 +276,7 @@
   .money-val { font-size: 22px; }
   .objective-text { font-size: 12px; }
   .capacity-card, .money-card { min-width: 185px; }
-  #minimap { width: 130px; }
+  #minimap { --round: 130px; }
   #prompt { font-size: 15px; }
   .notif { font-size: 13px; max-width: 240px; }
 }

@@ -107,36 +107,50 @@ export function burger(g: CanvasRenderingContext2D, x: number, y: number, u: num
   g.fillRect(x - 3 * u, y + 2.2 * u, 6 * u, 1.2 * u);
 }
 
-/** The chosen spot: a red pin with a golden rim and star, its tip on the spot. */
+/** The chosen spot: a round, shining red pin with a golden rim and ball, its tip on the spot. As #goal in index.html. */
 export function goalPin(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const body = (k: number) => {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(-r * 0.25, -r * 0.75, -r * k, -r * 1.05, -r * k, -r * 1.75);
+    g.arc(0, -r * 1.75, r * k, Math.PI, 0);
+    g.bezierCurveTo(r * k, -r * 1.05, r * 0.25, -r * 0.75, 0, 0);
+    g.closePath();
+  };
+  /** Lit from the upper left, as a ball is. */
+  const ball = (cy: number, size: number, stops: Array<[number, string]>) => {
+    const c = g.createRadialGradient(-size * 0.4, cy - size * 0.45, size * 0.05, 0, cy, size * 1.25);
+    for (const [at, colour] of stops) c.addColorStop(at, colour);
+    return c;
+  };
   g.save();
   g.translate(x, y);
   g.beginPath();
-  g.ellipse(0, 0, r * 0.55, r * 0.22, 0, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  g.ellipse(r * 0.35, -r * 0.05, r * 0.85, r * 0.26, -0.15, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(0, 0, 0, 0.35)';
   g.fill();
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.bezierCurveTo(-r * 0.25, -r * 0.75, -r, -r * 1.05, -r, -r * 1.75);
-  g.arc(0, -r * 1.75, r, Math.PI, 0);
-  g.bezierCurveTo(r, -r * 1.05, r * 0.25, -r * 0.75, 0, 0);
-  g.closePath();
   g.lineJoin = 'round';
-  g.lineWidth = r * 0.5;
-  g.strokeStyle = '#3a0a06';
+  body(1);
+  g.lineWidth = r * 0.46;
+  g.strokeStyle = '#4a2503';
   g.stroke();
-  g.lineWidth = r * 0.3;
-  g.strokeStyle = '#ffc531';
+  const rim = g.createLinearGradient(-r, -r * 2.7, r, 0);
+  rim.addColorStop(0, '#fff0a8');
+  rim.addColorStop(0.45, '#f2b01e');
+  rim.addColorStop(1, '#94590a');
+  g.lineWidth = r * 0.28;
+  g.strokeStyle = rim;
   g.stroke();
-  g.fillStyle = '#d91e18';
+  g.fillStyle = ball(-r * 1.75, r * 1.3, [[0, '#ff9c86'], [0.3, '#ea2a1f'], [0.7, '#b01009'], [1, '#5c0503']]);
   g.fill();
   g.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5, q = r * (i % 2 ? 0.27 : 0.64);
-    g.lineTo(Math.sin(a) * q, -r * 1.75 - Math.cos(a) * q);
-  }
-  g.closePath();
-  g.fillStyle = '#ffd75a';
+  g.arc(0, -r * 1.75, r * 0.46, 0, Math.PI * 2);
+  g.fillStyle = ball(-r * 1.75, r * 0.46, [[0, '#fffbe0'], [0.35, '#ffd04a'], [0.8, '#c47d0c'], [1, '#7c4a05']]);
+  g.fill();
+  // The gleam on the upper edge.
+  g.beginPath();
+  g.ellipse(-r * 0.42, -r * 2.32, r * 0.34, r * 0.16, -0.7, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255, 255, 255, 0.75)';
   g.fill();
   g.restore();
 }

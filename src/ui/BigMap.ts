@@ -168,7 +168,7 @@ export class BigMap {
   /** The chosen spot, with how far it is as the crow flies. */
   private goal(pin: P2, place: (p: P2) => [number, number]): void {
     const g = this.g, at = this.state!.at, [x, y] = place(pin);
-    goalPin(g, x, y, 11);
+    goalPin(g, x, y, 9);
     g.font = '800 13px system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';

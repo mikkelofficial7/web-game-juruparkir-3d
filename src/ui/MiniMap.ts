@@ -19,6 +19,7 @@ export interface MiniMapView extends MapState {
 
 const HALF = 170; // metres from the middle of the ground picture to its edge
 const PPM = 3; // its pixels per metre
+const ROOM = 1.16; // canvas over circle: what sits on the rim is not cut off; as --room in hud.css
 const DRIFT = 45; // redraw after moving this far
 
 export class MiniMap {
@@ -45,8 +46,8 @@ export class MiniMap {
 
     const g = this.g;
     const c = px / 2;
-    const u = px / 200; // drawn as if 200 px wide
-    const rim = c - 5 * u;
+    const u = px / 200 / ROOM; // drawn as if the circle were 200 px wide
+    const rim = 95 * u;
     const k = rim / this.reach;
     const { forward: f, right: r } = v;
     const onMap = (x: number, z: number): [number, number] => [(x * r.x + z * r.z) * k, -(x * f.x + z * f.z) * k];
@@ -120,9 +121,14 @@ export class MiniMap {
 
     const n = onMap(v.north.x, v.north.z);
     const nl = Math.hypot(n[0], n[1]) || 1;
-    sign(g, (n[0] / nl) * (rim - 2 * u), (n[1] / nl) * (rim - 2 * u), t('U'), '#0b0d10', 7 * u);
+    sign(g, (n[0] / nl) * rim, (n[1] / nl) * rim, t('U'), '#0b0d10', 7 * u);
 
-    if (v.pin) goalPin(g, ...place(v.pin, true)!, 6.5 * u);
+    if (v.pin) {
+      const r = 5.5 * u, [x, y] = onMap(v.pin.x - v.at.x, v.pin.z - v.at.z), d = Math.hypot(x, y);
+      // Out of view: its head on the ring, on top of it.
+      if (d > rim - 6 * u) goalPin(g, (x / d) * rim, (y / d) * rim + r * 1.75, r);
+      else goalPin(g, x, y, r);
+    }
 
     // The attendant: a white arrow, always in the middle.
     const [hx, hy] = onMap(Math.sin(v.heading), Math.cos(v.heading));

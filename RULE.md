@@ -91,7 +91,7 @@ a question or a key.
   sheets while it is dragged (`WorldSession.sheetsBy`, at most 90 kept); nothing of them is built in 3D.
 - **Destination**: a click or tap on the big map puts a red and golden pin there, a tap on the pin takes
   it away. In play the pin stands over the spot, or at the edge of the screen on that side, with the
-  distance; on the round map it is on the rim. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
+  distance; on the round map it is on the rim. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
 - Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
 
 Rules:
