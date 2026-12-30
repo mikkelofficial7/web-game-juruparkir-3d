@@ -19,6 +19,7 @@ import { MINI_FUEL } from '../geo/MiniFuel';
 import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
+import { canSeal, openSave } from '../game/SaveFile';
 import { cleanClothes, outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
@@ -33,7 +34,7 @@ import { PlayerController } from '../game/PlayerController';
 import { knockOver } from '../game/Scare';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
-import { isCasual, lotKey, SaveManager, type LiveShift } from '../game/SaveManager';
+import { isCasual, lotKey, readExport, SaveManager, shiftCategory, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
@@ -140,8 +141,8 @@ export class GameApp {
       onContinue: () => void this.continueGame(),
       onForget: () => {
         SaveManager.clearLive();
-        this.ui.setContinue(false);
       },
+      onUpload: (f) => void this.upload(f),
       onStart: () => this.again(),
       onResume: () => this.resume(),
       onRestart: () => this.again(),
@@ -263,6 +264,26 @@ export class GameApp {
     this.scene.setQuality(s.quality);
   }
 
+  /** A saved game from a file (Ekspor data): it waits behind Lanjut Main, like one saved here, and takes the place of that one once confirmed. */
+  private async upload(f: File): Promise<void> {
+    if (!canSeal()) return toast(tr('Ekspor dan unggah data cuma bisa lewat alamat https.'));
+    const text = f.size < 5e6 ? await f.arrayBuffer().then((b) => openSave(new Uint8Array(b))).catch(() => null) : null;
+    if (this.state !== 'main-menu') return;
+    if (!text || !readExport(text)) return toast(tr('File ini bukan data game yang bisa dipakai.'));
+    if (!SaveManager.loadCasual()) return this.takeOver(text);
+    this.ui.confirm('Ganti data tersimpan?', 'Ganti', () => this.takeOver(text), 'Game yang tersimpan sekarang bakal diganti isi file ini.');
+  }
+
+  private takeOver(text: string): void {
+    if (!SaveManager.importPlayer(text)) return toast(tr('Datanya nggak bisa disimpan di perangkat ini.'));
+    const c = SaveManager.loadCharacter();
+    this.applyCharacter(c);
+    this.ui.setCharacter(c);
+    this.ui.showSave();
+    this.ui.setBest(SaveManager.loadSummary());
+    toast(tr('Data masuk. Tekan Lanjut Main buat nerusin.'));
+  }
+
   private applyCharacter(c: CharacterData): void {
     const outfit = outfitById(c.outfit);
     this.player.setLook(outfit.look, outfit.tag, outfit.attribute, c.name);
@@ -286,13 +307,13 @@ export class GameApp {
     this.wanted = loc;
     this.state = 'loading';
     this.hud.setVisible(false);
-    // From the menu, the menu stays: cover, buttons and all, with the progress on the start button.
+    // From the menu, the menu stays: cover, buttons and all, with a progress bar where the place was named.
     this.ui.showScreen(menu ? 'menu' : 'loading');
     let shown = 0; // one percentage for the whole load; it never runs back
     const progress = (part: number) => {
       if (id !== this.loadId) return;
       shown = Math.max(shown, part);
-      if (menu) this.ui.setBusy(loadingText(shown));
+      if (menu) this.ui.setBusy(shown);
       else this.ui.setLoading(loadingText(shown));
     };
     progress(0);
@@ -566,7 +587,7 @@ export class GameApp {
 
   private startSession(): void {
     if (!this.session) return;
-    this.reputation = clamp(SaveManager.loadSummary()?.reputation ?? CONFIG.player.startReputation, 20, 100);
+    this.reputation = clamp(SaveManager.loadSummary().reputation, 20, 100);
     this.risk = this.incidents = this.elapsed = this.enterAgainAt = 0;
     this.aim(null);
     this.raided = false;
@@ -737,8 +758,7 @@ export class GameApp {
     this.audio.setActive(false);
     this.hud.setVisible(false);
     this.hud.hidePrompt();
-    this.ui.setBest(SaveManager.loadSummary()?.bestRevenue ?? 0);
-    this.ui.setContinue(!!SaveManager.loadCasual());
+    this.ui.setBest(SaveManager.loadSummary());
     this.ui.showScreen('menu');
   }
 
@@ -784,11 +804,14 @@ export class GameApp {
     this.audio.fanfare(open ? !this.raided : reached);
 
     const prev = SaveManager.loadSummary();
+    // Only a timed shift can be the best one: casual play has no category.
+    const best = this.time.timed && this.economy.revenue > prev.bestRevenue;
     SaveManager.saveSummary({
-      bestRevenue: Math.max(prev?.bestRevenue ?? 0, this.economy.revenue),
+      bestRevenue: best ? this.economy.revenue : prev.bestRevenue,
+      category: best ? shiftCategory(this.time.duration / 60) : prev.category,
       lastRevenue: this.economy.revenue,
       lastRating: rating,
-      totalSessions: (prev?.totalSessions ?? 0) + 1,
+      totalSessions: prev.totalSessions + 1,
       reputation: this.reputation,
     });
     this.ui.showSummary({

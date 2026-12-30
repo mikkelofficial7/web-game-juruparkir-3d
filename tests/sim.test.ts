@@ -39,6 +39,8 @@ import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Rema
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
 import { cleanCharacter, cleanClothes, OUTFITS, shopOutfits, VESTS } from '../src/game/Character';
+import { openSave, sealSave } from '../src/game/SaveFile';
+import { cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
 import { Smokes } from '../src/game/Smoking';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
@@ -2506,4 +2508,52 @@ test('vests are chosen on the start screen, a clothes shop sells every outfit bu
     assert.ok(pictures.includes(`${o.id}.webp`), `picture of ${o.id}`);
     assert.equal(cleanCharacter({ name: 'Budi', outfit: o.id, minutes: 5 }).outfit, o.id);
   }
+});
+
+test('an exported saved game is read back whole, and any other file is refused', () => {
+  const shift: Required<LiveShift> = {
+    location: LOCATIONS[1].id, lat: -6.2, lon: 106.8, city: 'jakpus', lot: '-6.2,106.8', x: 12.5, z: -40, heading: 1.2, timeRemaining: -1, elapsed: 900, revenue: 432_000,
+    transactions: [{ id: 't1', vehicleId: 'v1', vehicleType: 'motorcycle', bayId: 'B2', amount: 2000, tip: 500, startedAt: 3, paidAt: 9, status: 'paid' }],
+    reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, smokes: { sticks: 11, puffs: 2 }, clothes: ['fdr', 'rompi-biru'], spot: '', pin: { x: 5, z: -6 },
+    loans: [{ key: 'scooter', color: 0xff0000, plate: 'B 1234 XYZ', skin: 1, x: 3, z: 4, h: 0.5, ridden: true, hits: [1, 1, 0], fuel: 0.4 }],
+  };
+  const player = { name: 'Budi', outfit: 'fdr', minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };
+  const file = (p: unknown, more = {}) => JSON.stringify({ game: 'dua-ribu-bang', version: 1, player: p, ...more });
+  assert.deepEqual(readExport(file(player)), player);
+  for (const bad of ['', 'nope', 'null', '[]', '{}', file(null), file(player, { game: 'other' }), file(player, { version: 2 }), file({ ...player, shift: null }),
+    file({ ...player, shift: { ...shift, timeRemaining: 60 } }), file({ ...player, shift: { ...shift, location: 'nowhere' } }), file({ ...player, shift: { ...shift, x: 'a' } })]) assert.equal(readExport(bad), null);
+  // The results: 0 until there are any, and only the four shift lengths as a category.
+  const none = { bestRevenue: 0, category: '', lastRevenue: 0, lastRating: 0, totalSessions: 0, reputation: 50 };
+  for (const r of [undefined, null, {}, { bestRevenue: NaN, category: '7 min' }, { bestRevenue: -4, category: '0 min' }]) assert.deepEqual(cleanSummary(r), none);
+  assert.deepEqual([5, 10, 15, 30, 0, 7].map(shiftCategory), ['5 min', '10 min', '15 min', '30 min', '', '']);
+  for (const m of [5, 10, 15, 30]) assert.equal(cleanSummary({ category: shiftCategory(m) }).category, `${m} min`);
+  assert.deepEqual(readExport(file({ ...player, summary: undefined }))!.summary, none, 'a file without results');
+  // Damaged in places: those fall back, the rest stays.
+  const odd = readExport(file({ ...player, outfit: 'x', shift: { ...shift, revenue: '<b>', transactions: [null, { amount: 'a' }], loans: [7, {}], smokes: null, pin: 3, clothes: 'fdr', risk: -4 } }))!;
+  assert.deepEqual([odd.outfit, odd.shift!.revenue, odd.shift!.transactions.length, odd.shift!.transactions[0].amount, odd.shift!.loans, odd.shift!.pin, odd.shift!.risk], ['rompi-oranye', 0, 1, 0, [], null, 0]);
+  assert.deepEqual([odd.shift!.smokes, odd.shift!.clothes, odd.shift!.elapsed], [{ sticks: 0, puffs: 0 }, ['rompi-oranye'], 900]);
+});
+
+test('an exported file is encrypted, different every time, and refused when a single byte was changed', async () => {
+  const text = JSON.stringify({ game: 'dua-ribu-bang', name: 'Budi é 🚗', revenue: 432_000 });
+  const a = await sealSave(text), b = await sealSave(text);
+  assert.ok((await openSave(a)) === text && (await openSave(b)) === text);
+  assert.ok(!new TextDecoder('latin1').decode(a).includes('dua-ribu-bang'));
+  assert.notDeepEqual(a.slice(4, 32), b.slice(4, 32), 'salt and nonce of its own');
+  assert.notDeepEqual(a.slice(32), b.slice(32));
+  for (let i = 0; i < a.length; i++) {
+    const c = a.slice();
+    c[i] ^= 1;
+    assert.equal(await openSave(c), null, `byte ${i}`);
+  }
+  for (const bad of [new Uint8Array(0), a.slice(0, 40), a.slice(0, -1), new TextEncoder().encode(text)]) assert.equal(await openSave(bad), null);
+});
+
+test('the questions on the about page are the ones given to search engines, as many in each language', () => {
+  const page = readFileSync('about-game.html', 'utf8'), plain = (x: string) => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const shown = [...page.matchAll(/<h3>(.*?)<\/h3>\s*<p>(.*?)<\/p>/g)].map((m) => [plain(m[1]), plain(m[2])]);
+  const told = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(page)![1]).mainEntity.map((q: { name: string; acceptedAnswer: { text: string } }) => [q.name, q.acceptedAnswer.text]);
+  assert.deepEqual(shown, told);
+  const [id, en] = page.split('<article class="t" lang="en">').map((x) => x.match(/<h3>/g)!.length);
+  assert.ok(id === en && id >= 15);
 });

@@ -194,9 +194,16 @@
   .touch .menu-tiles .ico { width: 21px; height: 21px; }
   .touch #screen-menu .menu-panel { padding-top: 32vh; padding-bottom: 12px; width: min(430px, 60vw); max-width: none; }
   .touch .menu-place { margin: 6px 0 10px; font-size: 14px; }
-  .touch .menu-best { margin-top: 8px; font-size: 13px; }
-  .touch #btn-start, .touch #btn-continue { font-size: 18px; padding: 12px 18px; }
+  .touch #menu-load:not(.hidden) { margin: 8px 0 10px; }
+  .touch .menu-best { margin-top: 6px; font-size: 13px; }
+  .touch .menu-best .medal { width: 21px; height: 21px; }
+  .touch :is(#btn-start, #btn-load) { font-size: 18px; padding: 12px 8px; }
   .touch .menu-start { gap: 8px; }
+  .touch .saves-info { margin-bottom: 10px; font-size: 13px; }
+  .touch .saves-info > div { padding: 3px 0; }
+  .touch .saves-files { gap: 8px; margin-top: 8px; }
+  .touch .saves-files .btn { padding: 6px; font-size: 12px; gap: 3px; }
+  .touch .saves-files .btn .ico { width: 17px; height: 17px; }
   /* The board takes the whole height of a phone on its side. */
   .touch .citymap-panel { width: min(96vw, calc((100vh - 74px) * 1.52)); padding: 10px 12px; }
   .touch .citymap-panel h3 { margin-bottom: 6px; font-size: 16px; }
@@ -295,21 +302,6 @@
 
 /* The installed game and its messages (src/app/AppShell.ts). */
 .touch .menu-tiles:has(#btn-install:not(.hidden)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* Beside Pasang, outside the row of tiles: what installing does. */
-.touch .menu-tiles { position: relative; }
-#btn-install-info {
-  position: absolute; left: calc(100% + 8px); top: 0; bottom: 0; width: max-content; max-width: min(190px, 30vw);
-  display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; background: none;
-  color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.3; text-align: left; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); cursor: pointer;
-}
-#btn-install-info.hidden { display: none; }
-#btn-install-info span { text-wrap: balance; }
-#btn-install-now { width: 100%; }
-#btn-install-info .ico { flex: none; width: 28px; height: 28px; color: var(--accent); }
-#btn-install-info span { animation: info-blink 1.6s ease-in-out infinite; }
-@keyframes info-blink { 0%, 55%, 100% { opacity: 1; } 78% { opacity: 0.15; } }
-.reduced-motion #btn-install-info span { animation: none; }
-@media (prefers-reduced-motion: reduce) { #btn-install-info span { animation: none; } }
 #app-toast {
   position: fixed; z-index: 2000; left: 50%; bottom: calc(var(--b, 12px) + 10px); transform: translate(-50%, 12px);
   padding: 9px 16px; border-radius: 999px;

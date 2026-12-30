@@ -9,6 +9,7 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
 import { OutfitPager } from './OutfitPager';
+import { exportSave } from './ExportSave';
 import { ShopDialog } from './ShopDialog';
 import { WardrobeDialog } from './WardrobeDialog';
 import { RideDialog, type RideWay } from './RideDialog';
@@ -18,7 +19,7 @@ import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
 import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, type Outfit, VESTS } from '../game/Character';
-import { SaveManager } from '../game/SaveManager';
+import { SaveManager, type StoredSummary } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
 import type { Quality, Settings } from '../game/types';
@@ -42,10 +43,12 @@ export interface SummaryData {
 export interface UICallbacks {
   /** Mulai Jaga: open a shift from the menu. */
   onBegin: () => void;
-  /** Lanjut Main: go on with the saved casual game. */
+  /** Lanjut Main, in the popup Muat Game: go on with the saved casual game. */
   onContinue: () => void;
   /** Mulai Main, confirmed while a casual game is saved: that game goes. */
   onForget: () => void;
+  /** A file with a saved game was picked. */
+  onUpload: (f: File) => void;
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -104,6 +107,7 @@ export class UIManager {
     onLanguage(() => {
       for (const b of all) b.setAttribute('aria-pressed', String(b.value === language()));
       (this.$('link-about') as HTMLAnchorElement).href = `./about-game?lang=${language()}`;
+      (this.$('menu-help') as HTMLAnchorElement).href = `./about-game?lang=${language()}#faq-${language()}`;
     });
   }
 
@@ -118,13 +122,42 @@ export class UIManager {
       }
     };
     on('btn-start', () => {
-      if (this.$('btn-continue').classList.contains('hidden')) return startNew();
+      if (!SaveManager.loadCasual()) return startNew();
       this.confirm('Mulai main dari awal?', 'Mulai Baru', () => {
         this.cb.onForget();
         startNew();
       }, 'Game terakhir yang tersimpan bakal dihapus.');
     });
-    on('btn-continue', () => this.cb.onContinue());
+    on('btn-load', () => {
+      this.showSave();
+      this.openModal('modal-saves');
+      if (!TOUCH) this.$(SaveManager.loadCasual() ? 'btn-continue' : 'btn-upload').focus();
+    });
+    on('btn-forget', () => this.confirm('Hapus data tersimpan?', 'Hapus', () => {
+      this.cb.onForget();
+      this.showSave();
+    }, 'Game yang tersimpan bakal hilang dan nggak bisa dibalikin.'));
+    on('btn-saves-close', () => this.closeModal('modal-saves'));
+    on('btn-continue', () => {
+      this.closeModal('modal-saves');
+      this.cb.onContinue();
+    });
+    const file = this.$('file-upload') as HTMLInputElement;
+    if (TOUCH) file.removeAttribute('accept'); // phones may grey out files of a kind they do not know
+    on('btn-upload', () => file.click());
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      file.value = ''; // the same file can be picked again
+      if (f) this.cb.onUpload(f);
+    });
+    let told = 0;
+    on('btn-export', () => void exportSave().then((done) => {
+      if (!done) return;
+      const text = this.$('btn-export-label');
+      label(text, () => t('Tersimpan'));
+      clearTimeout(told);
+      told = window.setTimeout(() => label(text, () => t('Ekspor data')), 2500);
+    }));
     this.openCharacter = () => {
       const name = this.$('char-name') as HTMLInputElement;
       this.$('char-count').textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
@@ -135,9 +168,9 @@ export class UIManager {
     };
     on('btn-resume', () => this.cb.onResume());
     on('btn-pause-close', () => this.cb.onResume());
-    // Leaving a running shift loses it, so both ask first.
+    // Both ask first: leaving a timed shift, or starting over, loses what was collected. A casual game is kept.
     on('btn-restart', () => this.confirm('Main ulang dari awal?', 'Main Ulang', () => this.cb.onRestart()));
-    on('btn-quit', () => this.confirm('Balik ke menu?', 'Ke Menu', () => this.cb.onMenu()));
+    on('btn-quit', () => this.confirm('Balik ke menu?', 'Ke Menu', () => this.cb.onMenu(), SaveManager.loadCasual() ? 'Data otomatis ke simpan' : undefined));
     on('btn-confirm-no', () => this.closeModal('modal-confirm'));
     on('btn-confirm-x', () => this.closeModal('modal-confirm'));
     on('btn-character-x', () => this.closeModal('modal-character'));
@@ -167,20 +200,13 @@ export class UIManager {
     this.$('btn-map-close').addEventListener('click', () => this.closeModal('modal-map'));
     this.$('btn-credits').addEventListener('click', () => this.openModal('modal-credits'));
     this.$('btn-credits-close').addEventListener('click', () => this.closeModal('modal-credits'));
-    const installNow = () => {
+    this.$('btn-install').addEventListener('click', () => {
       if (installWay() === 'steps') this.openModal('modal-install');
       else void install();
-    };
-    this.$('btn-install').addEventListener('click', installNow);
-    this.$('btn-install-info').addEventListener('click', () => this.openModal('modal-install-info'));
-    this.$('btn-install-info-close').addEventListener('click', () => this.closeModal('modal-install-info'));
-    this.$('btn-install-now').addEventListener('click', () => {
-      this.closeModal('modal-install-info');
-      installNow();
     });
     this.$('btn-install-close').addEventListener('click', () => this.closeModal('modal-install'));
     watchInstall(() => {
-      for (const id of ['btn-install', 'btn-install-info']) this.$(id).classList.toggle('hidden', !installWay());
+      this.$('btn-install').classList.toggle('hidden', !installWay());
     });
   }
 
@@ -258,19 +284,28 @@ export class UIManager {
     if (go && !document.querySelector('.modal:not(.hidden)')) this.openCharacter();
   }
 
-  /** A location is loading behind the menu: progress on the start button, the rest stays usable. */
-  setBusy(text: string | null): void {
-    const start = this.$('btn-start') as HTMLButtonElement;
-    start.disabled = text !== null;
-    start.classList.toggle('loading', text !== null);
-    label(this.$('btn-start-label'), () => text ?? t('Mulai Main'));
-    (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
-    (this.$('btn-continue') as HTMLButtonElement).disabled = text !== null;
+  /** A location is loading behind the menu: a progress bar above the buttons, the rest stays usable. */
+  setBusy(part: number | null): void {
+    const bar = this.$('menu-load');
+    bar.classList.toggle('hidden', part === null);
+    if (part !== null) {
+      bar.style.setProperty('--part', String(part));
+      bar.setAttribute('aria-valuenow', String(Math.floor(part * 100)));
+      bar.querySelector('span')!.textContent = loadingText(part);
+    }
+    for (const id of ['btn-start', 'btn-location', 'btn-load']) (this.$(id) as HTMLButtonElement).disabled = part !== null;
   }
 
-  /** Lanjut Main beside the start button, only while there is a saved game to go on with. */
-  setContinue(on: boolean): void {
-    this.$('btn-continue').classList.toggle('hidden', !on);
+  /** The popup Muat Game: the saved game with Lanjut Main, the export and its removal, or that there is none; the upload of one always. */
+  showSave(): void {
+    const g = SaveManager.savedGame();
+    for (const id of ['saves-info', 'btn-continue', 'btn-export', 'btn-forget']) this.$(id).classList.toggle('hidden', !g);
+    this.$('saves-none').classList.toggle('hidden', !!g);
+    if (!g) return;
+    this.$('save-name').textContent = g.name;
+    this.$('save-place').textContent = `${t(CITIES[g.location.city].name)} (${t(g.location.label)})`;
+    this.$('save-money').textContent = formatRupiah(g.revenue);
+    this.$('save-when').textContent = new Date(g.savedAt).toLocaleString(language() === 'en' ? 'en-US' : 'id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   }
 
   /** The choice of city, with what is saved already. */
@@ -298,6 +333,8 @@ export class UIManager {
   }
 
   private outfits!: OutfitPager;
+  /** Fill in the start form for somebody else: the player of an uploaded game. */
+  setCharacter!: (c: CharacterData) => void;
 
   private wireCharacter(): void {
     const name = this.$('char-name') as HTMLInputElement;
@@ -364,6 +401,12 @@ export class UIManager {
       this.character = { ...this.character, outfit: id };
     });
     this.outfits.show(VESTS, this.character.outfit);
+    this.setCharacter = (c) => {
+      this.character = c;
+      name.value = c.name;
+      pickTimer(c.minutes);
+      this.outfits.show(VESTS, c.outfit);
+    };
 
     const start = () => {
       if (!nameOk()) {
@@ -402,10 +445,11 @@ export class UIManager {
     n.classList.toggle('hidden', !notice);
   }
 
-  setBest(revenue: number): void {
+  setBest(r: StoredSummary): void {
     const b = this.$('menu-best');
-    label(b, () => t('Rekor Diri Sendiri: {x}', { x: formatRupiah(revenue) }));
-    b.classList.toggle('hidden', revenue <= 0);
+    const x = (): string => formatRupiah(r.bestRevenue); // one from an older version has no category
+    label(this.$('menu-best-text'), () => (r.category ? t('Rekor Diri Sendiri: {x} ({n} menit)', { x: x(), n: parseInt(r.category) }) : t('Rekor Diri Sendiri: {x}', { x: x() })));
+    b.classList.toggle('hidden', !r.bestRevenue);
   }
 
   private applyReducedMotion(): void {
@@ -429,7 +473,7 @@ export class UIManager {
 
   /** Closes an open popup; false when there was none. */
   closeOpenModal(): boolean {
-    const open = document.querySelector('.modal:not(.hidden)');
+    const open = [...document.querySelectorAll('.modal:not(.hidden)')].pop(); // the question on top of a popup goes first
     if (open) this.closeModal(open.id);
     return !!open;
   }
@@ -437,7 +481,7 @@ export class UIManager {
   private confirmed: () => void = () => {};
 
   /** Ask before doing something that cannot be undone; Batal, Esc or a click outside leaves things as they are. */
-  private confirm(title: string, yes: string, then: () => void, text = 'Uang yang terkumpul di jaga kali ini bakal hilang.'): void {
+  confirm(title: string, yes: string, then: () => void, text = 'Uang yang terkumpul di jaga kali ini bakal hilang.'): void {
     this.$('confirm-title').textContent = t(title);
     this.$('confirm-text').textContent = t(text);
     this.$('btn-confirm-yes').textContent = t(yes);

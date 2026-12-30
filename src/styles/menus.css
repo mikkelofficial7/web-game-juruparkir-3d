@@ -26,6 +26,11 @@
 #menu-lang button:hover { color: #ffd0a3; }
 #menu-lang button[aria-pressed="true"] { background: var(--accent); color: #1a1203; }
 #menu-lang button:focus-visible { outline: 3px solid #8ec5ff; outline-offset: 2px; }
+/* Under ID/EN: to the questions on the about page. */
+#menu-help { position: fixed; z-index: 2; top: calc(max(18px, env(safe-area-inset-top)) + 52px); right: max(20px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 99px; background: rgba(10, 15, 22, 0.72); color: #fff; font-size: 10px; font-weight: 600; line-height: 1.2; text-decoration: none; }
+#menu-help .ico { flex: none; width: 14px; height: 14px; color: var(--accent); }
+#menu-help:hover { color: #ffd0a3; }
+#menu-help:focus-visible { outline: 3px solid #8ec5ff; outline-offset: 2px; }
 #menu-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 15, 22, 0.82) 0, rgba(10, 15, 22, 0.55) 400px, rgba(10, 15, 22, 0) 720px); -webkit-mask-image: linear-gradient(180deg, transparent 24%, #000 40%); mask-image: linear-gradient(180deg, transparent 24%, #000 40%); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #screen-menu { flex-direction: column; align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: 0; background: #121822; isolation: isolate; }
@@ -36,7 +41,9 @@
 #btn-location:hover:not(:disabled) { transform: scale(1.08); text-decoration: none; }
 .reduced-motion #btn-location { transition: none; }
 .menu-notice { margin: -8px 0 18px; font-size: 14px; color: #ffc04d; }
+.menu-best:not(.hidden) { display: flex; align-items: center; gap: 7px; }
 .menu-best { margin-top: 16px; font-size: 14px; color: var(--gold); }
+.menu-best .medal { flex: none; width: 24px; height: 24px; }
 .link-btn { background: none; border: 0; color: #ffa75c; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; display: block; padding: 6px 0; }
 .btn:focus-visible, .link-btn:focus-visible, .city-sign:focus-visible { outline: 3px solid #8ec5ff; outline-offset: 2px; }
 
@@ -116,14 +123,26 @@
 .link-btn:hover:not(:disabled) { color: #ffd0a3; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn:disabled { opacity: 0.55; cursor: default; }
 /* Main menu: one big start button, and under it three see-through tiles with an icon. */
-/* Lanjut Main, when there is a saved casual game, shares the row with the start button. */
-.menu-start { display: grid; grid-template-columns: 1fr; gap: 11px; }
-.menu-start:has(#btn-continue:not(.hidden)) { grid-template-columns: 1fr 1fr; }
-#btn-continue { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 23px; padding: 20px 24px; border-radius: 14px; }
-#btn-continue .ico { width: 26px; height: 26px; flex: none; }
-#btn-start { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 23px; padding: 20px 24px; border-radius: 14px; }
-#btn-start .ico { width: 26px; height: 26px; flex: none; }
-#btn-start.loading .ico { display: none; }
+/* The two ways to play, half the row each. */
+.menu-start { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+:is(#btn-start, #btn-load) { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 20px 10px; border-radius: 14px; font-size: 23px; white-space: nowrap; }
+:is(#btn-start, #btn-load) .ico { width: 26px; height: 26px; flex: none; }
+/* The popup Muat Game. */
+.saves-panel { max-width: 440px; }
+.saves-info { margin: 0 0 16px; font-size: 14px; }
+.saves-info > div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.saves-info dt { color: var(--muted); }
+.saves-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: right; font-weight: 700; }
+#btn-continue { width: 100%; }
+.saves-files { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 9px; margin-top: 11px; }
+.saves-files .btn { flex-direction: column; justify-content: flex-start; gap: 5px; padding: 10px 6px; font-size: 12px; line-height: 1.2; letter-spacing: 0; }
+.saves-panel .btn .ico { flex: none; width: 20px; height: 20px; }
+.saves-panel .btn.hidden { display: none; }
+/* A place being loaded from the menu: in the spot of the line with the place, so the buttons stay where they are. */
+#menu-load:not(.hidden) + .menu-place { display: none; }
+#menu-load:not(.hidden) { position: relative; display: grid; place-items: center; width: 350px; max-width: 100%; height: 30px; margin: 21px 0 22px; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 23, 0.72); }
+#menu-load i { position: absolute; inset: 0; background: var(--accent-dark); transform: scaleX(var(--part, 0)); transform-origin: left; transition: transform 0.2s linear; }
+#menu-load span { position: relative; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .menu-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 .menu-tiles .btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 13px 8px 11px; font-size: 15px; }
 .menu-tiles .btn.ghost { background: color-mix(in srgb, var(--accent-dark) 70%, transparent); } /* 30% see-through */
@@ -135,7 +154,6 @@
 #screen-menu .menu-buttons .btn:active:not(:disabled) { transform: translateY(-1px) scale(0.985); }
 .reduced-motion #screen-menu .menu-buttons .btn { transition: none; transform: none; }
 .btn:disabled { opacity: 0.6; cursor: default; filter: none; }
-.btn.loading { background: rgba(18, 24, 34, 0.85); color: var(--gold); opacity: 1; animation: pulse 1.4s infinite; }
 
 /* Result / summary */
 .result-panel h2 { margin-bottom: 8px; color: var(--accent); }

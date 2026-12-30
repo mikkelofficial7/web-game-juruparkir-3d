@@ -1,4 +1,4 @@
-// LocalStorage for settings + the latest session summary (spec §10.5).
+// LocalStorage for settings and the saved game (spec §10.5).
 // No accounts, no sensitive data, small payloads only.
 
 import { QUALITIES } from './Graphics';
@@ -7,20 +7,24 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
 import type { CityId } from '../geo/Cities';
-import { cleanCharacter, DEFAULT_CHARACTER, type CharacterData } from './Character';
+import { cleanCharacter, cleanClothes, DEFAULT_CHARACTER, SHIFT_MINUTES, type CharacterData } from './Character';
+import { CONFIG } from './GameConfig';
 import type { SavedLoan } from './BikeRide';
 import type { ParkingTransaction, Settings } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
 // Keys not listed in `pruneOld` are removed from older saves.
-const SUMMARY_KEY = 'pas.summary.v1';
+/** Where the results were before they moved into the saved game: read once, then removed. */
+const OLD_SUMMARY_KEY = 'pas.summary.v1';
 const PLAYER_KEY = 'pas.player.v1'; // index.html looks at it too
 const HOLIDAYS_KEY = 'pas.holidays.v1';
+/** What an exported file says it is. */
+const EXPORT = { game: 'dua-ribu-bang', version: 1 };
 
 /**
  * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
  * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
- * waits on the main menu, behind Lanjut Main. A timed shift only survives a refresh of the page on a computer; on a
+ * waits on the main menu, behind Muat Game. A timed shift only survives a refresh of the page on a computer; on a
  * fresh visit, and whenever the game is opened on a phone or tablet, it is dropped.
  */
 export interface LiveShift {
@@ -58,6 +62,32 @@ export interface LiveShift {
 
 export const lotKey = (l: { lat: number; lon: number }): string => `${l.lat},${l.lon}`;
 
+/** The player's results over all their shifts. */
+export interface StoredSummary {
+  /** The most money of a timed shift, and how long that shift was: '5 min', '10 min', '15 min' or '30 min' ('' until there is one). */
+  bestRevenue: number;
+  category: string;
+  lastRevenue: number;
+  lastRating: number;
+  totalSessions: number;
+  reputation: number;
+}
+
+export const shiftCategory = (minutes: number): string => (minutes > 0 && SHIFT_MINUTES.includes(minutes) ? `${minutes} min` : '');
+
+/** Only known fields, each in its range; what is missing is 0. */
+export function cleanSummary(r: Partial<StoredSummary> | null | undefined): StoredSummary {
+  const num = (v: unknown, or = 0, most = Number.MAX_SAFE_INTEGER): number => (Number.isFinite(v) ? Math.min(most, Math.max(0, v as number)) : or);
+  return {
+    bestRevenue: num(r?.bestRevenue),
+    category: SHIFT_MINUTES.some((m) => m > 0 && shiftCategory(m) === r?.category) ? r!.category! : '',
+    lastRevenue: num(r?.lastRevenue),
+    lastRating: num(r?.lastRating, 0, 5),
+    totalSessions: Math.floor(num(r?.totalSessions)),
+    reputation: num(r?.reputation, CONFIG.player.startReputation, 100),
+  };
+}
+
 /**
  * Everything about the player in one place (`pas.player.v1`): who they are, where they last were,
  * and the game in progress. RULE.md: anything new on the attendant gets a field here.
@@ -67,6 +97,8 @@ export interface PlayerSave {
   outfit: string;
   /** Shift length last chosen; 0 = casual, no timer. */
   minutes: number;
+  /** Their results so far. */
+  summary: StoredSummary;
   /** The location last played. */
   location: string | null;
   /** The game in progress, if any. */
@@ -88,9 +120,51 @@ function readPlayer(): PlayerSave {
   const c = cleanCharacter(raw ?? DEFAULT_CHARACTER);
   return {
     ...c,
+    summary: cleanSummary(raw?.summary),
     location: typeof raw?.location === 'string' && LOCATIONS.some((l) => l.id === raw!.location) ? raw.location : null,
     shift: validShift(raw?.shift) ? raw!.shift! : null,
     savedAt: Number.isFinite(raw?.savedAt) ? raw!.savedAt! : 0,
+  };
+}
+
+/**
+ * The saved casual game in the text inside an exported file (SaveFile), or null when it is not one. It may come from another
+ * version of the game: only known fields are taken, each of its own type.
+ */
+export function readExport(text: string): PlayerSave | null {
+  let file: { game?: unknown; version?: unknown; player?: Partial<PlayerSave> } | null = null;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const p = file?.player, s = p?.shift;
+  if (file?.game !== EXPORT.game || file.version !== EXPORT.version || !p || !validShift(s) || !isCasual(s)) return null;
+  const num = (v: unknown, or = 0, most = Number.MAX_SAFE_INTEGER): number => (Number.isFinite(v) ? Math.min(most, Math.max(0, v as number)) : or);
+  const any = (v: unknown): number | undefined => (Number.isFinite(v) ? (v as number) : undefined);
+  const str = (v: unknown): string | undefined => (typeof v === 'string' ? v.slice(0, 100) : undefined);
+  const list = <T extends object>(v: T[] | undefined): T[] => (Array.isArray(v) ? v.filter((o) => !!o && typeof o === 'object') : []);
+  return {
+    ...cleanCharacter(p),
+    summary: cleanSummary(p.summary),
+    location: s.location,
+    savedAt: num(p.savedAt),
+    shift: {
+      location: s.location, lat: any(s.lat), lon: any(s.lon), city: str(s.city) as CityId | undefined, lot: str(s.lot),
+      x: s.x, z: s.z, heading: any(s.heading) ?? 0, timeRemaining: -1, elapsed: num(s.elapsed), revenue: num(s.revenue),
+      transactions: list(s.transactions).map((t) => ({
+        id: str(t.id) ?? '', vehicleId: str(t.vehicleId) ?? '', vehicleType: t.vehicleType === 'motorcycle' ? 'motorcycle' : 'car', bayId: str(t.bayId) ?? '',
+        amount: num(t.amount), tip: num(t.tip), startedAt: num(t.startedAt), paidAt: num(t.paidAt), status: t.status === 'cancelled' || t.status === 'refunded' ? t.status : 'paid',
+      })),
+      reputation: num(s.reputation, 50, 100), risk: num(s.risk, 0, 100), incidents: Math.floor(num(s.incidents)), flashlight: s.flashlight === true,
+      blood: any(s.blood), smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
+      clothes: cleanClothes(s.clothes, cleanCharacter(p).outfit), spot: str(s.spot),
+      pin: s.pin && Number.isFinite(s.pin.x) && Number.isFinite(s.pin.z) ? { x: s.pin.x, z: s.pin.z } : null,
+      loans: list(s.loans).filter((o) => typeof o.key === 'string' && typeof o.plate === 'string').map((o) => ({
+        key: o.key, color: num(o.color), plate: o.plate.slice(0, 20), skin: num(o.skin), x: o.x, z: o.z, h: o.h, ridden: o.ridden === true,
+        hits: Array.isArray(o.hits) && o.hits.length === 3 && o.hits.every(Number.isFinite) ? o.hits : undefined, fuel: any(o.fuel) === undefined ? undefined : num(o.fuel, 1, 1),
+      })),
+    },
   };
 }
 
@@ -112,14 +186,6 @@ export const DEFAULT_SETTINGS: Settings = {
   reducedMotion: false,
   quality: 'medium',
 };
-
-export interface StoredSummary {
-  bestRevenue: number;
-  lastRevenue: number;
-  lastRating: number;
-  totalSessions: number;
-  reputation: number;
-}
 
 export const SaveManager = {
   loadSettings(): Settings {
@@ -152,21 +218,12 @@ export const SaveManager = {
     }
   },
 
-  loadSummary(): StoredSummary | null {
-    try {
-      const raw = localStorage.getItem(SUMMARY_KEY);
-      return raw ? (JSON.parse(raw) as StoredSummary) : null;
-    } catch {
-      return null;
-    }
+  loadSummary(): StoredSummary {
+    return readPlayer().summary;
   },
 
   saveSummary(s: StoredSummary): void {
-    try {
-      localStorage.setItem(SUMMARY_KEY, JSON.stringify(s));
-    } catch {
-      /* ignore */
-    }
+    writePlayer({ summary: cleanSummary(s) });
   },
 
   loadLocation(): GeoLocation {
@@ -211,14 +268,45 @@ export const SaveManager = {
     return s && isCasual(s) ? s : null;
   },
 
+  /** What to tell about the saved casual game, if there is one. */
+  savedGame(): { name: string; location: GeoLocation; revenue: number; savedAt: number } | null {
+    const p = readPlayer(), s = this.loadCasual();
+    return s && { name: p.name, location: LOCATIONS.find((l) => l.id === s.location)!, revenue: s.revenue, savedAt: p.savedAt };
+  },
+
+  /** Everything about the player and their saved casual game, as the text inside an exported file; null without one. */
+  exportPlayer(): string | null {
+    if (!this.loadCasual()) return null;
+    return JSON.stringify({ ...EXPORT, exportedAt: new Date().toISOString(), player: readPlayer() });
+  },
+
+  /** Take over an exported saved game in place of whatever is saved here; false when the text is not one. */
+  importPlayer(text: string): boolean {
+    const p = readExport(text);
+    if (!p) return false;
+    writePlayer(p);
+    return !!this.loadCasual(); // not so when nothing can be stored
+  },
+
   saveLive(s: LiveShift): void {
     writePlayer({ shift: s });
   },
 
+  /** The results of an older version go into the saved game, unless it has its own already. `pruneOld` then removes their key. */
+  moveSummary(): void {
+    try {
+      const old = localStorage.getItem(OLD_SUMMARY_KEY), p = readPlayer();
+      if (old && !p.summary.totalSessions) localStorage.setItem(PLAYER_KEY, JSON.stringify({ ...p, summary: cleanSummary(JSON.parse(old)) }));
+    } catch {
+      /* unreadable, or storage unavailable */
+    }
+  },
+
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, PLAYER_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
+    const known = new Set([SETTINGS_KEY, PLAYER_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
     let n = 0;
+    this.moveSummary();
     try {
       for (const store of [localStorage, sessionStorage]) {
         for (const k of Object.keys(store)) {
@@ -235,16 +323,17 @@ export const SaveManager = {
   },
 
   /**
-   * A new casual game: every value of `pas.player.v1` goes, and only the name, outfit and shift length
+   * A new casual game: every value of `pas.player.v1` goes, and only the results so far, the name, outfit and shift length
    * just chosen on the start screen, and the place it starts at, are written again.
    */
   resetPlayer(c: CharacterData, at: GeoLocation): void {
+    const { summary } = readPlayer(); // the player's own, whatever game it was set in
     try {
       localStorage.removeItem(PLAYER_KEY);
     } catch {
       /* storage unavailable */
     }
-    writePlayer({ ...cleanCharacter(c), location: at.id, shift: null });
+    writePlayer({ ...cleanCharacter(c), summary, location: at.id, shift: null });
   },
 
   /** The game in progress is over (lost, finished or replaced). */
@@ -264,9 +353,5 @@ export const SaveManager = {
 
   saveCharacter(c: CharacterData): void {
     writePlayer(cleanCharacter(c));
-  },
-
-  hasSummary(): boolean {
-    return this.loadSummary() !== null;
   },
 };

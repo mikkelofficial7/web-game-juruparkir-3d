@@ -95,7 +95,7 @@ a question or a key.
   (`src/game/Way.ts`), as in a map app: on foot the shortest way, at the wheel one that keeps to one-way
   streets. Straight only under 40 m, or where no street leads. The main streets come from
   `public/streets.json` (`npm run streets`, after `npm run cities`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
-- Maps show the borders as dashed orange lines. A refresh (for a casual game: then Lanjut Main) keeps the city, the spot and the vehicle.
+- Maps show the borders as dashed orange lines. A refresh (for a casual game: then Muat Game, Lanjut Main) keeps the city, the spot and the vehicle.
 - **A shift with a timer stays within 300 m of where it starts** (`CONFIG.roam`, `CityBorder.limit`; straight line from
   the spot the attendant starts at, the same after a refresh). Tanpa batas/bermain santai has no limit; a line of 9 px
   under Lama jaga says so.
@@ -153,9 +153,10 @@ When a location is removed, remove the kelurahan only it used.
    from it: the attendant's head. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
    never covers the menu: the buttons can be used at once, and while a location
-   loads the start button shows the progress and the others keep working.
-   **Every loading text reads "Memuat data 45%"** ("Loading data 45%", `loadingText` in `src/i18n`): the start
-   button, the loading screen, the black opening screen, the map of the next city and new streets while walking.
+   loads a progress bar (`#menu-load`, 350 × 30 px) stands above the buttons in place of the line "Mangkal di", with the
+   loading text in it. Mulai Main keeps its name, never the progress, and is off until it is done; the tiles keep working.
+   **Every loading text reads "Memuat data 45%"** ("Loading data 45%", `loadingText` in `src/i18n`): the bar on
+   the menu, the loading screen, the black opening screen, the map of the next city and new streets while walking.
    The loading screen is black with the title of the game (`title.webp`) above that text, scratched free like a
    scratch card and scratched away again without end; with less motion it is simply there. It is never cut off
    halfway: loading that is done sooner waits until the title is whole or gone (`src/ui/LoadingTitle.ts`),
@@ -187,6 +188,8 @@ When a location is removed, remove the kelurahan only it used.
    On the main menu only Mulai Main is big; Setelan, Kontrol and Tentang are a
    row of three tiles under it (a fourth, Pasang, on phones and tablets that can
    install the game), 30% see-through, each with an inline SVG icon.
+   Under ID/EN, an info icon with "Saya tidak tahu cara memainkan ini" (10 px, `#menu-help`) leads to the questions (FAQ) of
+   the about page in the language chosen; the first one tells how to play.
    Always in proportion: never stretched, it fills the window and is cropped
    from the centre. The title is a separate picture (`public/title.webp`) laid
    over it, so the crop never cuts it. It ends left of the attendant's face. While the menu
@@ -249,20 +252,34 @@ When a location is removed, remove the kelurahan only it used.
    them from the front at an angle. Any move or P ends the lean.
 6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
    when it closes. What older versions stored is cleared (never the saved map).
-   **Whenever there is a saved casual game, so Lanjut Main is shown, the game opens on the main menu,** on every
+   **Whenever there is a saved casual game, the game opens on the main menu,** on every
    device and however it is opened, a refresh included. Only a timed shift refreshed on a computer resumes by itself.
    **On a phone or tablet (`TOUCH`) the game never resumes by itself,** installed or in the browser: however
    it is opened (fresh, from the URL again, after the phone closed it, or reloaded) it shows the main menu,
-   where a saved casual game waits behind Lanjut Main.
+   where a saved casual game waits behind Muat Game.
    - **Casual play (Tanpa batas) is a saved game.** It stays across refreshes and later visits, and Ke Menu keeps
-     it. While one is saved, the main menu shows **Lanjut Main** beside Mulai Main (half the row each;
-     Mulai Main alone takes the whole row): it loads the saved game's place if another is on screen, then
-     goes on with it after the same 3 s opening. **Mulai Main then asks first** ("Mulai main dari awal?": the last
+     it (its popup says "Data otomatis ke simpan"; for a timed shift, and for Main Ulang, it warns that the money collected is lost). **Muat Game** (English: Load Game) stands beside Mulai Main, half the
+     row each, always, saved game or not. It opens a popup (`#modal-saves`, `UIManager.showSave`) with the saved game (name, city, money, when it was saved) and
+     **Lanjut Main**, **Ekspor data**, **Unggah data tersimpan** and **Hapus data tersimpan** (asks first, then clears the saved game like Mulai Baru; name and settings stay); without a saved game it says so and has only the upload.
+     Lanjut Main loads the saved game's place if another is on screen, then goes on with it after the same 3 s opening. **Mulai Main then asks first** ("Mulai main dari awal?": the last
      saved game will be cleared): Mulai Baru clears it at once and goes on to the city or character popup, Batal
      keeps it. Mulai Main, Main Ulang or a timed shift starts anew and
      replaces it. Game over and a raid end it.
+   - **Ekspor data** (`src/ui/ExportSave.ts`), in Muat Game and only while there is a saved game, gives the
+     player their saved game as an encrypted file, `Dua-ribu-bang-<YYYYMMDD-HHMMSS>.pkr`, **never as plain JSON**. Inside is JSON:
+     `game`, `version`, `exportedAt` and `player` (all of `pas.player.v1`). `src/game/SaveFile.ts` encrypts it with AES-256-GCM (Web Crypto),
+     with a key for each file from HKDF-SHA-256, a random salt and nonce; a file changed in any byte is refused. The game opens it by itself, so
+     the key (`GAME_KEY`, never change it: old files become unreadable) is part of the game's code: it stops reading and editing a save, not
+     somebody who takes the code apart. That would need a password or a server. Browsers encrypt only on https and localhost. A computer downloads it; a phone or tablet opens the share sheet where that takes such files, else
+     downloads too. Nothing is sent anywhere by the game.
+   - The two rows of buttons on the menu always have the same total width, whatever buttons are in them.
+   - **Unggah data tersimpan** is always in Muat Game.
+     It decrypts such a file and reads it back in, on the device only. **A game saved already is replaced**, after "Ganti data tersimpan?"
+     (asked only once the file proved good; Batal keeps it). The popup then shows it, with Lanjut Main to go on with it; name, outfit and
+     shift length come along. `readExport` (`src/game/SaveManager.ts`) takes only the fields it knows, each checked, so **a new field in
+     `LiveShift` or `PlayerSave` goes there too**; any other file is refused with a message and changes nothing.
    - **Starting a new casual game (Mulai Main or Main Ulang with Tanpa batas) clears all of `pas.player.v1`**
-     (`SaveManager.resetPlayer`): nothing of an earlier game or player stays. Only the name, outfit and shift
+     (`SaveManager.resetPlayer`): nothing of an earlier game or player stays but the results (`summary`). Only those, the name, outfit and shift
      length just confirmed on the start screen, and the place the game starts at, are written again; the
      new game itself follows within 2 s. Lanjut Main never clears it.
    - **A timed shift** survives only a refresh on a computer; on a fresh visit, on Ke Menu, and whenever
@@ -582,9 +599,7 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
 - **Installing**: Pasang on the main menu. Android's browser asks; on an iPhone or
   iPad a popup explains the share menu, since Safari cannot be asked. Hidden
   when the browser offers neither, and in the installed game (`INSTALLED`).
-  Beside it, shown and hidden with it, an info icon with the blinking text
-  "Pelajari lanjut tentang pasang" opens a popup on what installing does, with
-  Pasang sekarang in it. With reduced motion the text does not blink.
+  What installing does is explained in the questions of the about page, nowhere in the game.
 - **Screen**: the installed game opens full screen in landscape. Played in the
   browser it stays in the browser window: starting or resuming never goes full screen. Only the
   button on the "turn your screen" notice does (Android), as the screen cannot be turned without it.
@@ -1763,7 +1778,6 @@ would be worked out again every frame. The line "Pelajari lebih lanjut" about Pa
 |---|---|---|
 | `pas.settings.v1` | localStorage | Settings (quality low/medium/high/ultra, sensitivity, volume, …) |
 | `pas.player.v1` | localStorage | The player and the game in progress (`PlayerSave`, below) |
-| `pas.summary.v1` | localStorage | Best and last results |
 | `pas.holidays.v1` | localStorage | This year's public holidays, for days without a connection |
 | `pas.lang` | localStorage | Language, `id` or `en` |
 | `pas.maprest.v1` | localStorage | When the map servers may be asked again after a rate limit |
@@ -1779,6 +1793,7 @@ an older save would be misread: then raise its number, and the old one is cleare
 | Field | Holds |
 |---|---|
 | `name`, `outfit`, `minutes` | Name, outfit id, shift length last chosen (0 = Tanpa batas) |
+| `summary` | The player's results: `bestRevenue` (most money of a timed shift, target bonus included) with its `category` ("5 min", "10 min", "15 min" or "30 min"), `lastRevenue`, `lastRating`, `totalSessions`, `reputation`. All 0, no category and reputation 50 until a shift is finished. The menu shows "Rekor Diri Sendiri: Rp 1.250.000 (5 menit)" with a gold medal before it, hidden at 0. Casual play never sets the best. It outlives the game: a new game and Hapus data tersimpan keep it, an uploaded file replaces it. Older versions kept it in `pas.summary.v1`: moved here once at the start (`moveSummary`), then that key is removed; a best from there has no category |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |
 | `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `smokes`, `flashlight`, `clothes`: outfit ids they have), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
@@ -1793,7 +1808,7 @@ default), so an old or broken save never breaks the game.
    the player across games, like name and outfit), optional (`?`) so older saves still load.
 2. Write it in `GameApp.saveLive` (or `SaveManager.saveCharacter`), and read it back in
    `GameApp.resumeShift`, checking it (type, range) and falling back to the default when absent.
-3. Add it to the table above.
+3. Add it to the table above, and to `readExport` for uploaded files.
 4. Check: change it in a timed shift, refresh, and see it come back; then do the same with Tanpa batas,
    going on with Lanjut Main after a refresh and after closing and opening the page again.
 
@@ -1808,6 +1823,8 @@ default), so an old or broken save never breaks the game.
   page addresses redirect to it (`public/_redirects`).
 - Full addresses come from `%SITE%` (`vite.config.ts`): `SITE_URL`, else
   Cloudflare's `CF_PAGES_URL` without its build prefix. The build then also writes `sitemap.xml` and `robots.txt`.
+- The questions (FAQ) of `about-game.html` also explain saving, export and upload (`.pkr`) and installing, in both languages. Whoever changes one of
+  those changes the answers too. The JSON-LD holds exactly the questions and answers on the page (a test compares them).
 - Only true claims, in text people can see: no hidden keywords, invented
   ratings or player numbers, and no real brand names.
 - `public/cover.png` is also the picture shown when a link is shared.
