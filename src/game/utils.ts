@@ -17,7 +17,9 @@ export const damp = (a: number, b: number, lambda: number, dt: number): number =
   lerp(a, b, 1 - Math.exp(-lambda * dt));
 
 export function formatRupiah(n: number): string {
-  return 'Rp ' + Math.round(n).toLocaleString(language() === 'en' ? 'en-US' : 'id-ID');
+  // A debt reads "-Rp 3.500".
+  const v = Math.round(n);
+  return (v < 0 ? '-Rp ' : 'Rp ') + Math.abs(v).toLocaleString(language() === 'en' ? 'en-US' : 'id-ID');
 }
 
 // minutes-since-midnight -> "HH:MM"

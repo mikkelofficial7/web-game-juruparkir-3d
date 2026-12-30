@@ -66,6 +66,7 @@
 .smoke-card .prompt-key { min-width: 24px; height: 24px; font-size: 13px; }
 
 .money-card { min-width: 230px; }
+.money-val.debt { color: #ff6b5e; }
 .money-val { font-size: 28px; font-weight: 800; color: var(--gold); line-height: 1; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .tx-row { display: flex; justify-content: space-between; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .tx-row b { color: var(--text); font-variant-numeric: tabular-nums; }

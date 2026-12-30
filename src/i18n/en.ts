@@ -307,6 +307,7 @@ export const EN: Record<string, string> = {
   'Sopirnya lagi isi bensin…': 'The driver is filling up…',
   'Tangki penuh, lanjut jalan.': 'Tank full, on we go.',
   'Ongkos {x} {p}, uangnya cuma {y}. Sopirnya ambil semua.': 'The {x} costs {p} and you only have {y}. The driver takes it all.',
+  'Ongkos {x} {p}, uangnya kurang. Utang {d}, dipotong dari uang parkir berikutnya.': 'The {x} costs {p} and you are short. You owe {d}, taken from the next parking money.',
   'Nggak ada jalan mobil ke situ. Pilih tempat lain.': 'No road for cars leads there. Pick another place.',
   'Berangkat': 'Go',
   'Peta tujuan. Ketuk buat taruh pin, geser untuk pindah, scroll untuk perbesar atau perkecil.': 'Map to choose where to go. Tap to put the pin, drag to move, scroll to zoom in or out.',

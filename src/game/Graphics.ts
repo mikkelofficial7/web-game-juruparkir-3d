@@ -138,6 +138,10 @@ export const GRAPHICS = {
   get now(): Preset {
     return now;
   },
+  /** The preset chosen. */
+  get quality(): Quality {
+    return quality;
+  },
   /** Share of the view that is left while the device cannot keep up. */
   reach: 1,
   /** How far one sees on a clear day (m). */

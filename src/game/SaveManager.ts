@@ -20,8 +20,8 @@ const HOLIDAYS_KEY = 'pas.holidays.v1';
 /**
  * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
  * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
- * through the main menu. A timed shift only survives a refresh of the page in the browser; on a
- * fresh visit, and whenever the installed game is opened, it is dropped.
+ * through the main menu. A timed shift only survives a refresh of the page on a computer; on a
+ * fresh visit, and whenever the game is opened on a phone or tablet, it is dropped.
  */
 export interface LiveShift {
   location: string;
@@ -204,7 +204,7 @@ export const SaveManager = {
     }
   },
 
-  /** The game to go on with in the browser: a casual one always, a timed one only after a refresh. */
+  /** The game to go on with on a computer: a casual one always, a timed one only after a refresh. */
   loadLive(): LiveShift | null {
     const s = readPlayer().shift;
     if (!s) return null;

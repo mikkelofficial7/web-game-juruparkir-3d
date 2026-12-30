@@ -285,6 +285,11 @@ export class SceneManager {
     this.sun.position.copy(c).addScaledVector(this.sunDir, 95);
   }
 
+  /** How far the device has given way: share of resolution, 30 frames, share of the view (for ?perf=1). */
+  get relieved(): { scale: number; half: boolean; reach: number } {
+    return { scale: this.relief.scale, half: this.relief.half, reach: this.relief.reach };
+  }
+
   /** Give way while frames run long, `busy` ms of each worked by the processor; back when there is room. */
   adapt(dt: number, busy: number): void {
     if (document.hidden || dt > 0.5 || !this.relief.step(dt, busy, this.pace.goal)) return;

@@ -55,6 +55,8 @@ import { BigMap } from '../ui/BigMap';
 import type { Blip, MapState } from '../ui/MapArt';
 import { MiniMap } from '../ui/MiniMap';
 import { UIManager } from '../ui/UIManager';
+import { PerfOverlay } from '../ui/PerfOverlay';
+import { ABOUT, GRAPHICS } from '../game/Graphics';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession, type Bubble, type Offer } from './WorldSession';
@@ -176,6 +178,7 @@ export class GameApp {
 
     // QA hook (harmless in production): inspect live state from the console.
     (window as unknown as { __app?: unknown }).__app = this;
+    if (PerfOverlay.on) this.perf = new PerfOverlay(GRAPHICS.hardware?.gpu ?? '?');
     requestAnimationFrame(this.loop);
     window.addEventListener('pagehide', () => this.saveLive());
     // What older versions of the game saved goes: places, shifts, results and all map. Settings and the attendant stay.
@@ -183,10 +186,11 @@ export class GameApp {
     void pruneMaps().then((n) => {
       if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
     });
-    // The installed game on a phone or tablet always opens on the main menu (a casual game waits behind Lanjut Main).
-    const live = INSTALLED ? null : SaveManager.loadLive();
+    // On a phone or tablet the game always opens on the main menu, installed or in the browser, also after
+    // a reload (a casual game waits behind Lanjut Main).
+    const live = TOUCH ? null : SaveManager.loadLive();
     if (live) {
-      // In the browser, a refresh in the middle of a shift picks it up again, skipping the menu.
+      // On a computer, a refresh in the middle of a shift picks it up again, skipping the menu.
       void this.load(LOCATIONS.find((l) => l.id === live.location)!, live);
     } else {
       // Otherwise no map is fetched or built until a location is clicked.
@@ -1151,10 +1155,23 @@ export class GameApp {
     void this.pumpWay.to(p);
   }
 
-  /** Out of a taxi or bajaj: the meter, or all there is when that is not enough. */
+  /**
+   * Out of a taxi or bajaj: the meter, or all there is when that is not enough.
+   * Off an angkot or JakLingko: always the whole fare; what the money does not cover is a debt
+   * (money below zero), paid off first by whatever comes in next.
+   */
   private payFare(cab: Mover, metres: number, fare = cabFare(cab.def, metres)): void {
     if (!fare) return;
-    const paid = Math.min(fare, this.economy.revenue);
+    if (isLine(cab.def)) {
+      const had = this.economy.revenue;
+      this.economy.revenue -= fare;
+      this.audio.coins();
+      const x = this.cabName(cab);
+      if (had >= fare) this.hud.notify(tr('Bayar {x}: -{p}', { x, p: formatRupiah(fare) }), 'warn');
+      else this.hud.notify(tr('Ongkos {x} {p}, uangnya kurang. Utang {d}, dipotong dari uang parkir berikutnya.', { x, p: formatRupiah(fare), d: formatRupiah(fare - Math.max(0, had)) }), 'warn');
+      return;
+    }
+    const paid = Math.max(0, Math.min(fare, this.economy.revenue));
     this.economy.revenue -= paid;
     if (paid) this.audio.coins();
     const x = this.cabName(cab);
@@ -1382,11 +1399,25 @@ export class GameApp {
       this.scene.follow(0, 0);
       this.player.human.group.visible = false;
     }
+    const simmed = performance.now();
     this.scene.look();
     s.cull(this.scene.sees);
     this.scene.render(this.state === 'paused');
     if (this.state === 'playing') this.scene.adapt(raw, performance.now() - began);
+    if (this.perf) this.measure(raw, simmed - began, performance.now() - simmed);
   };
+
+  /** Numbers on screen with ?perf=1 (src/ui/PerfOverlay.ts). */
+  private perf: PerfOverlay | null = null;
+  private measure(dt: number, sim: number, draw: number): void {
+    const r = this.scene.renderer, info = r.info.render, s = this.session!, size = r.getDrawingBufferSize(this.bufferSize);
+    this.perf!.frame({
+      dt, sim, draw, calls: info.calls, triangles: info.triangles, pixels: (size.x * size.y) / 1e6,
+      ...this.scene.relieved, quality: ABOUT[GRAPHICS.quality].name,
+      traffic: s.dynamic.movers.length, people: s.people.walkers.length,
+    }, this.state === 'playing');
+  }
+  private bufferSize = new THREE.Vector2();
 
   /** Seconds since the last frame. */
   private step = 0;

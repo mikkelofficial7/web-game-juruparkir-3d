@@ -233,10 +233,10 @@ When a location is removed, remove the kelurahan only it used.
 6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
    when it closes. Refreshing the page mid-shift resumes it; what older versions stored is cleared (never the
    saved map) and the map is rebuilt in the background. Opened anew (not a refresh), the game waits in Jeda.
-   **The installed game on a phone or tablet (`INSTALLED`) never resumes by itself:** however it is opened
-   (fresh, after the phone closed it, or reloaded) it shows the main menu, where a saved casual game waits
-   behind Lanjut Main.
-   - **Casual play (Tanpa batas) is a saved game.** In the browser it also resumes on a later visit, and Ke Menu keeps
+   **On a phone or tablet (`TOUCH`) the game never resumes by itself,** installed or in the browser: however
+   it is opened (fresh, from the URL again, after the phone closed it, or reloaded) it shows the main menu,
+   where a saved casual game waits behind Lanjut Main.
+   - **Casual play (Tanpa batas) is a saved game.** On a computer it also resumes on a later visit, and Ke Menu keeps
      it. While one is saved, the main menu shows **Lanjut Main** beside Mulai Main (half the row each;
      Mulai Main alone takes the whole row): it loads the saved game's place if another is on screen, then
      goes on with it after the same 3 s opening. Mulai Main, Main Ulang or a timed shift starts anew and
@@ -245,8 +245,8 @@ When a location is removed, remove the kelurahan only it used.
      (`SaveManager.resetPlayer`): nothing of an earlier game or player stays. Only the name, outfit and shift
      length just confirmed on the start screen, and the place the game starts at, are written again; the
      new game itself follows within 2 s. Lanjut Main never clears it.
-   - **A timed shift** survives only a refresh in the browser; on a fresh visit, on Ke Menu, and whenever
-     the installed game is opened, it is over. Every tab shares the one save: the tab that saved last wins.
+   - **A timed shift** survives only a refresh on a computer; on a fresh visit, on Ke Menu, and whenever
+     the game is opened on a phone or tablet, it is over. Every tab shares the one save: the tab that saved last wins.
 
 ---
 
@@ -395,8 +395,9 @@ Rules:
   attendant cannot say where to. It keeps to its line, pulls up at a stop every 170–280 m and stands 3.5 s
   (ngetem), and the driver lets the attendant off at a stop of their choosing, the 1st to the 4th (or where the
   street ends). P does not get them off ("Sopirnya yang nentuin turun di mana"). **Rp 3.500 for every stop**
-  it pulled up at, the last included (`lineFare`), paid on getting out; when the money collected is short the
-  driver takes all there is. The tank is always full while the attendant rides: never a detour to a pump.
+  it pulled up at, the last included (`lineFare`), paid on getting out, always in full: when the money collected is short the
+  rest is a **debt** (money below zero, shown as "-Rp 3.500" in red), and any money that comes in next pays it
+  off first. Nothing can be bought while in debt. (A taxi or bajaj driver instead takes all there is.) The tank is always full while the attendant rides: never a detour to a pump.
 - **People walking and jogging take them too** (`src/game/CabStops.ts`): they wave a free one down (taxi,
   bajaj, angkot or Jeklungko), walk to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
   At most 3 at a time; a cab with somebody in it, or called by somebody, stops for nobody else.
@@ -1468,6 +1469,11 @@ above (December 2026) and is to be measured again:
 Rules:
 - **Every preset stays distinct**: each value is at least that of the preset below,
   and view, shadow reach, detail, plants and lamps always rise (`npm test`).
+- **Measured on the device** (`src/ui/PerfOverlay.ts`): open the game with `?perf=1` for live numbers
+  during play: frames a second, frame time and its worst, processor time split into simulation and
+  drawing (and whether the processor or the graphics chip is behind), draw calls, triangles, pixels and
+  how far the device has given way, vehicles and people, and averages over the time played. A tap copies
+  them. Nothing is measured without it.
 - **Fitted to the device** (`fitted`): whatever is chosen, shadows stay within the
   largest texture the device allows (and 4096 px under 8 GB, 2048 px at 4 GB or
   less), anisotropy within its limit, and ambient occlusion and glow are left out
