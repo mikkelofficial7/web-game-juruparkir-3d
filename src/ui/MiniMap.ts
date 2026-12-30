@@ -8,7 +8,7 @@
 import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BIG_MARK, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
+import { arrow, asFuel, BIG_MARK, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -86,7 +86,7 @@ export class MiniMap {
     };
     for (const m of v.maps) for (const q of marksOf(m)) {
       const at = place(q, false);
-      if (at) markAt(g, at[0], at[1], q.mark, 8 * u * (q.big ? BIG_MARK : 1));
+      if (at) markAt(g, at[0], at[1], q.mark, asFuel(q.mark) ? 9 * u : 8 * u * (q.big ? BIG_MARK : 1)); // 9: a filling station's
     }
     for (const m of v.maps) for (const q of mosquesOf(m)) {
       const at = place(q, false);

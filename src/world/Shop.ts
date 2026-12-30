@@ -1,0 +1,460 @@
+// A clothes or shoe shop people walk into, like the minimarkets (see Mart): a room behind the
+// front of its building with an open door, racks of clothes or shelves of shoes, and two tills,
+// a man at one and a woman at the other. In a building of more floors a flight of stairs runs up
+// along its left-hand wall (seen from the door) to each floor above, laid out as the ground floor but without the tills
+// (see sim/Storeys for who stands on which floor).
+
+import type { P2 } from '../geo/geometry2d';
+import type { Building } from '../geo/types';
+import type { CollisionWorld } from '../sim/CollisionWorld';
+import type { Mart, MartSpot, Till } from '../sim/Mart';
+import { AISLE, type BuildingMart, GLASS, LANE, type Rect, type RoomBase, roomFits, SHELF, SIDE, TILL } from './Mart';
+import { rgb, type RGB, shade } from './MeshBatch';
+import { sneaker } from './Sneaker';
+
+type V3 = [number, number, number];
+import type { StreetIndex } from './RoadBuilder';
+import { type Batches, makeWall, WallPen } from './Walls';
+
+/** What the two cashiers wear, always the same: navy with white for him, maroon with white for her. */
+export const SHOP_CASHIERS = { man: [0x23395d, 0xf2efe6], woman: [0x8c1d40, 0xf2efe6] } as const;
+
+/** Stair: how wide, the room left at its head, and how steep it may be (run per metre of rise). */
+const STAIR_W = 1, LANDING = 1, STEEP = 1.15, EASY = 1.6;
+/** The racks along the walls, and the depth of those at the back. */
+const RACK_H = 1.9, BACK = 0.45;
+
+export interface ShopPlan {
+  W: number;
+  D: number;
+  door: [number, number];
+  tills: [Rect, Rect];
+  racks: Rect[];
+  islands: Rect[];
+  spots: Array<{ u: number; v: number; side: 1 | -1 }>;
+  /** From its foot (`v0`, at the front) to its head (`v1`), between `u0` and `u1`. */
+  stair: Rect | null;
+}
+
+export interface ShopRoom extends RoomBase {
+  plan: ShopPlan;
+  kind: 'clothes' | 'shoes';
+  storeys: number;
+  /** From one floor to the next (m). */
+  rise: number;
+}
+
+/** A shop `W` wide and `D` deep from its door, or null when two tills and a door do not fit across. */
+export function planShop(W: number, D: number, kind: 'clothes' | 'shoes', rise: number, levels: number): ShopPlan | null {
+  const tw = Math.min(1.8, Math.max(1.1, W * 0.2)), wide = W < 5 ? 1.3 : 1.6;
+  const door: [number, number] = [W / 2 - wide / 2, W / 2 + wide / 2];
+  if (door[0] < tw + 0.2) return null;
+  const end = D - BACK;
+  let stair: Rect | null = null;
+  if (levels > 1) {
+    const head = D - 0.15 - LANDING, L = Math.min(head - SHELF - 0.2, rise * EASY);
+    if (L >= rise * STEEP) stair = { u0: W - 0.15 - STAIR_W, u1: W - 0.15, v0: head - L, v1: head, high: 0 };
+  }
+  const right = stair ? stair.u0 - 0.15 : W - SIDE;
+  const racks: Rect[] = [
+    { u0: 0, u1: SIDE, v0: 2, v1: end, high: RACK_H },
+    { u0: 0, u1: stair ? right : W, v0: end, v1: D, high: RACK_H },
+  ];
+  if (!stair) racks.push({ u0: W - SIDE, u1: W, v0: SHELF, v1: end, high: RACK_H });
+  const GW = kind === 'clothes' ? 0.75 : 0.85, v0 = SHELF + 0.1, v1 = end - AISLE;
+  const across = right - SIDE;
+  const n = v1 - v0 < 0.8 ? 0 : Math.max(0, Math.floor((across - AISLE) / (GW + AISLE)));
+  const aisle = (across - n * GW) / (n + 1);
+  const islands: Rect[] = [];
+  const spots: ShopPlan['spots'] = [];
+  for (let k = 0; k <= n; k++) {
+    const u = SIDE + k * (aisle + GW);
+    if (k < n) islands.push({ u0: u + aisle, u1: u + aisle + GW, v0, v1, high: kind === 'clothes' ? 1.35 : 1.05 });
+    let i = k;
+    for (let v = Math.min(SHELF + 0.4, end - 0.55); v <= end - 0.5; v += 1.3) spots.push({ u: u + aisle / 2, v, side: i++ % 2 ? 1 : -1 });
+  }
+  return {
+    W, D, door, racks, islands, spots, stair,
+    tills: [{ u0: 0, u1: tw, v0: 0.95, v1: TILL, high: 1 }, { u0: W - tw, u1: W, v0: 0.95, v1: TILL, high: 1 }],
+  };
+}
+
+const known = new WeakMap<Building, BuildingMart | null>();
+
+/** The room of a clothes or shoe shop people can walk into, or null: not one, or no room for it. */
+export function shopOf(b: Building, index: StreetIndex): BuildingMart | null {
+  let m = known.get(b);
+  if (m === undefined) known.set(b, (m = work(b, index)));
+  return m;
+}
+
+function work(b: Building, index: StreetIndex): BuildingMart | null {
+  const kind = b.boutique;
+  if (!kind) return null;
+  const rise = b.height / b.levels, roof = Math.min(rise, 3.7) - 0.95;
+  if (roof < 2.1) return null;
+  const n = b.ring.length;
+  let best: BuildingMart | null = null, most = 0;
+  b.ring.forEach((p, edge) => {
+    const wall = makeWall(p, b.ring[(edge + 1) % n], b, index);
+    if (!wall.exposed || wall.len < 4.6 || wall.gap > 40) return;
+    const pen = new WallPen(wall), units = Math.max(1, Math.round(wall.len / 4.6)), uw = wall.len / units;
+    // The whole front if it is free, else as much of it as will do.
+    for (let size = Math.min(units, 4); size > 0; size--) {
+      let done = false;
+      for (let first = 0; first + size <= units && !done; first++) {
+        const last = first + size - 1, u0 = first * uw + 0.26, u1 = (last + 1) * uw - 0.26, W = u1 - u0;
+        if (W < 4.2) continue;
+        let D = 11;
+        while (D >= 3.4 && !roomFits(b, edge, pen, u0, u1, D, true)) D -= 0.4;
+        if (D < 3.4) continue;
+        const score = Math.min(W * D, 80) / (6 + wall.gap);
+        if (score <= most) { done = true; break; }
+        const plan = planShop(W, D, kind, rise, b.levels);
+        if (!plan) continue;
+        const mid = u0 + (plan.door[0] + plan.door[1]) / 2;
+        if ([0.6, 1.3].some((o) => { const q = pen.at(mid, 0, o); return index.buildingAt(q[0], q[2], b); })) continue;
+        most = score;
+        const storeys = plan.stair ? b.levels : 1;
+        const shop: ShopRoom = { wall, u0, plan, floor: 0.12, roof, kind, storeys, rise };
+        best = { edge, first, last, room: shop, shop };
+        done = true;
+      }
+      if (done) break;
+    }
+  });
+  return best;
+}
+
+/** Make the shop known: its floors, its racks, its stairs and the way in. */
+export function openShop(id: number, r: ShopRoom, world: CollisionWorld): Mart {
+  const pen = new WallPen(r.wall), { W, D, door, tills, racks, islands, spots, stair } = r.plan, w = r.wall;
+  const at = (u: number, v: number): P2 => { const p = pen.at(r.u0 + u, 0, -v); return { x: p[0], z: p[2] }; };
+  const box = (b: Rect): P2[] => [at(b.u0, b.v0), at(b.u1, b.v0), at(b.u1, b.v1), at(b.u0, b.v1)];
+  // The racks stand on every floor, one above the other: solid all the way up. The tills only downstairs.
+  const up = (r.storeys - 1) * r.rise;
+  for (const b of [...racks, ...islands]) world.addPolygon(box(b), r.floor + up + b.high);
+  for (const t of tills) world.addPolygon(box({ ...t, v0: 0 }), t.high);
+  const room = [at(0, 0), at(W, 0), at(W, D), at(0, D)];
+  world.addPavement(room, r.floor);
+  const mid = (door[0] + door[1]) / 2, front = at(mid, -1), way = at(mid, -1.2);
+  const inward = Math.atan2(-w.nx, -w.nz), outward = Math.atan2(w.nx, w.nz);
+  const till = (t: Rect): Till => ({ at: at((t.u0 + t.u1) / 2, LANE), h: outward, by: null, serving: 0, sold: 0 });
+  const ts = tills.map(till);
+  const cashiers = tills.map((t, i) => ({ ...at((t.u0 + t.u1) / 2, 0.5), h: inward, woman: i === 1, till: ts[i] }));
+  const su = stair ? (stair.u0 + stair.u1) / 2 : 0;
+  const mart: Mart = {
+    id, layer: world.layer, room, floor: r.floor, roof: r.roof, front,
+    doorway: { ...way, h: pen.yaw, hw: 0.95, hl: 1.2 },
+    colours: SHOP_CASHIERS.man,
+    keeper: cashiers[0],
+    spots: spots.map((s): MartSpot => ({
+      path: [front, at(mid, 0.8), at(mid, LANE), at(s.u, LANE), at(s.u, s.v)],
+      h: Math.atan2(w.dx * s.side, w.dz * s.side), used: 0,
+    })),
+    till: ts[0], tills: ts, cashiers, kind: r.kind,
+    storeys: r.storeys, rise: r.rise,
+    ...(stair ? { stair: { a: at(su, stair.v0), b: at(su, stair.v1), hw: (stair.u1 - stair.u0) / 2 } } : {}),
+  };
+  world.addMart(mart);
+  return mart;
+}
+
+const FLOOR = rgb(0xe9e3d8), WALL = rgb(0xf4efe6), CEILING = rgb(0xe8e4dc), FRAME = rgb(0x3b3f42), RAIL = rgb(0xb9bcbf), WOOD = rgb(0x8a6440);
+type Facing = 'u+' | 'u-' | 'v+' | 'v-';
+type GoodsKind = 'cap' | 'cloth' | 'pants';
+/** Goods modelled in the round (see cap and shoe in drawShop): how wide across the front, how deep and how high (m). */
+type Modelled = 'cap' | 'shoes';
+const ITEM: Record<Modelled, { w: number; d: number; h: number }> = {
+  cap: { w: 0.18, d: 0.27, h: 0.12 },
+  shoes: { w: 0.094, d: 0.26, h: 0.1 },
+};
+/** The pictures of the folded clothes (public/goods/<kind>.webp, made by scripts/build-goods.py). */
+const GOODS = { cloth: 'goodsCloth', pants: 'goodsPants' } as const;
+/** The five colours of the caps, which are drawn in the round (not from pictures): sand, navy, red, black, olive. */
+const CAPS = [0xd8cbb3, 0x1f2f55, 0xb02a2a, 0x2a2a2c, 0x5d6b3a];
+/** Which way round the crown's faces are wound to face outward. */
+const CAP_FLIP = true;
+/** T-shirts and trousers folded and laid flat in piles: how wide across the front, how long front to back, and how thick each (m). */
+type Laid = 'cloth' | 'pants';
+const LAID: Record<Laid, { w: number; l: number; t: number }> = {
+  cloth: { w: 0.25, l: 0.26, t: 0.045 },
+  pants: { w: 0.24, l: 0.28, t: 0.04 },
+};
+const frac = (x: number): number => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
+const seedOf = (u: number, v: number, h: number): number => u * 7.1 + v * 3.7 + h * 11.3;
+/** By where across a clothes shop (see sideOf): shirts, caps, trousers. */
+const CLOTHES: readonly GoodsKind[] = ['cloth', 'cap', 'pants'];
+
+/** Floors, walls, ceilings, goods, tills and stairs; and the glazed front with its door. */
+export function drawShop(r: ShopRoom, out: Batches): void {
+  const pen = new WallPen(r.wall), { W, D, door, tills, racks, islands, stair } = r.plan;
+  const at = (u: number, y: number, v: number) => pen.at(r.u0 + u, y, -v);
+  const room = out('room'), trim = out('trim'), fine = out('trim', true), lamp = out('lamp');
+  const box = (key: ReturnType<Batches>, b: Omit<Rect, 'high'>, a: number, c: number, col: RGB) => pen.box(key, r.u0 + b.u0, r.u0 + b.u1, a, c, -b.v1, -b.v0, col);
+  /** An upright face from a to c, seen from inside the room (as in Mart). */
+  const face = (b: ReturnType<Batches>, a: [number, number], c: [number, number], lo: number, hi: number, col: RGB) =>
+    b.quad(at(a[0], lo, a[1]), at(c[0], lo, c[1]), at(c[0], hi, c[1]), at(a[0], hi, a[1]), col);
+  /** A level rectangle, seen from above (up) or below. */
+  const flat = (b: ReturnType<Batches>, u0: number, u1: number, v0: number, v1: number, y: number, col: RGB, upward: boolean) => {
+    if (u1 - u0 < 0.01 || v1 - v0 < 0.01) return;
+    if (upward) b.quad(at(u0, y, v1), at(u1, y, v1), at(u1, y, v0), at(u0, y, v0), col);
+    else b.quad(at(u0, y, v0), at(u1, y, v0), at(u1, y, v1), at(u0, y, v1), col);
+  };
+  /** The room but the stair well: four rectangles round it. */
+  const holed = (y: number, col: RGB, upward: boolean, hole: boolean) => {
+    if (!stair || !hole) return flat(room, 0, W, 0, D, y, col, upward);
+    flat(room, 0, W, 0, stair.v0, y, col, upward);
+    flat(room, 0, W, stair.v1, D, y, col, upward);
+    flat(room, 0, stair.u0, stair.v0, stair.v1, y, col, upward);
+    flat(room, stair.u1, W, stair.v0, stair.v1, y, col, upward);
+  };
+  const clear = r.roof - r.floor, top = r.storeys - 1;
+  for (let s = 0; s <= top; s++) {
+    const y0 = r.floor + s * r.rise, y1 = y0 + clear;
+    holed(y0, FLOOR, true, s > 0);
+    holed(y1, CEILING, false, s < top);
+    face(room, [0, D], [0, 0], y0, y1, WALL);
+    face(room, [W, 0], [W, D], y0, y1, WALL);
+    face(room, [W, D], [0, D], y0, y1, WALL);
+    if (stair && s < top) {
+      // Round the well, from this ceiling up to the next floor.
+      const y2 = y0 + r.rise;
+      face(room, [stair.u0, stair.v1], [stair.u0, stair.v0], y1, y2, WALL);
+      face(room, [stair.u1, stair.v0], [stair.u1, stair.v1], y1, y2, WALL);
+      face(room, [stair.u0, stair.v0], [stair.u1, stair.v0], y1, y2, WALL);
+      face(room, [stair.u1, stair.v1], [stair.u0, stair.v1], y1, y2, WALL);
+    }
+    if (s > 0) {
+      // Upstairs the front is a wall with windows.
+      face(room, [0, GLASS], [W, GLASS], y0, y1, WALL);
+      const n = Math.max(1, Math.round(W / 2.2));
+      for (let i = 0; i < n; i++) {
+        const a = (W * i) / n + 0.3, c = (W * (i + 1)) / n - 0.3;
+        fine.quad(at(a, y0 + 0.9, GLASS + 0.01), at(c, y0 + 0.9, GLASS + 0.01), at(c, y1 - 0.25, GLASS + 0.01), at(a, y1 - 0.25, GLASS + 0.01), rgb(0x9fc0cf));
+      }
+    }
+    for (let v = 1.2; v < D - 0.4; v += 2) for (let u = W / 2 - Math.floor((W - 1.6) / 6) * 1.5; u < W - 0.7; u += 3) {
+      if (stair && u > stair.u0 - 0.6 && v > stair.v0 - 0.1 && v < stair.v1 + 0.1) continue;
+      box(lamp, { u0: u - 0.6, u1: u + 0.6, v0: v - 0.1, v1: v + 0.1 }, y1 - 0.06, y1 - 0.01, [1, 1, 1]);
+    }
+    // Goods along the walls and on the islands.
+    for (const b of racks) wallRack(b, y0, Math.min(b.high, clear - 0.15), s);
+    islands.forEach((b, i) => island(b, y0, s * 17 + i));
+    if (s === 0) for (const t of tills) counter(t, y0);
+    if (stair) guard(s, y0);
+  }
+  if (stair) for (let k = 0; k < top; k++) flight(k);
+  frontage();
+
+  function wallRack(b: Rect, y0: number, high: number, s: number): void {
+    // A panel on the wall, shelves in front of it with the goods on them, all within the rack's footprint.
+    const alongV = b.v1 - b.v0 > b.u1 - b.u0, left = b.u0 < W / 2;
+    const inner: Omit<Rect, 'high'> = alongV ? (left ? { ...b, u0: b.u0 + 0.05 } : { ...b, u1: b.u1 - 0.05 }) : { ...b, v1: b.v1 - 0.05 };
+    box(trim, alongV ? (left ? { ...b, u1: b.u0 + 0.05 } : { ...b, u0: b.u1 - 0.05 }) : { ...b, v0: b.v1 - 0.05 }, y0, y0 + high, WOOD);
+    const len = alongV ? b.v1 - b.v0 : b.u1 - b.u0, from = alongV ? b.v0 : b.u0;
+    const facing: Facing = alongV ? (left ? 'u+' : 'u-') : 'v-';
+    /** Where an item `d` deep stands on the shelf, `x` along it and `back` further in from its front edge. */
+    const spot = (x: number, d: number, back = 0): [number, number] => alongV
+      ? [left ? inner.u1 - d / 2 - 0.03 - back : inner.u0 + d / 2 + 0.03 + back, from + x]
+      : [from + x, inner.v0 + d / 2 + 0.03 + back];
+    const step = r.kind === 'clothes' ? 0.45 : 0.38;
+    for (let h = 0.3, row = 0; h < high - 0.25; h += step, row++) {
+      box(trim, inner, y0 + h - 0.03, y0 + h, rgb(0xefe9df));
+      if (r.kind === 'clothes') {
+        // Facing into the room, the kind by where across the room (see sideOf): caps one by one, T-shirts and trousers in piles.
+        for (let x = 0.06, i = 0; ; i++) {
+          const kind = CLOTHES[sideOf(alongV ? (left ? 0 : W) : from + x + 0.15)], c = (i + row * 2 + s) % 5;
+          const w = kind === 'cap' ? ITEM.cap.w : LAID[kind as Laid].w, d = kind === 'cap' ? ITEM.cap.d : LAID[kind as Laid].l;
+          if (x + w > len - 0.04) break;
+          const [u, v] = spot(x + w / 2, d);
+          if (kind === 'cap') item(kind, u, v, y0 + h, facing, c);
+          else pile(kind as Laid, u, v, y0 + h, facing, c, 4 + ((i + row + s) % 3), seedOf(u, v, h));
+          x += w + 0.07;
+        }
+      } else {
+        // Shoes side on, toes toward the door (or along the back wall), in pairs one beside the other.
+        const it = ITEM.shoes, to: Facing = alongV ? 'v-' : 'u+';
+        for (let x = 0.06, i = 0; x + it.d < len - 0.04; x += it.d + 0.06, i++) {
+          const c = (i * 2 + row * 3 + s) % 5;
+          for (const k of [0, 1]) {
+            const [u, v] = spot(x + it.d / 2, it.w, k * (it.w + 0.02));
+            item('shoes', u, v, y0 + h, to, c);
+          }
+        }
+      }
+    }
+  }
+
+  function island(b: Rect, y0: number, seed: number): void {
+    const mu = (b.u0 + b.u1) / 2, lo = r.kind === 'clothes' ? 0.5 : 0.45, hi = r.kind === 'clothes' ? 0.95 : 0.85;
+    if (r.kind === 'clothes' && CLOTHES[rowOf(b)] !== 'cap') {
+      // T-shirts or trousers: piles in two rows on a plain table, each facing its side.
+      const kind = CLOTHES[rowOf(b)] as Laid, it = LAID[kind], top = y0 + 0.75;
+      box(trim, b, y0, top, WOOD);
+      for (let v = b.v0 + 0.06 + it.w / 2, i = 0; v < b.v1 - 0.06 - it.w / 2; v += it.w + 0.07, i++) {
+        pile(kind, b.u0 + it.l / 2 + 0.03, v, top, 'u-', (i + seed) % 5, 4 + ((i + seed) % 3), seedOf(b.u0, v, 1));
+        pile(kind, b.u1 - it.l / 2 - 0.03, v, top, 'u+', (i + seed + 2) % 5, 4 + ((i + seed + 1) % 3), seedOf(b.u1, v, 2));
+      }
+      return;
+    }
+    // A table of two steps: goods along both sides of the low step, and on the high one.
+    box(trim, b, y0, y0 + lo, WOOD);
+    box(trim, { u0: mu - 0.2, u1: mu + 0.2, v0: b.v0 + 0.05, v1: b.v1 - 0.05 }, y0 + lo, y0 + hi, WOOD);
+    if (r.kind === 'clothes') {
+      const kind = 'cap', it = ITEM.cap;
+      for (let v = b.v0 + 0.1 + it.w / 2, i = 0; v < b.v1 - 0.1 - it.w / 2; v += it.w + 0.08, i++) {
+        item(kind, b.u0 + it.d / 2 + 0.02, v, y0 + lo, 'u-', (i + seed) % 5);
+        item(kind, b.u1 - it.d / 2 - 0.02, v, y0 + lo, 'u+', (i + seed + 2) % 5);
+        item(kind, mu, v, y0 + hi, i % 2 ? 'u+' : 'u-', (i + seed + 4) % 5);
+      }
+      item(kind, mu, b.v0 + 0.04 - it.d / 2, y0 + lo, 'v-', seed % 5);
+    } else {
+      const it = ITEM.shoes;
+      for (let v = b.v0 + 0.1 + it.d / 2, i = 0; v < b.v1 - 0.1 - it.d / 2; v += it.d + 0.08, i++) {
+        const c = (k: number) => (i * 3 + seed + k) % 5;
+        item('shoes', b.u0 + it.w / 2 + 0.03, v, y0 + lo, 'v-', c(0));
+        item('shoes', b.u1 - it.w / 2 - 0.03, v, y0 + lo, 'v-', c(1));
+        for (const o of [-1, 1]) item('shoes', mu + o * (it.w / 2 + 0.01), v, y0 + hi, 'v-', c(2));
+      }
+    }
+  }
+
+  /**
+   * Which goods stand there, by where across the room as seen walking in at the door (u runs from
+   * right to left then): shirts on the left, caps in the middle, trousers on the right.
+   */
+  function sideOf(u: number): 0 | 1 | 2 {
+    return u > (2 * W) / 3 ? 0 : u < W / 3 ? 2 : 1;
+  }
+  /** The islands: the middle ones caps; with three or more, the outer ones shirts (left) and trousers (right). */
+  function rowOf(b: Rect): 0 | 1 | 2 {
+    const k = islands.indexOf(b), n = islands.length;
+    return n < 3 ? 1 : k === n - 1 ? 0 : k === 0 ? 2 : 1;
+  }
+  /** A cap in colour `c` of five, at (u, v) on a surface at y, its brim toward `to`: a rounded crown with a button, the brim curving down at its sides. */
+  function cap(u: number, v: number, y: number, to: Facing, c: number): void {
+    const g = out('trim', true), col = rgb(CAPS[c]), under = shade(col, 0.72);
+    const [fu, fv] = to === 'u+' ? [1, 0] : to === 'u-' ? [-1, 0] : to === 'v+' ? [0, 1] : [0, -1];
+    const o = at(u, y, v), q = at(u + fu, y, v + fv), F = [q[0] - o[0], q[2] - o[2]], R = [F[1], -F[0]];
+    // The crown sits back from the middle, so that crown and brim together are centred.
+    const back = -0.035, base = 0.018, rf = 0.1, rs = 0.088, rh = 0.1;
+    const P = (f: number, s: number, up: number): V3 => [o[0] + F[0] * (f + back) + R[0] * s, y + base + up, o[2] + F[1] * (f + back) + R[1] * s];
+    const N = 14, rings: V3[][] = [];
+    for (let j = 0; j <= 5; j++) {
+      const p = (j / 5) * (Math.PI / 2), ring: V3[] = [];
+      // A little flatter on top, as a cap is.
+      for (let i = 0; i < N; i++) { const t = (i / N) * Math.PI * 2; ring.push(P(rf * Math.sin(p) * Math.cos(t), rs * Math.sin(p) * Math.sin(t), rh * Math.pow(Math.cos(p), 0.8))); }
+      rings.push(ring);
+    }
+    g.loft(rings, col, true, CAP_FLIP);
+    g.ball(...P(0, 0, rh + 0.004), 0.012, 0.007, 0.012, col, 6, 3);
+    // The brim: from the front of the crown's rim, longest in the middle, its sides bent down.
+    const inner: V3[] = [], outer: V3[] = [], M = 8;
+    for (let i = 0; i <= M; i++) {
+      const t = (-0.42 + (0.84 * i) / M) * Math.PI, cs = Math.cos(t), sn = Math.sin(t), L = 0.08 * Math.pow(Math.max(0, cs), 0.7) + 0.004;
+      inner.push(P(rf * cs, rs * sn, 0.002));
+      outer.push(P((rf + L) * cs, (rs + L * 0.55) * sn, -0.004 - 0.016 * Math.abs(sn)));
+    }
+    g.loft([inner, outer], col, false, !CAP_FLIP);
+    g.loft([inner.map((p): V3 => [p[0], p[1] - 0.004, p[2]]), outer.map((p): V3 => [p[0], p[1] - 0.004, p[2]])], under, false, CAP_FLIP);
+  }
+
+  /** A sneaker in colour `c` of five (see Sneaker), at (u, v) on a surface at y, its toe toward `to`. */
+  function shoe(u: number, v: number, y: number, to: Facing, c: number): void {
+    const [fu, fv] = to === 'u+' ? [1, 0] : to === 'u-' ? [-1, 0] : to === 'v+' ? [0, 1] : [0, -1];
+    const o = at(u, y, v), q = at(u + fu, y, v + fv), F = [q[0] - o[0], q[2] - o[2]], R = [F[1], -F[0]];
+    sneaker(out('trim', true), (f, s, up) => [o[0] + F[0] * f + R[0] * s, y + up, o[2] + F[1] * f + R[1] * s], c);
+  }
+
+
+  /**
+   * A pile of `n` folded T-shirts or trousers in colour `c`, lying at (u, v) on a surface at y,
+   * their fronts toward `to`: on top the folded front (view 0 of the sheet), round the sides the
+   * layered folds (the side view, turned on its side). Each lies a little askew on the one below.
+   */
+  function pile(kind: Laid, u: number, v: number, y: number, to: Facing, c: number, n: number, seed: number): void {
+    const { w, l, t } = LAID[kind], g = out(GOODS[kind]);
+    const [fu, fv] = to === 'u+' ? [1, 0] : to === 'u-' ? [-1, 0] : to === 'v+' ? [0, 1] : [0, -1];
+    const o = at(u, y, v), q = at(u + fu, y, v + fv), F = [q[0] - o[0], q[2] - o[2]], R = [F[1], -F[0]];
+    const e = 0.003, v0 = 1 - (c + 1) / 5 + e, v1 = 1 - c / 5 - e;
+    const uv = (col: number, turned: boolean) => {
+      const u0 = col / 5 + e, u1 = (col + 1) / 5 - e;
+      return turned ? [u1, v0, u1, v1, u0, v1, u0, v0] : [u0, v0, u1, v0, u1, v1, u0, v1];
+    };
+    for (let k = 0; k < n; k++) {
+      const jf = (frac(seed + k * 7.31) - 0.5) * 0.02, js = (frac(seed + k * 3.17) - 0.5) * 0.02, lo = k * t, hi = lo + t - 0.003;
+      const P = (f: number, s: number, up: number): [number, number, number] => [o[0] + F[0] * (f + jf) + R[0] * (s + js), y + up, o[2] + F[1] * (f + jf) + R[1] * (s + js)];
+      const [x, z] = [l / 2, w / 2];
+      g.quad(P(x, -z, lo), P(x, z, lo), P(x, z, hi), P(x, -z, hi), [1, 1, 1], uv(2, true)); // front edge
+      g.quad(P(-x, z, lo), P(-x, -z, lo), P(-x, -z, hi), P(-x, z, hi), [1, 1, 1], uv(3, true)); // back edge
+      g.quad(P(-x, -z, lo), P(x, -z, lo), P(x, -z, hi), P(-x, -z, hi), [1, 1, 1], uv(2, true)); // sides
+      g.quad(P(x, z, lo), P(-x, z, lo), P(-x, z, hi), P(x, z, hi), [1, 1, 1], uv(3, true));
+      if (k === n - 1) g.quad(P(x, -z, hi), P(x, z, hi), P(-x, z, hi), P(-x, -z, hi), [1, 1, 1], uv(0, false)); // the folded front on top, collar away
+    }
+  }
+
+  /** One cap or one shoe in colour `c` of five, at (u, v) on a surface at y, its front toward `to`. */
+  function item(kind: Modelled, u: number, v: number, y: number, to: Facing, c: number): void {
+    if (kind === 'cap') cap(u, v, y, to, c);
+    else shoe(u, v, y, to, c);
+  }
+
+
+  function counter(t: Rect, y0: number): void {
+    box(trim, t, y0, y0 + 0.95, rgb(0x2b2b2e));
+    box(trim, { ...t, v0: t.v0 - 0.04, v1: t.v1 + 0.04 }, y0 + 0.95, y0 + 1, rgb(0xe9e7df));
+    const c = (t.u0 + t.u1) / 2 + (t.u0 < W / 2 ? 0.33 : -0.33);
+    box(trim, { u0: c - 0.15, u1: c + 0.15, v0: 1.1, v1: 1.15 }, y0 + 1.04, y0 + 1.27, rgb(0x2a2c2f));
+    box(trim, { u0: c - 0.03, u1: c + 0.03, v0: 1.08, v1: 1.17 }, y0 + 1, y0 + 1.05, rgb(0x2a2c2f));
+    // Carrier bags waiting at the till.
+    box(fine, { u0: c - 0.6, u1: c - 0.35, v0: 1.0, v1: 1.12 }, y0 + 1, y0 + 1.3, rgb(0xf3efe4));
+  }
+
+  /** From floor k up to floor k + 1. */
+  function flight(k: number): void {
+    const s = stair!, L = s.v1 - s.v0, n = Math.max(8, Math.round(r.rise / 0.19)), h = r.rise / n, run = L / n, yb = r.floor + k * r.rise;
+    for (let i = 0; i < n; i++) box(trim, { u0: s.u0, u1: s.u1, v0: s.v0 + i * run, v1: s.v0 + (i + 1) * run }, yb + i * h - 0.18, yb + (i + 1) * h, rgb(0xd6d0c4));
+    // A handrail on the open side.
+    const u = s.u0 + 0.02, rail = (a: number, b: number) => {
+      const ya = yb + a * r.rise + 0.9, yc = yb + b * r.rise + 0.9, va = s.v0 + a * L, vb = s.v0 + b * L;
+      fine.quad(at(u, ya, va), at(u, yc, vb), at(u, yc + 0.05, vb), at(u, ya + 0.05, va), FRAME);
+      fine.quad(at(u, ya + 0.05, va), at(u, yc + 0.05, vb), at(u, yc, vb), at(u, ya, va), FRAME);
+    };
+    rail(0, 1);
+    for (let t = 0; t <= 1.001; t += 0.25) {
+      const v = s.v0 + t * L, y = yb + Math.min(n, Math.ceil(t * n)) * h;
+      box(fine, { u0: u - 0.02, u1: u + 0.02, v0: v - 0.02, v1: v + 0.02 }, y, y + 0.9, FRAME);
+    }
+  }
+
+  /** Upstairs, a rail round the well where nobody steps in: open where a flight starts or ends. */
+  function guard(s: number, y0: number): void {
+    const st = stair!, L = st.v1 - st.v0, u = st.u0 - 0.02;
+    const span = (a: number, b: number) => {
+      if (b - a < 0.05) return;
+      box(fine, { u0: u - 0.02, u1: u + 0.02, v0: st.v0 + a * L, v1: st.v0 + b * L }, y0 + 0.95, y0 + 1, FRAME);
+      for (let t = a; t <= b + 0.001; t += Math.max(0.1, (b - a) / Math.ceil((b - a) * L / 1.2))) box(fine, { u0: u - 0.02, u1: u + 0.02, v0: st.v0 + t * L - 0.02, v1: st.v0 + t * L + 0.02 }, y0, y0 + 1, FRAME);
+    };
+    if (s === 0) return;
+    span(s < top ? 0.1 : 0, 0.9);
+    if (s === top) box(fine, { u0: st.u0, u1: st.u1, v0: st.v0 - 0.02, v1: st.v0 + 0.02 }, y0 + 0.95, y0 + 1, FRAME);
+  }
+
+  /** Glazed front: a low wall in dark wood and brass, slim frames, and the door left open. */
+  function frontage(): void {
+    const y1 = r.roof;
+    box(trim, { u0: door[0], u1: door[1], v0: -0.05, v1: GLASS }, 0, r.floor + 0.005, FRAME);
+    for (const [a, b] of [[0, door[0]], [door[1], W]]) {
+      if (b - a < 0.05) continue;
+      box(trim, { u0: a, u1: b, v0: 0, v1: GLASS }, 0, 0.5, rgb(0x3a2c22));
+      box(trim, { u0: a, u1: b, v0: -0.012, v1: GLASS }, 0.5, 0.57, rgb(0xc9a24a));
+      const n = Math.max(1, Math.round((b - a) / 1.5));
+      for (let i = 0; i <= n; i++) {
+        const u = a + ((b - a) * i) / n;
+        box(trim, { u0: Math.max(0, u - 0.04), u1: Math.min(W, u + 0.04), v0: 0.03, v1: 0.12 }, 0.5, y1, FRAME);
+      }
+    }
+    box(trim, { u0: 0, u1: W, v0: 0, v1: GLASS }, y1 - 0.12, y1, FRAME);
+  }
+}

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb } from '../sim/obb';
+import { ceilingOver } from '../sim/Storeys';
 import { CONFIG } from './GameConfig';
 import type { Settings } from './types';
 import { clamp, damp } from './utils';
@@ -86,7 +87,9 @@ export class CameraController {
 
     this.focus.x = damp(this.focus.x, p.x, c.followLambda, dt);
     this.focus.z = damp(this.focus.z, p.z, c.followLambda, dt);
-    this.focus.y = damp(this.focus.y, c.targetHeight + p.y * 0.5, c.followLambda * 0.6, dt);
+    // Up the floors of a shop it follows all the way; a jump only half.
+    const shop = world.martAt(p.x, p.z), floors = shop?.storeys && shop.storeys > 1 && p.y > shop.floor + 0.5;
+    this.focus.y = damp(this.focus.y, c.targetHeight + (floors ? p.y : p.y * 0.5), c.followLambda * (floors ? 2 : 0.6), dt);
 
     // The shoulder offset shrinks as the camera is pushed in close.
     const shoulder = c.shoulder * clamp(this.boom / 3, 0.2, 1);
@@ -100,7 +103,7 @@ export class CameraController {
     const L = this.distance + further; // a car needs more room
     let free = world.raycast({ x: tx, y: from.y, z: tz }, { x: tx + dir.x * L, y: from.y + dir.y * L, z: tz + dir.z * L }) * L;
     // In a shop it stays under the ceiling.
-    const roof = world.martAt(p.x, p.z)?.roof;
+    const roof = shop ? ceilingOver(shop, p.y) : undefined;
     if (roof !== undefined && dir.y > 0.01) free = Math.min(free, Math.max(0, (roof - 0.12 - from.y) / dir.y) + 0.35);
     // Tall vehicles also block the view; low ones are looked over.
     for (const m of movers) {

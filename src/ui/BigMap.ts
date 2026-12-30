@@ -5,7 +5,7 @@
 import type { MapData, MarkKind } from '../geo/types';
 import { farText } from './HUD';
 import type { P2 } from '../geo/geometry2d';
-import { type CityMark, arrow, BIG_MARK, BLIP, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, onHomeMark, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
+import { type CityMark, arrow, asFuel, BIG_MARK, BLIP, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, onHomeMark, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
 
 /** The buildings with an icon of their own on the map, as the legend names them. */
 export type SpotKind = MarkKind | 'fuel' | 'mosque' | 'famous' | 'S' | 'T' | 'H';
@@ -157,7 +157,7 @@ export class BigMap {
     };
     this.names(place, w, h);
     const u = 1.25;
-    for (const m of this.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u) * (q.big ? BIG_MARK : 1));
+    for (const m of this.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, asFuel(q.mark) ? 9.5 * u : 8 * (this.scale < 0.8 ? 0.85 : u) * (q.big ? BIG_MARK : 1)); // 9.5: a filling station's
     markAt(g, ...place(storeOf(s.lot)), 'store', 8 * (this.scale < 0.8 ? 0.85 : u) * BIG_MARK);
     for (const m of this.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     this.put = [];

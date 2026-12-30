@@ -19,8 +19,9 @@ import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
 import type { PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
-import { walkInMarts } from '../geo/ParkingSpots';
-import { addSolid, martOf } from './Mart';
+import { walkInMarts, walkInShops } from '../geo/ParkingSpots';
+import { addSolid, hollow, martOf } from './Mart';
+import { openShop, shopOf } from './Shop';
 import { buildLandmark } from './landmarks';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { footbridge } from './Footbridge';
@@ -486,8 +487,17 @@ export class World {
       id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], pumps: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
-      const marts = walkInMarts(map);
-      for (const b of map.buildings) if (!b.open) addSolid(b, index, marts, this.collision);
+      const marts = walkInMarts(map), shops = walkInShops(map);
+      for (const b of map.buildings) {
+        if (b.open) continue;
+        // A clothes or shoe shop is solid only round its room, like a minimarket.
+        const shop = shops.has(b) ? shopOf(b, index) : null;
+        if (!shop?.shop) addSolid(b, index, marts, this.collision);
+        else {
+          this.collision.addPolygon(hollow(b.ring, shop.edge, shop.room), b.height);
+          openShop(b.id, shop.shop, this.collision);
+        }
+      }
     });
     let roads: RoadMeshes;
     r.jobs.push(function* (this: World): Steps {
@@ -676,7 +686,7 @@ export class World {
         if (radius && this.collision.inDoorway({ x, z, h: 0, hw: radius, hl: radius })) return;
         r.props.add(key, x, z, o);
         if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
-      }, walkInMarts(r.map).has(b) ? martOf(b, r.index) : null);
+      }, walkInMarts(r.map).has(b) ? martOf(b, r.index) : walkInShops(r.map).has(b) ? shopOf(b, r.index) : null);
       yield;
     }
     this.drawn.touch();

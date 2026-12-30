@@ -16,6 +16,12 @@ export interface MartSpot {
   used: number;
 }
 
+/** Where one pays: who is there, seconds the cashier is still busy with them, and how many have paid. */
+export interface Till { at: P2; h: number; by: object | null; serving: number; sold: number }
+
+/** A flight of stairs in a shop with floors above, in plan: from its foot `a` to its head `b`, `hw` half wide. */
+export interface Stair { a: P2; b: P2; hw: number }
+
 export interface Mart {
   /** Of its building. */
   id: number;
@@ -33,7 +39,17 @@ export interface Mart {
   colours: readonly [number, number];
   spots: MartSpot[];
   /** Where one pays: who is there, seconds the cashier is still busy with them, and how many have paid. */
-  till: { at: P2; h: number; by: object | null; serving: number; sold: number };
+  till: Till;
+  /** A clothes or shoe shop (world/Shop) rather than a minimarket: nothing to eat in it. */
+  kind?: 'clothes' | 'shoes';
+  /** All its tills, when there is more than one (the first is `till`). */
+  tills?: Till[];
+  /** Its cashiers, each at a till, when not the one `keeper`. */
+  cashiers?: Array<P2 & { h: number; woman: boolean; till: Till }>;
+  /** Floors one above the other (1: the ground floor only), `rise` m apart, joined by flights of stairs all in one well. */
+  storeys?: number;
+  rise?: number;
+  stair?: Stair;
 }
 
 /** What somebody in the shop is doing with their hands. */
@@ -62,8 +78,11 @@ export class MartVisit {
   private picked = 0;
   private leaving = false;
   private held = 0;
+  /** Where they pay, of the shop's tills. */
+  private till: Till;
 
   constructor(private mart: Mart) {
+    this.till = mart.till;
     this.spot = this.another();
     this.route = [...this.spot.path];
   }
@@ -102,10 +121,12 @@ export class MartVisit {
     }
     p.act = reaching ? 'pick' : null;
     if (reaching || !this.picked) return;
-    const { till, spots } = this.mart, from = this.spot.path;
+    const { spots } = this.mart, from = this.spot.path;
     if (this.leaving) {
-      // One at a time at the till; whoever has waited long enough goes anyway.
-      if (till.by && till.by !== this && this.t < QUEUE) return;
+      // One at a time at each till; whoever has waited long enough goes anyway.
+      const tills = this.mart.tills ?? [this.mart.till], free = tills.find((t) => !t.by || t.by === this);
+      if (!free && this.t < QUEUE) return;
+      const till = (this.till = free ?? tills[Math.floor(Math.random() * tills.length)]);
       till.by = this;
       this.go('toTill', [from[3], till.at]);
     } else if (spots.length > 1 && this.t > 2 * (LOOK + REACH)) {
@@ -116,7 +137,7 @@ export class MartVisit {
   }
 
   private pay(p: Body, dt: number): void {
-    const { till } = this.mart, { path } = this.spot;
+    const { till } = this, { path } = this.spot;
     this.t += dt;
     p.act = 'pay';
     till.serving = 0.4;
@@ -133,7 +154,7 @@ export class MartVisit {
     const inside = this.phase === 'shelf' || this.phase === 'move' ? 'in' : 'going';
     if (this.phase === 'shelf' || this.phase === 'till') {
       p.speed = 0;
-      p.turnTo(this.phase === 'till' ? this.mart.till.h : this.spot.h, dt, 16);
+      p.turnTo(this.phase === 'till' ? this.till.h : this.spot.h, dt, 16);
       if (this.phase === 'till') this.pay(p, dt);
       else this.browse(p, dt);
       return inside;

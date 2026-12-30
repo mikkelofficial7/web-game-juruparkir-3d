@@ -183,7 +183,7 @@ function cutThrough(map: MapData, solid: Building[], roads: Road[]): void {
     pieces.sort((p, q) => Math.abs(signedArea(q)) - Math.abs(signedArea(p)));
     const origin = b.origin ?? centroid(b.ring);
     pieces.forEach((ring, i) => out.push(i === 0 ? { ...b, ring, origin } : {
-      ...b, ring, origin, name: '', tenants: undefined, store: undefined, mark: undefined, lead: undefined, look: undefined, facility: undefined, hall: undefined,
+      ...b, ring, origin, name: '', tenants: undefined, store: undefined, boutique: undefined, mark: undefined, lead: undefined, look: undefined, facility: undefined, hall: undefined,
     }));
   }
   map.buildings = out;

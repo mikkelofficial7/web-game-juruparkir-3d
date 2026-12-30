@@ -302,6 +302,8 @@ export interface Mark extends P2 {
 }
 /** So much larger is such a minimarket. */
 export const BIG_MARK = 1.5;
+/** Clothes and shoe shops: drawn as big as a filling station. */
+export const asFuel = (kind: MarkKind): boolean => kind === 'clothes' || kind === 'shoes';
 const marks = new WeakMap<MapData, Mark[]>();
 /** Every school, hospital or clinic, workshop, convenience store, clothes and shoe shop on a map; the same kind within 30 m counts once. */
 export function marksOf(m: MapData): readonly Mark[] {

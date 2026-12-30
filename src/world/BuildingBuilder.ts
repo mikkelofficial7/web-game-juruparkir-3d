@@ -11,12 +11,13 @@ import { BANNERS, BRANDS, brandFor, decal, decalUV, FRONT, GREETINGS, REAR } fro
 import { houseMark } from './CrackTexture';
 import { FESTIVE } from './Festive';
 import { pickFront } from './ShopArt';
-import { frontOf, SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
+import { frontOf, shopSign, SIGN_COLS, SIGN_COUNT, SIGN_ROWS } from './Textures';
 import { buildFacility, designOf } from './Facilities';
 import { hospital } from './Hospital';
 import { buildKnown } from './city';
 import { gardenBush } from './Props';
-import { type BuildingMart, coloursOf, drawMart, MINIMARKET } from './Mart';
+import { type BuildingMart, coloursOf, drawMart, martRoom, MINIMARKET } from './Mart';
+import { drawShop } from './Shop';
 import { type Batches, hipRoof, makeWall, type Place, type Wall, WallPen } from './Walls';
 
 // Mostly the whites, creams and greys of Jakarta streets, with the odd pastel.
@@ -44,7 +45,7 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
   const box = minAreaBox(b.ring);
   const area = signedArea(b.ring);
   const boxy = area / (box.hl * box.hw * 4) > 0.86;
-  const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0 || !!b.store;
+  const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0 || !!b.store || !!mart; // a walk-in clothes shop too, whatever the building
   const tall = !mart && (b.use === 'office' || b.use === 'apartments' || (b.use === 'commercial' && b.levels > 3));
   const own = pick(b.use === 'house' ? HOUSE : tall ? OFFICE : SHOP);
   const base = brands.length && !tall ? rgb(BRANDS[brands[0]].wall) : own;
@@ -72,7 +73,8 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
   if (mart) {
     walls[mart.edge].front = true;
     const c = coloursOf(b.id, mart.sign);
-    drawMart(mart.room, out, [rgb(c[0]), rgb(c[1])]);
+    if (mart.shop) drawShop(mart.shop, out);
+    else drawMart(martRoom(mart), out, [rgb(c[0]), rgb(c[1])]);
   }
 
   // Only homes have cracked walls; a house with a shop in it is kept up.
@@ -205,8 +207,9 @@ function officeWall(pen: WallPen, b: Building, floor: number, out: Batches, acce
   }
 }
 
-function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number, o: number, out: Batches, n: number): void {
-  const i = ((n % SIGN_COUNT) + SIGN_COUNT) % SIGN_COUNT;
+/** Sign `n` of the atlas, any number standing for one of them; `exact`: that very cell (a shop's own, see shopSign). */
+function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number, o: number, out: Batches, n: number, exact = false): void {
+  const i = exact ? n : ((n % SIGN_COUNT) + SIGN_COUNT) % SIGN_COUNT;
   const c = Math.floor(i / SIGN_ROWS) / SIGN_COLS;
   const r = 1 - ((i % SIGN_ROWS) + 1) / SIGN_ROWS;
   const e = 0.001;
@@ -307,7 +310,10 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     }
     // Pilaster, sign band, canopy.
     pen.box(trim, u0 - 0.02, u0 + 0.24, inside && i > mart!.first ? top : 0, b.height, 0, 0.14, shade(base, 0.93));
-    if (rnd() < 0.9 || brand !== undefined) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, sign);
+    if (rnd() < 0.9 || brand !== undefined || (inside && mart!.shop)) {
+      if (inside && mart!.shop) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, shopSign(mart!.shop.kind), true);
+      else signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, sign);
+    }
     if (rnd() < 0.75 && brand === undefined && !inside) awning(pen, u0 + 0.15, u1 - 0.1, g - 0.9, Math.min(1.5, Math.max(0.7, pen.w.gap - 0.3)), out, rnd() < 0.55 ? null : accent, rnd);
     // Upper floors.
     for (let l = 1; l < b.levels; l++) {

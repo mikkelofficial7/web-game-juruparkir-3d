@@ -167,6 +167,24 @@ export function walkInMarts(map: MapData): ReadonlySet<Building> {
   return out;
 }
 
+const shops = new WeakMap<MapData, Set<Building>>();
+/**
+ * The clothes and shoe shops people walk into (world/Shop): every building with one in it,
+ * but not a minimarket one, nor a mall, station or other building with a design of its own.
+ */
+export function walkInShops(map: MapData): ReadonlySet<Building> {
+  let out = shops.get(map);
+  if (out) return out;
+  shops.set(map, (out = new Set()));
+  const marts = walkInMarts(map);
+  for (const b of map.buildings) {
+    if (!b.boutique || marts.has(b) || b.open || b.landmark || b.look || b.hospital || b.hotel || b.hall || b.levels > MART_FLOORS) continue;
+    if (b.facility || b.use === 'mosque' || b.use === 'apartments') continue;
+    out.add(b);
+  }
+  return out;
+}
+
 /**
  * The parking of every famous place on these maps. Its grounds may lie in another
  * tile than the street or parking area nearest to it, so all are searched.

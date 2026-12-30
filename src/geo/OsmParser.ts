@@ -285,7 +285,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
   const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), ...(markOf(t) === 'clothes' || markOf(t) === 'shoes' ? { boutique: markOf(t) as 'clothes' | 'shoes' } : {}), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -420,6 +420,7 @@ function housePois(map: MapData): void {
     if (home) {
       (home.tenants ??= []).push(poi.name);
       if (poi.mark === 'store') home.store = true;
+      if (poi.mark === 'clothes' || poi.mark === 'shoes') home.boutique ??= poi.mark;
       continue;
     }
     if (poi.kind === 'fuel' || poi.hospital) continue; // a canopy and pumps instead; a hospital is no corner shop

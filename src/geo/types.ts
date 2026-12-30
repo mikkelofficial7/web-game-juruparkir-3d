@@ -83,6 +83,8 @@ export interface Building {
   roofColour?: number;
   /** A convenience store, or a building with one in it. */
   store?: true;
+  /** A clothes or shoe shop, or a building with one in it: people walk in (world/Shop). */
+  boutique?: 'clothes' | 'shoes';
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
   /** A well-known building, drawn after the real one (see CityPlaces). */

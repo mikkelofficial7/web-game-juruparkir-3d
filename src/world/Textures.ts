@@ -82,6 +82,8 @@ export const SIGNS = [
   ['TOKO ELEKTRONIK ABADI', 'Service TV • Kulkas', '#b71c1c', '#ffffff'], ['SATE MADURA CAK DUL', 'Ayam • Kambing', '#fdd835', '#1b5e20'],
   ['AGEN GALON & GAS', 'Antar Gratis', '#0277bd', '#ffffff'],
 ];
+/** Over the clothes and shoe shops people walk into (world/Shop), in the colours of their map marks; never picked at random. */
+const SHOP_SIGNS = [['BUTIK & FASHION', 'Pakaian Pria • Wanita • Anak', '#590404', '#ffffff'], ['TOKO SEPATU', 'Sepatu • Sandal • Tas', '#696407', '#ffffff']];
 /** The room behind each of those names; any other is a general store. */
 const ROOMS: Array<[RegExp, FrontKind]> = [[/warung|bakso|ayam|padang|sate/i, 'resto'], [/kue|kopi/i, 'coffee'], [/sembako/i, 'mart']];
 /** What stands behind the glass under sign `n`; none for a bank. */
@@ -93,8 +95,11 @@ export function frontOf(n: number): FrontKind | undefined {
 
 /** Sign atlas: look-alike brands first, then the independent shops. */
 export const SIGN_COLS = 4;
-export const SIGN_ROWS = 12;
+export const SIGN_ROWS = 13;
+/** Signs picked by number: the shop signs after them are not among these. */
 export const SIGN_COUNT = BRANDS.length + SIGNS.length;
+/** The cell of the sign over a clothes or shoe shop. */
+export const shopSign = (kind: 'clothes' | 'shoes'): number => SIGN_COUNT + (kind === 'shoes' ? 1 : 0);
 
 const PACKS = [
   ['Indomia', '#e8262a', '#ffe000'], ['Teh Botul', '#b3121d', '#ffffff'], ['Chitoto', '#f6a800', '#7a1010'], ['Aque', '#dff0fb', '#0b4fa0'],
@@ -290,7 +295,7 @@ export function createTextures() {
       b.paint(c, cw, ch);
       c.restore();
     });
-    SIGNS.forEach(([name, sub, bg, fg], k) => {
+    [...SIGNS, ...SHOP_SIGNS].forEach(([name, sub, bg, fg], k) => {
       const i = k + BRANDS.length;
       const x = Math.floor(i / SIGN_ROWS) * cw, y = (i % SIGN_ROWS) * ch;
       c.fillStyle = bg;

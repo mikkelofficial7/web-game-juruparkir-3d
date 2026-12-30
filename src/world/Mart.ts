@@ -20,13 +20,14 @@ const PLAIN = [[0x0055a5, 0xffd400], [0xd8231d, 0xffd400], [0x1d6fd1, 0xe2231a]]
 export const coloursOf = (id: number, sign?: number): readonly [number, number] =>
   (sign !== undefined && MINIMARKET.get(BRANDS[sign].id)) || PLAIN[Math.abs(id) % 3];
 
-const SIDE = 0.35, COOLER = 0.5, GONDOLA = 0.7, AISLE = 1.15;
+export const SIDE = 0.35, AISLE = 1.15;
+const COOLER = 0.5, GONDOLA = 0.7;
 /** Between the till and the first shelves (m from the front). */
-const LANE = 1.85, SHELF = 2.3, TILL = 1.4;
+export const LANE = 1.85, SHELF = 2.3, TILL = 1.4;
 /** Thickness of the glazed front. */
-const GLASS = 0.16;
+export const GLASS = 0.16;
 
-interface Rect { u0: number; u1: number; v0: number; v1: number; high: number }
+export interface Rect { u0: number; u1: number; v0: number; v1: number; high: number }
 /** A room `W` wide and `D` deep seen from its door: u along the front, v inward. */
 interface Plan {
   W: number;
@@ -64,17 +65,20 @@ export function planRoom(W: number, D: number): Plan {
   };
 }
 
-/** A room behind part of a wall, starting `u0` along it. */
-export interface MartRoom {
+/** A room behind part of a wall, starting `u0` along it: a minimarket's or a clothes shop's (see Shop). */
+export interface RoomBase {
   wall: Wall;
   u0: number;
-  plan: Plan;
+  plan: { W: number; D: number; door: [number, number] };
   floor: number;
   roof: number;
 }
+export interface MartRoom extends RoomBase {
+  plan: Plan;
+}
 
 /** What is solid of a building with this room in it: the walls all round, open at the door. */
-export function hollow(ring: readonly P2[], edge: number, r: MartRoom): P2[] {
+export function hollow(ring: readonly P2[], edge: number, r: { wall: Wall; u0: number; plan: { W: number; D: number; door: [number, number] } }): P2[] {
   const pen = new WallPen(r.wall), { W, D, door } = r.plan;
   const at = (u: number, v: number): P2 => { const p = pen.at(r.u0 + u, 0, -v); return { x: p[0], z: p[2] }; };
   return ring.flatMap((p, i) => (i !== edge ? [p] : [
@@ -186,18 +190,38 @@ function unitsOf(b: Building, len: number, brands: number[]): { runs: Array<[num
 
 export interface BuildingMart {
   edge: number;
-  room: MartRoom;
+  room: RoomBase;
+  /** A clothes or shoe shop rather than a minimarket: its own room (see Shop). */
+  shop?: import('./Shop').ShopRoom;
   first: number;
   last: number;
   sign?: number;
 }
 const known = new WeakMap<Building, BuildingMart | null>();
+/** The minimarket's room of one that is not a clothes shop. */
+export const martRoom = (m: BuildingMart): MartRoom => m.room as MartRoom;
 
 /** The room of a minimarket people can walk into, or null: not one, or no room for it. */
 export function martOf(b: Building, index: StreetIndex): BuildingMart | null {
   let m = known.get(b);
   if (m === undefined) known.set(b, (m = work(b, index)));
   return m;
+}
+
+/** A room from `u0` to `u1` along the wall of edge `edge`, `D` deep, clear of the other walls of the building. */
+export function roomFits(b: Building, edge: number, pen: WallPen, u0: number, u1: number, D: number, fine = false): boolean {
+  const n = b.ring.length;
+  const at = (u: number, v: number): P2 => { const q = pen.at(u, 0, -v); return { x: q[0], z: q[2] }; };
+  const k1 = fine ? Math.max(8, Math.ceil(D)) : 8, w1 = fine ? Math.max(8, Math.ceil(u1 - u0)) : 8;
+  const qs = [...Array.from({ length: w1 + 1 }, (_, k) => at(u0 + ((u1 - u0) * k) / w1, D)), ...Array.from({ length: k1 + 1 }, (_, k) => [at(u0, 0.3 + ((D - 0.3) * k) / k1), at(u1, 0.3 + ((D - 0.3) * k) / k1)]).flat()];
+  for (const q of qs) {
+    if (!pointInPolygon(q, b.ring)) return false;
+    for (let i = 0; i < n; i++) {
+      const [a, c] = [b.ring[i], b.ring[(i + 1) % n]];
+      if (i !== edge && closestOnSegment(q.x, q.z, a.x, a.z, c.x, c.z).d < 0.1) return false;
+    }
+  }
+  return true;
 }
 
 function work(b: Building, index: StreetIndex): BuildingMart | null {
@@ -211,18 +235,7 @@ function work(b: Building, index: StreetIndex): BuildingMart | null {
     if (!wall.exposed || wall.len < 3.6 || wall.gap > 40) return;
     const pen = new WallPen(wall), units = unitsOf(b, wall.len, brands);
     if (!units) return;
-    /** Clear of the other walls of the building. */
-    const fits = (u0: number, u1: number, D: number) => {
-      const at = (u: number, v: number): P2 => { const q = pen.at(u, 0, -v); return { x: q[0], z: q[2] }; };
-      for (let k = 0; k <= 8; k++) for (const q of [at(u0 + ((u1 - u0) * k) / 8, D), at(u0, 0.3 + ((D - 0.3) * k) / 8), at(u1, 0.3 + ((D - 0.3) * k) / 8)]) {
-        if (!pointInPolygon(q, b.ring)) return false;
-        for (let i = 0; i < n; i++) {
-          const [a, c] = [b.ring[i], b.ring[(i + 1) % n]];
-          if (i !== edge && closestOnSegment(q.x, q.z, a.x, a.z, c.x, c.z).d < 0.1) return false;
-        }
-      }
-      return true;
-    };
+    const fits = (u0: number, u1: number, D: number) => roomFits(b, edge, pen, u0, u1, D);
     for (const [first, last] of units.runs) {
       const u0 = first * units.uw + 0.26, u1 = (last + 1) * units.uw - 0.26, W = u1 - u0;
       if (W < 3.1) continue;
@@ -246,5 +259,5 @@ function work(b: Building, index: StreetIndex): BuildingMart | null {
 export function addSolid(b: Building, index: StreetIndex, marts: ReadonlySet<Building>, world: CollisionWorld): void {
   const m = marts.has(b) ? martOf(b, index) : null;
   world.addPolygon(m ? hollow(b.ring, m.edge, m.room) : b.ring, b.height);
-  if (m) openMart(b.id, m.room, world, coloursOf(b.id, m.sign));
+  if (m) openMart(b.id, martRoom(m), world, coloursOf(b.id, m.sign));
 }

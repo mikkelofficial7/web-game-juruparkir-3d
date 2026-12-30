@@ -33,7 +33,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
 | Audio | Web Audio API (synthesised sounds, recorded horns and voices) |
-| Storage | `localStorage` (settings, chosen city, character, last results), `sessionStorage` (the shift in progress), Cache API (`parkir-map-v2`, city maps and map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
+| Storage | `localStorage` (settings, last results, and `pas.player.v1`: the player, their last place and the game in progress), Cache API (`parkir-map-v2`, city maps and map tiles; `parkir-app-v1`, the game itself on phones and tablets) |
 | Hosting | Static site on Cloudflare Pages, free plan (output `dist`; `.nvmrc`: Node 22; `public/_headers`, `_redirects`, `404.html`) |
 
 No backend, no API keys, no secrets, no analytics. Refreshing the city maps:
@@ -110,8 +110,9 @@ Rules:
 - **An open place starts at an official parking area** (`beside: true`): the lot goes
   to the frontage nearest to the point, within 45 m of a public parking area mapped
   in OSM, and **never takes a building away**.
-- A saved shift knows where its lot was (`lotKey`). When an update has moved the lot,
-  money and time stay, and the attendant starts at the lot again.
+- A saved shift knows where its lot was (`lotKey`) and where the attendant stood (lat/lon). When an update
+  has moved the lot, money and time stay and the attendant is put back at that lat/lon; the borrowed
+  vehicles and the map pin do not come back. A save from before lat/lon was kept starts at the lot.
 - Lot sizes tried, largest first: 44×26 m, 38×26 m, 34×26 m.
 
 **Rule: adding or moving a location always updates `src/geo/GeoConfig.ts` in both
@@ -231,9 +232,21 @@ When a location is removed, remove the kelurahan only it used.
 5. Every shift starts with the attendant **leaning on the parking post**
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.
-6. Refreshing the page mid-shift resumes it (same tab, `sessionStorage`) and
-   clears what older versions stored (never the saved map); the map is rebuilt in the background. The installed game
-   also resumes after the phone closed it (`localStorage`), and waits in Jeda.
+6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
+   when it closes. Refreshing the page mid-shift resumes it; what older versions stored is cleared (never the
+   saved map) and the map is rebuilt in the background. The installed game also resumes after the phone
+   closed it. Opened anew (not a refresh), the game waits in Jeda.
+   - **Casual play (Tanpa batas) is a saved game.** It also resumes on a later visit, and Ke Menu keeps
+     it. While one is saved, the main menu shows **Lanjut Main** beside Mulai Main (half the row each;
+     Mulai Main alone takes the whole row): it loads the saved game's place if another is on screen, then
+     goes on with it after the same 3 s opening. Mulai Main, Main Ulang or a timed shift starts anew and
+     replaces it. Game over and a raid end it.
+   - **Starting a new casual game (Mulai Main or Main Ulang with Tanpa batas) clears all of `pas.player.v1`**
+     (`SaveManager.resetPlayer`): nothing of an earlier game or player stays. Only the name, outfit and shift
+     length just confirmed on the start screen, and the place the game starts at, are written again; the
+     new game itself follows within 2 s. Lanjut Main never clears it.
+   - **A timed shift** survives only a refresh (or the installed game being closed); on a fresh visit in the
+     browser, and on Ke Menu, it is over. Every tab shares the one save: the tab that saved last wins.
 
 ---
 
@@ -513,7 +526,8 @@ Rules:
   and tyre shops, or a parts shop whose name says so) and convenience stores
   (cyan #00D5E0, black shop front, white border; OSM `shop=convenience`, and the chains also
   where mapped as a supermarket), clothes shops (#590404, white T-shirt, white border;
-  `shop=clothes`) and shoe shops (#696407, white shoe, white border; `shop=shoes`): `markOf` in
+  `shop=clothes`) and shoe shops (#696407, white shoe, white border; `shop=shoes`), these two as big as a
+  filling station's jerrycan on both maps (`asFuel` in `MapArt.ts`): `markOf` in
   `src/geo/OsmParser.ts`, one per kind within 30 m. Every disc with
   a picture has a border in the colour of that picture, but the store's is white. Yellow = driver to direct, green =
   parking money to collect, red = badly parked, orange burger = open food
@@ -731,6 +745,53 @@ design of its own.
   drivers parked at its lot (60% at a mapped parking area within 40 m); customers of the main
   lot. Those stay in view until they come out.
 - No vehicle, bay, post or parked bike stands in front of the door (`inDoorway`).
+
+**Clothes and shoe shops to walk into** (`walkInShops` in `src/geo/ParkingSpots.ts`,
+`src/world/Shop.ts`, `src/sim/Storeys.ts`): every building with a clothes or shoe shop in it
+(`Building.boutique`: the building's own tag, or a named shop mapped within 9 m), the same as
+a minimarket for everyone: the attendant, passers-by, drivers parked close by. Not one that is
+a walk-in minimarket, or in a building over 8 floors or with a design of its own. They keep
+their own map marks (clothes, shoes).
+
+- The building is drawn with shop fronts, whatever it is, and the room's front carries the
+  shop's own sign: **BUTIK & FASHION** or **TOKO SEPATU**, in the colours of the map mark.
+- The door stands open between two tills, one on each side, a cashier at each: a man in navy
+  and a woman in maroon, both with white collar and sleeves, always these colours
+  (`SHOP_CASHIERS`). The nearer one greets the attendant; each serves and thanks whoever
+  pays at their till. The room is up to the whole front wide (at least 4.2 m, for the two tills
+  and the door) and 11 m deep.
+- The goods come in five colours each; neighbouring goods differ in colour.
+  - T-shirts and trousers lie folded in piles of 4 to 6, one colour to a pile, each a little askew
+    on the one below: the folded front on top, the layered folds round the sides.
+  - Caps are modelled: a rounded crown with a button on top and a curved brim in front, its sides
+    bent down; sand, navy, red, black, olive (`CAPS`).
+  - Shoes are modelled sneakers: a cream sole, the upper a rounded tube curving down from the
+    collar to the toe, white leather with suede in the colour on the toe cap, round the heel and
+    along the laces, and the dark opening of the collar; grey, navy, red, green, brown
+    (`src/world/Sneaker.ts`). The same sneaker, finer and closed underneath, with a material for
+    each part (sole, leather, suede, laces, collar), is in `models/shoes/sneaker-<colour>.glb`
+    (`npm run shoes`).
+  - The pictures of the folded clothes (`public/goods/<kind>.webp`) are built by
+    `scripts/build-goods.py` from product sheets of five views on white (front, back, left,
+    right, top): cut out, coloured, one row per colour; the sizes of the goods are in `ITEM` and
+    `LAID` in `Shop.ts`.
+- Clothes shop: shelves along the walls and tables in the middle (plain ones for piles, of two
+  steps for caps). Seen from the door:
+  T-shirts on the left, caps in the middle, trousers on the right; the back wall is split in three
+  the same way; of three or more tables the outer ones hold T-shirts (left) and trousers (right),
+  the rest caps. Shoe shop: the same shelves and tables with shoes in pairs, side on, toes toward
+  the door.
+  Neither has the other's goods. Shoppers go round as in a minimarket (`MartVisit`) and pay at whichever till is free;
+  there is nothing to eat, so **P** opens no shelf.
+- A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
+  racks to a landing at the back, one flight to each floor, all in one well, no steeper than
+  1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
+  and cashiers: the same racks and islands, a wall with windows at the front, a rail round
+  the well. Where the room is too shallow for the flight there is no upstairs.
+- The attendant steps onto a flight only at its ends: at the foot to go up, at the head to go
+  down; along its sides is a handrail, and under it is no way through. Upstairs the front is a
+  wall. The camera follows them up and stays under the ceiling of their floor.
+- Shoppers stay on the ground floor.
 
 The shelf (`src/ui/ShopDialog.ts`) is a grid of all goods with picture, name and price.
 A tap puts one more in the basket (at most 9 of each), − takes one out; several goods go
@@ -1614,17 +1675,40 @@ would be worked out again every frame. The line "Pelajari lebih lanjut" about Pa
 | Key | Store | Holds |
 |---|---|---|
 | `pas.settings.v1` | localStorage | Settings (quality low/medium/high/ultra, sensitivity, volume, …) |
-| `pas.location.v3` | localStorage | Chosen start place, and with it the city |
-| `pas.character.v1` | localStorage | Name and outfit |
-| `pas.summary.v2` | localStorage | Best and last results |
+| `pas.player.v1` | localStorage | The player and the game in progress (`PlayerSave`, below) |
+| `pas.summary.v1` | localStorage | Best and last results |
 | `pas.holidays.v1` | localStorage | This year's public holidays, for days without a connection |
 | `pas.lang` | localStorage | Language, `id` or `en` |
-| `pas.live.v2` | sessionStorage (installed game: localStorage) | The shift in progress (city, time, money, reputation, transactions, vehicle) |
+| `pas.maprest.v1` | localStorage | When the map servers may be asked again after a rate limit |
 | `parkir-map-v2` | Cache API | City maps, and tiles from outside Jakarta |
 | `parkir-app-v1` | Cache API | The game's own files, for offline play (phones and tablets) |
 
-Play saved by versions before the five cities (places, records, shifts, the
-`parkir-osm-*` caches) is removed at the start; settings, name, outfit and language stay.
+At the start every `pas.*` key not in this table is removed (`SaveManager.pruneOld`), and so are old
+`parkir-osm-*` / `parkir-map-*` caches. Each key keeps its `.v1` until what it holds changes so much that
+an older save would be misread: then raise its number, and the old one is cleared by itself.
+
+**`pas.player.v1`** (`PlayerSave` and `LiveShift` in `src/game/SaveManager.ts`), one JSON object:
+
+| Field | Holds |
+|---|---|
+| `name`, `outfit`, `minutes` | Name, outfit id, shift length last chosen (0 = Tanpa batas) |
+| `location` | Id of the place last played |
+| `savedAt` | When it was written (ms) |
+| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `smokes`, `flashlight`), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
+
+Everything read back is checked (unknown ids, wrong types and missing numbers fall back to the
+default), so an old or broken save never breaks the game.
+
+**Rule: whenever the attendant (the main character) gets a new state or element — something they carry
+(an item, a tool, a stash of something), a meter, a look, a skill, a vehicle detail — it gets a field in
+`pas.player.v1` in the same change.** Do all of this together:
+1. Add the field to `LiveShift` (it belongs to the game in progress) or to `PlayerSave` (it belongs to
+   the player across games, like name and outfit), optional (`?`) so older saves still load.
+2. Write it in `GameApp.saveLive` (or `SaveManager.saveCharacter`), and read it back in
+   `GameApp.resumeShift`, checking it (type, range) and falling back to the default when absent.
+3. Add it to the table above.
+4. Check: change it in play, refresh, and see it come back; then do the same with Tanpa batas after
+   closing and opening the page again.
 
 ---
 

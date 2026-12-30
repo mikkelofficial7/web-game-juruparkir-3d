@@ -7,7 +7,8 @@ import { GEO } from '../geo/GeoConfig';
 import { merge, readTile } from '../geo/MapStore';
 import { famousSpots, isOfficial, officialParking, parkingSigns, parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { LandmarkId } from '../geo/Landmarks';
-import type { Mart } from '../sim/Mart';
+import type { Mart, Till } from '../sim/Mart';
+import { SHOP_CASHIERS } from '../world/Shop';
 import { BORDERS, cityAt, type CityId } from '../geo/Cities';
 import { loadCity, type CityPack } from '../geo/CityPack';
 import { CityBorder } from '../game/CityBorder';
@@ -96,6 +97,10 @@ export type Offer = { thank: () => void } & ({ name: string; price: number; shel
 
 /** Somebody at a till: what they are doing, what they last noticed, and what they are saying. */
 interface Keeper {
+  mart: Mart;
+  /** Where they stand, and the till they serve at. */
+  at: P2 & { h: number };
+  till: Till;
   human: Human;
   busy: number;
   next: number;
@@ -246,6 +251,7 @@ export class WorldSession {
     // Minimarkets, and warung counters along the shop-houses: snacks and drinks, picked from the shelf.
     // In one with a parking lot the attendant goes in and buys anywhere in the room.
     const mart = this.world.collision.martAt(x, z);
+    if (mart?.kind) return null; // clothes and shoes: nothing to eat
     if (mart) {
       return { shelf: 'Minimarket', thank: () => {
         const k = this.keepers.get(mart);
@@ -269,53 +275,65 @@ export class WorldSession {
   }
 
   /** At the tills of the minimarkets near enough to look into. */
-  private keepers = new Map<Mart, Keeper>();
+  private keepers = new Map<object, Keeper>();
   /** A line from the till, in its own voice and a bubble; the last one gives way to it. */
   private cashierSays(m: Mart, k: Keeper, lines: readonly string[]): void {
     this.shopTalk = this.shopTalk.filter((t) => t !== k.talk);
-    k.talk = { x: m.keeper.x, z: m.keeper.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
+    void m;
+    k.talk = { x: k.at.x, z: k.at.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
     this.shopTalk.push(k.talk);
-    this.onSpeak?.(m.keeper, voiceOfModel(k.human.look.model), k.talk.vendor);
+    this.onSpeak?.(k.at, voiceOfModel(k.human.look.model), k.talk.vendor);
   }
   private syncKeepers(dt: number, viewer: P2): void {
-    const marts = this.world.collision.marts, far = (m: Mart) => Math.hypot(m.keeper.x - viewer.x, m.keeper.z - viewer.z);
-    for (const [m, k] of this.keepers) {
-      if (marts.includes(m) && far(m) < 65) continue;
+    const marts = this.world.collision.marts, far = (at: P2) => Math.hypot(at.x - viewer.x, at.z - viewer.z);
+    for (const [key, k] of this.keepers) {
+      if (marts.includes(k.mart) && far(k.at) < 65) continue;
       k.human.group.removeFromParent();
       k.human.dispose();
-      this.keepers.delete(m);
+      this.keepers.delete(key);
     }
+    const guestIn = this.world.collision.martAt(viewer.x, viewer.z);
     for (const m of marts) {
-      const d = far(m);
-      let k = this.keepers.get(m);
-      if (!k) {
-        if (d > 55) continue;
-        const human = new Human(cashierLook(m.colours, Math.random, Math.random() < 0.5), this.mats.skinned).hideBones();
-        human.group.position.set(m.keeper.x, m.floor, m.keeper.z);
-        human.group.rotation.y = m.keeper.h;
-        this.scene.add(human.group);
-        this.keepers.set(m, (k = { human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: m.till.sold, serving: false, guest: false, talk: null }));
+      // A minimarket has one cashier; a clothes or shoe shop two, a man and a woman in the same clothes every day.
+      const posts: Array<{ key: object; at: P2 & { h: number }; till: Till; woman: boolean | null }> = m.cashiers
+        ? m.cashiers.map((c) => ({ key: c, at: c, till: c.till, woman: c.woman }))
+        : [{ key: m, at: m.keeper, till: m.till, woman: null }];
+      for (const post of posts) {
+        const d = far(post.at);
+        let k = this.keepers.get(post.key);
+        if (!k) {
+          if (d > 55) continue;
+          const woman = post.woman ?? Math.random() < 0.5;
+          const look = post.woman === null ? cashierLook(m.colours, Math.random, woman) : cashierLook(woman ? SHOP_CASHIERS.woman : SHOP_CASHIERS.man, Math.random, woman);
+          const human = new Human(look, this.mats.skinned).hideBones();
+          human.group.position.set(post.at.x, m.floor, post.at.z);
+          human.group.rotation.y = post.at.h;
+          this.scene.add(human.group);
+          this.keepers.set(post.key, (k = { mart: m, at: post.at, till: post.till, human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: post.till.sold, serving: false, guest: false, talk: null }));
+        }
+        const till = k.till;
+        k.thanks -= dt;
+        k.busy -= dt;
+        if ((k.next -= dt) <= 0) {
+          k.busy = 1.5 + Math.random() * 3;
+          k.next = k.busy + 2 + Math.random() * 6;
+        }
+        // Greets the attendant at the door; serves and thanks whoever pays, out loud when the attendant is near enough.
+        // In a shop of two tills, only the nearer cashier greets.
+        const guest = guestIn === m && (posts.length < 2 || posts.every((o) => far(o.at) >= d - 1e-6)), serving = (till.serving -= dt) > 0;
+        const near = guest || d < 7;
+        if (guest && !k.guest) {
+          k.thanks = 1.6;
+          this.cashierSays(m, k, TILL.welcome);
+        } else if (till.sold !== k.sold) {
+          k.thanks = 1.8;
+          if (near) this.cashierSays(m, k, TILL.bye);
+        } else if (serving && !k.serving && near) this.cashierSays(m, k, TILL.serve);
+        [k.guest, k.serving, k.sold] = [guest, serving, till.sold];
+        k.human.pose = k.thanks > 0 ? 'wave' : serving || k.busy > 0 ? 'interact' : 'stand';
+        const step = this.share(k.human, d, dt);
+        if (step) k.human.update(step, 0);
       }
-      k.thanks -= dt;
-      k.busy -= dt;
-      if ((k.next -= dt) <= 0) {
-        k.busy = 1.5 + Math.random() * 3;
-        k.next = k.busy + 2 + Math.random() * 6;
-      }
-      // Greets the attendant at the door; serves and thanks whoever pays, out loud when the attendant is near enough.
-      const guest = this.world.collision.martAt(viewer.x, viewer.z) === m, serving = (m.till.serving -= dt) > 0;
-      const near = guest || d < 7;
-      if (guest && !k.guest) {
-        k.thanks = 1.6;
-        this.cashierSays(m, k, TILL.welcome);
-      } else if (m.till.sold !== k.sold) {
-        k.thanks = 1.8;
-        if (near) this.cashierSays(m, k, TILL.bye);
-      } else if (serving && !k.serving && near) this.cashierSays(m, k, TILL.serve);
-      [k.guest, k.serving, k.sold] = [guest, serving, m.till.sold];
-      k.human.pose = k.thanks > 0 ? 'wave' : serving || k.busy > 0 ? 'interact' : 'stand';
-      const step = this.share(k.human, d, dt);
-      if (step) k.human.update(step, 0);
     }
   }
 

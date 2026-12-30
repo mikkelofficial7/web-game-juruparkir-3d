@@ -70,7 +70,7 @@ import { CITY_DATA } from '../src/geo/CityData';
 import { FUEL_STATIONS } from '../src/geo/FuelStations';
 import { CityPack } from '../src/geo/CityPack';
 import { CityBorder } from '../src/game/CityBorder';
-import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts } from '../src/geo/ParkingSpots';
+import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts, walkInShops } from '../src/geo/ParkingSpots';
 import { BLOCK, buildable, kindOf, miniRing, settle } from '../src/geo/Kampung';
 import { MINI_FUEL } from '../src/geo/MiniFuel';
 import { pumpRoutes } from '../src/geo/FuelLanes';
@@ -80,7 +80,9 @@ import { Coast } from '../src/geo/Coast';
 import type { Building, GeoLocation, MapData, Road } from '../src/geo/types';
 import { RoadGraph } from '../src/geo/RoadGraph';
 import { buildBuilding } from '../src/world/BuildingBuilder';
-import { addSolid, drawMart, martOf, planRoom } from '../src/world/Mart';
+import { addSolid, drawMart, hollow, martOf, planRoom } from '../src/world/Mart';
+import { openShop, planShop, shopOf } from '../src/world/Shop';
+import { groundFloor, stand } from '../src/sim/Storeys';
 import { BAG, MartVisit } from '../src/sim/Mart';
 import { BIG_MARK, marksOf } from '../src/ui/MapArt';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
@@ -2102,6 +2104,82 @@ test('somebody goes into a minimarket, stands at the shelves and comes out again
   short.leave();
   for (at = 'going', t = 0; t < 20 && at !== 'out'; t += 1 / 30) at = short.step(q, 1 / 30);
   assert.ok(at === 'out' && q.goods === null && mart.till.sold === 1);
+});
+
+test('people walk into clothes and shoe shops: two tills, a man and a woman at them, stairs up to every floor', () => {
+  // Two tills and the door between them; stairs only where the building has floors above and the room is deep enough.
+  assert.equal(planShop(3.4, 8, 'clothes', 3.2, 2), null, 'two tills and a door do not fit');
+  const one = planShop(6, 8, 'clothes', 3.2, 1)!, two = planShop(6, 8.6, 'shoes', 3.2, 3)!, shallow = planShop(6, 5, 'shoes', 3.2, 3)!;
+  assert.ok(one.tills.length === 2 && one.tills[0].u1 < one.door[0] && one.tills[1].u0 > one.door[1] && !one.stair && one.spots.length > 0);
+  assert.ok(two.stair && two.stair.v1 - two.stair.v0 >= 3.2 * 1.15 && two.stair.v0 > 2.3, 'a flight clear of the tills, not too steep');
+  assert.ok(!shallow.stair, 'no room for a flight');
+  let all = 0, open = 0, up = 0;
+  for (const { l, map } of wide) {
+    const shops = walkInShops(map), marts = walkInMarts(map), index = new StreetIndex(map), col = new CollisionWorld();
+    for (const b of shops) assert.ok(!marts.has(b) && (b.boutique === 'clothes' || b.boutique === 'shoes'));
+    for (const b of shops) {
+      all++;
+      const s = shopOf(b, index);
+      if (!s?.shop) continue;
+      open++;
+      col.addPolygon(hollow(b.ring, s.edge, s.room), b.height);
+      const mart = openShop(b.id, s.shop, col);
+      drawn(b.name || 'shop', (out) => buildBuilding(b, index, out as never, new CollisionWorld(), -1, () => {}, s));
+      assert.ok(mart.kind === b.boutique && mart.tills!.length === 2 && mart.cashiers!.length === 2);
+      assert.deepEqual(mart.cashiers!.map((c) => c.woman).sort(), [false, true], 'a man and a woman');
+      for (const c of mart.cashiers!) assert.ok(Math.hypot(c.x - c.till.at.x, c.z - c.till.at.z) < 1.7, 'across the counter from where one pays');
+      for (const sp of mart.spots) for (let i = 1; i < sp.path.length; i++) {
+        const [p, q] = [sp.path[i - 1], sp.path[i]], n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.2);
+        for (let k = i === 1 ? Math.ceil(n * 0.6) : 0; k <= n; k++) {
+          const [x, z] = [p.x + ((q.x - p.x) * k) / n, p.z + ((q.z - p.z) * k) / n];
+          assert.ok(!col.blocked(x, z, 0.32), `${l.id} ${b.id}: the way to the racks`);
+        }
+      }
+      for (const t of mart.tills!) assert.ok(!col.blocked(t.at.x, t.at.z, 0.32), 'room to pay');
+      if (b.levels > 1) assert.equal(mart.storeys, mart.stair ? b.levels : 1);
+      if (!mart.stair) continue;
+      up++;
+      // Up the flight from its foot: a floor higher at its head, and on to the floor beyond it.
+      const { a, b: head } = mart.stair, ux = head.x - a.x, uz = head.z - a.z, L = Math.hypot(ux, uz), f = groundFloor();
+      let y = 0;
+      for (let d = -0.5; d <= L + 0.6; d += 0.1) {
+        const p = { x: a.x + (ux / L) * d, z: a.z + (uz / L) * d };
+        assert.ok(!col.blocked(p.x, p.z, 0.3), `${b.id}: the flight is clear`);
+        const st = stand(mart, p, f);
+        assert.ok(st.ok && st.y >= y - 1e-9, 'always up');
+        y = st.y;
+      }
+      assert.ok(f.storey === 1 && f.flight === null && Math.abs(y - (mart.floor + mart.rise!)) < 1e-9, `${b.id}: on the first floor`);
+      // Upstairs there is no stepping out of the front, nor down the well from its side.
+      const out = { x: mart.front.x, z: mart.front.z };
+      assert.equal(stand(mart, out, { ...f }).ok, false);
+      const mid = { x: a.x + ux / 2, z: a.z + uz / 2 }, side = { x: mid.x - (uz / L) * 0.9, z: mid.z + (ux / L) * 0.9 };
+      const g = groundFloor();
+      assert.ok(stand(mart, side, g).ok && !stand(mart, mid, g).ok, 'under the flight is no way up');
+    }
+  }
+  console.log(`  clothes and shoe shops: ${all}, with a room: ${open}, with stairs: ${up}`);
+  assert.ok(open >= 4 && open / all > 0.6 && up > 0, `${open} of ${all}, ${up} with stairs`);
+});
+
+test('two shoppers pay at the two tills of a clothes shop at once', () => {
+  const { map } = wide.find(({ map }) => walkInShops(map).size)!, index = new StreetIndex(map), col = new CollisionWorld();
+  const b = [...walkInShops(map)].find((o) => shopOf(o, index)?.shop)!, s = shopOf(b, index)!;
+  col.addPolygon(hollow(b.ring, s.edge, s.room), b.height);
+  const mart = openShop(b.id, s.shop!, col);
+  const people = [0, 1].map(() => ({ p: Object.assign(new Person(), mart.front), v: new MartVisit(mart), at: 'going' }));
+  for (let t = 0; t < 20; t += 1 / 30) for (const o of people) o.at = o.v.step(o.p, 1 / 30);
+  for (const o of people) o.v.leave();
+  const paying = new Set<object>();
+  for (let t = 0; t < 60 && people.some((o) => o.at !== 'out'); t += 1 / 30) {
+    for (const o of people) {
+      o.at = o.v.step(o.p, 1 / 30);
+      if (o.p.act === 'pay') for (const till of mart.tills!) if (till.by === o.v) paying.add(till);
+    }
+  }
+  assert.ok(people.every((o) => o.at === 'out' && o.p.goods === BAG));
+  assert.equal(paying.size, 2, 'one at each till');
+  assert.equal(mart.tills!.reduce((n, t) => n + t.sold, 0), 2);
 });
 
 /** The first point of a street, alley or path that a building which is not raised over it stands on; null when there is none. */

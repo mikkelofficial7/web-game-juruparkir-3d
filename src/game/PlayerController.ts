@@ -3,7 +3,9 @@
 
 import * as THREE from 'three';
 import { DEEP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
+import type { Mart } from '../sim/Mart';
 import type { Mover } from '../sim/Mover';
+import { type Floors, groundFloor, stand } from '../sim/Storeys';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { castModel, loadModel, restModel } from '../world/Cast';
 import type { DecalSide } from '../world/Decal';
@@ -637,6 +639,13 @@ export class PlayerController {
   private ground = 0;
   /** How deep they stand in water (m). */
   depth = 0;
+  /** The shop of more floors they are in, and which floor (see sim/Storeys). */
+  private shop: Mart | null = null;
+  readonly floors: Floors = groundFloor();
+  /** Upstairs or on the stairs of a shop. */
+  get upstairs(): boolean {
+    return !!this.shop && (this.floors.storey > 0 || this.floors.flight !== null);
+  }
 
   get airborne(): boolean {
     return this.y > this.floor + 1e-3 || this.vy > 0;
@@ -666,6 +675,7 @@ export class PlayerController {
     this.seat = null;
     this.human.sitAt = null;
     this.y = this.vy = this.floor = this.depth = 0;
+    [this.shop, this.floors.storey, this.floors.flight] = [null, 0, null];
     this.position.set(x, 0, z);
     this.heading = heading;
     this.vel.set(0, 0);
@@ -768,11 +778,27 @@ export class PlayerController {
       world.resolve(p, c.radius, this.y);
     }
     world.ashore(before, p, c.radius);
+    // In a shop of more floors: up and down its stairs, and no stepping into the well or through the floor.
+    const inShop = world.martAt(p.x, p.z);
+    if (inShop?.storeys && inShop.storeys > 1) this.shop = inShop;
+    else if (!this.upstairs) this.shop = null;
+    let upY: number | null = null;
+    if (this.shop) {
+      for (const q of [p, { x: p.x, z: before.z }, { x: before.x, z: p.z }, before]) {
+        const f = { ...this.floors }, s = stand(this.shop, q, f);
+        if (!s.ok && q !== before) continue;
+        [p.x, p.z, this.floors.storey, this.floors.flight] = [q.x, q.z, f.storey, f.flight];
+        upY = s.y;
+        break;
+      }
+      if (!this.upstairs) upY = null;
+    }
     // Stand on low things: land on top after a jump, drop when walking off.
     // Raised pavements: step up and down the kerb instead of wading through it.
     this.depth = world.depthAt(p.x, p.z);
     this.ground = world.surfaceAt(p.x, p.z) - this.depth;
     this.floor = this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
+    if (upY !== null) this.ground = this.floor = upY;
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     // Out of the water onto a street or deck over it: climbing up.
     else if (this.vy <= 0 && this.y < this.floor) this.y = Math.min(this.floor, this.y + 4.5 * dt);
