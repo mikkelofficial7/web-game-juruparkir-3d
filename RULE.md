@@ -1437,19 +1437,19 @@ occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
 
 | Computer / phone and tablet | Low | Medium | High | Ultra |
 |---|---|---|---|---|
-| Pixels per CSS pixel, at most | 1 / 1 | 1.5 / 1.35 | 2 / 1.75 | 3 (at least 1.5) / 2.25 |
-| Pixels in all, phones (tablets x1.4) | 0.32 M | 0.55 M | 0.95 M | 1.6 M |
+| Pixels per CSS pixel, at most | 1 / 1 | 1.5 / 1.1 | 2 / 1.75 | 3 (at least 1.5) / 2.25 |
+| Pixels in all, phones (tablets x1.4) | 0.32 M | 0.38 M | 0.95 M | 1.6 M |
 | Texture size | 0.5 | 0.75 / 0.5 | 1 / 0.75 | 1 |
 | Anisotropy | 2 / 1 | 4 / 2 | 8 / 4 | 16 / 8 |
-| Shadow map (px) | 1024 / none | 2048 / 1024 | 4096 / 1536 | 8192 / 2048 |
-| Shadow reach (m) | 26 / none | 38 / 22 | 48 / 30 | 70 / 40 |
-| View (m) | 230 / 140 | 330 / 180 | 370 / 250 | 400 / 330 |
-| Facade detail up to (m) | 55 / 35 | 75 / 45 | 100 / 65 | 150 / 90 |
-| Reach of prop detail | 0.6 / 0.4 | 0.85 / 0.55 | 1 / 0.75 | 1.5 / 1 |
+| Shadow map (px) | 1024 / none | 2048 / 768 | 4096 / 1536 | 8192 / 2048 |
+| Shadow reach (m) | 26 / none | 38 / 20 | 48 / 30 | 70 / 40 |
+| View (m) | 230 / 140 | 330 / 160 | 370 / 250 | 400 / 330 |
+| Facade detail up to (m) | 55 / 35 | 75 / 40 | 100 / 65 | 150 / 90 |
+| Reach of prop detail | 0.6 / 0.4 | 0.85 / 0.45 | 1 / 0.75 | 1.5 / 1 |
 | Frames a second, at most | screen / 60 | screen / 60 | screen | screen |
 | Shadows drawn every … frames | 2 / – | 1 / 2 | 1 / 2 | 1 |
-| People move in every frame up to (m) | 20 / 10 | 35 / 14 | 60 / 28 | 150 / 60 |
-| Weeds | 35% / 20% | 70% / 45% | 100% / 70% | 200% / 120% |
+| People move in every frame up to (m) | 20 / 10 | 35 / 12 | 60 / 28 | 150 / 60 |
+| Weeds | 35% / 20% | 70% / 30% | 100% / 70% | 200% / 120% |
 | Street lamps with real light | 2 / 0 | 3 / 1 | 4 / 2 | 6 / 3 |
 | Sky in reflections | blurred | soft | clear | sharpest, with clouds |
 | Ambient occlusion (samples) | no | no | 12 / no | 20 / no |
@@ -1493,7 +1493,9 @@ Rules:
   up and slows down. A device that falls behind gives way step by step (`Relief`): 30 steady
   frames when the processor is behind, fewer pixels when the graphics chip is (down to 0.5 of the
   preset's resolution on phones and tablets, 0.6 on computers), a shorter view last.
-  All of it comes back when there is room.
+  All of it comes back when there is room. From 30, 60 is tried again once the processor needs under
+  22 ms a frame (at 30 a phone slows its processor down, so it reads higher than at 60); a try that
+  fails is given up within seconds, and the next one waits twice as long, at most 5 minutes.
 - What cannot be seen costs nothing: buildings, vehicles and people beyond the haze are left
   out, whole blocks and vehicles out of the picture too unless they throw a shadow into it
   (`SceneManager.sees`, `World.cull`, `VehicleView.cull`), far vehicles are drawn in three pieces, people beyond `lively` move in every second or

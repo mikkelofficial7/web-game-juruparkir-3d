@@ -52,6 +52,9 @@ export class FramePace {
 /** Least share of the preset's resolution: phones and tablets may go a little lower. */
 const LEAST = 0.6, LEAST_TOUCH = 0.5;
 
+/** Processor time (ms a frame, at 30) under which 60 is tried again. */
+const RETRY = 22;
+
 export class Relief {
   /** Share of the preset's resolution. */
   scale = 1;
@@ -99,7 +102,9 @@ export class Relief {
   private take(): boolean {
     this.fast = 0;
     if (this.reach < 1) this.reach = Math.min(1, this.reach + 0.2);
-    else if (this.half && this.busy < 10) this.half = false;
+    // At 30 a phone clocks its processor down, so `busy` reads higher than it would at 60: only a try tells.
+    // One that fails is given up within seconds, and the next waits twice as long (`hold`).
+    else if (this.half && this.busy < RETRY) this.half = false;
     else if (this.scale < 1) this.scale = Math.min(1, this.scale * 1.1);
     else return false;
     this.raised = 0;

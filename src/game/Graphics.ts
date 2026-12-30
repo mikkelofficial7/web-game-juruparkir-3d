@@ -61,7 +61,7 @@ const COMPUTER: Record<Quality, Preset> = {
 // and no real lamp lights (each one is paid by every pixel of the street).
 const MOBILE: Record<Quality, Preset> = {
   low: { ...COMPUTER.low, dpr: 1, pixels: 0.32e6, shadow: 0, shadowRange: 16, far: 140, textures: 0.5, anisotropy: 1, lamps: 0, weeds: 0.2, props: 0.4, facades: 35, fps: 60, shadowEvery: 2, lively: 10 },
-  medium: { ...COMPUTER.medium, dpr: 1.35, pixels: 0.55e6, shadow: 1024, shadowRange: 22, far: 180, textures: 0.5, anisotropy: 2, lamps: 1, weeds: 0.45, props: 0.55, facades: 45, fps: 60, shadowEvery: 2, lively: 14 },
+  medium: { ...COMPUTER.medium, dpr: 1.1, pixels: 0.38e6, shadow: 768, shadowRange: 20, far: 160, textures: 0.5, anisotropy: 2, lamps: 1, weeds: 0.3, props: 0.45, facades: 40, fps: 60, shadowEvery: 2, lively: 12 },
   high: { ...COMPUTER.high, dpr: 1.75, pixels: 0.95e6, shadow: 1536, shadowRange: 30, far: 250, textures: 0.75, anisotropy: 4, lamps: 2, weeds: 0.7, props: 0.75, facades: 65, ao: 0, shadowEvery: 2, lively: 28 },
   ultra: { ...COMPUTER.ultra, dpr: 2.25, least: 0, pixels: 1.6e6, shadow: 2048, shadowRange: 40, far: 330, anisotropy: 8, lamps: 3, weeds: 1.2, props: 1, facades: 90, ao: 0, bloom: false, shadowEvery: 1, lively: 60 },
 };

@@ -846,6 +846,20 @@ test('frames keep an even beat, and a device that falls behind gets less to do',
   assert.ok(weak.half && weak.scale === 0.5 && weak.reach === 0.6, 'everything it can give');
   run(weak, 400, 1 / 60, 6, () => 1000 / 60);
   assert.ok(!weak.half && weak.scale === 1 && weak.reach === 1, 'and back');
+  // Measured at 30, where a phone's processor runs slower: 60 is tried again, and less often each time it fails.
+  const hitch = new Relief(true);
+  run(hitch, 4, 0.03, 25, goal(hitch));
+  assert.ok(hitch.half);
+  for (let t = 0; t < 20; t += goal(hitch)() / 1000) hitch.step(goal(hitch)() / 1000, hitch.half ? 18 : 12, goal(hitch)());
+  assert.ok(!hitch.half, 'one bad start does not keep it at 30');
+  const never = new Relief(true);
+  let tries = 0;
+  for (let t = 0, was = false; t < 600; t += 1 / 30) {
+    never.step(1 / 30, 18, goal(never)());
+    if (was && !never.half) tries++;
+    was = never.half;
+  }
+  assert.ok(never.half && tries >= 2 && tries <= 6, `${tries} tries in ten minutes`);
   const computer = new Relief(false);
   run(computer, 60, 0.06, 40, goal(computer));
   assert.ok(!computer.half, 'only phones and tablets');
