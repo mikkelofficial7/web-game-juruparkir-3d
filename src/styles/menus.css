@@ -332,11 +332,11 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .map-north i { position: absolute; left: 50%; top: 5px; margin-left: -5px; border: 5px solid transparent; border-top: 0; border-bottom: 7px solid var(--accent); }
 .map-credit { position: absolute; right: 6px; bottom: 5px; padding: 2px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.78); color: #23282e; font-size: 10.5px; }
 .map-legend { list-style: none; flex: none; box-sizing: border-box; max-height: var(--high); margin: 0; padding: 2px 4px 2px 0; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; font-size: 13.5px; color: var(--text); }
-.map-legend li { display: grid; grid-template-columns: 22px auto; justify-items: center; justify-content: start; align-items: center; gap: 10px; }
+.map-legend li { display: grid; grid-template-columns: 28px auto; justify-items: center; justify-content: start; align-items: center; gap: 7px; }
 .map-legend i { width: 13px; height: 13px; border-radius: 50%; background: var(--c); border: 2px solid #0b0d10; font-style: normal; }
 .map-legend .park { width: 17px; height: 17px; border-radius: 2px; border: 1.5px solid #fff; background: #1f6feb; color: #fff; font-size: 11px; font-weight: 900; display: grid; place-items: center; }
 .map-legend .fuel { width: 20px; height: 20px; }
-.map-legend .fuel.big { width: 28px; height: 28px; margin: -4px; }
+.map-legend .fuel.big { width: 28px; height: 28px; margin: -4px 0; }
 .map-legend .pin { width: 17px; height: 23px; }
 .map-legend .me { width: 13px; height: 16px; border: 0; border-radius: 0; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
 

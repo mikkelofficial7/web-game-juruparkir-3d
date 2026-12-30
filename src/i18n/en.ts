@@ -130,7 +130,7 @@ export const EN: Record<string, string> = {
   'Rumah sakit / klinik': 'Hospital / clinic',
   'Bengkel': 'Workshop',
   'Minimarket': 'Convenience store',
-  'Minimarket, bisa masuk': 'Convenience store to walk into',
+  'Minimarket utama': 'Main convenience store',
   'Kasir': 'Cashier',
   'Tempat terkenal': 'Famous place',
   Stasiun: 'Train station',
