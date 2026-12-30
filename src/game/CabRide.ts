@@ -11,7 +11,7 @@ import { circleVsObb, type Pose } from '../sim/obb';
 import { PathTrack } from '../sim/PathTrack';
 import type { AreaParking } from './AreaParking';
 import { ParkedVehicle } from './AreaParking';
-import { bench, braking, type CabStops, isFree, kerbDoor, kerbLat, stopBy } from './CabStops';
+import { bench, braking, type CabStops, HAIL, isFree, kerbDoor, kerbLat, stopBy } from './CabStops';
 import { isCab, isLine } from './Fleet';
 import { CONFIG, tankRange } from './GameConfig';
 import { WAY_STEP } from './PostPlan';
@@ -136,7 +136,7 @@ export class CabRide {
   passing(p: P2): { v: TrafficVehicle; s: number } | null {
     let best: { v: TrafficVehicle; s: number } | null = null;
     for (const v of this.traffic.vehicles) {
-      const s = isFree(v) ? stopBy(v, p, 10, true) : null;
+      const s = isFree(v) ? stopBy(v, p, HAIL.side, HAIL.right) : null;
       if (s !== null && (!best || s - v.s < best.s - best.v.s)) best = { v, s };
     }
     return best;

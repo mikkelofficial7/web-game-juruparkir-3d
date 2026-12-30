@@ -48,6 +48,7 @@ export interface Preset {
   lively: number;
 }
 
+// LOCKED (RULE.md 10a): no value here changes unless the owner asks for it; a test holds them.
 const COMPUTER: Record<Quality, Preset> = {
   low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 2, lively: 20 },
   medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 35 },

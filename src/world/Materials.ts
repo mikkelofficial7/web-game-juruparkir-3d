@@ -81,6 +81,8 @@ export function createMaterials() {
     // T-shirts and trousers in the piles of the clothes shops (Shop): five views of each in five colours.
     goodsCloth: goodsMaterial('cloth'),
     goodsPants: goodsMaterial('pants'),
+    // The sale boards hanging in them (see SaleArt).
+    sale: std({ map: t.sale, roughness: 0.55, emissiveMap: t.sale, emissive: 0xffffff, emissiveIntensity: 0.2 }),
     // Floor, walls and ceiling of a shop to walk into, lit from its own lamps.
     room: tintGlow(std({ roughness: 0.7, emissive: 0xffffff, emissiveIntensity: 0.16 })),
     // Whole shop fronts: the glazing and the lit room behind it (see ShopArt).
@@ -111,6 +113,7 @@ export function lightCity(m: Materials, night: number): void {
   m.shelves.emissiveIntensity = 0.1 + 0.8 * night;
   m.room.emissiveIntensity = 0.16 + 0.34 * night;
   for (const g of [m.goodsCloth, m.goodsPants]) g.emissiveIntensity = 0.16 + 0.34 * night;
+  m.sale.emissiveIntensity = 0.2 + 0.36 * night;
   m.fronts.emissiveIntensity = 0.12 + 0.6 * night;
   m.lamp.emissiveIntensity = 0.18 + 3.2 * night;
   m.pool.opacity = night;

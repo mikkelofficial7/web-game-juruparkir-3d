@@ -10,6 +10,7 @@ import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { Mart, MartSpot, Till } from '../sim/Mart';
 import { AISLE, type BuildingMart, GLASS, LANE, type Rect, type RoomBase, roomFits, SHELF, SIDE, TILL } from './Mart';
 import { rgb, type RGB, shade } from './MeshBatch';
+import { LOOKS, saleFigures, salePlain, saleWords, UP_TO } from './SaleArt';
 import { sneaker } from './Sneaker';
 
 type V3 = [number, number, number];
@@ -37,6 +38,7 @@ export interface ShopPlan {
 }
 
 export interface ShopRoom extends RoomBase {
+  id: number;
   plan: ShopPlan;
   kind: 'clothes' | 'shoes';
   storeys: number;
@@ -116,7 +118,7 @@ function work(b: Building, index: StreetIndex): BuildingMart | null {
         if ([0.6, 1.3].some((o) => { const q = pen.at(mid, 0, o); return index.buildingAt(q[0], q[2], b); })) continue;
         most = score;
         const storeys = plan.stair ? b.levels : 1;
-        const shop: ShopRoom = { wall, u0, plan, floor: 0.12, roof, kind, storeys, rise };
+        const shop: ShopRoom = { id: b.id, wall, u0, plan, floor: 0.12, roof, kind, storeys, rise };
         best = { edge, first, last, room: shop, shop };
         done = true;
       }
@@ -243,6 +245,7 @@ export function drawShop(r: ShopRoom, out: Batches): void {
     islands.forEach((b, i) => island(b, y0, s * 17 + i));
     if (s === 0) for (const t of tills) counter(t, y0);
     if (stair) guard(s, y0);
+    sales(s, y0, y1);
   }
   if (stair) for (let k = 0; k < top; k++) flight(k);
   frontage();
@@ -400,6 +403,54 @@ export function drawShop(r: ShopRoom, out: Batches): void {
     else shoe(u, v, y, to, c);
   }
 
+
+  /**
+   * Sale boards on two cords from the ceiling, printed on both sides, each with a percentage of its own:
+   * over the tables, where nobody walks under them, facing the door; and one in each window, over the tills.
+   */
+  function sales(s: number, y0: number, y1: number): void {
+    const rnd = (k: number) => frac(Math.abs(r.id % 9973) * 0.37 + s * 5.3 + k * 1.91);
+    let n = 0;
+    const next = (u: number, v: number, most: number) => {
+      // As high as the room allows, above the heads and the goods.
+      const drop = clear > 2.4 ? 0.24 : 0.1, w = Math.min(0.92, most), h = Math.min(w * 0.58, clear - drop - 1.55);
+      if (h > 0.22) saleBoard(u, v, y1, drop, Math.min(w, h / 0.5), h, (Math.floor(rnd(0) * 4) + n) % 4, (k) => rnd(k + 10 * n + 1));
+      n++;
+    };
+    islands.forEach((b) => {
+      const mid = (b.u0 + b.u1) / 2, L = b.v1 - b.v0;
+      if (L < 3.4) return next(mid, b.v0 + L * 0.4, b.u1 - b.u0 + 0.06);
+      for (const v of [b.v0 + 0.7, b.v1 - 0.9]) next(mid, v, b.u1 - b.u0 + 0.06);
+    });
+    if (s === 0) for (const t of tills) next((t.u0 + t.u1) / 2, 0.27, t.u1 - t.u0 - 0.2);
+  }
+  function saleBoard(u: number, v: number, top: number, drop: number, w: number, h: number, look: number, rnd: (k: number) => number): void {
+    const art = out('sale', true), upTo = UP_TO.includes(look);
+    // In steps of five: 10 to 50 as it is, 15 to 70 at the most.
+    const percent = upTo ? 15 + 5 * Math.floor(rnd(1) * 12) : 10 + 5 * Math.floor(rnd(1) * 9);
+    const turn = (rnd(2) - 0.5) * 0.24, [cu, cv] = [Math.cos(turn), Math.sin(turn)], hi = top - drop, lo = hi - h, edge = rgb(LOOKS[look].edge);
+    /** A point of the board: `x` across it, y up, `z` off its middle. */
+    const P = (x: number, y: number, z: number): V3 => at(u + x * cu - z * cv, y, v + x * cv + z * cu);
+    /** One side of it; `d` 1 faces the back of the shop, -1 the door. */
+    const side = (d: 1 | -1, x0: number, x1: number, a: number, c: number, off: number, uv: number[]) =>
+      art.quad(P(x0 * d, a, off * d), P(x1 * d, a, off * d), P(x1 * d, c, off * d), P(x0 * d, c, off * d), [1, 1, 1], uv);
+    for (const d of [1, -1] as const) {
+      // Its edge shows all round as a slim frame.
+      const e = 0.014, q = (x0: number, x1: number, a: number, c: number, off: number) => fine.quad(P(x0 * d, a, off * d), P(x1 * d, a, off * d), P(x1 * d, c, off * d), P(x0 * d, c, off * d), edge);
+      q(-w / 2 - e, w / 2 + e, lo - e, hi + e, 0.008);
+      side(d, -w / 2, w / 2, lo, hi, 0.011, salePlain(look));
+      const words = h * 0.3, wide = Math.min(w * 0.94, words * 4);
+      side(d, -wide / 2, wide / 2, hi - h * 0.05 - words, hi - h * 0.05, 0.014, saleWords(look, rnd(3) < 0.5 ? 0 : 1));
+      const figures = saleFigures(look, percent), all = figures.reduce((sum, f) => sum + f.wide, 0), high = Math.min(h * 0.6, (w * 0.92) / all);
+      let x = (-all * high) / 2;
+      const base = lo + (h * 0.65 - high) / 2;
+      for (const f of figures) side(d, x, (x += f.wide * high), base, base + high, 0.014, f.uv);
+    }
+    for (const x of [-w * 0.4, w * 0.4]) {
+      const p = P(x, 0, 0);
+      fine.box(p[0], (hi + top) / 2, p[2], 0.008, drop, 0.008, FRAME, pen.yaw);
+    }
+  }
 
   function counter(t: Rect, y0: number): void {
     box(trim, t, y0, y0 + 0.95, rgb(0x2b2b2e));

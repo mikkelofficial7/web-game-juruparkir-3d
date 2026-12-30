@@ -14,6 +14,7 @@ import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt
 import { labelTexture } from '../world/Textures';
 import { outfitById, type OutfitAttribute } from './Character';
 import { CONFIG } from './GameConfig';
+import { floorStage } from './Scare';
 
 export interface MoveInput {
   x: number;
@@ -827,24 +828,22 @@ export class PlayerController {
     const diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
     this.heading += diff * (1 - Math.exp(-c.turnRate * dt));
     this.human.group.rotation.y = this.heading;
-    this.animate(dt, this.down ? 0 : real, this.down ? 0 : diff * 0.5);
     if (this.down) this.lie(dt);
+    this.animate(dt, this.down ? 0 : real, this.down ? 0 : diff * 0.5);
   }
 
-  /** Going down, lying flat on the back, getting up. */
+  /** Going down, lying flat on the back, sitting up and getting to their feet (see world/GetUp). */
   private lie(dt: number): void {
     const d = this.down!, { fall, lie, rise } = CONFIG.knock;
     d.t = this.dead ? Math.min(d.t + dt, fall + lie * 0.9) : d.t + dt;
     if (d.t >= fall + lie + rise) return this.upright();
-    const up = Math.max(0, (d.t - fall - lie) / rise), k = d.t < fall ? (d.t / fall) ** 2 : 1 - up * up * (3 - 2 * up);
-    this.human.group.rotation.set((-Math.PI / 2) * k, this.heading, 0, 'YXZ');
-    this.position.y = this.y + 0.13 * k;
+    this.human.floor = floorStage(d.t);
   }
 
   private upright(): void {
     this.down = null;
     this.dead = false;
-    this.human.group.rotation.set(0, this.heading, 0, 'XYZ');
+    this.human.floor = null;
   }
 
   private updateLeaning(dt: number): void {

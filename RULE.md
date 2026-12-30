@@ -378,7 +378,9 @@ Rules:
   without its driver beside it (one parked in the lot, a mapped area or the street).
 - **Riding in a taxi or bajaj** (`CONFIG.cabs`, `src/game/CabRide.ts`): P gets in one that waits (at a
   rank, in a bay), or first hails a free one coming along the street ("Setop …"), which pulls up at the
-  kerb and waits 25 s. They sit down in it, a small popup with a map opens (`src/ui/RideDialog.ts`) and the game stands still:
+  kerb and waits 25 s. **It always stops with its front to whoever called, just short of them** (`stopBy`, `latFor` in `CabStops.ts`):
+  1–2.5 m ahead of its bumper, over to the kerb where the street is wide, never past them or with its side or back to them. Only one
+  coming on their own side of the street can be called; while it comes it follows them when they walk on. They get in from 2.5 m. They sit down in it, a small popup with a map opens (`src/ui/RideDialog.ts`) and the game stands still:
   the player puts the pin where they want to go, and **Berangkat** works once a street for cars leads there.
   Below the map, a button for each kind of building icon in view (as in the legend: famous place, station,
   terminal, halte, hospital, school, masjid, filling station, minimarket, clothes shop, shoe shop, workshop;
@@ -400,7 +402,7 @@ Rules:
   rest is a **debt** (money below zero, shown as "-Rp 3.500" in red), and any money that comes in next pays it
   off first. Nothing can be bought while in debt. (A taxi or bajaj driver instead takes all there is.) The tank is always full while the attendant rides: never a detour to a pump.
 - **People walking and jogging take them too** (`src/game/CabStops.ts`): they wave a free one down (taxi,
-  bajaj, angkot or Jeklungko), walk to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
+  bajaj, angkot or Jeklungko), it stops the same way, its front to them just ahead, they walk to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
   At most 3 at a time; a cab with somebody in it, or called by somebody, stops for nobody else.
 - **A blue P on the maps is a real parking lot where the attendant can work**
   (`src/geo/ParkingSpots.ts`, `isOfficial`), never just a place where vehicles stand:
@@ -452,12 +454,16 @@ Rules:
   its path within 1 m of the bumper, at speed as far as it gets in 0.85 s. Hands
   up, then a run (5.4 m/s) to the nearer side with room; cart sellers let go of the cart and
   walk back to it afterwards. Never through walls; with no room they only start. The vehicle still cannot drive through anyone.
+  Whoever it does hit at 2.5 m/s or more goes over backwards, lies there and gets up the same way as the
+  attendant (`knockOver` in `Scare.ts`), then goes on; not cart sellers nor people sitting. No money, reputation or fine.
 - **Other vehicles can run into the attendant** (`CONFIG.knock`). Drivers brake for them, but
   whoever steps out or cuts in too close is hit, and one in four drivers in the street
   traffic sees them too late (never bicycles, patrols, those pulling up at a stall or pump, nor
   customers at the lot).
   - **On foot**: hit at 2.5 m/s (9 km/h) or more they are thrown over, lie on their back
-    for 1.6 s and get up; nothing can be done meanwhile. No money, reputation or time is lost. Running into the side of a vehicle does nothing, and sitting or
+    for 1.6 s and get up as people do, in 2.7 s: head and shoulders first, sitting with the hands on the ground
+    behind, a hand to the head, forward into a squat, then up with a step forward (`src/world/GetUp.ts`), never
+    straight from lying to standing; nothing can be done meanwhile. No money, reputation or time is lost. Running into the side of a vehicle does nothing, and sitting or
     leaning they are not hit.
   - **Driving**: from 2.2 m/s it is a crash like any other: one hit for both, at the ends that
     met, and a shove along. The last hit is game over as always.
@@ -573,9 +579,12 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
   game stores everything 15 s after opening (about 31 MB unpacked, not with Data Saver).
   The map works offline in every city whose map was downloaded once;
   elsewhere it needs a connection.
-- **New versions** download in the background, only the changed files, and take
-  over when the game is out of sight on its main menu or fully closed. Never
-  reload during a shift.
+- **Always the newest game**: every opening (and every return to the game) looks for a new
+  version, downloads only the changed files, deletes the outdated ones and opens the main menu again
+  from the new ones, within seconds. Never during a shift or with a popup open: then it waits for the
+  main menu. The player's save, settings and downloaded maps are not touched, and what has not
+  changed is kept, so offline play works and nothing is downloaded twice. Memory needs no clearing
+  between games: it stays level (measured over 7 games in a row).
 - If the phone takes the graphics away in the background, the page reloads and
   the shift resumes.
 - The service worker exists only in a build: test with `npm run build` and
@@ -749,13 +758,20 @@ design of its own.
   lot. Those stay in view until they come out.
 - No vehicle, bay, post or parked bike stands in front of the door (`inDoorway`).
 
-**Clothes and shoe shops to walk into** (`walkInShops` in `src/geo/ParkingSpots.ts`,
-`src/world/Shop.ts`, `src/sim/Storeys.ts`): every building with a clothes or shoe shop in it
-(`Building.boutique`: the building's own tag, or a named shop mapped within 9 m), the same as
-a minimarket for everyone: the attendant, passers-by, drivers parked close by. Not one that is
-a walk-in minimarket, or in a building over 8 floors or with a design of its own. They keep
-their own map marks (clothes, shoes).
+**Clothes and shoe shops to walk into** (`walkInShops` in `src/world/ShopList.ts`,
+`src/world/Shop.ts`, `src/sim/Storeys.ts`): **every clothes or shoe shop on the map has an open door**, the same as
+a minimarket for everyone: the attendant, passers-by, drivers parked close by. There is never a mark or a shop sign
+of the two without one (a test goes through all of them in the five cities).
 
+- It is in its own building (`Building.boutique`: the building's own tag, or a shop mapped within 9 m, named or
+  not; on open ground a small shop is built for it).
+- Where no room fits there (a mall, a tower over 8 floors or flats, a famous place, a walk-in minimarket), it is in
+  the nearest ordinary building without a name that can take it, within 300 m, shops before homes; the shops
+  of one kind in one mall share it. The map mark (clothes, shoes) is where the door is.
+- **Sale boards** (`sales` in `Shop.ts`, `src/world/SaleArt.ts`) hang on two cords from the ceiling on every floor, printed
+  on both sides: over the tables, where nobody walks under them, and in the two windows beside the door. Four looks (red,
+  yellow, white, black) with SALE, BIG SALE, DISCOUNT, SPECIAL SALE (10–50%) or DISCOUNT UP TO, DISKON
+  HINGGA, SALE UP TO, HEMAT HINGGA (15–70%), each board a percentage of its own in steps of five.
 - The building is drawn with shop fronts, whatever it is, and the room's front carries the
   shop's own sign: **BUTIK & FASHION** or **TOKO SEPATU**, in the colours of the map mark.
 - The door stands open between two tills, one on each side, a cashier at each: a man in navy
@@ -1472,6 +1488,20 @@ above (December 2026) and is to be measured again:
 | Time per frame (ms) | 7.7 / 6.9 | 7.9 / 6.9 | 14.1 / 9.8 | 36.6 / 11.3 |
 
 Rules:
+- **LOCKED. Every new change must strictly follow the presets above.** The numbers were agreed with the
+  owner (30 December 2026) and are held by a test ("graphics presets are locked"), so a changed one stops
+  the deploy. For every new feature, model, effect or fix:
+  1. No preset value changes unless the owner asks for that change in so many words. Then the table here,
+     `src/game/Graphics.ts` and the test change together.
+  2. Phones and tablets: **Medium is what holds 60 frames on a Galaxy S22, Low is half of Medium.** Neither
+     gets sun shadows, lamps with real light or full-screen effects. What is new must fit in that: check a
+     change that draws or works out more with `?perf=1`, and make it lighter rather than lower the preset.
+  3. **High on computers stays as it is**: it is what a Mac starts on. Nothing new is added to its picture
+     or taken from it by way of a preset.
+  4. **Finer or heavier looks go to Ultra on computers only** (`fine`, `FineShading.ts`), never to the
+     presets below or to phones.
+  5. Something new that costs drawing follows the values that are there (`far`, `props`, `facades`,
+     `lively`, `lamps`, ...) instead of a number of its own, and nothing asks for a preset by name.
 - **Every preset stays distinct**: each value is at least that of the preset below,
   and view, shadow reach, detail and plants always rise, lamps too except from Low to Medium
   on phones, which have none (`npm test`).

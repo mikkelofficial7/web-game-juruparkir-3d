@@ -12,8 +12,6 @@ import type { TrafficVehicle } from './TrafficManager';
 
 /** What it takes to stop gently (m). */
 export const braking = (v: Mover): number => (v.v * v.v) / (2 * CONFIG.driving.brake * 0.6) + 2;
-/** From the rear axle to the middle of the body. */
-const centre = (v: Mover): number => (v.frontLen - v.def.rearOverhang) / 2;
 
 /** Beside the door on the kerb side. */
 export function kerbDoor(v: Mover): P2 {
@@ -39,11 +37,38 @@ export function kerbLat(v: TrafficVehicle, s: number, world: DynamicWorld): numb
   return lat;
 }
 
+/**
+ * The same for whoever called, at `p`: over to the kerb across a wide street too, so that they have its nose
+ * right before them; straight up to somebody standing in the lane, not past them. `beside`: keeps this far (m) clear of them.
+ */
+export function latFor(v: TrafficVehicle, s: number, p: P2, world: DynamicWorld, beside = 0): number {
+  const q = v.route.track.at(s + v.frontLen + SHORT), to = Math.min(0, (p.x - q.x) * -Math.cos(q.h) + (p.z - q.z) * Math.sin(q.h) + beside);
+  let lat = kerbLat(v, s, world);
+  if (lat > -1.7) return Math.max(lat, to);
+  // As far over as it gets by then (see TrafficVehicle.update), its wheels off the pavement.
+  const most = Math.max(-5.5, v.aside - (s - v.s) * 0.42 + 0.4);
+  for (let l = lat - 0.2; l >= most; l -= 0.2) {
+    const b = bodyAt(v.pose(s, l), v.def), fx = Math.sin(b.h), fz = Math.cos(b.h);
+    if ([-1, 0, 1].some((k) => {
+      const x = b.x + fx * k * (b.hl - b.hw), z = b.z + fz * k * (b.hl - b.hw);
+      return world.solid(x, z, b.hw + 0.1, true) || world.solid(x + fz * b.hw, z - fx * b.hw, 0.1, true);
+    })) break;
+    lat = l;
+  }
+  return Math.max(lat, to);
+}
+
 /** On its way along the street with room for somebody. */
 export const isFree = (v: TrafficVehicle): boolean => takesFares(v.def) && !v.fare && !v.hired && !v.stop && !v.borrowed && !v.held && !v.swerving && v.route.pump === undefined && !v.done;
 
-/** Where along its route it has to stop to have `p` beside it: only when that is ahead, near enough and it still can. */
-export function stopBy(v: TrafficVehicle, p: P2, side: number, both: boolean): number | null {
+/** From the bumper to whoever called (m): a little more than a driver keeps from people, so it does get there. */
+export const SHORT = 1.6;
+/**
+ * Where along its route it has to stop with its nose just short of `p`, who then has it in front of them,
+ * facing them: never past them. Only when that is ahead, near enough and it still can, and `p` stands on its
+ * own side of the street, at most `side` m from its lane; `right`: how far right of the lane's middle is still that.
+ */
+export function stopBy(v: TrafficVehicle, p: P2, side: number, right: number): number | null {
   if (Math.hypot(p.x - v.axle.x, p.z - v.axle.z) > CONFIG.cabs.call + 6) return null;
   const t = v.route.track;
   let best = Infinity, at = 0;
@@ -51,12 +76,14 @@ export function stopBy(v: TrafficVehicle, p: P2, side: number, both: boolean): n
     const q = t.at(v.s + d), l = Math.hypot(q.x - p.x, q.z - p.z);
     if (l < best) [best, at] = [l, d];
   }
-  const s = v.s + at - centre(v), q = t.at(v.s + at);
+  const s = v.s + at - v.frontLen - SHORT, q = t.at(v.s + at);
   if (best > side || at >= CONFIG.cabs.call || s - v.s < Math.max(5, braking(v)) || s > t.length - 6) return null;
   // Keep-left traffic: the kerb is on the left.
-  const right = (p.x - q.x) * -Math.cos(q.h) + (p.z - q.z) * Math.sin(q.h);
-  return both || right < -1.1 ? s : null;
+  return (p.x - q.x) * -Math.cos(q.h) + (p.z - q.z) * Math.sin(q.h) < right ? s : null;
 }
+
+/** Whom it stops for: the attendant on the pavement on its side, or in its very lane; others only on the pavement. */
+export const HAIL = { side: 8, right: 1.2 } as const;
 
 interface Party {
   w: Walker;
@@ -71,6 +98,8 @@ export class CabStops {
   readonly parties = new Map<TrafficVehicle, Party>();
   /** Called by the attendant, and how long it still waits once it stands there. */
   private called = new Map<TrafficVehicle, number>();
+  /** Where the attendant is now: one on its way to them stops there, not where they were when they called. */
+  caller: P2 | null = null;
   /** Somebody got out: off again in so many seconds. */
   private off = new Map<TrafficVehicle, number>();
   private decided = new Set<string>();
@@ -88,7 +117,7 @@ export class CabStops {
   /** The attendant waves it down; it stops at `s`. */
   call(v: TrafficVehicle, s: number): void {
     v.fare = this;
-    v.stop = { s, lat: kerbLat(v, s, this.world), parked: false };
+    v.stop = { s, lat: this.caller ? latFor(v, s, this.caller, this.world) : kerbLat(v, s, this.world), parked: false };
     this.called.set(v, CONFIG.cabs.wait);
   }
   /** Those the attendant called that stand there. */
@@ -109,6 +138,10 @@ export class CabStops {
   update(dt: number, traffic: readonly TrafficVehicle[]): void {
     const live = new Set(traffic);
     for (const [v, left] of this.called) {
+      if (this.caller && v.stop && !v.stop.parked) {
+        const s = stopBy(v, this.caller, HAIL.side, HAIL.right);
+        if (s !== null && Math.abs(s - v.stop.s) > 0.3) Object.assign(v.stop, { s, lat: latFor(v, s, this.caller, this.world) });
+      }
       if (!live.has(v)) this.called.delete(v);
       else if (v.stop?.parked || v.blockedFor > 8) this.called.set(v, left - dt);
       if (left <= 0) this.letGo(v, 0); // nobody got in
@@ -143,13 +176,13 @@ export class CabStops {
   private consider(v: TrafficVehicle): boolean {
     for (const w of this.people().walkers) {
       if (w.vendor || w.uniform || w.cab || w.shop || w.rest || w.crossing || w.scare || w.dodge || w.startled > 0 || w.cabIn > 0) continue;
-      const s = stopBy(v, w, 7, false);
+      const s = stopBy(v, w, HAIL.side, -1.1);
       if (s === null) continue;
       const key = `${v.id}|${w.serial}`;
       if (this.decided.has(key)) continue;
       this.decided.add(key);
       if (this.rnd() > CONFIG.cabs.chance) continue;
-      const lat = kerbLat(v, s, this.world);
+      const lat = latFor(v, s, w, this.world, v.def.width / 2 + 0.8);
       if (!this.people().open(w, this.doorAt(v, s, lat))) continue; // something in between
       const [a, b] = CONFIG.cabs.ride;
       this.parties.set(v, { w, phase: 'coming', t: 0, left: a + this.rnd() * (b - a) });

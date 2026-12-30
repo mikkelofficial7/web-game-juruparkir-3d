@@ -1305,6 +1305,11 @@ export class PedestrianManager {
         if (!c) this.customers.set(v, (c = { person: Object.assign(new Person(v.def.type === 'motorcycle'), { of: v }), vehicle: v, path: customerPath(this.lot, v.bay!.def), phase: 'toShop', t: 0, shown: 0, aside: null }));
         const p = c.person;
         p.startled = Math.max(0, p.startled - dt);
+        if (p.scare) {
+          // Knocked over: the vehicle waits for them.
+          v.customerHeld = true;
+          if (flee(p, dt, this.collision, this.world)) continue;
+        }
         const before = { x: p.x, z: p.z };
         const fresh = p.x === 0 && p.z === 0;
         const shaken = !!c.aside || p.startled > 0.35;

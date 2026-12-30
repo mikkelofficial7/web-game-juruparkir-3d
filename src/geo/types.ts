@@ -135,6 +135,8 @@ export interface Poi {
   name: string;
   at: P2;
   mark?: MarkKind;
+  /** The building a clothes or shoe shop is in. */
+  home?: number;
   hospital?: 'public' | 'private';
   facility?: Facility;
 }

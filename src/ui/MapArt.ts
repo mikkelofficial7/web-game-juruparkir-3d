@@ -2,6 +2,7 @@
 // buildings, parks, water, parking) and the marks on it.
 
 import { walkInMarts } from '../geo/ParkingSpots';
+import { walkInShops } from '../world/ShopList';
 import { LANDMARKS, type LandmarkId } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
 import type { MapData, MarkKind, RoadClass } from '../geo/types';
@@ -310,7 +311,9 @@ export function marksOf(m: MapData): readonly Mark[] {
   let l = marks.get(m);
   if (!l) {
     l = [...walkInMarts(m)].map((b): Mark => ({ ...centroid(b.ring), mark: 'store', big: true }));
-    const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois];
+    // Clothes and shoe shops only where people can walk in.
+    for (const b of walkInShops(m)) l.push({ ...centroid(b.ring), mark: b.boutique! });
+    const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois].filter((o) => o.mark !== 'clothes' && o.mark !== 'shoes');
     for (const { mark, at } of all) {
       if (mark && at && !l.some((o) => o.mark === mark && Math.hypot(o.x - at.x, o.z - at.z) < 30)) l.push({ x: at.x, z: at.z, mark });
     }

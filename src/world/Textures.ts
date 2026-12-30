@@ -7,6 +7,7 @@ import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS, paintBadges } from './Brands';
 import { LIGHT } from '../game/Light';
 import { paintPatterns, PATTERN_SIZE } from './PatternArt';
 import { paintPlaces, PLACE_SHEET } from './PlaceArt';
+import { paintSale, SALE_SHEET } from './SaleArt';
 import { FRONT_SHEET, paintFronts, paintShelves, type FrontKind } from './ShopArt';
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
@@ -284,6 +285,7 @@ export function createTextures() {
 
   const patterns = make(PATTERN_SIZE, PATTERN_SIZE, 22, paintPatterns, { repeat: false });
   const places = make(PLACE_SHEET[0], PLACE_SHEET[1], 21, paintPlaces, { repeat: false });
+  const sale = make(SALE_SHEET[0], SALE_SHEET[1], 23, paintSale, { repeat: false });
   const signs = make(4096, 2048, 20, (c, w, h) => {
     const cw = w / SIGN_COLS, ch = h / SIGN_ROWS;
     BRANDS.forEach((b, i) => {
@@ -893,7 +895,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
+  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns, sale };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

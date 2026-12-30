@@ -52,15 +52,17 @@ async function registerWorker(): Promise<void> {
       const saver = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
       if (!saver) setTimeout(() => void storeAll(), 15_000);
     }
-    // A new version waits until the game is out of sight on its main menu, then takes over there.
+    // The page opens from the copy kept on the phone, so a new version is looked for at every opening and
+    // return. It takes over on the main menu with no popup open, never during a game: the outdated files
+    // are deleted (sw.js, 'activate') and the menu opens again from the new ones.
     let updating = false;
     sw.addEventListener('controllerchange', () => updating && location.reload());
     const takeOver = () => {
-      if (!reg.waiting || !document.hidden || !idle()) return;
+      if (updating || !reg.waiting || !idle()) return;
       updating = true;
       reg.waiting.postMessage('update');
     };
-    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', takeOver));
+    setInterval(takeOver, 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) takeOver();
       else void reg.update().catch(() => {});

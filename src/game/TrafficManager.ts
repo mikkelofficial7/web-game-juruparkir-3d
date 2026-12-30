@@ -28,6 +28,10 @@ export class TrafficVehicle extends Mover {
   s = 0;
   private lat = 0; // shift to the right of the lane while overtaking
   private latTarget = 0;
+  /** How far right of its lane it is (m; - left). */
+  get aside(): number {
+    return this.lat;
+  }
   private overtakeLeft = 0;
   private readonly cruise: number;
 
@@ -217,7 +221,8 @@ export class TrafficVehicle extends Mover {
       const to = this.stop.s - this.s;
       target = Math.min(target, Mover.stopSpeed(to, 0), this.route.pump === undefined || to < 40 ? 6 : 99);
       if (to < 16) this.latTarget = this.stop.lat;
-      if (to < 0.6 && Math.abs(this.v) < 0.25) this.stop.parked = Math.abs(this.lat - this.stop.lat) < 0.5;
+      // Whoever called may stand in its very way: as near as a driver goes to them is near enough.
+      if (to < (this.fare ? 1.6 : 0.6) && Math.abs(this.v) < 0.25) this.stop.parked = Math.abs(this.lat - this.stop.lat) < 0.5;
     }
     // Someone keeps alongside, so there is no way back in: drop behind them.
     if (this.latTarget > 0 && this.overtakeLeft < -12) target = Math.min(target, 3);

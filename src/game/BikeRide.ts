@@ -65,6 +65,8 @@ export class BikeRide {
   readonly bumped: Round[] = [];
   /** The crash of this frame, if there was one. */
   crash: Crash | null = null;
+  /** How fast it went when it met whoever is in `bumped` (m/s). */
+  pace = 0;
   private sinceHit = 9;
   /** How far the wheel is turned: -1 all the way left .. 1 right. */
   private wheel = 0;
@@ -208,6 +210,7 @@ export class BikeRide {
     const m = this.bike;
     if (!m || dt <= 0) return;
     this.sinceHit += dt;
+    this.pace = Math.abs(m.v);
     const c = CONFIG.ride;
     const pedal = !!m.def.pedal;
     if (this.stopping) throttle = 0;

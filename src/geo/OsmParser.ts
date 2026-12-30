@@ -405,7 +405,8 @@ function applyPoiUses(map: MapData): void {
 function housePois(map: MapData): void {
   const grid = buildingGrid(map.buildings);
   for (const poi of map.pois) {
-    if (!poi.name || poi.kind === 'crossing' || poi.kind === 'signals' || poi.kind === 'tree') continue;
+    const boutique = poi.mark === 'clothes' || poi.mark === 'shoes' ? poi.mark : undefined; // people walk in: a building even without a name
+    if ((!poi.name && !boutique) || poi.kind === 'crossing' || poi.kind === 'signals' || poi.kind === 'tree') continue;
     const { x, z } = poi.at;
     let home: Building | null = null;
     let best = poi.kind === 'fuel' ? 5 : 9;
@@ -418,9 +419,9 @@ function housePois(map: MapData): void {
     }
     if (home && poi.kind === 'mosque' && home.use === 'mosque') continue;
     if (home) {
-      (home.tenants ??= []).push(poi.name);
+      if (poi.name) (home.tenants ??= []).push(poi.name);
       if (poi.mark === 'store') home.store = true;
-      if (poi.mark === 'clothes' || poi.mark === 'shoes') home.boutique ??= poi.mark;
+      if (boutique) [home.boutique, poi.home] = [home.boutique ?? boutique, home.id];
       continue;
     }
     if (poi.kind === 'fuel' || poi.hospital) continue; // a canopy and pumps instead; a hospital is no corner shop
@@ -450,7 +451,8 @@ function housePois(map: MapData): void {
     if (signedArea(ring) < 0) ring.reverse();
     const small = { id: poi.id, ring, levels: 1, height: 4.4, heightTagged: false };
     const b: Building = poi.kind === 'mosque' ? { ...small, use: 'mosque', name: poi.name } : poi.facility ? { ...small, use: poi.facility === 'restaurant' ? 'shophouse' : 'civic', name: '', facility: poi.facility, lead: true, mark: undefined, tenants: [poi.name] }
-      : { ...small, use: 'shophouse', name: '', tenants: [poi.name], ...(poi.mark === 'store' ? { store: true as const } : {}) };
+      : { ...small, use: 'shophouse', name: '', ...(poi.name ? { tenants: [poi.name] } : {}), ...(poi.mark === 'store' ? { store: true as const } : {}), ...(boutique ? { boutique } : {}) };
+    if (boutique) poi.home = b.id;
     map.buildings.push(b);
     grid.insert(b, Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.z)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.z)));
   }

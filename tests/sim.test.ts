@@ -18,10 +18,11 @@ import { FLEET_SHAPES } from '../src/world/FleetShapes';
 import { dentedParts } from '../src/world/VehicleDamage';
 import { BikeRide } from '../src/game/BikeRide';
 import { CabRide, cabRoute } from '../src/game/CabRide';
-import { CabStops } from '../src/game/CabStops';
+import { CabStops, HAIL, stopBy } from '../src/game/CabStops';
+import { getUp } from '../src/world/GetUp';
 import { AreaParking, ParkedVehicle } from '../src/game/AreaParking';
 import { bayBox, BIKE, CAR, clearOf, planBays } from '../src/game/PostPlan';
-import { flee, laneOf, pathOf, scare } from '../src/game/Scare';
+import { flee, floorStage, knockOver, laneOf, pathOf, scare } from '../src/game/Scare';
 import { VehicleManager } from '../src/game/VehicleManager';
 import type { Vehicle } from '../src/game/Vehicle';
 import { EN } from '../src/i18n/en';
@@ -70,7 +71,8 @@ import { CITY_DATA } from '../src/geo/CityData';
 import { FUEL_STATIONS } from '../src/geo/FuelStations';
 import { CityPack } from '../src/geo/CityPack';
 import { CityBorder } from '../src/game/CityBorder';
-import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts, walkInShops } from '../src/geo/ParkingSpots';
+import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts } from '../src/geo/ParkingSpots';
+import { walkInShops } from '../src/world/ShopList';
 import { BLOCK, buildable, kindOf, miniRing, settle } from '../src/geo/Kampung';
 import { MINI_FUEL } from '../src/geo/MiniFuel';
 import { pumpRoutes } from '../src/geo/FuelLanes';
@@ -1750,6 +1752,33 @@ test('a place visited once is put together from the saved map, from any start', 
   assert.ok(covering(savedTiles(all.map((t) => tileKey(`${t.i},${t.j}`, a.box(t))), box), box), 'saved from one start, used from another');
 });
 
+test('graphics presets are locked', () => {
+  // Agreed with the owner (RULE.md 10a). A failure here means that a change touched a preset: undo that,
+  // unless the owner asked for it; then RULE.md and this table change along.
+  const strong: Hardware = { touch: false, gpu: '', memory: 8, cores: 8, maxTexture: 16384, maxAnisotropy: 16, floatBuffers: true };
+  const locked = {
+    computer: {
+      low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 2, lively: 20 },
+      medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 35 },
+      high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 60 },
+      ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true, fine: true, fps: Infinity, shadowEvery: 1, lively: 150 },
+    },
+    phone: {
+      low: { dpr: 0.71, least: 0, pixels: 0.16e6, shadow: 0, shadowRange: 8, far: 70, textures: 0.25, anisotropy: 1, mirrorBlur: 0.25, mirrorClouds: false, lamps: 0, weeds: 0.1, props: 0.2, facades: 18, ao: 0, bloom: false, fine: false, fps: 60, shadowEvery: 2, lively: 5 },
+      medium: { dpr: 1, least: 0, pixels: 0.32e6, shadow: 0, shadowRange: 16, far: 140, textures: 0.5, anisotropy: 1, mirrorBlur: 0.25, mirrorClouds: false, lamps: 0, weeds: 0.2, props: 0.4, facades: 35, ao: 0, bloom: false, fine: false, fps: 60, shadowEvery: 2, lively: 10 },
+      high: { dpr: 1.75, least: 0, pixels: 0.95e6, shadow: 1536, shadowRange: 30, far: 250, textures: 0.75, anisotropy: 4, mirrorBlur: 0.03, mirrorClouds: false, lamps: 2, weeds: 0.7, props: 0.75, facades: 65, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 2, lively: 28 },
+      ultra: { dpr: 2.25, least: 0, pixels: 1.6e6, shadow: 2048, shadowRange: 40, far: 330, textures: 1, anisotropy: 8, mirrorBlur: 0, mirrorClouds: true, lamps: 3, weeds: 1.2, props: 1, facades: 90, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 60 },
+    },
+  };
+  for (const q of QUALITIES) {
+    assert.deepEqual(fitted(q, strong), locked.computer[q], `${q} on a computer`);
+    assert.deepEqual(fitted(q, { ...strong, touch: true }), locked.phone[q], `${q} on a phone`);
+  }
+  // Low is half of Medium on phones.
+  const { low, medium } = locked.phone;
+  for (const k of ['pixels', 'far', 'textures', 'weeds', 'props', 'lively'] as const) assert.equal(low[k] * 2, medium[k], k);
+});
+
 test('graphics presets rise step by step, fit the device, and one is recommended', () => {
   const pc: Hardware = { touch: false, gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080)', memory: 8, cores: 16, maxTexture: 16384, maxAnisotropy: 16, floatBuffers: true };
   const phone: Hardware = { ...pc, touch: true, gpu: 'Adreno (TM) 740', cores: 8 };
@@ -2176,7 +2205,30 @@ test('people walk into clothes and shoe shops: two tills, a man and a woman at t
     }
   }
   console.log(`  clothes and shoe shops: ${all}, with a room: ${open}, with stairs: ${up}`);
-  assert.ok(open >= 4 && open / all > 0.6 && up > 0, `${open} of ${all}, ${up} with stairs`);
+  assert.ok(open >= 4 && open === all && up > 0, `${open} of ${all}, ${up} with stairs`);
+});
+
+test('every clothes and shoe shop on the map can be walked into, one in a mall or without a building in a building near by', async () => {
+  let all = 0, moved = 0;
+  for (const id of Object.keys(CITIES) as CityId[]) {
+    const tagged = await packs[id].pick((e) => /^(clothes|shoes)$/.test(e.tags?.shop ?? ''));
+    for (const e of tagged) {
+      const g = (e.type === 'node' ? e : e.geometry?.[0]) as { lat: number; lon: number } | undefined;
+      if (!g) continue;
+      const proj = new Projection(g.lat, g.lon), wf = new WorldFrame(proj, new RigidFrame(0, 0, 1, 0));
+      const map = addLandmarks(parseOsm(await packs[id].around(g, 350), proj, 350), wf, (p) => Math.hypot(p.x, p.z) < 330);
+      const index = new StreetIndex(map), shops = [...walkInShops(map, index)];
+      for (const b of shops) assert.ok(shopOf(b, index)?.shop, `${b.id}: a mark without a door`);
+      const marks = marksOf(map).filter((m) => m.mark === 'clothes' || m.mark === 'shoes');
+      assert.equal(marks.length, shops.length, 'a mark for each, and none for a shop without a door');
+      const d = Math.min(...shops.filter((b) => b.boutique === e.tags!.shop).map((b) => Math.hypot(centroid(b.ring).x, centroid(b.ring).z)));
+      assert.ok(d < 200, `${id} ${e.tags!.name}: nearest ${d.toFixed(0)} m`);
+      all++;
+      if (d > 60) moved++;
+    }
+  }
+  console.log(`  ${all} clothes and shoe shops mapped, all with a door; ${moved} of them in a building near by`);
+  assert.ok(all > 60);
 });
 
 test('two shoppers pay at the two tills of a clothes shop at once', () => {
@@ -2322,6 +2374,55 @@ test('in an angkot there is no map: it keeps to its line, the driver lets the at
     assert.ok(van.s - from > CONFIG.angkot.every[0] * cabs.passed * 0.8, `rode ${(van.s - from).toFixed(0)} m`);
     assert.ok(!van.kept && !van.hired);
   }
+});
+
+test('one that is called stops with its nose just short of whoever called, on their side of the street', () => {
+  const track = PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 400 }], 0.5), route = { track, weight: 1, speed: 9 };
+  for (const key of ['taxi', 'bajaj', 'angkot', 'jeklungko']) for (const side of [2.6, 4, 0.2]) {
+    const world = new DynamicWorld(), rnd = seededRandom(7), traffic = new TrafficManager([], world, rnd), stops = new CabStops(world, () => null as never, rnd);
+    const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, rnd), me = { x: side, z: 60, r: 0.3 };
+    traffic.vehicles.push(v);
+    Object.assign(v, { s: 25 });
+    v.axle = v.pose(25);
+    const s = stopBy(v, me, HAIL.side, HAIL.right);
+    assert.ok(s !== null, `${key} ${side}`);
+    assert.equal(stopBy(v, { x: -4, z: 60 }, HAIL.side, HAIL.right), null, 'not from the other side of the street');
+    stops.caller = me;
+    stops.call(v, s!);
+    for (let t = 0; t < 14; t += 1 / 30) {
+      if (t > 1 && t < 1.03) me.z += 3; // walks on a little meanwhile
+      world.movers = [v];
+      world.people = [me];
+      world.self = me;
+      v.update(1 / 30, world);
+      stops.update(1 / 30, [v]);
+    }
+    assert.ok(v.stop?.parked, `${key} ${side}: stands there`);
+    const b = v.body(), ahead = (me.x - b.x) * Math.sin(b.h) + (me.z - b.z) * Math.cos(b.h) - b.hl;
+    assert.ok(ahead > 0.6 && ahead < 2.6, `${key} ${side}: ${ahead.toFixed(1)} m ahead of its bumper`);
+  }
+});
+
+test('knocked over by a vehicle: down, a moment on the ground, sitting up and to the feet, then on they go', () => {
+  const p = Object.assign(new Person(), { x: 0, z: 5 }), v = new TrafficVehicle('taxi', VEHICLE_DEFS.taxi, { track: PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 90 }], 0.5), weight: 1, speed: 9 }, seededRandom(3));
+  knockOver(p, v);
+  const col = new CollisionWorld(), world = new DynamicWorld(), stages: number[] = [];
+  let t = 0;
+  for (; t < 10 && p.scare; t += 1 / 30) {
+    stages.push(floorStage(p.scare.down!));
+    flee(p, 1 / 30, col, world);
+    assert.equal(p.speed, 0);
+  }
+  const k = CONFIG.knock;
+  assert.ok(Math.abs(t - k.fall - k.lie - k.rise) < 0.1 && k.rise > 2, `${t.toFixed(1)} s`);
+  assert.ok(stages.every((s, i) => !i || s >= stages[i - 1]) && stages.filter((s) => s === 1).length > 30, 'over, lying, up');
+  // On the way up: sitting first (hips on the ground, body upright), then a squat, then standing.
+  const down = [0.13, -0.9, -Math.PI / 2, 0, 0, 0, 0.13, -1.5, 0, 0.13, -1.5, 0, 0, 0, 0, 0, 0, 0, 0], up = [0.9, 0, 0, 0, 0, 0, 0.08, 0, 0, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const at = (u: number) => getUp(u, down, up);
+  assert.deepEqual([at(0), at(1)], [down, up]);
+  assert.ok(at(0.45)[0] < 0.15 && at(0.45)[2] > -0.4, 'sits');
+  assert.ok(at(0.72)[0] > 0.25 && at(0.72)[0] < 0.55 && at(0.72)[2] > 0.4, 'squats, leaning forward');
+  for (let u = 0; u <= 1; u += 0.01) for (const i of [6, 9]) assert.ok(at(u)[i] > 0.06, 'no foot through the ground');
 });
 
 test('people on foot wave an angkot or Jeklungko down too, and ride along', () => {

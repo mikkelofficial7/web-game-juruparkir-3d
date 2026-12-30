@@ -20,7 +20,8 @@ import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
 import type { PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
-import { walkInMarts, walkInShops } from '../geo/ParkingSpots';
+import { walkInMarts } from '../geo/ParkingSpots';
+import { walkInShops } from './ShopList';
 import { addSolid, hollow, martOf } from './Mart';
 import { openShop, shopOf } from './Shop';
 import { buildLandmark } from './landmarks';
@@ -138,7 +139,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'plot', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'patterns', 'patternsLit', 'shelves', 'fronts', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'plot', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'sale', 'patterns', 'patternsLit', 'shelves', 'fronts', 'door', 'shutter', 'warung']);
 
 /** Height of the sea against the land (m). */
 const SEA_LEVEL = -0.35;
@@ -495,7 +496,7 @@ export class World {
       id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], pumps: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
-      const marts = walkInMarts(map), shops = walkInShops(map);
+      const marts = walkInMarts(map), shops = walkInShops(map, index);
       for (const b of map.buildings) {
         if (b.open) continue;
         // A clothes or shoe shop is solid only round its room, like a minimarket.

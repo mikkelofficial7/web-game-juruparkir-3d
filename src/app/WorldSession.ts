@@ -23,7 +23,7 @@ import type { WorldData } from '../geo/WorldSource';
 import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
-import { hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
+import { floorStage, hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
 import { LEND, THANKS, TILL } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { CART_BROKEN } from '../game/Remarks';
@@ -111,6 +111,8 @@ interface Keeper {
   talk: { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } } | null;
 }
 /** Of somebody on foot: startled, choosing from a shelf, paying, or nothing special. */
+/** Run over: how far down or up again they are (Human.floor). */
+const floorOf = (p: Person): number | null => (p.scare?.down === undefined ? null : floorStage(p.scare.down));
 const poseOf = (p: Person): HumanPose => (p.startled > 0.2 ? 'surprise' : p.speed > 0.4 ? 'stand' : p.act === 'pick' ? 'pick' : p.act === 'pay' ? 'interact' : p.act === 'hail' ? 'wave' : 'stand');
 
 export class WorldSession {
@@ -867,6 +869,7 @@ export class WorldSession {
     this.syncMovers();
     this.traffic.update(dt);
     this.stops.update(dt, this.traffic.vehicles, player);
+    this.cabStops.caller = this.ride.bike || this.cabs.cab ? null : player;
     this.cabStops.update(dt, this.traffic.vehicles);
     this.cabs.tidy();
     this.areas.update(dt, player);
@@ -1182,6 +1185,7 @@ export class WorldSession {
         continue;
       }
       h.sitAt = p.sitAt === null ? null : p.sitAt - h.group.position.y;
+      h.floor = floorOf(p);
       h.pose = poseOf(p);
       h.hold(p.goods);
       h.update(step, p.speed);
@@ -1193,7 +1197,7 @@ export class WorldSession {
     for (const [p, h] of this.humans) {
       if (people.has(p) && !p.vendor && !p.jogger) continue;
       h.group.removeFromParent();
-      h.sitAt = null;
+      h.sitAt = h.floor = null;
       this.humans.delete(p);
       if (this.pool.length < 14 && !p.uniform) this.pool.push(h);
       else h.dispose();
@@ -1250,6 +1254,7 @@ export class WorldSession {
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.under(c.x, c.z));
     } else {
+      h.floor = floorOf(p);
       h.pose = poseOf(p);
       h.hold(p.goods);
     }

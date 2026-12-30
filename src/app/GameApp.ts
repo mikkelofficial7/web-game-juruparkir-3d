@@ -30,6 +30,7 @@ import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../game/ShopG
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
+import { knockOver } from '../game/Scare';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
 import { isCasual, lotKey, RELOADED, SaveManager, type LiveShift } from '../game/SaveManager';
@@ -170,7 +171,7 @@ export class GameApp {
     if (TOUCH) {
       this.touch = new TouchControls(canvas, this.input);
       onBack(() => this.back());
-      whenIdle(() => this.state === 'main-menu');
+      whenIdle(() => this.state === 'main-menu' && !document.querySelector('.modal:not(.hidden)'));
     }
     void todaysHoliday().then((h) => this.ui.setCover(h));
     this.wire();
@@ -1026,7 +1027,10 @@ export class GameApp {
     const ride = s.ride;
     const move = this.input.getMoveVector();
     ride.update(dt, Math.sign(move.y), this.input.turn, s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
-    for (const o of ride.bumped) s.people.bump(o as Person, this.player.position);
+    for (const o of ride.bumped) {
+      if (ride.pace > CONFIG.knock.speed) knockOver(o as Person, ride.bike!);
+      s.people.bump(o as Person, this.player.position);
+    }
     if (ride.crash) this.crashed(ride.crash);
     if (!ride.bike!.def.pedal) {
       this.pumpNear = this.overIn <= 0 && ride.atPump(s.world.pumps);

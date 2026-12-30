@@ -1,6 +1,7 @@
 // A jointed character in one skinned draw call. Feet are placed by inverse
 // kinematics from the distance actually walked, so they never slide.
 
+import { FLAT, getUp } from './GetUp';
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
 import { bagFor, type BagKind } from './Bags';
@@ -1223,6 +1224,8 @@ export class Human {
   kick(): void {
     this.kickT = Human.KICK;
   }
+  /** Off their feet (see GetUp): 0 standing, 1 flat on the back, 2 up again; null: not at all. */
+  floor: number | null = null;
   private airW = 0;
   private crouch = 0; // knees giving on take-off and landing
   private bones = {} as Record<BoneName, THREE.Bone>;
@@ -1749,6 +1752,8 @@ export class Human {
     }
     // Hand on the walking stick, moving little.
     if (this.cane) mixTo(arm.R, [-0.34 + arm.R[0] * 0.35, 0, -0.1, -0.42], 0.92 * (1 - w.surprise) * (1 - sit * 0.5));
+    if (this.floor !== null) this.onFloor(this.floor, feet);
+    if (this.cane) this.cane.visible = this.floor === null;
     for (const s of ['L', 'R'] as const) {
       B[`arm${s}`].rotation.set(arm[s][0], arm[s][1], arm[s][2]);
       B[`fore${s}`].rotation.set(arm[s][3], 0, 0);
@@ -1761,6 +1766,28 @@ export class Human {
       this.cane.rotation.x = -0.07;
       this.cane.scale.y = Math.max(0.2, hand.y / 0.8);
     }
+  }
+
+  /** Going over, lying there and getting up, starting from and ending in the pose of this moment. */
+  private onFloor(stage: number, feet: [Foot, Foot]): void {
+    const { hips, chest, head } = this.bones, { L, R } = this.arms;
+    if (stage <= 1) {
+      // Over backwards as one piece, faster and faster; the feet stay where they are.
+      const k = stage * stage, a = (-Math.PI / 2) * k, { y, z } = hips.position;
+      hips.position.set(hips.position.x, y * Math.cos(a) - z * Math.sin(a) + FLAT * k, y * Math.sin(a) + z * Math.cos(a));
+      hips.rotation.x += a;
+      return;
+    }
+    const [l, r] = feet, up = [hips.position.y, hips.position.z, hips.rotation.x, chest.rotation.x, head.rotation.x, l.z, l.y, l.pitch, r.z, r.y, r.pitch, ...L, ...R];
+    const down = [FLAT, -up[0], up[2] - Math.PI / 2, up[3], up[4], -l.y, FLAT, l.pitch - Math.PI / 2, -r.y, FLAT, r.pitch - Math.PI / 2, ...L, ...R];
+    const q = getUp(Math.min(1, stage - 1), down, up);
+    hips.position.set(hips.position.x, q[0], q[1]);
+    [hips.rotation.x, chest.rotation.x, head.rotation.x] = [q[2], q[3], q[4]];
+    [l.z, l.y, l.pitch, r.z, r.y, r.pitch] = q.slice(5, 11);
+    for (const f of feet) [f.toe, f.slack] = [Math.max(0, f.pitch), 0];
+    for (let i = 0; i < 4; i++) [L[i], R[i]] = [q[11 + i], q[15 + i]];
+    this.leg('L', 1, l);
+    this.leg('R', -1, r);
   }
 
   /** Two-bone IK from the tilted pelvis to an ankle target in body space. */

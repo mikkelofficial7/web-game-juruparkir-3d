@@ -62,7 +62,7 @@ export const CONFIG = {
    * off after as many stops as the driver likes (`stops`); `fare` rupiah each stop. Never short of fuel.
    */
   angkot: { share: 0.14, fare: 3500, every: [170, 280] as const, dwell: 3.5, stops: [1, 4] as const },
-  cabs: { fare: { taxi: 3000, bajaj: 1000 }, call: 45, wait: 25, reach: 1.5, chance: 0.35, parties: 3, ride: [15, 50] as const, trike: 9, bench: { back: 0.55, high: 0.62, floor: 0.315 } },
+  cabs: { fare: { taxi: 3000, bajaj: 1000 }, call: 45, wait: 25, reach: 2.5, chance: 0.35, parties: 3, ride: [15, 50] as const, trike: 9, bench: { back: 0.55, high: 0.62, floor: 0.315 } },
   /** Working at a blue P other than the main lot: metres from its bays. */
   posts: { reach: 14 },
 
@@ -133,7 +133,7 @@ export const CONFIG = {
     speed: 2.5, // a vehicle going this fast (m/s) towards them knocks them over
     fall: 0.35, // seconds going down, lying there and getting up again
     lie: 1.6,
-    rise: 0.8,
+    rise: 2.7,
     lives: 10, // hit by a vehicle this many times in a shift: dead
     late: 4, // one in so many drivers in the street traffic sees the attendant too late
   },

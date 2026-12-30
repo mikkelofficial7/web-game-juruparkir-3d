@@ -6,6 +6,7 @@ import { dist, type P2 } from '../geo/geometry2d';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { DynamicWorld, Mover } from '../sim/Mover';
 import { circleVsObb } from '../sim/obb';
+import { CONFIG } from './GameConfig';
 import type { Person } from './PedestrianManager';
 
 /** The stretch in front of a vehicle that sounds its horn. */
@@ -31,6 +32,25 @@ export interface Flight {
   to: P2;
   /** Clear of it: seconds left of letting the vehicle by. */
   stay: number | null;
+  /** Run over instead: seconds since they were knocked off their feet. */
+  down?: number;
+}
+
+/** Off their feet for `t` seconds, as Human.floor has it: 0 to 1 going over, 1 lying, 1 to 2 getting up. */
+export function floorStage(t: number): number {
+  const { fall, lie, rise } = CONFIG.knock;
+  return t < fall ? t / fall : 1 + Math.min(1, Math.max(0, (t - fall - lie) / rise));
+}
+
+/** Hit by a vehicle at speed: over backwards, away from it; they lie there for a moment and get up by themselves (see flee). */
+export function knockOver(p: Person, by: Mover): void {
+  if (p.scare?.down !== undefined || p.vendor || p.sitAt !== null || p.dead) return;
+  const b = by.body();
+  p.scare = { lane: laneOf(by), wait: 0, left: 0, to: { x: p.x, z: p.z }, stay: null, down: 0 };
+  p.dodge = null;
+  p.startled = CONFIG.knock.fall;
+  p.speed = 0;
+  p.faceTo = { x: b.x, z: b.z };
 }
 
 export function laneOf(m: Mover): Lane {
@@ -82,6 +102,7 @@ export const hears = (l: Lane, p: P2, collision: CollisionWorld): boolean =>
 /** Someone on foot hears the horn: a start for those beside it, and a run for those in the way. */
 export function scare(p: Person, l: Lane, collision: CollisionWorld, world: DynamicWorld, rnd: () => number): void {
   // Already out of an earlier way, and it comes at them again: off once more.
+  if (p.scare?.down !== undefined) return;
   if (l.urgent && p.scare && p.scare.stay !== null && inLane(l, p).inWay) p.scare = null;
   // Running from a horn: faster now.
   if (l.urgent && p.scare && !p.scare.lane.urgent) p.scare = null;
@@ -123,6 +144,14 @@ export function runOff(p: Person, from: P2, dt: number, collision: CollisionWorl
 export function flee(p: Person, dt: number, collision: CollisionWorld, world: DynamicWorld): boolean {
   const s = p.scare;
   if (!s) return false;
+  if (s.down !== undefined) {
+    const { fall, lie, rise } = CONFIG.knock;
+    s.down += dt;
+    p.speed = 0;
+    if (s.down < fall) p.h += Math.atan2(Math.sin(Math.atan2(s.lane.x - p.x, s.lane.z - p.z) - p.h), Math.cos(Math.atan2(s.lane.x - p.x, s.lane.z - p.z) - p.h)) * Math.min(1, dt * 14);
+    if (s.down >= fall + lie + rise) p.scare = null;
+    return true;
+  }
   if (s.wait > 0) {
     s.wait -= dt;
     p.turnTo(Math.atan2(s.lane.x - p.x, s.lane.z - p.z), dt, 30);
