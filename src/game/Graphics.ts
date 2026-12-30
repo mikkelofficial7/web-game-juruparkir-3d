@@ -15,7 +15,7 @@ export interface Preset {
   least: number;
   /** Most pixels drawn in all: phones range from 1x to 4x screens. */
   pixels: number;
-  /** Side of the shadow map (px), and how far from the player it reaches (m). */
+  /** Side of the shadow map (px; 0: no shadows at all), and how far from the player it reaches (m). */
   shadow: number;
   shadowRange: number;
   /** View distance (m). */
@@ -54,11 +54,16 @@ const COMPUTER: Record<Quality, Preset> = {
 };
 // Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
 // smaller shadows, and no full-screen effects (they draw the street again).
+// Sized so that Sedang holds 60 on an upper-middle phone (Snapdragon 8 Gen 1,
+// Adreno 730) after it has warmed up: a phone screen in landscape is about
+// 0.3 M CSS pixels, so Rendah draws it at 1x and Sedang at about 1.3x.
+// Rendah has no sun shadows (the shadow pass draws the street a second time)
+// and no real lamp lights (each one is paid by every pixel of the street).
 const MOBILE: Record<Quality, Preset> = {
-  low: { ...COMPUTER.low, dpr: 1.5, pixels: 0.6e6, shadowRange: 20, far: 170, lamps: 1, props: 0.5, facades: 45, fps: 60, lively: 12 },
-  medium: { ...COMPUTER.medium, dpr: 2, pixels: 1e6, shadow: 1536, shadowRange: 26, far: 230, textures: 0.6, lamps: 2, props: 0.7, facades: 60, fps: 60, shadowEvery: 2, lively: 20 },
-  high: { ...COMPUTER.high, dpr: 2.5, pixels: 1.7e6, shadow: 2048, shadowRange: 36, far: 310, lamps: 3, props: 0.85, facades: 80, ao: 0, lively: 40 },
-  ultra: { ...COMPUTER.ultra, least: 0, pixels: 2.6e6, shadow: 4096, shadowRange: 46, far: 400, lamps: 4, weeds: 1.5, props: 1.2, facades: 110, ao: 0, bloom: false, lively: 90 },
+  low: { ...COMPUTER.low, dpr: 1, pixels: 0.32e6, shadow: 0, shadowRange: 16, far: 140, textures: 0.5, anisotropy: 1, lamps: 0, weeds: 0.2, props: 0.4, facades: 35, fps: 60, shadowEvery: 2, lively: 10 },
+  medium: { ...COMPUTER.medium, dpr: 1.35, pixels: 0.55e6, shadow: 1024, shadowRange: 22, far: 180, textures: 0.5, anisotropy: 2, lamps: 1, weeds: 0.45, props: 0.55, facades: 45, fps: 60, shadowEvery: 2, lively: 14 },
+  high: { ...COMPUTER.high, dpr: 1.75, pixels: 0.95e6, shadow: 1536, shadowRange: 30, far: 250, textures: 0.75, anisotropy: 4, lamps: 2, weeds: 0.7, props: 0.75, facades: 65, ao: 0, shadowEvery: 2, lively: 28 },
+  ultra: { ...COMPUTER.ultra, dpr: 2.25, least: 0, pixels: 1.6e6, shadow: 2048, shadowRange: 40, far: 330, anisotropy: 8, lamps: 3, weeds: 1.2, props: 1, facades: 90, ao: 0, bloom: false, shadowEvery: 1, lively: 60 },
 };
 
 /** What the browser tells about the hardware. */
@@ -105,7 +110,8 @@ export function recommend(h: Hardware): Quality {
     const adreno = Number(/Adreno\D*(\d{3})/i.exec(g)?.[1] ?? 0);
     const mali = Number(/Mali-G(\d{2,3})/i.exec(g)?.[1] ?? 0);
     if (adreno >= 830 || /Immortalis-G9/i.test(g)) return 'ultra';
-    if (adreno >= 730 || /Immortalis|Xclipse/i.test(g) || mali >= 710 || /Apple M\d/.test(g)) return 'high';
+    // Adreno 730 (Snapdragon 8 Gen 1) is fast at first but slows down once warm: Sedang.
+    if (adreno >= 740 || /Immortalis|Xclipse/i.test(g) || mali >= 710 || /Apple M\d/.test(g)) return 'high';
     // An iPhone or iPad only says "Apple GPU".
     if (adreno >= 640 || (mali >= 76 && mali < 100) || mali >= 610 || /Apple/.test(g)) return 'medium';
     return 'low';

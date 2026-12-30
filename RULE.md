@@ -232,9 +232,11 @@ When a location is removed, remove the kelurahan only it used.
    them from the front at an angle. Any move or P ends the lean.
 6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
    when it closes. Refreshing the page mid-shift resumes it; what older versions stored is cleared (never the
-   saved map) and the map is rebuilt in the background. The installed game also resumes after the phone
-   closed it. Opened anew (not a refresh), the game waits in Jeda.
-   - **Casual play (Tanpa batas) is a saved game.** It also resumes on a later visit, and Ke Menu keeps
+   saved map) and the map is rebuilt in the background. Opened anew (not a refresh), the game waits in Jeda.
+   **The installed game on a phone or tablet (`INSTALLED`) never resumes by itself:** however it is opened
+   (fresh, after the phone closed it, or reloaded) it shows the main menu, where a saved casual game waits
+   behind Lanjut Main.
+   - **Casual play (Tanpa batas) is a saved game.** In the browser it also resumes on a later visit, and Ke Menu keeps
      it. While one is saved, the main menu shows **Lanjut Main** beside Mulai Main (half the row each;
      Mulai Main alone takes the whole row): it loads the saved game's place if another is on screen, then
      goes on with it after the same 3 s opening. Mulai Main, Main Ulang or a timed shift starts anew and
@@ -243,8 +245,8 @@ When a location is removed, remove the kelurahan only it used.
      (`SaveManager.resetPlayer`): nothing of an earlier game or player stays. Only the name, outfit and shift
      length just confirmed on the start screen, and the place the game starts at, are written again; the
      new game itself follows within 2 s. Lanjut Main never clears it.
-   - **A timed shift** survives only a refresh (or the installed game being closed); on a fresh visit in the
-     browser, and on Ke Menu, it is over. Every tab shares the one save: the tab that saved last wins.
+   - **A timed shift** survives only a refresh in the browser; on a fresh visit, on Ke Menu, and whenever
+     the installed game is opened, it is over. Every tab shares the one save: the tab that saved last wins.
 
 ---
 
@@ -1348,7 +1350,7 @@ middle-speed connection (about 5 Mbit/s) and a modest device.
 - Detail that needs no texture belongs in a shader worked out from the
   geometry (as `src/world/MotorSkin.ts` does for vehicles and `CartSkin.ts` for carts).
 - `make()` paints at full size and keeps the texture at the share of the graphics
-  preset (10a): 0.5, 0.75 (0.6 on phones) or 1. With 4 GB of memory or less, or
+  preset (10a): 0.5, 0.75 or 1 (on phones 0.5, 0.5, 0.75, 1). With 4 GB of memory or less, or
   Data Saver, never more than 0.5.
 
 **Map data**
@@ -1412,8 +1414,9 @@ Four presets, chosen in Setelan > Kualitas gambar. All numbers are in one table,
 **1. LOW (Rendah): performance priority.** For entry-level phones and devices with
 little GPU power or memory. Half-size textures, simple lighting and small
 shadows, a blurred sky in reflections, no post-processing, few weeds and early
-simplification of props and facades, the shortest view. Aims at a stable frame
-rate, low memory use and a long battery life.
+simplification of props and facades, the shortest view. On phones and tablets
+also no sun shadows and no lamps with real light, drawn at 1 pixel per CSS pixel.
+Aims at a stable frame rate, low memory use and a long battery life.
 
 **2. MEDIUM (Sedang): balanced.** For mid-range phones and everyday laptops.
 Standard textures, basic moving shadows, moderate reflections, standard detail,
@@ -1432,27 +1435,28 @@ occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
 
 | Computer / phone and tablet | Low | Medium | High | Ultra |
 |---|---|---|---|---|
-| Pixels per CSS pixel, at most | 1 / 1.5 | 1.5 / 2 | 2 / 2.5 | 3 (at least 1.5) / 3 |
-| Pixels in all, phones (tablets x1.4) | 0.6 M | 1.0 M | 1.7 M | 2.6 M |
-| Texture size | 0.5 | 0.75 / 0.6 | 1 | 1 |
-| Anisotropy | 2 | 4 | 8 | 16 |
-| Shadow map (px) | 1024 | 2048 / 1536 | 4096 / 2048 | 8192 / 4096 |
-| Shadow reach (m) | 26 / 20 | 38 / 26 | 48 / 36 | 70 / 46 |
-| View (m) | 230 / 170 | 330 / 230 | 420 / 310 | 480 / 400 |
-| Facade detail up to (m) | 55 / 45 | 75 / 60 | 100 / 80 | 150 / 110 |
-| Reach of prop detail | 0.6 / 0.5 | 0.85 / 0.7 | 1 / 0.85 | 1.5 / 1.2 |
+| Pixels per CSS pixel, at most | 1 / 1 | 1.5 / 1.35 | 2 / 1.75 | 3 (at least 1.5) / 2.25 |
+| Pixels in all, phones (tablets x1.4) | 0.32 M | 0.55 M | 0.95 M | 1.6 M |
+| Texture size | 0.5 | 0.75 / 0.5 | 1 / 0.75 | 1 |
+| Anisotropy | 2 / 1 | 4 / 2 | 8 / 4 | 16 / 8 |
+| Shadow map (px) | 1024 / none | 2048 / 1024 | 4096 / 1536 | 8192 / 2048 |
+| Shadow reach (m) | 26 / none | 38 / 22 | 48 / 30 | 70 / 40 |
+| View (m) | 230 / 140 | 330 / 180 | 370 / 250 | 400 / 330 |
+| Facade detail up to (m) | 55 / 35 | 75 / 45 | 100 / 65 | 150 / 90 |
+| Reach of prop detail | 0.6 / 0.4 | 0.85 / 0.55 | 1 / 0.75 | 1.5 / 1 |
 | Frames a second, at most | screen / 60 | screen / 60 | screen | screen |
-| Shadows drawn every … frames | 2 | 1 / 2 | 1 | 1 |
-| People move in every frame up to (m) | 20 / 12 | 35 / 20 | 60 / 40 | 150 / 90 |
-| Weeds | 35% | 70% | 100% | 200% / 150% |
-| Street lamps with real light | 2 / 1 | 3 / 2 | 4 / 3 | 6 / 4 |
+| Shadows drawn every … frames | 2 / – | 1 / 2 | 1 / 2 | 1 |
+| People move in every frame up to (m) | 20 / 10 | 35 / 14 | 60 / 28 | 150 / 60 |
+| Weeds | 35% / 20% | 70% / 45% | 100% / 70% | 200% / 120% |
+| Street lamps with real light | 2 / 0 | 3 / 1 | 4 / 2 | 6 / 3 |
 | Sky in reflections | blurred | soft | clear | sharpest, with clouds |
 | Ambient occlusion (samples) | no | no | 12 / no | 20 / no |
 | Glow | no | no | no | yes / no |
 
 Performance profile, measured at the start of a shift in Kemang on an Apple M2 Pro
 (computer 1440x810 at 1x; "phone" is a simulated 844x390 screen on the same Mac,
-so real phones are slower):
+so real phones are slower). The phone column predates the lighter phone presets
+above (December 2026) and is to be measured again:
 
 | Computer / simulated phone | Low | Medium | High | Ultra |
 |---|---|---|---|---|
@@ -1470,10 +1474,11 @@ Rules:
   without high-range buffers or with 4 GB or less. With 2 GB or less textures
   shrink further.
 - **Steady before fine** (`src/game/Smooth.ts`): Low has to run on every phone that can open the
-  game, Medium at 60 frames on a Galaxy S22 (8 GB). Frames are spaced evenly (`FramePace`);
+  game, Medium at 60 frames on a Galaxy S22 (8 GB, Adreno 730), also once it has warmed up. Frames are spaced evenly (`FramePace`);
   60 a second at most on phones in Low and Medium, also on a 120 Hz screen, or the phone heats
   up and slows down. A device that falls behind gives way step by step (`Relief`): 30 steady
-  frames when the processor is behind, fewer pixels when the graphics chip is, a shorter view last.
+  frames when the processor is behind, fewer pixels when the graphics chip is (down to 0.5 of the
+  preset's resolution on phones and tablets, 0.6 on computers), a shorter view last.
   All of it comes back when there is room.
 - What cannot be seen costs nothing: buildings, vehicles and people beyond the haze are left
   out, whole blocks and vehicles out of the picture too unless they throw a shadow into it
@@ -1481,7 +1486,8 @@ Rules:
   fourth frame. What they do is worked out the same.
 - **Recommended** (`recommend`): from the name of the graphics chip, memory and
   processor cores, as far as the browser tells. That card carries the label
-  "Disarankan". Browsers that do not tell get Medium. It is only a suggestion:
+  "Disarankan". Browsers that do not tell get Medium. Phones get High from Adreno 740 up;
+  Adreno 730 (Snapdragon 8 Gen 1, which slows down once warm) gets Medium. It is only a suggestion:
   every preset can be chosen on every device.
 - A new player starts on Medium on a computer (Low when that is recommended) and
   on Low on a phone or tablet. Ultra is never chosen by itself.

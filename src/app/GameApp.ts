@@ -183,9 +183,10 @@ export class GameApp {
     void pruneMaps().then((n) => {
       if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
     });
-    const live = SaveManager.loadLive();
+    // The installed game on a phone or tablet always opens on the main menu (a casual game waits behind Lanjut Main).
+    const live = INSTALLED ? null : SaveManager.loadLive();
     if (live) {
-      // A refresh in the middle of a shift picks it up again, skipping the menu.
+      // In the browser, a refresh in the middle of a shift picks it up again, skipping the menu.
       void this.load(LOCATIONS.find((l) => l.id === live.location)!, live);
     } else {
       // Otherwise no map is fetched or built until a location is clicked.

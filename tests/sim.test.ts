@@ -843,7 +843,7 @@ test('frames keep an even beat, and a device that falls behind gets less to do',
   run(weak, 4, 0.03, 6, goal(weak));
   assert.ok(!weak.half && weak.scale < 1);
   run(weak, 60, 0.06, 6, goal(weak));
-  assert.ok(weak.half && weak.scale === 0.6 && weak.reach === 0.6, 'everything it can give');
+  assert.ok(weak.half && weak.scale === 0.5 && weak.reach === 0.6, 'everything it can give');
   run(weak, 400, 1 / 60, 6, () => 1000 / 60);
   assert.ok(!weak.half && weak.scale === 1 && weak.reach === 1, 'and back');
   const computer = new Relief(false);

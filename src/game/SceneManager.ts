@@ -81,8 +81,10 @@ export class SceneManager {
     const o = GRAPHICS.now;
     this.pace.limit = o.fps;
     this.ease();
+    // No shadow map at all (Rendah on phones): the street is drawn once a frame instead of twice.
+    this.sun.castShadow = this.renderer.shadowMap.enabled = o.shadow > 0;
     const s = this.sun.shadow;
-    s.mapSize.set(o.shadow, o.shadow);
+    s.mapSize.set(Math.max(1, o.shadow), Math.max(1, o.shadow));
     s.map?.dispose();
     s.map = null as unknown as THREE.WebGLRenderTarget;
     const cam = s.camera;
@@ -269,6 +271,7 @@ export class SceneManager {
   /** Keep the shadow frustum centred ahead of the viewer, snapped to texels. */
   follow(x: number, z: number): void {
     const o = GRAPHICS.now;
+    if (!o.shadow) return;
     const texel = (o.shadowRange * 2) / o.shadow;
     const fwd = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const c = new THREE.Vector3(x, 0, z).addScaledVector(fwd, o.shadowRange * 0.45);
@@ -308,6 +311,7 @@ export class SceneManager {
     this.ball.center.set(x, y, z);
     this.ball.radius = r;
     if (this.view.intersectsSphere(this.ball)) return true;
+    if (!this.sun.castShadow) return false;
     this.ball.radius = r + 3; // the sun's view is the one of the last shadows drawn
     return this.sun.shadow.getFrustum().intersectsSphere(this.ball);
   };

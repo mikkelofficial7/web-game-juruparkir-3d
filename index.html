@@ -40,12 +40,13 @@
   <body>
     <div id="boot"></div>
     <script>
-      // The game cover from the very first moment, except when a shift resumes (same rule as SaveManager.loadLive).
+      // The game cover from the very first moment, except when a shift resumes in the browser (same rule as
+      // SaveManager.loadLive); the installed game always opens on the menu.
       try {
         var shift = (JSON.parse(localStorage.getItem('pas.player.v1') || 'null') || {}).shift;
         var nav = (performance.getEntriesByType('navigation')[0] || {}).type;
         var installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
-        if (!(shift && (shift.timeRemaining < 0 || installed || nav === 'reload' || nav === 'back_forward'))) document.getElementById('boot').className = 'art';
+        if (installed || !(shift && (shift.timeRemaining < 0 || nav === 'reload' || nav === 'back_forward'))) document.getElementById('boot').className = 'art';
       } catch (e) {}
     </script>
     <canvas id="game-canvas"></canvas>

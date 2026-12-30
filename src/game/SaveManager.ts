@@ -2,7 +2,7 @@
 // No accounts, no sensitive data, small payloads only.
 
 import { QUALITIES } from './Graphics';
-import { INSTALLED, TOUCH } from '../app/device';
+import { TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
@@ -20,8 +20,8 @@ const HOLIDAYS_KEY = 'pas.holidays.v1';
 /**
  * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
  * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
- * through the main menu. A timed shift only survives a refresh of the page, or the installed
- * game being closed in the background; on a fresh visit it is dropped.
+ * through the main menu. A timed shift only survives a refresh of the page in the browser; on a
+ * fresh visit, and whenever the installed game is opened, it is dropped.
  */
 export interface LiveShift {
   location: string;
@@ -204,11 +204,11 @@ export const SaveManager = {
     }
   },
 
-  /** The game to go on with: a casual one always, a timed one only after a refresh or in the installed game. */
+  /** The game to go on with in the browser: a casual one always, a timed one only after a refresh. */
   loadLive(): LiveShift | null {
     const s = readPlayer().shift;
     if (!s) return null;
-    if (isCasual(s) || INSTALLED || RELOADED) return s;
+    if (isCasual(s) || RELOADED) return s;
     writePlayer({ shift: null }); // a timed shift from an earlier visit is over
     return null;
   },

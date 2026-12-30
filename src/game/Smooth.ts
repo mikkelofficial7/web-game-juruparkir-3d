@@ -49,7 +49,8 @@ export class FramePace {
   }
 }
 
-const LEAST = 0.6;
+/** Least share of the preset's resolution: phones and tablets may go a little lower. */
+const LEAST = 0.6, LEAST_TOUCH = 0.5;
 
 export class Relief {
   /** Share of the preset's resolution. */
@@ -66,8 +67,11 @@ export class Relief {
   private raised = Infinity;
 
   /** `mayHalve`: phones and tablets; `weak`: one of the smallest, which starts out at 30. */
+  private least: number;
+
   constructor(private mayHalve = false, weak = false) {
     this.half = mayHalve && weak;
+    this.least = mayHalve ? LEAST_TOUCH : LEAST;
   }
 
   /** A frame took `dt` seconds, `busy` ms of it worked by the processor; true when something changed. */
@@ -85,8 +89,8 @@ export class Relief {
     this.slow = this.fast = 0;
     if (this.raised < 20) this.hold = Math.min(300, this.hold * 2);
     // Fewer pixels do not help a processor that is behind.
-    if (this.mayHalve && !this.half && (this.busy > 15 || this.scale <= LEAST)) this.half = true;
-    else if (this.scale > LEAST) this.scale = Math.max(LEAST, this.scale * 0.85);
+    if (this.mayHalve && !this.half && (this.busy > 15 || this.scale <= this.least)) this.half = true;
+    else if (this.scale > this.least) this.scale = Math.max(this.least, this.scale * 0.85);
     else if (this.reach > 0.6) this.reach = Math.max(0.6, this.reach - 0.2);
     else return false;
     return true;
