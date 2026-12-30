@@ -207,6 +207,7 @@
   .touch .character-panel .menu-buttons { margin: auto 0 0; padding-top: 10px; display: grid; grid-template-columns: 1fr 2fr; }
   .touch .char-name-row { margin-bottom: 6px; }
   .touch .char-body { gap: 18px; }
+  .touch .char-hint { margin: 5px 0 0; }
   /* No room below the field: the list lies over it, two to a row. */
   .touch .char-timer { top: 20px; }
   .touch .char-timer.open { grid-template-columns: 1fr 1fr; }
@@ -228,6 +229,9 @@
   .touch .ride-panel h3 { margin-bottom: 8px; font-size: 16px; }
   .touch .ride-foot { margin-top: 8px; }
   .touch #ride-note { font-size: 12.5px; }
+  .touch .wardrobe-panel { padding: 10px 14px; }
+  .touch .wardrobe-panel h3 { margin-bottom: 8px; font-size: 16px; }
+  .touch .wardrobe-panel .outfit-track { height: max(110px, calc(100vh - 186px)); }
   .touch .shop-panel { padding: 10px 14px; }
   .touch .shop-panel h3 { margin-bottom: 8px; font-size: 16px; }
   .touch .shop-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
@@ -307,7 +311,7 @@
 .reduced-motion #btn-install-info span { animation: none; }
 @media (prefers-reduced-motion: reduce) { #btn-install-info span { animation: none; } }
 #app-toast {
-  position: fixed; z-index: 2000; left: 50%; bottom: calc(var(--b) + 10px); transform: translate(-50%, 12px);
+  position: fixed; z-index: 2000; left: 50%; bottom: calc(var(--b, 12px) + 10px); transform: translate(-50%, 12px);
   padding: 9px 16px; border-radius: 999px;
   background: rgba(12, 16, 24, 0.94); border: 1px solid rgba(255, 255, 255, 0.22);
   font-size: 13.5px; font-weight: 600; white-space: nowrap;

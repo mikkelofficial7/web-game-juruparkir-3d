@@ -230,10 +230,11 @@
 .character-panel { max-width: 860px; }
 .character-panel h3 { margin-bottom: 14px; }
 .character-panel .menu-buttons { margin-top: 18px; }
-.char-field { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.char-field { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 10px; }
 .char-name-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 .char-name-error { margin: -12px 0 14px; font-size: 13px; font-weight: 700; color: #ff6b5e; }
-.char-timer { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.char-timer { display: flex; flex-wrap: wrap; gap: 8px; }
+.char-hint { margin: 8px 0 18px; font-size: 9px; line-height: 1.3; color: var(--muted); }
 .timer-btn {
   padding: 8px 12px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04); color: var(--text);
@@ -357,6 +358,12 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 #ride-note { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; color: var(--text); }
 #ride-note.short { color: #ff8a7a; font-weight: 700; }
 
+/* Buying clothes in a clothes shop: the pager of the start screen, and the foot of a shop. */
+.wardrobe-panel { max-width: 560px; }
+.wardrobe-panel h3 { margin-bottom: 14px; }
+.sale { margin-left: 4px; padding: 2px 6px; border-radius: 5px; background: #d92b2b; color: #fff; font-size: 11px; font-style: normal; font-weight: 800; }
+.sale[hidden] { display: none; }
+
 /* The shelf of a shop: a grid of goods; the foot with total and Bayar stays in view. */
 .shop-panel { max-width: 760px; display: flex; flex-direction: column; overflow: hidden; padding: 22px 26px 20px; }
 .shop-panel h3 { margin-bottom: 14px; }
@@ -373,22 +380,21 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .shop-foot p { margin: 0; white-space: nowrap; }
 .shop-foot b { display: block; font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
 #shop-total { color: var(--gold); }
-#shop-note { flex: 1; min-width: 0; line-height: 1.3; }
-#shop-note.short { color: #ff8a7a; font-weight: 700; }
+:is(#shop-note, #wardrobe-note) { flex: 1; min-width: 0; line-height: 1.3; }
+:is(#shop-note.short, #wardrobe-note) { color: #ff8a7a; font-weight: 700; }
 .shop-foot .btn { width: auto; min-width: 150px; margin: 0; }
 
 /* Loading */
-.loading-box { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.loading-box { display: flex; flex-direction: column; align-items: center; gap: 30px; }
 #loading-text { color: var(--text); font-weight: 600; font-size: 15px; }
-.spinner {
-  width: 46px;
-  height: 46px;
-  border: 4px solid rgba(255, 255, 255, 0.18);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
+/* The title of the game, scratched free like a scratch card and scratched away again, for as long as it loads.
+   LoadingTitle.ts knows these moments: whole at 54% to 66%, gone at 100%. */
+.loading-logo { width: 250px; height: auto; }
+.loading-logo path { fill: none; stroke: #fff; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1.2; stroke-dashoffset: 0; animation: scratch 3.2s linear infinite; }
+.loading-logo path + path { animation-name: scratch-rest; }
+@keyframes scratch { 0% { stroke-dashoffset: 1.1; } 42%, 66% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1.1; } }
+@keyframes scratch-rest { 0%, 34% { stroke-dashoffset: 1.1; } 54%, 66% { stroke-dashoffset: 0; } 86%, 100% { stroke-dashoffset: -1.1; } }
+@media (prefers-reduced-motion: reduce) { .loading-logo path { animation: none; } }
 
 @media (max-width: 720px) {
   .game-title { font-size: clamp(18px, 4vw, 26px); }
@@ -406,7 +412,7 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 #opening-place { font-size: 20px; font-weight: 700; margin-bottom: 18px; }
 .opening-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
 #opening-fill { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
-.opening-line { display: flex; justify-content: space-between; margin-top: 10px !important; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#opening-text { margin-top: 10px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .reduced-motion #screen-opening { transition: none; }
 
 @media (max-width: 800px) {

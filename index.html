@@ -46,7 +46,7 @@
         var shift = (JSON.parse(localStorage.getItem('pas.player.v1') || 'null') || {}).shift;
         var nav = (performance.getEntriesByType('navigation')[0] || {}).type;
         var touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && /^(Mac|iP)/.test(navigator.platform));
-        if (touch || !(shift && (shift.timeRemaining < 0 || nav === 'reload' || nav === 'back_forward'))) document.getElementById('boot').className = 'art';
+        if (touch || !(shift && shift.timeRemaining >= 0 && (nav === 'reload' || nav === 'back_forward'))) document.getElementById('boot').className = 'art';
       } catch (e) {}
     </script>
     <canvas id="game-canvas"></canvas>
@@ -285,6 +285,7 @@
                 <button id="char-timer-drop" type="button" aria-expanded="false" aria-controls="char-timer" aria-labelledby="char-timer-label char-timer-drop"></button>
                 <div id="char-timer" class="char-timer" role="radiogroup" aria-labelledby="char-timer-label"></div>
               </div>
+              <p class="char-hint">Pilih tanpa batas/bermain santai untuk map lebih luas</p>
             </div>
             <div class="menu-buttons">
               <button id="btn-character-cancel" class="btn ghost cancel">Batal</button>
@@ -440,6 +441,21 @@
       </div>
     </div>
 
+    <!-- ===================== CLOTHES ===================== -->
+    <div id="modal-wardrobe" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wardrobe-title">
+      <div class="modal-panel dlg wardrobe-panel">
+        <div class="dlg-bar"><button type="button" id="btn-wardrobe-close" class="dlg-x" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <h3 id="wardrobe-title">Beli baju</h3>
+        <div id="wardrobe-outfits" class="char-outfits"></div>
+        <div class="shop-foot">
+          <p>Uang kamu<b id="wardrobe-money"></b></p>
+          <p>Harga <em id="wardrobe-sale" class="sale" hidden>Diskon 50%</em><b id="wardrobe-price"></b></p>
+          <span id="wardrobe-note" aria-live="polite"></span>
+          <button type="button" id="btn-wardrobe-buy" class="btn primary">Beli</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ===================== KEYS ===================== -->
     <div id="modal-keys" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keys-title">
       <div class="modal-panel dlg keys-panel">
@@ -472,7 +488,7 @@
               <div class="key-row"><dt><kbd>E</kbd></dt><dd>Isi bensin: berhenti di samping pompa</dd></div>
               <div class="key-row"><dt><kbd>E</kbd><i>tahan</i></dt><dd>Pandu pengemudi masuk</dd></div>
               <div class="key-row"><dt><kbd>Q</kbd></dt><dd>Ganti tempat</dd></div>
-              <div class="key-row"><dt><kbd>P</kbd></dt><dd>Naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+              <div class="key-row"><dt><kbd>P</kbd></dt><dd>Naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
               <div class="key-row"><dt><kbd>O</kbd></dt><dd>Senter nyala / mati</dd></div>
               <div class="key-row"><dt><kbd>I</kbd></dt><dd>Ngerokok (kalau punya rokok): 4 kali tekan, habis sebatang</dd></div>
               <div class="key-row"><dt><kbd class="wide">Shift</kbd></dt><dd>Saat berkendara: klakson atau bel. W atau ↑ gas, S atau ↓ rem dan mundur, A/D atau ←/→ belok</dd></div>
@@ -485,7 +501,7 @@
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-run"/></svg></b></dt><dd>Lari: tekan sekali, lari terus. Panah kiri/kanan buat belok. Berhenti kalau ditekan lagi, tekan panah bawah, atau pakai tombol aksi</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-jump"/></svg></b></dt><dd>Lompat</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act"/></svg></b></dt><dd>Aksi parkir: tunjuk tempat, tagih (juga di warung &amp; parkiran lain), suruh rapikan. Tahan buat pandu pengemudi masuk</dd></div>
-          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-light"/></svg></b></dt><dd>Senter: tekan sekali nyala, tekan lagi mati</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-smoke"/></svg></b></dt><dd>Ngerokok (kalau punya rokok): 4 kali tekan, habis sebatang</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cam"/></svg></b></dt><dd>Kamera balik ke belakang</dd></div>
@@ -580,17 +596,21 @@
     <!-- ===================== LOADING ===================== -->
     <div id="screen-loading" class="screen overlay">
       <div class="loading-box">
-        <div class="spinner"></div>
-        <div id="loading-text">Memuat…</div>
+        <svg class="loading-logo" viewBox="0 0 1500 560" aria-hidden="true">
+          <mask id="scratches" maskUnits="userSpaceOnUse" x="0" y="0" width="1500" height="560"><path pathLength="1" stroke-width="78" d="M-90 620L67 -47L10 625L206 -66L133 583L301 -34L287 612L427 -57L409 643L571 -50L511 588L688 -58L625 608L813 -61L758 614L938 -38L877 618L1068 -21L1011 597L1183 -25L1137 586L1327 -47L1244 612L1452 -46L1400 599L1566 -31L1510 630L1692 -65"/><path pathLength="1" stroke-width="150" d="M1640 30L-116 62L1606 159L-125 264L1619 388L-113 489L1624 598"/></mask>
+          <image href="./title.webp" width="1500" height="560" opacity="0.16"/>
+          <image href="./title.webp" width="1500" height="560" mask="url(#scratches)"/>
+        </svg>
+        <div id="loading-text">Memuat data 0%</div>
       </div>
     </div>
 
     <!-- ===================== OPENING (black, before a shift) ===================== -->
-    <div id="screen-opening" class="hidden" role="progressbar" aria-label="Siap-siap jaga" aria-valuemin="0" aria-valuemax="100">
+    <div id="screen-opening" class="hidden" role="progressbar" aria-label="Memuat data" aria-valuemin="0" aria-valuemax="100">
       <div class="opening-box">
         <p id="opening-place"></p>
         <div class="opening-bar"><i id="opening-fill"></i></div>
-        <p class="opening-line"><span>Siap-siap jaga…</span><span id="opening-pct">0%</span></p>
+        <p id="opening-text">Memuat data 0%</p>
       </div>
     </div>
 

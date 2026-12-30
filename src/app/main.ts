@@ -7,10 +7,12 @@ import '../styles/glass.css';
 import { startLanguage, t } from '../i18n';
 import { setupShell } from './AppShell';
 import { TOUCH } from './device';
+import { openWithSound } from '../ui/LoadingTitle';
 import { windowReady } from './viewport';
 
 startLanguage();
 document.getElementById('boot')?.remove();
+openWithSound();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
 

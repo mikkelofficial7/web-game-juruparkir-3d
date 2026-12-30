@@ -4,12 +4,12 @@ import { CITY_DATA } from './CityData';
 
 export type CityId = keyof typeof CITY_DATA;
 
-export const CITIES: Record<CityId, { name: string; short: string }> = {
-  jakpus: { name: 'Jakarta Pusat', short: 'Jakpus' },
-  jakut: { name: 'Jakarta Utara', short: 'Jakut' },
-  jakbar: { name: 'Jakarta Barat', short: 'Jakbar' },
-  jaksel: { name: 'Jakarta Selatan', short: 'Jaksel' },
-  jaktim: { name: 'Jakarta Timur', short: 'Jaktim' },
+export const CITIES: Record<CityId, { name: string }> = {
+  jakpus: { name: 'Jakarta Pusat' },
+  jakut: { name: 'Jakarta Utara' },
+  jakbar: { name: 'Jakarta Barat' },
+  jaksel: { name: 'Jakarta Selatan' },
+  jaktim: { name: 'Jakarta Timur' },
 };
 export const isCity = (s: unknown): s is CityId => typeof s === 'string' && s in CITY_DATA;
 

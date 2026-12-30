@@ -1,12 +1,10 @@
 // Orchestrates the geographic pipeline: extract -> map -> site -> lot frame,
 // and derives the drivable routes. Output is plain data for game and renderer.
 
-import { t } from '../i18n';
 import { buildLot, type LotLayout } from '../sim/LotLayout';
 import { PathTrack } from '../sim/PathTrack';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { GEO } from './GeoConfig';
-import { CITIES } from './Cities';
 import { loadCity, type CityPack } from './CityPack';
 import { parseOsm } from './OsmParser';
 import { Projection } from './Projection';
@@ -114,9 +112,7 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   return { location, map, lot, routes, road: front.edge.road, frame, pack };
 }
 
-export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onStatus?: (s: string) => void): Promise<WorldData> {
-  const x = CITIES[location.city].short;
-  const pack = await loadCity(location.city, (n) => onStatus?.(t('Unduh peta {x}… {p}%', { x, p: Math.floor(n * 100) })));
-  onStatus?.(t('Bikin peta 3D…'));
+export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onDownload?: (part: number) => void): Promise<WorldData> {
+  const pack = await loadCity(location.city, onDownload);
   return buildWorldData(location, await startExtract(pack, location), sizes, pack);
 }

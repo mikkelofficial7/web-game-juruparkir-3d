@@ -1,7 +1,7 @@
 // The attendant's outfit, chosen like an avatar: one picture to a page, swiped,
 // dragged, or stepped through with the arrows. The page in the middle is the choice.
 
-import { ATTRIBUTE_LABELS, OUTFITS, outfitById } from '../game/Character';
+import { ATTRIBUTE_LABELS, type Outfit } from '../game/Character';
 import { label, onLanguage, t } from '../i18n';
 import { loadModel } from '../world/Cast';
 
@@ -19,8 +19,10 @@ export class OutfitPager {
   private track = make('div', 'outfit-track');
   private name = make('strong', 'outfit-label');
   private attribute = make('small', 'outfit-attr');
-  private pages: HTMLElement[];
-  private dots: HTMLElement[];
+  private outfits: readonly Outfit[] = [];
+  private pages: HTMLElement[] = [];
+  private dots: HTMLElement[] = [];
+  private dotRow = make('div', 'outfit-dots');
   private prev = this.arrow('prev', 'Kostum sebelumnya', -1);
   private next = this.arrow('next', 'Kostum berikutnya', 1);
   private at = -1;
@@ -30,36 +32,21 @@ export class OutfitPager {
   private width = 0;
   private rest = 0;
 
-  constructor(box: HTMLElement, outfit: string, private onPick: (id: string) => void) {
-    this.pages = OUTFITS.map((o, i) => {
-      const page = make('div', 'outfit-page');
-      page.id = `outfit-${o.id}`;
-      page.setAttribute('role', 'option');
-      const img = document.createElement('img');
-      img.loading = 'lazy'; // nothing is fetched before the popup is opened
-      img.decoding = 'async';
-      img.draggable = false;
-      img.src = `./avatars/${o.id}.webp`;
-      onLanguage(() => (img.alt = t(o.label)));
-      page.append(img);
-      page.addEventListener('click', () => !this.dragged && this.go(i));
-      return page;
-    });
+  constructor(private box: HTMLElement, private onPick: (id: string) => void) {
     this.track.tabIndex = 0;
     this.track.setAttribute('role', 'listbox');
     this.track.setAttribute('aria-orientation', 'horizontal');
-    this.track.append(...this.pages);
-    onLanguage(() => this.track.setAttribute('aria-label', t('Kostum')));
+    onLanguage(() => {
+      this.track.setAttribute('aria-label', t('Kostum'));
+      this.nameAll();
+    });
 
     const stage = make('div', 'outfit-stage');
     stage.append(this.track, this.prev, this.next);
     const info = make('div', 'outfit-info');
     info.append(this.name, this.attribute);
-    const dots = make('div', 'outfit-dots');
-    dots.setAttribute('aria-hidden', 'true');
-    this.dots = OUTFITS.map(() => document.createElement('i'));
-    dots.append(...this.dots);
-    box.replaceChildren(stage, info, dots);
+    this.dotRow.setAttribute('aria-hidden', 'true');
+    box.replaceChildren(stage, info, this.dotRow);
 
     this.track.addEventListener('scroll', () => this.onScroll());
     for (const e of ['touchstart', 'wheel'] as const) this.track.addEventListener(e, () => (this.going = false), { passive: true });
@@ -70,8 +57,40 @@ export class OutfitPager {
       this.width = this.track.clientWidth;
       if (this.width) this.slide(false);
     }).observe(this.track);
-    this.choose(Math.max(0, OUTFITS.indexOf(outfitById(outfit))));
+  }
+
+  private nameAll(): void {
+    this.pages.forEach((p, i) => ((p.firstChild as HTMLImageElement).alt = t(this.outfits[i].label)));
+  }
+
+  /** To choose from these, lined up at `outfit`, or at the first when it is not among them. */
+  show(outfits: readonly Outfit[], outfit = ''): void {
+    this.outfits = outfits;
+    this.pages = outfits.map((o, i) => {
+      const page = make('div', 'outfit-page');
+      page.id = `${this.box.id}-${o.id}`;
+      page.setAttribute('role', 'option');
+      const img = document.createElement('img');
+      img.loading = 'lazy'; // nothing is fetched before the popup is opened
+      img.decoding = 'async';
+      img.draggable = false;
+      img.src = `./avatars/${o.id}.webp`;
+      page.append(img);
+      page.addEventListener('click', () => !this.dragged && this.go(i));
+      return page;
+    });
+    this.nameAll();
+    this.track.replaceChildren(...this.pages);
+    this.dots = outfits.map(() => document.createElement('i'));
+    this.dotRow.replaceChildren(...this.dots);
+    this.at = -1;
+    this.choose(Math.max(0, this.outfits.findIndex((o) => o.id === outfit)));
+    this.slide(false);
     this.settle();
+  }
+
+  focus(): void {
+    this.track.focus({ preventScroll: true });
   }
 
   private arrow(side: 'prev' | 'next', title: string, step: number): HTMLButtonElement {
@@ -84,7 +103,7 @@ export class OutfitPager {
   }
 
   private go(i: number): void {
-    const to = Math.min(OUTFITS.length - 1, Math.max(0, i));
+    const to = Math.min(this.outfits.length - 1, Math.max(0, i));
     this.choose(to);
     this.going = true;
     this.slide(true);
@@ -106,20 +125,20 @@ export class OutfitPager {
 
   private nearest(): number {
     const i = Math.round(this.track.scrollLeft / this.pages[0].offsetWidth);
-    return Math.min(OUTFITS.length - 1, Math.max(0, i));
+    return Math.min(this.outfits.length - 1, Math.max(0, i));
   }
 
   private choose(i: number): void {
     if (i === this.at) return;
     this.at = i;
-    const o = OUTFITS[i];
+    const o = this.outfits[i];
     this.pages.forEach((p, n) => p.setAttribute('aria-selected', String(n === i)));
     this.dots.forEach((d, n) => d.classList.toggle('on', n === i));
     this.track.setAttribute('aria-activedescendant', this.pages[i].id);
     label(this.name, () => t(o.label));
     label(this.attribute, () => t(ATTRIBUTE_LABELS[o.attribute]));
     this.prev.disabled = i === 0;
-    this.next.disabled = i === OUTFITS.length - 1;
+    this.next.disabled = i === this.outfits.length - 1;
     this.onPick(o.id);
   }
 
@@ -131,11 +150,11 @@ export class OutfitPager {
   /** At rest: only now fetch the model, not those of all the outfits passed by. */
   private settle(): void {
     this.going = false;
-    void loadModel(OUTFITS[this.at].look.model!); // ready by the time the shift starts
+    void loadModel(this.outfits[this.at].look.model!); // ready by the time the shift starts
   }
 
   private onKey(e: KeyboardEvent): void {
-    const to = { ArrowLeft: this.at - 1, ArrowRight: this.at + 1, Home: 0, End: OUTFITS.length - 1 }[e.key];
+    const to = { ArrowLeft: this.at - 1, ArrowRight: this.at + 1, Home: 0, End: this.outfits.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     e.stopPropagation();

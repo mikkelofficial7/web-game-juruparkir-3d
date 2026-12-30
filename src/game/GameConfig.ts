@@ -41,6 +41,9 @@ export const CONFIG = {
     startReputation: 50,
   },
 
+  /** In a shift with a timer the attendant stays within this many metres of where it starts; casual play has no limit. */
+  roam: 300,
+
   /** Cars left beside small streets, free to drive (metres from the player). */
   streetCars: { count: 9, reach: 150, near: 2, nearReach: 60, drop: 200, apart: 14 },
 

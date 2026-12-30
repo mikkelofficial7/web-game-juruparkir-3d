@@ -38,6 +38,7 @@ import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
+import { cleanCharacter, cleanClothes, OUTFITS, shopOutfits, VESTS } from '../src/game/Character';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
 import { Smokes } from '../src/game/Smoking';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
@@ -1608,6 +1609,7 @@ test('taxis and bajaj wait at famous places, and most public transport passes by
       const cars = new StreetCars(col, new DynamicWorld(), () => ground, () => false, seededRandom(3), () => all);
       cars.update(0.1, s);
       const rank = cars.vehicles.filter((v) => cars.onRank(v));
+      for (const v of cars.vehicles) assert.equal(cars.forHire(v), ['taxi', 'bajaj'].includes(v.def.livery ?? ''), 'every taxi and bajaj takes passengers, nothing else');
       places++;
       if (rank.length) served++;
       else console.log('no room for a rank:', s.landmark);
@@ -1721,6 +1723,36 @@ test('a neighbouring city is fetched on the way, and its border only stops the a
   assert.ok(!b.bars(-3, 0), 'and back again at any time');
   assert.equal(b.update({ x: -2, z: 0 }), true);
   assert.ok(!b.bars(600, 0), 'out of Jakarta there is no border');
+});
+
+test('a shift with a timer keeps the attendant within its circle, on foot and at the wheel; casual play does not', () => {
+  const b = new CityBorder((p) => (p.x < 320 ? 'jakpus' : 'jaktim'), 'jakpus'), c = new CollisionWorld();
+  c.barred = b.bars;
+  const step = (x: number, to: number) => { const p = { x: to, z: 0 }; c.ashore({ x, z: 0 }, p, 0.35); return p.x; };
+  b.limit({ x: 0, z: 0 }, 300);
+  let x = 290;
+  for (let k = 0; k < 200; k++) { x = step(x, x + 0.1); b.update({ x, z: 0 }, { x: 5, z: 0 }); }
+  assert.ok(x > 298 && x <= 300, `stopped at ${x}`);
+  assert.equal(b.near, null, 'no map for beyond the edge');
+  assert.ok(step(x, x - 0.1) < x, 'back again');
+  // Outside already: only nearer, and never out again.
+  x = 310;
+  b.update({ x, z: 0 });
+  assert.ok(step(x, x + 0.2) <= x);
+  for (let k = 0; k < 100; k++) { x = step(x, x - 0.2); b.update({ x, z: 0 }); }
+  assert.ok(x < 291, `came back to ${x}`);
+  assert.ok(b.bars(301, 0));
+  // A car.
+  const m = new ParkedVehicle('mpv', VEHICLE_DEFS.mpv), ride = new BikeRide();
+  b.limit({ x: 0, z: -270 }, 300);
+  ride.mount(m);
+  for (let t = 0; t < 8; t += 1 / 30) { ride.update(1 / 30, 1, 0, c, [m], [], []); b.update(m.axle); }
+  assert.ok(m.axle.z + m.frontLen <= 30.05 && m.axle.z > 20, `car at ${m.axle.z}`);
+  const z = m.axle.z;
+  for (let t = 0; t < 4; t += 1 / 30) ride.update(1 / 30, -1, 0, c, [m], [], []);
+  assert.ok(m.axle.z < z - 2, 'backs away');
+  b.limit(null);
+  assert.ok(!b.bars(310, 0) && b.room({ x: 9999, z: 0 }) === Infinity);
 });
 
 test('the maps know every filling station: one within a short drive of each start', () => {
@@ -2455,4 +2487,23 @@ test('people on foot wave an angkot or Jeklungko down too, and ride along', () =
   }
   assert.ok(rode.size >= 2, `${rode.size} rode`);
   console.log(`  ${rode.size} rode an angkot, ${joggers} of them joggers`);
+});
+
+test('vests are chosen on the start screen, a clothes shop sells every outfit but the one worn, and what was put on stays on', () => {
+  assert.deepEqual(VESTS.map((o) => o.price), [100_000, 100_000, 100_000]);
+  assert.ok(VESTS.every((o) => o.look.vest !== undefined));
+  const priced = (p: number) => OUTFITS.filter((o) => o.price === p && o.look.vest === undefined).length;
+  assert.ok(priced(250_000) === 4 && priced(300_000) === 3);
+  for (const o of OUTFITS) assert.deepEqual(shopOutfits(o.id), OUTFITS.filter((x) => x !== o));
+  assert.equal(cleanCharacter({}).outfit, 'rompi-oranye');
+  // The clothes of a saved game: an older save has none, a broken one something unknown.
+  assert.deepEqual(cleanClothes(undefined, 'fdr'), ['fdr']);
+  assert.deepEqual(cleanClothes(['fdr', 'nope', 7, 'fdr', 'rompi-biru'], 'satpol-pp'), ['satpol-pp', 'fdr', 'rompi-biru']);
+  assert.equal(new Set(OUTFITS.map((o) => o.id)).size, 10);
+  const [models, pictures] = [readdirSync('public/cast'), readdirSync('public/avatars')];
+  for (const o of OUTFITS) {
+    assert.ok(models.includes(`${o.look.model}.glb`), `model of ${o.id}`);
+    assert.ok(pictures.includes(`${o.id}.webp`), `picture of ${o.id}`);
+    assert.equal(cleanCharacter({ name: 'Budi', outfit: o.id, minutes: 5 }).outfit, o.id);
+  }
 });

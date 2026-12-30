@@ -3,8 +3,8 @@
 // parking area. A few are kept around the player; new ones come out of sight.
 // Others, of every kind but angkot, stand by hospitals, filling stations,
 // schools, malls and the like, with a clear way out to a street; a taxi or
-// bajaj there has its driver standing beside it, who lends it to the attendant.
-// At the famous places taxis and bajaj wait for passengers, driver inside.
+// bajaj there waits for passengers, its driver standing beside it. At the
+// famous places they wait too, driver inside. The attendant cannot drive those.
 
 import { centroid, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 import { parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
@@ -15,6 +15,7 @@ import { circleVsObb, corners, obbOverlap, type OBB } from '../sim/obb';
 import type { StreetIndex } from '../world/RoadBuilder';
 import { ParkedVehicle } from './AreaParking';
 import { CONFIG, pickVehicleKey, VEHICLE_DEFS } from './GameConfig';
+import { isCab } from './Fleet';
 import type { TrafficRoute } from './TrafficManager';
 
 /** The stretch of map a car could stand on. */
@@ -46,8 +47,8 @@ for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
   PLACE_KEYS[d.type === 'motorcycle' ? 'bike' : d.length > 5.5 ? 'big' : 'car'].push(key);
 }
 
-/** What stands by a place with its driver beside it, as often as it is listed. */
-const LENT = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
+/** What waits by a place with its driver beside it, as often as it is listed. */
+const STANDBY = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
 
 /** What waits at a famous place, as often as it is listed. */
 const RANK = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
@@ -103,6 +104,11 @@ export class StreetCars {
   /** Whether it waits for passengers at a famous place. */
   onRank(v: ParkedVehicle): boolean {
     return this.rankOf.has(v);
+  }
+
+  /** A taxi or bajaj whose driver is there, in it or beside it: it takes passengers. */
+  forHire(v: ParkedVehicle): boolean {
+    return this.onRank(v) || (this.byPlace(v) && isCab(v.def));
   }
 
   update(dt: number, player: P2): void {
@@ -268,7 +274,7 @@ export class StreetCars {
     const along = this.rnd() < 0.5, extra = this.rnd() * 4, flip = this.rnd() < 0.5;
     const cab = this.rnd() < CONFIG.placeCars.cabs; // a taxi or bajaj, whatever is next on the pile
     for (const size of sizes) {
-      const lent = cab && size === 'car', key = lent ? LENT[Math.floor(this.rnd() * LENT.length)] : this.nextKey(size), def = VEHICLE_DEFS[key];
+      const standby = cab && size === 'car', key = standby ? STANDBY[Math.floor(this.rnd() * STANDBY.length)] : this.nextKey(size), def = VEHICLE_DEFS[key];
       const d = (place.ring ? 0.7 : 7.4) + extra + (along ? def.width : def.length) / 2;
       const x = at.x + Math.sin(out) * d, z = at.z + Math.cos(out) * d;
       let h = along ? out + (flip ? Math.PI / 2 : -Math.PI / 2) : out;
@@ -280,7 +286,7 @@ export class StreetCars {
       v.axle = { x: x - Math.sin(h) * centre, z: z - Math.cos(h) * centre, h };
       if (!this.filling && !this.world.canVanish(x, z)) continue;
       if (!this.wayOut({ x, z }, road, def.width / 2) || !this.free(g, v.body(), 0)) continue;
-      if (!lent) this.decks[size].pop();
+      if (!standby) this.decks[size].pop();
       return v;
     }
     return null;

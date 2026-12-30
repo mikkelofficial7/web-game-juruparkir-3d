@@ -119,9 +119,9 @@ export class CabRide {
     return { x: p.x, z: p.z, h: v.axle.h, y: b ? b.y : null };
   }
 
-  /** A cab standing within reach that takes passengers: at a rank, in a bay, or called. */
+  /** A cab standing within reach that takes passengers: at a rank, by a place, in a bay, or called. */
   near(x: number, z: number): Mover | null {
-    const all: Mover[] = [...this.stops.waiting, ...this.ranks.vehicles.filter((v) => this.ranks.onRank(v)), ...this.areas.unattended];
+    const all: Mover[] = [...this.stops.waiting, ...this.ranks.vehicles.filter((v) => this.ranks.forHire(v)), ...this.areas.unattended];
     let best: Mover | null = null, bd = Infinity;
     for (const v of all) {
       // An angkot only on the street: one standing in a bay is not on its line.

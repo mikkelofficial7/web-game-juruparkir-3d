@@ -39,4 +39,4 @@ html, body {
 .reduced-motion #prompt,
 .reduced-motion .notif,
 .reduced-motion .hud-value.danger,
-.reduced-motion .spinner { animation: none !important; }
+.reduced-motion .loading-logo path { animation: none !important; }

@@ -1,9 +1,9 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
-import { keepAwake, onBack, whenIdle } from './AppShell';
-import { INSTALLED, TOUCH } from './device';
-import { language, t as tr } from '../i18n';
+import { keepAwake, onBack, toast, whenIdle } from './AppShell';
+import { TOUCH } from './device';
+import { language, loadingText, t as tr } from '../i18n';
 import { checkWindow } from './viewport';
 import { dayPart } from '../ui/HUD';
 import * as THREE from 'three';
@@ -19,7 +19,7 @@ import { MINI_FUEL } from '../geo/MiniFuel';
 import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
-import { outfitById, type CharacterData } from '../game/Character';
+import { cleanClothes, outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
@@ -33,7 +33,7 @@ import { PlayerController } from '../game/PlayerController';
 import { knockOver } from '../game/Scare';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
-import { isCasual, lotKey, RELOADED, SaveManager, type LiveShift } from '../game/SaveManager';
+import { isCasual, lotKey, SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
@@ -90,7 +90,7 @@ export class GameApp {
   private touch: TouchControls | null = null;
   private flashlight!: Flashlight;
   private dazzled = new Dazzle();
-  private bigMap = new BigMap((p) => this.aim(p));
+  private bigMap: BigMap = new BigMap((p) => this.aim(this.reachable(p, this.bigMap)));
   private miniMap = new MiniMap(document.getElementById('minimap') as HTMLCanvasElement);
   private ui: UIManager;
 
@@ -138,6 +138,10 @@ export class GameApp {
     this.ui = new UIManager({
       onBegin: () => void this.begin(),
       onContinue: () => void this.continueGame(),
+      onForget: () => {
+        SaveManager.clearLive();
+        this.ui.setContinue(false);
+      },
       onStart: () => this.again(),
       onResume: () => this.resume(),
       onRestart: () => this.again(),
@@ -187,11 +191,10 @@ export class GameApp {
     void pruneMaps().then((n) => {
       if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
     });
-    // On a phone or tablet the game always opens on the main menu, installed or in the browser, also after
-    // a reload (a casual game waits behind Lanjut Main).
+    // The game opens on the main menu, also after a reload; a casual game waits behind Lanjut Main.
     const live = TOUCH ? null : SaveManager.loadLive();
     if (live) {
-      // On a computer, a refresh in the middle of a shift picks it up again, skipping the menu.
+      // Only on a computer: a refresh in the middle of a timed shift picks it up again, skipping the menu.
       void this.load(LOCATIONS.find((l) => l.id === live.location)!, live);
     } else {
       // Otherwise no map is fetched or built until a location is clicked.
@@ -285,23 +288,28 @@ export class GameApp {
     this.hud.setVisible(false);
     // From the menu, the menu stays: cover, buttons and all, with the progress on the start button.
     this.ui.showScreen(menu ? 'menu' : 'loading');
-    const progress = (text: string) => {
+    let shown = 0; // one percentage for the whole load; it never runs back
+    const progress = (part: number) => {
       if (id !== this.loadId) return;
-      if (menu) this.ui.setBusy(text);
-      else this.ui.setLoading(text);
+      shown = Math.max(shown, part);
+      if (menu) this.ui.setBusy(loadingText(shown));
+      else this.ui.setLoading(loadingText(shown));
     };
-    progress(tr(live ? 'Lanjut jaga parkir…' : 'Memuat jalan…'));
+    progress(0);
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
       const cast = Promise.all([loadCast(), loadModel(this.player.human.look.model!)]);
-      const [data, holiday] = await Promise.all([loadWorldData(l, CONFIG.lot.sizes, progress), todaysHoliday()]);
+      // Downloading the map is the first 60%, building the streets the rest, or all of it with a saved map.
+      let before = 0;
+      const got = (part: number) => progress(part * (before = 0.6));
+      const [data, holiday] = await Promise.all([loadWorldData(l, CONFIG.lot.sizes, got), todaysHoliday()]);
       decorate(holiday === 'tahunbaru' ? null : holiday); // New Year is for the cover only
       // The people are fetched alongside the map; a slow connection does not hold up the game for long.
       await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
       const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
-      await s.prepare((f) => progress(tr('Nyusun jalanan… {p}%', { p: Math.round(f * 100) })));
+      await s.prepare((f) => progress(before + f * (1 - before)));
       this.scene.warm(this.mats);
       return s;
     };
@@ -357,11 +365,14 @@ export class GameApp {
       SaveManager.saveLocation(used);
       this.placePlayer();
     }
+    if (!menu) {
+      await this.ui.scratched();
+      if (id !== this.loadId || (this.state as string) !== 'loading') return;
+    }
     this.ui.setBusy(null);
     this.ui.setLocation(this.session!.data.location, notice);
     if (live && used.id === live.location) {
       this.resumeShift(live);
-      if (INSTALLED || !RELOADED) this.pause(); // opened again, maybe much later: the player says when
     } else {
       this.toMenu();
       this.ui.ready();
@@ -397,7 +408,7 @@ export class GameApp {
 
   private viewPoint = new THREE.Vector3();
   /** What P would do here, apart from parking work: sit, kick a bin or cone, or lean on something. */
-  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
+  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
   private outOfView(x: number, z: number): boolean {
@@ -422,6 +433,26 @@ export class GameApp {
     // The spot in the address may be in another city.
     const p = this.player.position;
     this.settleIn(this.session!.border.at(p));
+    this.started = { x: p.x, z: p.z };
+    this.fence();
+  }
+
+  /** Where the shift starts, also for one taken up again. */
+  private started: P2 = { x: 0, z: 0 };
+  /** The edge of a shift with a timer, for the maps. */
+  private edge: P2[] | null = null;
+  /** With a timer the attendant stays near the start; casual play goes anywhere. */
+  private fence(): void {
+    const { x, z } = this.started, r = CONFIG.roam;
+    this.session!.border.limit(this.time.timed ? this.started : null, r);
+    this.edge = this.time.timed ? Array.from({ length: 73 }, (_, k) => ({ x: x + Math.sin((k * Math.PI) / 36) * r, z: z + Math.cos((k * Math.PI) / 36) * r })) : null;
+  }
+  /** A spot picked on `map`, or null (and a word why) when it is outside that circle. */
+  private reachable(p: P2 | null, map: BigMap): P2 | null {
+    if (!p || this.session!.border.room(p) > 0) return p;
+    map.setPin(null);
+    toast(tr('Di luar batas jaga {n} m. Pilih yang lebih dekat.', { n: CONFIG.roam }));
+    return null;
   }
 
   /** The attendant is in this city, without having crossed a border. */
@@ -465,7 +496,8 @@ export class GameApp {
     }
     if (s.border.near) void this.enterCity();
     const e = this.entering; // a saved map is there at once, without a word
-    this.hud.showBorder(e && e.part > 0 ? tr('Unduh peta {x}… {p}%', { x: CITIES[e.city].short, p: Math.floor(e.part * 100) }) : null);
+    const edge = !s.cabs.cab && s.border.room(p) < (m ? 9 : 3);
+    this.hud.showBorder(e && e.part > 0 ? loadingText(e.part) : edge ? tr('Batas jaga {n} m. Main santai bisa keliling bebas.', { n: CONFIG.roam }) : null);
   }
 
   private putAtStart(): void {
@@ -551,6 +583,7 @@ export class GameApp {
     this.overIn = 0;
     this.blood = CONFIG.knock.lives;
     this.smokes.reset();
+    this.clothes = cleanClothes(null, SaveManager.loadCharacter().outfit);
     this.placePlayer();
     this.updateDuty(true);
     this.input.clear();
@@ -598,6 +631,7 @@ export class GameApp {
     if (isCasual(live)) {
       this.time.setMinutes(0); // a casual game stays one, whatever shift length was picked since
       this.time.reset();
+      this.fence();
     }
     this.time.restore(live.timeRemaining, live.elapsed);
     this.elapsed = live.elapsed;
@@ -611,6 +645,7 @@ export class GameApp {
     this.flashlight.on = !!live.flashlight;
     if (Number.isFinite(live.blood)) this.blood = clamp(Math.floor(live.blood!), 1, CONFIG.knock.lives);
     this.smokes.reset(live.smokes?.sticks, live.smokes?.puffs);
+    this.clothes = cleanClothes(live.clothes, SaveManager.loadCharacter().outfit);
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
@@ -622,7 +657,7 @@ export class GameApp {
       this.player.place(at.x, at.z, live.heading);
       this.cam.snapTo(this.player.position, live.heading + Math.PI);
     } else if (!moved && !asked) {
-      if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z)) this.aim(live.pin);
+      if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z) && this.session!.border.room(live.pin) > 0) this.aim(live.pin);
       this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(live));
       this.player.place(live.x, live.z, live.heading);
       this.session!.bringBack(live.loans);
@@ -653,7 +688,7 @@ export class GameApp {
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
-      blood: this.blood, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs },
+      blood: this.blood, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, clothes: this.clothes,
       spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
     });
   }
@@ -785,17 +820,20 @@ export class GameApp {
   /** Every kind of pole: power and phone poles, street lamps, traffic lights, sign posts. */
   private static readonly POLES = ['pole', 'lamp', 'signal', 'signNoPark', 'signParking', 'billboard'];
 
-  /** The nearest thing to do with P: a free seat, a bin or cone to kick, a tree or wall to lean on. */
+  /** The nearest thing to do with P: buy clothes in their shop, a free seat, a bin or cone to kick, a tree or wall to lean on. */
   private findChore(): typeof this.chore {
     const pl = this.player;
     if (pl.riding || pl.seat || pl.leanSpot || pl.airborne) return null;
     const col = this.session!.world.collision;
     const { x, z } = pl.position;
-    const { cabs } = this.session!, cab = cabs.near(x, z);
-    if (cab) return { kind: 'ride', ride: () => this.askCab(cab), label: tr('Naik {x}', { x: this.cabName(cab) }) };
+    if (col.martAt(x, z)?.kind === 'clothes') return { kind: 'dress', label: tr('Beli baju') };
+    const { cabs, border } = this.session!, cab = cabs.near(x, z);
+    // An angkot goes where it likes: not in a shift that has to stay near its start.
+    const takes = (v: Mover) => !border.zone || !isLine(v.def);
+    if (cab && takes(cab)) return { kind: 'ride', ride: () => this.askCab(cab), label: tr('Naik {x}', { x: this.cabName(cab) }) };
     // It is only there for a moment: before anything that stays.
     const taxi = cabs.passing({ x, z });
-    if (taxi) return { kind: 'hail', ...taxi, label: tr('Setop {x}', { x: this.cabName(taxi.v) }) };
+    if (taxi && takes(taxi.v)) return { kind: 'hail', ...taxi, label: tr('Setop {x}', { x: this.cabName(taxi.v) }) };
     const bike = this.session!.bikeNear(x, z);
     if (bike) return { kind: 'ride', ride: () => this.getOn(bike.ride), label: tr(bike.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(bike.label) }) };
     const seat = col.freeSeat(x, z, 1.4);
@@ -823,6 +861,8 @@ export class GameApp {
     }
     if (this.session!.cabs.cab) {
       if (this.session!.cabs.line) return void this.hud.notify(tr('Sopirnya yang nentuin turun di mana, Bang.'), 'info');
+      // The way there may lead round outside the circle.
+      if (this.session!.border.room(pl.position) < 0) return void this.hud.notify(tr('Di sini di luar batas jaga. Tunggu sampai tujuan ya.'), 'info');
       return this.session!.cabs.leave();
     }
     if (pl.seat) return pl.standUp();
@@ -835,6 +875,7 @@ export class GameApp {
     else if (c.kind === 'sit') pl.sit(c.seat);
     else if (c.kind === 'lean') pl.leanOn(c.spot);
     else if (c.kind === 'cone') this.kickCone();
+    else if (c.kind === 'dress') this.buyClothes();
     else {
       pl.kick(c.spot);
       // The thump lands as the foot does.
@@ -934,6 +975,7 @@ export class GameApp {
   /** A spot in a city whose map did not come. */
   private rideLost: P2 | null = null;
   private async pickRide(p: P2 | null): Promise<void> {
+    p = this.reachable(p, this.rideMap);
     this.aim(p);
     this.showRide();
     // In a city whose map is not here yet: that first.
@@ -1209,6 +1251,34 @@ export class GameApp {
         this.hud.notify(tr(TOUCH ? 'Punya {n} batang rokok. Tekan tombol rokok buat ngerokok.' : 'Punya {n} batang rokok. Tekan I buat ngerokok.', { n: this.smokes.sticks }), 'good');
       }
       thank();
+    });
+  }
+
+  /** Ids of the outfits the attendant has in this game. */
+  private clothes: string[] = [];
+
+  /** In a clothes shop (P): buy another outfit while the street stands still, and put it on; one they have is only put on. */
+  private buyClothes(): void {
+    this.state = 'paused';
+    this.input.setEnabled(false);
+    this.audio.freeze(true);
+    const me = SaveManager.loadCharacter();
+    this.ui.openWardrobe(me.outfit, this.clothes, this.economy.revenue, (outfit) => {
+      this.resume();
+      if (!outfit) return;
+      const had = this.clothes.includes(outfit.id);
+      if (!had && !this.pay(outfit.price)) return;
+      const c = { ...me, outfit: outfit.id };
+      SaveManager.saveCharacter(c);
+      this.applyCharacter(c);
+      this.clothes = cleanClothes(this.clothes, outfit.id);
+      this.saveLive(); // the money goes with the clothes, whatever happens next
+      if (had) return void this.hud.notify(tr('Sekarang pakai {x}.', { x: tr(outfit.label) }), 'good');
+      this.hud.notify(tr('Beli {x}: -{p}', { x: tr(outfit.label), p: formatRupiah(outfit.price) }), 'warn');
+      const p = this.player.position, tills = this.session!.world.collision.martAt(p.x, p.z)?.tills ?? [];
+      const far = (o: (typeof tills)[number]) => Math.hypot(o.at.x - p.x, o.at.z - p.z);
+      const till = [...tills].sort((a, b) => far(a) - far(b))[0];
+      if (till) till.sold++; // the cashier there says thanks
     });
   }
 
@@ -1599,7 +1669,7 @@ export class GameApp {
     return {
       at: flat(this.player.position), heading: this.player.heading, north: { x: n.x - o.x, z: n.z - o.z },
       maps: s.world.maps, lot, blips, parking: s.parkingSigns(all), official: s.officialParking, fuel: [...s.world.fuel, ...(all ? this.pumpsAfar(s) : [])],
-      pin: this.pin, pinFar: () => this.way.far(this.player.position, s.world.maps, this.byCar), borders: s.borders, ...(all ? { sheets: (at: P2, reach: number, fresh: () => void) => s.sheetsBy(at, reach, fresh) } : {}),
+      pin: this.pin, pinFar: () => this.way.far(this.player.position, s.world.maps, this.byCar), borders: this.edge ? [...s.borders, this.edge] : s.borders, ...(all ? { sheets: (at: P2, reach: number, fresh: () => void) => s.sheetsBy(at, reach, fresh) } : {}),
     };
   }
 

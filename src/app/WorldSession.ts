@@ -1,7 +1,7 @@
 // Everything that belongs to one loaded location: static world, vehicles,
 // people, and their views. Rebuilt when the player picks another place.
 
-import { t as tr } from '../i18n';
+import { loadingText, t as tr } from '../i18n';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
 import { merge, readTile } from '../geo/MapStore';
@@ -24,7 +24,7 @@ import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
 import { floorStage, hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
-import { LEND, THANKS, TILL } from '../game/SmallTalk';
+import { THANKS, TILL } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { CART_BROKEN } from '../game/Remarks';
 import { CART, PedestrianManager, Person, type Walker } from '../game/PedestrianManager';
@@ -339,8 +339,8 @@ export class WorldSession {
     }
   }
 
-  /** The drivers standing beside their own taxi or bajaj by a place, ready to lend it; where each stands. */
-  private owners = new Map<ParkedVehicle, { human: Human | null; x: number; z: number; h: number; ridden: boolean; wave: number; talk: Talk | null }>();
+  /** The drivers standing beside their own taxi or bajaj by a place, waiting for passengers; where each stands. */
+  private owners = new Map<ParkedVehicle, { human: Human | null; x: number; z: number; h: number }>();
   /** Beside the driver's door (right, as cars are driven on the left), else the other side, else in front. */
   private ownerSpot(v: ParkedVehicle): { x: number; z: number; h: number } {
     const b = v.body(), h = v.axle.h, fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
@@ -357,13 +357,6 @@ export class WorldSession {
     o.human?.dispose();
     o.human = null;
   }
-  private ownerSays(o: { x: number; z: number; human: Human | null; talk: Talk | null }, lines: readonly string[]): void {
-    if (!o.human) return;
-    this.shopTalk = this.shopTalk.filter((t) => t !== o.talk);
-    o.talk = { x: o.x, z: o.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Sopir' } } };
-    this.shopTalk.push(o.talk);
-    this.onSpeak?.(o, voiceOfModel(o.human.look.model), o.talk.vendor);
-  }
   private syncOwners(dt: number, viewer: P2): void {
     const cabs = new Set(this.streetCars.vehicles.filter((v) => this.streetCars.byPlace(v) && isCab(v.def)));
     for (const [v, o] of this.owners) {
@@ -374,8 +367,7 @@ export class WorldSession {
     for (const v of cabs) {
       let o = this.owners.get(v);
       if (!o) {
-        if (v.borrowed) continue; // taken before ever seen: nobody to stand there
-        this.owners.set(v, (o = { human: null, ...this.ownerSpot(v), ridden: false, wave: 0, talk: null }));
+        this.owners.set(v, (o = { human: null, ...this.ownerSpot(v) }));
       }
       const d = Math.hypot(o.x - viewer.x, o.z - viewer.z);
       if (d > SEE + 20) {
@@ -391,15 +383,6 @@ export class WorldSession {
         o.human.update(0.016, 0);
         o.human.group.updateMatrixWorld(true);
       }
-      // Lends it as the attendant drives off, and thanks them when it is back.
-      if (v.ridden !== o.ridden) {
-        o.ridden = v.ridden;
-        o.wave = 1.8;
-        const home = Math.hypot(v.axle.x - o.x, v.axle.z - o.z) < 12;
-        if (v.ridden) this.ownerSays(o, LEND.take);
-        else if (home) this.ownerSays(o, LEND.back);
-      }
-      o.wave -= dt;
       // Turns to the attendant when they come close; otherwise faces away from the vehicle.
       const g = o.human.group, near = d < 9;
       const want = near ? Math.atan2(viewer.x - o.x, viewer.z - o.z) : o.h;
@@ -407,7 +390,7 @@ export class WorldSession {
       g.visible = d < GRAPHICS.view + 5;
       const step = d > 70 ? 0 : this.share(o.human, d, dt);
       g.matrixWorldAutoUpdate = step > 0;
-      o.human.pose = o.wave > 0 ? 'wave' : 'stand';
+      o.human.pose = 'stand';
       if (step) o.human.update(step, 0);
     }
   }
@@ -478,13 +461,19 @@ export class WorldSession {
     let look: TileKey | null = null;
     let ld = Infinity;
     let edge = false;
+    let all = 0, have = 0; // tiles within reach, and how many of them are there
     const span = Math.ceil(STREAM.reach / TILE.size) + 1;
     for (let i = c.i - span; i <= c.i + span; i++) {
       for (let j = c.j - span; j <= c.j + span; j++) {
         const t = { i, j };
         const far = Math.hypot(Math.abs(i * TILE.size) + h, Math.abs(j * TILE.size) + h);
-        if (far <= startLimit() || (this.world.hasTile(t) && !this.bare.has(tileId(t)))) continue;
-        const d = gap(t);
+        if (far <= startLimit()) continue;
+        const d = gap(t), there = this.world.hasTile(t) && !this.bare.has(tileId(t));
+        if (d < STREAM.reach) {
+          all++;
+          if (there) have++;
+        }
+        if (there) continue;
         // About to walk into it (inside the start circle, it is already covered).
         if (d < 80 && Math.hypot(p.x, p.z) > startLimit() - 80) edge = true;
         if (!this.unsaved.has(tileId(t))) {
@@ -508,7 +497,7 @@ export class WorldSession {
       if (t) (this.addTile(t, { elements: [] }, player, true) ? this.bare : this.plain).add(tileId(t));
     }
     if (want && !this.fetching && performance.now() > this.pauseUntil) void this.fetchTile(want, player);
-    this.streamNote = edge ? tr(this.fetching || (look && ld < 80) ? 'Memuat area baru…' : !navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…') : '';
+    this.streamNote = !edge ? '' : this.fetching || (look && ld < 80) ? loadingText(have / Math.max(1, all)) : tr(!navigator.onLine ? 'Lagi offline, area ini belum tersimpan.' : 'Server peta lagi sibuk, sedang dicoba lagi…');
   }
 
   /** The cities whose map is at hand. */
@@ -783,16 +772,16 @@ export class WorldSession {
     }
   }
 
-  /** A cab with its driver in it, waiting for passengers; other bajaj have been left there by theirs. */
+  /** A cab with its driver in it, waiting for passengers. */
   private waits(v: Mover): boolean {
     return v instanceof ParkedVehicle && isCab(v.def) && !v.borrowed && (this.streetCars.onRank(v) || this.areas.vehicles.includes(v) || this.cabs.vehicles.includes(v));
   }
 
   /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
   bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
-    // A taxi only where its driver stands beside it and lends it; angkot never, and no cab waiting for passengers.
+    // Public transport only while no driver is in or beside it: otherwise that one drives, and takes the attendant along (CabRide.near).
     const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles]
-      .filter((v) => !/^(angkot|jeklungko)$/.test(v.def.livery ?? '') && (v.def.livery !== 'taxi' || (v instanceof ParkedVehicle && this.streetCars.byPlace(v))) && !this.waits(v));
+      .filter((v) => !(v instanceof ParkedVehicle && (this.waits(v) || this.streetCars.forHire(v))));
     const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
     if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.

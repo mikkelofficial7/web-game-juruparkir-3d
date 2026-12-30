@@ -3,19 +3,21 @@
 import type { Celebration } from '../geo/HolidayClient';
 import { install, installWay, watchInstall } from '../app/AppShell';
 import { TOUCH } from '../app/device';
-import { label, language, onLanguage, setLanguage, t, type Lang } from '../i18n';
+import { titleDone } from './LoadingTitle';
+import { label, language, loadingText, onLanguage, setLanguage, t, type Lang } from '../i18n';
 import { LOCATIONS } from '../geo/GeoConfig';
 import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
 import { OutfitPager } from './OutfitPager';
 import { ShopDialog } from './ShopDialog';
+import { WardrobeDialog } from './WardrobeDialog';
 import { RideDialog, type RideWay } from './RideDialog';
 import type { Spots } from './BigMap';
 import type { P2 } from '../geo/geometry2d';
 import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
-import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData } from '../game/Character';
+import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, type Outfit, VESTS } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
@@ -42,6 +44,8 @@ export interface UICallbacks {
   onBegin: () => void;
   /** Lanjut Main: go on with the saved casual game. */
   onContinue: () => void;
+  /** Mulai Main, confirmed while a casual game is saved: that game goes. */
+  onForget: () => void;
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -105,13 +109,20 @@ export class UIManager {
 
   private wireButtons(): void {
     const on = (id: string, f: () => void) => this.$(id).addEventListener('click', f);
-    on('btn-start', () => {
+    const startNew = () => {
       if (this.placed) this.openCharacter();
       else {
         // The map loads once a place is picked; then straight on to the character.
         this.startNext = true;
         this.openCities();
       }
+    };
+    on('btn-start', () => {
+      if (this.$('btn-continue').classList.contains('hidden')) return startNew();
+      this.confirm('Mulai main dari awal?', 'Mulai Baru', () => {
+        this.cb.onForget();
+        startNew();
+      }, 'Game terakhir yang tersimpan bakal dihapus.');
     });
     on('btn-continue', () => this.cb.onContinue());
     this.openCharacter = () => {
@@ -349,9 +360,10 @@ export class UIManager {
     }));
     pickTimer(this.character.minutes);
 
-    this.outfits = new OutfitPager(this.$('char-outfits'), this.character.outfit, (id) => {
+    this.outfits = new OutfitPager(this.$('char-outfits'), (id) => {
       this.character = { ...this.character, outfit: id };
     });
+    this.outfits.show(VESTS, this.character.outfit);
 
     const start = () => {
       if (!nameOk()) {
@@ -425,8 +437,9 @@ export class UIManager {
   private confirmed: () => void = () => {};
 
   /** Ask before doing something that cannot be undone; Batal, Esc or a click outside leaves things as they are. */
-  private confirm(title: string, yes: string, then: () => void): void {
+  private confirm(title: string, yes: string, then: () => void, text = 'Uang yang terkumpul di jaga kali ini bakal hilang.'): void {
     this.$('confirm-title').textContent = t(title);
+    this.$('confirm-text').textContent = t(text);
     this.$('btn-confirm-yes').textContent = t(yes);
     this.confirmed = then;
     this.openModal('modal-confirm');
@@ -443,6 +456,13 @@ export class UIManager {
   openShop(title: string, money: number, done: (b: Basket | null) => void): void {
     this.openModal('modal-shop');
     this.shop.open(title, money, done);
+  }
+
+  private wardrobe = new WardrobeDialog(() => this.closeModal('modal-wardrobe'));
+  /** Other clothes to buy and put on, or to put on again when among those they have; `done` gets the outfit, or null. */
+  openWardrobe(worn: string, has: readonly string[], money: number, done: (outfit: Outfit | null) => void): void {
+    this.openModal('modal-wardrobe');
+    this.wardrobe.open(worn, has, money, done);
   }
 
   private rideBox = new RideDialog(() => this.closeModal('modal-ride'));
@@ -466,6 +486,7 @@ export class UIManager {
   private closeModal(id: string): void {
     this.$(id).classList.add('hidden');
     if (id === 'modal-shop') this.shop.closed();
+    if (id === 'modal-wardrobe') this.wardrobe.closed();
     if (id === 'modal-ride') this.rideBox.closed();
   }
 
@@ -481,7 +502,7 @@ export class UIManager {
       const tick = setInterval(() => {
         const k = Math.min(1, (performance.now() - t0) / ms);
         fill.style.transform = `scaleX(${k})`;
-        this.$('opening-pct').textContent = `${Math.round(k * 100)}%`;
+        this.$('opening-text').textContent = loadingText(k);
         el.setAttribute('aria-valuenow', String(Math.round(k * 100)));
         if (k < 1) return;
         clearInterval(tick);
@@ -531,11 +552,29 @@ export class UIManager {
 
   showScreen(name: ScreenName): void {
     if (name === 'pause') this.fillPause(!this.screens.menu.classList.contains('hidden'));
+    const { loading } = this.screens, held = name !== 'loading' && name !== 'error' && !loading.classList.contains('hidden');
     for (const [key, el] of Object.entries(this.screens)) {
-      el.classList.toggle('hidden', key !== name);
+      if (el !== loading || !held) el.classList.toggle('hidden', key !== name);
     }
+    this.showing = name;
+    if (name === 'loading') this.finished = false;
+    // It lies over everything else until the title is done.
+    if (held) void this.scratched().then(() => this.showing !== 'loading' && loading.classList.add('hidden'));
     if (name === 'pause' && !TOUCH) this.$('btn-resume').focus(); // Enter resumes
   }
+
+  private showing: ScreenName = 'loading';
+
+  /** The sound and the title on the loading screen come to their end (LoadingTitle.ts), then it shows 100%. */
+  async scratched(): Promise<void> {
+    if (this.screens.loading.classList.contains('hidden') || this.finished) return;
+    const moving = await titleDone();
+    this.finished = true;
+    this.setLoading(loadingText(1));
+    if (moving) await new Promise((done) => setTimeout(done, 300)); // long enough to be read
+  }
+  /** That has been done for the loading screen shown now. */
+  private finished = false;
 
   setLoading(text: string): void {
     this.$('loading-text').textContent = text;

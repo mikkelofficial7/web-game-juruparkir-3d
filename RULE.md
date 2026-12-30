@@ -85,7 +85,7 @@ start place and the size of its map ("tersimpan" once saved). The picture
 a question or a key.
 - The map of the next city is fetched when they are 60 m from its border, or six
   seconds of driving; a saved one is there at once. Only while a download is still running does the
-  border stop them (a vehicle can back out), with "Unduh peta Jaktim… 40%" on screen. A
+  border stop them (a vehicle can back out), with "Memuat data 40%" on screen. A
   failed download is tried again after 12 s.
 - **The big map goes across all of Jakarta that is downloaded**: beyond the loaded streets it draws map-only
   sheets while it is dragged (`WorldSession.sheetsBy`, at most 90 kept); nothing of them is built in 3D.
@@ -95,7 +95,16 @@ a question or a key.
   (`src/game/Way.ts`), as in a map app: on foot the shortest way, at the wheel one that keeps to one-way
   streets. Straight only under 40 m, or where no street leads. The main streets come from
   `public/streets.json` (`npm run streets`, after `npm run cities`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
-- Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
+- Maps show the borders as dashed orange lines. A refresh (for a casual game: then Lanjut Main) keeps the city, the spot and the vehicle.
+- **A shift with a timer stays within 300 m of where it starts** (`CONFIG.roam`, `CityBorder.limit`; straight line from
+  the spot the attendant starts at, the same after a refresh). Tanpa batas/bermain santai has no limit; a line of 9 px
+  under Lama jaga says so.
+  - The attendant, on foot and in anything they drive, stops at the edge as at a closed city border, with "Batas jaga
+    300 m. Main santai bisa keliling bebas." on screen. Traffic and other people cross it freely.
+  - Both maps show the edge as a dashed orange circle. A pin outside it is refused, on the big map and for a taxi or bajaj.
+  - A taxi or bajaj may drive round outside on its way, but lets nobody off there. An angkot or Jeklungko, which goes
+    where it likes, is not offered.
+  - Who is outside all the same (an old save) can only come nearer. No city map is fetched for beyond the edge.
 
 Rules:
 - OSM has no house numbers here, so each point is the right stretch of the
@@ -138,13 +147,25 @@ When a location is removed, remove the kelurahan only it used.
    menu shows only the backdrop. **Mulai Jaga** or the location button opens
    the map board with the five cities; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
-   shift loads the map by itself, to resume that shift.
+   timed shift on a computer loads the map by itself, to resume that shift.
    **Cover**: `public/cover.png` (1672×941, 2.3 MB; never let it grow past 3 MB),
    a still picture. `public/favicon.png` and the app icons in `public/icons/` are cut
    from it: the attendant's head. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
    never covers the menu: the buttons can be used at once, and while a location
    loads the start button shows the progress and the others keep working.
+   **Every loading text reads "Memuat data 45%"** ("Loading data 45%", `loadingText` in `src/i18n`): the start
+   button, the loading screen, the black opening screen, the map of the next city and new streets while walking.
+   The loading screen is black with the title of the game (`title.webp`) above that text, scratched free like a
+   scratch card and scratched away again without end; with less motion it is simply there. It is never cut off
+   halfway: loading that is done sooner waits until the title is whole or gone (`src/ui/LoadingTitle.ts`),
+   then shows "Memuat data 100%" for 0.3 s.
+   **Opening the page plays `public/loading_sound.mp3`** (3.1 s, at the volume of Setelan), never a refresh. The screen
+   stays until the sound is over, and the scratching keeps such a pace that the title is whole just then. Browsers
+   refuse sound before the first click, tap or key on a page they do not know well: then it starts with that
+   touch, if the loading screen is still there; if there is none, nothing waits for it.
+   Loading a place is one percentage that never runs back: the download is the first 60%, building the streets
+   the rest (all of it with a saved map).
    Every popup closes with its close mark (top right), Esc, or a click outside
    its panel; there is no Tutup button.
    Jeda and every other popup, the result and the error screens share one look
@@ -202,8 +223,8 @@ When a location is removed, remove the kelurahan only it used.
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
 4. Choose an outfit (`src/game/Character.ts`): a vest, **Rompi Oranye**, **Rompi Biru** or
    **Rompi Hijau Stabilo**, each with a lightstick. The uniforms (Versi Resmi) and special
-   costumes (Versi Kostum Spesial) are no longer offered; a saved choice of one opens as Rompi
-   Oranye. Their models, pictures and drawing code are still there, but nothing uses them.
+   costumes are not offered here but sold in the clothes shops (section on clothes and shoe shops);
+   with one of them on, this form opens at Rompi Oranye, so a new game starts in a vest.
    The attendant is one man in every outfit, modelled on the owner's reference
    picture: heavy-set with a belly, short dark hair, light stubble.
    The vest goes over a grey T-shirt with khaki cargo shorts and
@@ -227,15 +248,18 @@ When a location is removed, remove the kelurahan only it used.
    (`WorldSession.start`), on a side with room for the camera, which looks at
    them from the front at an angle. Any move or P ends the lean.
 6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
-   when it closes. Refreshing the page mid-shift resumes it; what older versions stored is cleared (never the
-   saved map) and the map is rebuilt in the background. Opened anew (not a refresh), the game waits in Jeda.
+   when it closes. What older versions stored is cleared (never the saved map).
+   **Whenever there is a saved casual game, so Lanjut Main is shown, the game opens on the main menu,** on every
+   device and however it is opened, a refresh included. Only a timed shift refreshed on a computer resumes by itself.
    **On a phone or tablet (`TOUCH`) the game never resumes by itself,** installed or in the browser: however
    it is opened (fresh, from the URL again, after the phone closed it, or reloaded) it shows the main menu,
    where a saved casual game waits behind Lanjut Main.
-   - **Casual play (Tanpa batas) is a saved game.** On a computer it also resumes on a later visit, and Ke Menu keeps
+   - **Casual play (Tanpa batas) is a saved game.** It stays across refreshes and later visits, and Ke Menu keeps
      it. While one is saved, the main menu shows **Lanjut Main** beside Mulai Main (half the row each;
      Mulai Main alone takes the whole row): it loads the saved game's place if another is on screen, then
-     goes on with it after the same 3 s opening. Mulai Main, Main Ulang or a timed shift starts anew and
+     goes on with it after the same 3 s opening. **Mulai Main then asks first** ("Mulai main dari awal?": the last
+     saved game will be cleared): Mulai Baru clears it at once and goes on to the city or character popup, Batal
+     keeps it. Mulai Main, Main Ulang or a timed shift starts anew and
      replaces it. Game over and a raid end it.
    - **Starting a new casual game (Mulai Main or Main Ulang with Tanpa batas) clears all of `pas.player.v1`**
      (`SaveManager.resetPlayer`): nothing of an earlier game or player stays. Only the name, outfit and shift
@@ -351,11 +375,10 @@ Rules:
   Three in ten car-sized spots there get a taxi or bajaj (`CONFIG.placeCars.cabs`).
   **A taxi or bajaj standing by a place has its driver standing beside it** (by the
   driver's door on the right, else the other side, else in front; `syncOwners` in
-  `src/app/WorldSession.ts`): he turns to the attendant within 9 m and lends it,
-  so P drives it ("Kemudikan …"). He waves and says a line (`LEND` in `SmallTalk.ts`)
-  as it is taken, and another when it comes back within 12 m of him. He stays
-  on his spot and goes with the vehicle. That is the difference to see: driver
-  **inside** = a cab to ride in as a passenger ("Naik …", next points); driver **beside** = drive it yourself.
+  `src/app/WorldSession.ts`): he turns to the attendant within 9 m and
+  waits for passengers like the ones at famous places: P gets in ("Naik …"), the map asks where to, and **he drives**
+  (next points). **The attendant can drive public transport only when no driver is
+  in or beside it** (`bikeNear`): a taxi parked in the lot, an angkot or Jeklungko left in a parking bay, a bus by a place.
 - **Steering** (`CONFIG.ride`: `lock`, `grip`, `wheel`, `bend`), the same left and right for everything the attendant drives:
   the wheel goes over in about a fifth of a second (a little slower at speed), so a tap is a small correction and holding it a full turn;
   letting go or steering the other way straightens it faster still. Long vehicles turn their wheels further, heavy ones hold the road
@@ -365,14 +388,14 @@ Rules:
 - **Taxis and bajaj wait at every famous place** (`CONFIG.ranks`, `fillRanks`): up to 4
   on open ground within 110 m of its parking, and in half the car bays of a mapped
   parking area there. Those have their driver in them and take passengers (next point);
-  a taxi or bajaj with its driver standing beside it (by a place, above) can be driven. **Most public transport
+  so does a taxi or bajaj with its driver standing beside it (by a place, above). **Most public transport
   passes famous places**: on streets within 60 m of one, 45% of the traffic is
   taxis, bajaj, angkot and Jeklungko; everywhere else 20% (`CONFIG.traffic.hubShare`,
   `elsewhere`). In mapped parking areas away from famous places 15% of the car bays
-  (`otherBays`) have one of the four. Angkot and Jeklungko can never be driven, nor a taxi
-  without its driver beside it (one parked in the lot, a mapped area or the street).
+  (`otherBays`) have one of the four. A taxi or bajaj in
+  a mapped bay has its driver in it; an angkot or Jeklungko there has none, and can be driven.
 - **Riding in a taxi or bajaj** (`CONFIG.cabs`, `src/game/CabRide.ts`): P gets in one that waits (at a
-  rank, in a bay), or first hails a free one coming along the street ("Setop …"), which pulls up at the
+  rank, by a place, in a bay), or first hails a free one coming along the street ("Setop …"), which pulls up at the
   kerb and waits 25 s. **It always stops with its front to whoever called, just short of them** (`stopBy`, `latFor` in `CabStops.ts`):
   1–2.5 m ahead of its bumper, over to the kerb where the street is wide, never past them or with its side or back to them. Only one
   coming on their own side of the street can be called; while it comes it follows them when they walk on. They get in from 2.5 m. They sit down in it, a small popup with a map opens (`src/ui/RideDialog.ts`) and the game stands still:
@@ -382,7 +405,7 @@ Rules:
   `onSpots` in `BigMap.ts`, `spots` in `RideDialog.ts`) puts the pin on the nearest one of that kind in view to
   the attendant; the cab drops them at the street nearest to it. A pin moved by hand turns the button off.
   The pin set before is still there. **Batal** (or the close mark, or Esc) puts the pin back as it was and the attendant
-  out at the kerb; a cab that was called drives on at once (close past them, and after 8 s even if something stands beside it), one at a rank or in a bay goes on waiting there. The driver takes the shortest way by car (`Way.path`): one-way streets kept,
+  out at the kerb; a cab that was called drives on at once (close past them, and after 8 s even if something stands beside it), one at a rank, by a place or in a bay goes on waiting there. The driver takes the shortest way by car (`Way.path`): one-way streets kept,
   on the left, no turning round on the spot unless there is no other way, over the map as it loads. At the
   spot the cab pulls up at the kerb, the attendant gets out and the pin goes; where no car gets nearer
   than 40 m the pin stays, for the rest on foot. P gets off anywhere; another pin on the big map changes
@@ -797,6 +820,15 @@ of the two without one (a test goes through all of them in the five cities).
   the door.
   Neither has the other's goods. Shoppers go round as in a minimarket (`MartVisit`) and pay at whichever till is free;
   there is nothing to eat, so **P** opens no shelf.
+- **P anywhere in a clothes shop, on any floor, is "Beli baju"** (`buyClothes` in `GameApp`, `src/ui/WardrobeDialog.ts`),
+  before anything else P could do there: a popup with every outfit but the one worn (`shopOutfits`), in the same pager as on the
+  start screen, with the money there is and the price (`price` in `src/game/Character.ts`): the uniforms (Satpol BB, Satpum, Dinas
+  Berhubungan, Tantara; detector and baton) **Rp 250.000** each, the costumes (Pemudi Oranye, FDR, GRID JAYA; flag)
+  **Rp 300.000** each, the vests (lightstick) **Rp 100.000** each, marked **Diskon 50%**. The street stands still meanwhile.
+  **Beli** (or Enter) pays from the money collected and puts it on at once; without enough money it is off and the popup says how much is short.
+  What is worn is saved as the character's outfit, and the clothes they have as a list in the saved game (`clothes`): the outfit
+  the game began in and all bought since. One of those shows **Sudah punya** instead of a price and **Pakai** instead of Beli: putting it
+  on again is free. A new game begins with only the vest chosen for it.
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -1277,7 +1309,7 @@ and corner posts.
 - Surfaces come from a shader (`personSkin` in `src/world/PersonSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
   patches), hair (strands, shine), shoes. It uses no textures.
-- The outfits from here to Pemudi Oranye are not offered any more (section 4, step 4); the rules hold if one returns.
+- The outfits from here to Pemudi Oranye are bought in a clothes shop, not on the start screen (section 4, step 4).
 - The **FDR** outfit ("Forum Dua Ribu", our own made-up club) is a black shirt
   with a tiger print on the back (`src/world/ShirtArt.ts`), a red-and-white
   sleeve patch and a red peci. Never use the name, branch or emblem of a real
@@ -1749,7 +1781,7 @@ an older save would be misread: then raise its number, and the old one is cleare
 | `name`, `outfit`, `minutes` | Name, outfit id, shift length last chosen (0 = Tanpa batas) |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |
-| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `smokes`, `flashlight`), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
+| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `smokes`, `flashlight`, `clothes`: outfit ids they have), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
 
 Everything read back is checked (unknown ids, wrong types and missing numbers fall back to the
 default), so an old or broken save never breaks the game.
@@ -1762,8 +1794,8 @@ default), so an old or broken save never breaks the game.
 2. Write it in `GameApp.saveLive` (or `SaveManager.saveCharacter`), and read it back in
    `GameApp.resumeShift`, checking it (type, range) and falling back to the default when absent.
 3. Add it to the table above.
-4. Check: change it in play, refresh, and see it come back; then do the same with Tanpa batas after
-   closing and opening the page again.
+4. Check: change it in a timed shift, refresh, and see it come back; then do the same with Tanpa batas,
+   going on with Lanjut Main after a refresh and after closing and opening the page again.
 
 ---
 

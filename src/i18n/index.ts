@@ -22,6 +22,9 @@ export function t(text: string, fill?: Record<string, string | number>): string 
   return fill ? s.replace(/\{(\w+)\}/g, (all, k: string) => String(fill[k] ?? all)) : s;
 }
 
+/** The one text for anything that loads: "Memuat data 45%". `part` is 0..1. */
+export const loadingText = (part: number): string => t('Memuat data {p}%', { p: Math.floor(Math.min(1, Math.max(0, part)) * 100 + 1e-6) });
+
 const redo = new Set<() => void>();
 /** Runs `f` now and again after every change of language. */
 export function onLanguage(f: () => void): void {

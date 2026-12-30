@@ -2,7 +2,7 @@
 // No accounts, no sensitive data, small payloads only.
 
 import { QUALITIES } from './Graphics';
-import { appleMac, TOUCH } from '../app/device';
+import { appleMac, RELOADED, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
@@ -20,7 +20,7 @@ const HOLIDAYS_KEY = 'pas.holidays.v1';
 /**
  * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
  * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
- * through the main menu. A timed shift only survives a refresh of the page on a computer; on a
+ * waits on the main menu, behind Lanjut Main. A timed shift only survives a refresh of the page on a computer; on a
  * fresh visit, and whenever the game is opened on a phone or tablet, it is dropped.
  */
 export interface LiveShift {
@@ -46,6 +46,8 @@ export interface LiveShift {
   /** What is left of the ten hits by vehicles, and of the cigarettes. */
   blood?: number;
   smokes?: { sticks: number; puffs: number };
+  /** Outfit ids of the clothes they have: what the game began in, and everything bought since. */
+  clothes?: string[];
   /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
   spot?: string;
   /** Where the attendant was going, as chosen on the map. */
@@ -99,16 +101,6 @@ function writePlayer(change: Partial<PlayerSave>): void {
     /* storage full or unavailable: ignore */
   }
 }
-
-/** The page was refreshed (or come back to), not opened anew. */
-export const RELOADED = (() => {
-  try {
-    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-    return nav?.type === 'reload' || nav?.type === 'back_forward';
-  } catch {
-    return false;
-  }
-})();
 
 /** A shift without a timer: the casual game, kept as a saved game. */
 export const isCasual = (s: LiveShift): boolean => s.timeRemaining < 0;
@@ -204,11 +196,11 @@ export const SaveManager = {
     }
   },
 
-  /** The game to go on with on a computer: a casual one always, a timed one only after a refresh. */
+  /** The timed shift to go straight back into after a refresh on a computer; a casual game waits on the menu (`loadCasual`). */
   loadLive(): LiveShift | null {
     const s = readPlayer().shift;
-    if (!s) return null;
-    if (isCasual(s) || RELOADED) return s;
+    if (!s || isCasual(s)) return null;
+    if (RELOADED) return s;
     writePlayer({ shift: null }); // a timed shift from an earlier visit is over
     return null;
   },

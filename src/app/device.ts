@@ -64,3 +64,13 @@ export function appleMac(): boolean {
  */
 export const INSTALLED = TOUCH && (matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
   || (navigator as { standalone?: boolean }).standalone === true);
+
+/** The page was refreshed (or come back to), not opened anew. */
+export const RELOADED = (() => {
+  try {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === 'reload' || nav?.type === 'back_forward';
+  } catch {
+    return false;
+  }
+})();
