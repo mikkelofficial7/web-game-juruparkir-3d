@@ -62,6 +62,8 @@ export abstract class Mover {
   plate: string;
   /** Picks its number plate and how dirty it is; kept when a borrowed one is put back after a reload. */
   skin = serial;
+  /** The line an angkot or Jeklungko runs, painted on its body (AngkotRoutes); null on everything else. */
+  code: string | null = null;
   axle: Pose = { x: 0, z: 0, h: 0 };
   v = 0; // signed speed along the body's forward axis
   steer = 0; // front wheel angle, for rendering

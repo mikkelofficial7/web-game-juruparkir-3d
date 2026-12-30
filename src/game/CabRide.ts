@@ -1,5 +1,7 @@
 // The attendant in the back of a taxi or bajaj: the driver takes them to the
 // spot chosen on the map, by the shortest way by car, and pulls up at the kerb.
+// In an angkot or Jeklungko there is no map: it keeps to its line, pulls up at
+// a stop every few hundred metres, and the driver says at which one to get off.
 
 import { polylineLength, type P2 } from '../geo/geometry2d';
 import { bezierJoin, lanePolyline } from '../geo/RoadGraph';
@@ -10,7 +12,7 @@ import { PathTrack } from '../sim/PathTrack';
 import type { AreaParking } from './AreaParking';
 import { ParkedVehicle } from './AreaParking';
 import { bench, braking, type CabStops, isFree, kerbDoor, kerbLat, stopBy } from './CabStops';
-import { isCab } from './Fleet';
+import { isCab, isLine } from './Fleet';
 import { CONFIG, tankRange } from './GameConfig';
 import { WAY_STEP } from './PostPlan';
 import type { StreetCars } from './StreetCars';
@@ -86,6 +88,15 @@ export class CabRide {
   private fillLeft = 0;
   /** The driver sets out for the pump, starts filling, or is done and drives on. */
   onRefill: (stage: 'go' | 'fill' | 'done') => void = () => {};
+  /** In an angkot on its line: stops it has pulled up at, and the one the driver lets the attendant off at. */
+  line = false;
+  passed = 0;
+  private goal = 1;
+  /** Metres to the next stop, and seconds still standing at one. */
+  private next = 0;
+  private dwell = 0;
+  /** An angkot has pulled up at a stop: the `n`th of the `of` the attendant rides. */
+  onStop: (n: number, of: number) => void = () => {};
 
   constructor(private world: DynamicWorld, private traffic: TrafficManager, private ranks: StreetCars, private areas: AreaParking, private stops: CabStops) {}
 
@@ -113,7 +124,8 @@ export class CabRide {
     const all: Mover[] = [...this.stops.waiting, ...this.ranks.vehicles.filter((v) => this.ranks.onRank(v)), ...this.areas.unattended];
     let best: Mover | null = null, bd = Infinity;
     for (const v of all) {
-      if (!isCab(v.def) || v.borrowed || v.hits || !circleVsObb(x, z, CONFIG.cabs.reach, v.body())) continue;
+      // An angkot only on the street: one standing in a bay is not on its line.
+      if (!(isCab(v.def) || (isLine(v.def) && v instanceof TrafficVehicle)) || v.borrowed || v.hits || !circleVsObb(x, z, CONFIG.cabs.reach, v.body())) continue;
       const p = v.position, d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) [best, bd] = [v, d];
     }
@@ -138,6 +150,15 @@ export class CabRide {
   /** In, with the spot already chosen; `refill`: by way of a pump first. The tank is always full to begin with. */
   board(v: Mover, refill = false): void {
     v.fuel = 1;
+    this.line = isLine(v.def) && v instanceof TrafficVehicle;
+    if (this.line) {
+      const [a, b] = CONFIG.angkot.stops;
+      this.goal = a + Math.floor(Math.random() * (b - a + 1));
+      this.passed = 0;
+      this.next = this.gap();
+      this.dwell = (v as TrafficVehicle).stop ? 1.5 : 0; // called to the kerb: off after a moment
+      refill = false;
+    }
     this.refill = refill ? 'go' : null;
     if (refill) this.onRefill('go');
     this.leaving = this.there = false;
@@ -146,6 +167,7 @@ export class CabRide {
     if (v instanceof TrafficVehicle) {
       this.stops.taken(v);
       v.fare = this;
+      v.kept = this.line;
       this.cab = v;
     } else if (v instanceof ParkedVehicle) {
       const way = this.areas.wayOf(v);
@@ -165,9 +187,55 @@ export class CabRide {
     if (v instanceof TrafficVehicle) this.stops.letGo(v, 1);
   }
 
-  /** The attendant wants out here. */
+  /** The attendant wants out here; not in an angkot, where the driver says. */
   leave(): void {
-    this.leaving = true;
+    if (!this.line) this.leaving = true;
+  }
+
+  /** Metres from one stop of an angkot to the next. */
+  private gap(): number {
+    const [a, b] = CONFIG.angkot.every;
+    return a + Math.random() * (b - a);
+  }
+
+  /** One step of an angkot on its line, with the attendant aboard: on to the next stop, and out at the driver's. */
+  private rideLine(v: TrafficVehicle, dt: number): 'there' | 'nowhere' | null {
+    v.fuel = 1; // never short of fuel
+    const moved = Math.abs(v.v) * dt;
+    this.metres += moved;
+    this.still = Math.abs(v.v) < 0.25 ? this.still + dt : 0;
+    if (this.dwell > 0) {
+      if (!v.stop) this.dwell = 0;
+      else if ((this.dwell -= dt) <= 0) {
+        if (!v.canPullOut(this.world)) this.dwell = 0.3; // something coming: a moment more
+        else {
+          v.pullOut();
+          this.next = this.gap();
+        }
+      }
+      return null;
+    }
+    if (v.stop) {
+      // Pulling up at a stop; something standing right there: near enough.
+      if (v.stop.parked || (this.still > 3 && v.stop.s - v.s < 25)) {
+        this.onStop(++this.passed, this.goal);
+        if (this.passed >= this.goal) return this.over(v, 'there');
+        this.dwell = CONFIG.angkot.dwell;
+      } else if (v.blockedFor > 20) return this.over(v, 'nowhere');
+      return null;
+    }
+    // At the end of a street that leads on nowhere: everybody out.
+    if (v.done && this.still > 3) {
+      this.onStop(++this.passed, this.passed);
+      return this.over(v, 'there');
+    }
+    if (v.blockedFor > 25) return this.over(v, 'nowhere');
+    this.next -= moved;
+    if (this.next <= 0 && !v.swerving && Math.abs(v.route.track.curvature(v.s)) < 0.03) {
+      const s = Math.min(v.route.track.length - 2.5, v.s + braking(v) + 2);
+      if (s > v.s + 1) v.stop = { s, lat: kerbLat(v, s, this.world), parked: false };
+    }
+    return null;
   }
 
   /**
@@ -202,6 +270,7 @@ export class CabRide {
       this.take(t, r, way, aim, maps);
       return null;
     }
+    if (this.line) return this.rideLine(v, dt);
     if (!this.refill) this.metres += Math.abs(v.v) * dt;
     v.fuel = Math.max(0, v.fuel - (Math.abs(v.v) * dt) / tankRange(v.def));
     if (this.refill === 'fill' && !this.leaving) {
@@ -284,7 +353,7 @@ export class CabRide {
   private over<T>(v: TrafficVehicle | ParkedVehicle, how: T): T {
     this.cab = null;
     if (v instanceof TrafficVehicle) {
-      v.hired = false;
+      v.hired = v.kept = false;
       v.stop ??= { s: v.s, lat: 0, parked: true };
       v.stop.parked = true;
       this.stops.letGo(v, 3);

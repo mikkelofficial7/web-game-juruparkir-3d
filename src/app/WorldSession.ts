@@ -166,6 +166,7 @@ export class WorldSession {
     this.parking = new ParkingManager(data.lot);
     this.vehicles = new VehicleManager(data.lot, this.parking, this.dynamic);
     this.traffic = new TrafficManager([...data.routes, ...this.world.start.routes], this.dynamic);
+    this.traffic.areaAt = (p) => { const g = data.frame.geo(p); return cityAt(g.lat, g.lon); };
     this.traffic.hubs = data.map.landmarks ?? [];
     this.stops = new StallStops(this.world.collision, this.dynamic);
     const lot = data.lot;

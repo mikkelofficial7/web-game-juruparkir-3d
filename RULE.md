@@ -377,8 +377,15 @@ Rules:
   than 40 m the pin stays, for the rest on foot. P gets off anywhere; another pin on the big map changes
   the way. It is free, and unhurt by traffic. The attendant is seen on the bench of a bajaj, not in a taxi.
   After a reload they stand at the kerb where they were.
-- **People walking and jogging take them too** (`src/game/CabStops.ts`): they wave a free one down, walk
-  to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
+- **Riding in an angkot or Jeklungko** (`CONFIG.angkot`, `rideLine` in `CabRide.ts` and `GameApp.ts`): hailed
+  ("Setop Angkot Jakarta S01") and boarded with P like a taxi, but **there is no map and no popup**: the
+  attendant cannot say where to. It keeps to its line, pulls up at a stop every 170–280 m and stands 3.5 s
+  (ngetem), and the driver lets the attendant off at a stop of their choosing, the 1st to the 4th (or where the
+  street ends). P does not get them off ("Sopirnya yang nentuin turun di mana"). **Rp 3.500 for every stop**
+  it pulled up at, the last included (`lineFare`), paid on getting out; when the money collected is short the
+  driver takes all there is. The tank is always full while the attendant rides: never a detour to a pump.
+- **People walking and jogging take them too** (`src/game/CabStops.ts`): they wave a free one down (taxi,
+  bajaj, angkot or Jeklungko), walk to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
   At most 3 at a time; a cab with somebody in it, or called by somebody, stops for nobody else.
 - **A blue P on the maps is a real parking lot where the attendant can work**
   (`src/geo/ParkingSpots.ts`, `isOfficial`), never just a place where vehicles stand:
@@ -819,8 +826,14 @@ else 1; a raid gives 1.
   - *Taksi Bluberd*: a Vius saloon in blue, white or black, with the firm's
     bird and name on the doors and a domed roof sign, lit after dark. The only
     one that parks, in the lot, in the other areas and at food stalls.
-  - *Angkot Jakarta* (plain orange, no route number) and *Angkot Jeklungko* (white over
-    blue, roof sign, side door open on the kerb side onto a real cabin).
+  - *Angkot Jakarta* (plain orange) and *Angkot Jeklungko* (white over blue, roof sign, side door open on
+    the kerb side onto a real cabin). Each carries the **code of its line** (`src/game/AngkotRoutes.ts`, 189
+    lines from the lists in `aaa/`: Mikrolet M.., KWK B/S/T/U.., Jeklungko JAK..) on a board low on both flanks,
+    on the back and behind the windscreen: black on white on an angkot, white on blue on a Jeklungko
+    (`codeMat` in `VehicleFactory.ts`, one small picture per code, made when first seen). In the traffic of a part
+    of the city (Jakarta Pusat, Utara, Barat, Selatan, Timur) only the lines of that part run, **a little more
+    often** than other public transport (`CONFIG.angkot.share`: 14% of new traffic, half of each kind), and they
+    run their streets **back and forth**: at the end of one they turn round into the lane the other way.
   - *Bajaj*: blue three-wheeler with an open cabin and its driver at the
     handlebars, at most 9 m/s, sounding like a scooter (`trike`,
     `src/world/BajajModel.ts`).

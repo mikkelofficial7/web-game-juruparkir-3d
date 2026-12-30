@@ -1,11 +1,11 @@
-// Taxis and bajaj on the street, for people on foot: somebody walking or
-// jogging waves one down, it pulls up at the kerb, they get in and are let out
+// Taxis, bajaj, angkot and Jeklungko on the street, for people on foot: somebody
+// walking or jogging waves one down, it pulls up at the kerb, they get in and are let out
 // further on. The attendant calls one the same way (see CabRide.ts).
 
 import type { P2 } from '../geo/geometry2d';
 import { bodyAt } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
-import { isCab } from './Fleet';
+import { takesFares } from './Fleet';
 import { CONFIG } from './GameConfig';
 import type { PedestrianManager, Walker } from './PedestrianManager';
 import type { TrafficVehicle } from './TrafficManager';
@@ -40,7 +40,7 @@ export function kerbLat(v: TrafficVehicle, s: number, world: DynamicWorld): numb
 }
 
 /** On its way along the street with room for somebody. */
-export const isFree = (v: TrafficVehicle): boolean => isCab(v.def) && !v.fare && !v.hired && !v.stop && !v.borrowed && !v.held && !v.swerving && v.route.pump === undefined && !v.done;
+export const isFree = (v: TrafficVehicle): boolean => takesFares(v.def) && !v.fare && !v.hired && !v.stop && !v.borrowed && !v.held && !v.swerving && v.route.pump === undefined && !v.done;
 
 /** Where along its route it has to stop to have `p` beside it: only when that is ahead, near enough and it still can. */
 export function stopBy(v: TrafficVehicle, p: P2, side: number, both: boolean): number | null {

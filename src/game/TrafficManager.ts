@@ -2,11 +2,14 @@
 // and overtaking vehicles queued at the kerb when the other lane is clear.
 
 import { CONFIG, VEHICLE_DEFS, pickVehicleKey, type VehicleDef } from './GameConfig';
-import { isPublic } from './Fleet';
+import { anyLine, linesIn } from './AngkotRoutes';
+import { isLine, isPublic } from './Fleet';
+import type { CityId } from '../geo/Cities';
+import type { P2 } from '../geo/geometry2d';
 import { Mover, type DynamicWorld } from '../sim/Mover';
 import { bodyAt } from '../sim/LotLayout';
 import { obbOverlap, type Pose } from '../sim/obb';
-import type { PathTrack } from '../sim/PathTrack';
+import { PathTrack } from '../sim/PathTrack';
 
 export interface TrafficRoute {
   track: PathTrack;
@@ -43,6 +46,8 @@ export class TrafficVehicle extends Mover {
   fare: object | null = null;
   /** Taking the attendant somewhere: keeps to its own route, and stays however far it gets. */
   hired = false;
+  /** An angkot with the attendant in it, on its own line: not let go out of sight. */
+  kept = false;
 
   /** Along another track from its start on, from where it is now. */
   follow(route: TrafficRoute): void {
@@ -121,6 +126,8 @@ export class TrafficVehicle extends Mover {
     if (this.hired || this.asked || t.length - this.s > 14 || this.stop) return;
     this.asked = true;
     const p = t.at(this.s);
+    // An angkot runs its line back and forth: round at the end into the other lane, where there is one.
+    if (this.code && this.turnBack(routes, p)) return;
     for (const r of routes) {
       if (r === this.route || r.pump !== undefined) continue;
       const s = r.track.project(p.x, p.z), q = r.track.at(s);
@@ -130,6 +137,30 @@ export class TrafficVehicle extends Mover {
       this.asked = false;
       return;
     }
+  }
+
+  /** Round into the lane the other way, a few metres across, by a wide U-turn; false when there is none. */
+  private turnBack(routes: readonly TrafficRoute[], p: Pose): boolean {
+    for (const r of routes) {
+      if (r === this.route || r.pump !== undefined) continue;
+      const s = r.track.project(p.x, p.z), q = r.track.at(s), d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < 1.5 || d > 9 || Math.cos(q.h - p.h) > -0.9 || r.track.length - s < 60) continue;
+      const rest: P2[] = [];
+      for (let k = s + 3; k < r.track.length; k += 2) rest.push(r.track.at(k));
+      rest.push(r.track.at(r.track.length));
+      // Out towards the near kerb first, away from the other lane, then round: as wide as the street allows.
+      const a = rest[0], k = 7, n = 20, out: P2[] = [];
+      const lx = Math.cos(p.h), lz = -Math.sin(p.h), side = Math.sign((a.x - p.x) * lx + (a.z - p.z) * lz) || 1;
+      const c1 = { x: p.x + Math.sin(p.h) * k - side * lx * 2, z: p.z + Math.cos(p.h) * k - side * lz * 2 };
+      const c2 = { x: a.x - Math.sin(q.h) * k + side * lx * 0.6, z: a.z - Math.cos(q.h) * k + side * lz * 0.6 };
+      for (let i = 1; i < n; i++) {
+        const u = i / n, w = 1 - u;
+        out.push({ x: w * w * w * p.x + 3 * w * w * u * c1.x + 3 * w * u * u * c2.x + u * u * u * a.x, z: w * w * w * p.z + 3 * w * w * u * c1.z + 3 * w * u * u * c2.z + u * u * u * a.z });
+      }
+      this.follow({ track: PathTrack.fromPolyline([{ x: p.x, z: p.z }, ...out, ...rest], 0.5), weight: 0, speed: r.speed });
+      return true;
+    }
+    return false;
   }
 
   pose(s: number, lat = this.lat): Pose {
@@ -236,6 +267,8 @@ export class TrafficVehicle extends Mover {
 
 export class TrafficManager {
   vehicles: TrafficVehicle[] = [];
+  /** Which part of the city a spot is in: angkot there carry the codes of its lines. */
+  areaAt: (p: P2) => CityId | null = () => null;
   /** Where the player is; new cars only start on routes near it. */
   focus: { x: number; z: number } | null = null;
   /** The famous places on the map now: most public transport passes by them. */
@@ -368,8 +401,15 @@ export class TrafficManager {
     const route = from.find((x) => (r -= x.weight) <= 0) ?? from[0];
     // Jakarta traffic: more motorbikes than anything else.
     const bike = this.rnd() < CONFIG.traffic.bikeShare;
-    const key = forced ?? pickVehicleKey((d) => (service ? isPublic(d) : !isPublic(d) && (d.type === 'motorcycle') === bike) && route.speed >= (d.minRoad ?? 0), this.rnd());
+    // Angkot and Jeklungko of the lines of this part of the city, back and forth along its streets.
+    const area = this.areaAt(route.track.at(route.track.length / 2));
+    const line = !forced && this.rnd() < CONFIG.angkot.share ? (this.rnd() < 0.5 ? 'jeklungko' : 'angkot') : null;
+    const key = forced ?? line ?? pickVehicleKey((d) => (service ? isPublic(d) : !isPublic(d) && (d.type === 'motorcycle') === bike) && route.speed >= (d.minRoad ?? 0), this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
+    if (isLine(v.def)) {
+      const jak = v.def.livery === 'jeklungko', here = linesIn(area, jak);
+      v.code = (here.length ? here[Math.floor(this.rnd() * here.length)] : anyLine(jak, v.skin)).code;
+    }
     // Never pop up in view: the asked-for spot, else a few others along the
     // route that the player cannot see (and not too far away).
     const len = route.track.length * 0.85;
@@ -413,7 +453,7 @@ export class TrafficManager {
     const f = this.focus;
     const lost = (v: TrafficVehicle) => !!f && Math.hypot(v.axle.x - f.x, v.axle.z - f.z) > 340;
     // A car at the end of its road (or stuck) waits there until out of view.
-    const gone = (v: TrafficVehicle) => !v.hired && (v.done || v.blockedFor > 40 || lost(v)) && this.world.canVanish(v.axle.x, v.axle.z);
+    const gone = (v: TrafficVehicle) => !v.hired && !v.kept && (v.done || v.blockedFor > 40 || lost(v)) && this.world.canVanish(v.axle.x, v.axle.z);
     if (this.vehicles.some(gone)) this.vehicles = this.vehicles.filter((v) => !gone(v));
   }
 }

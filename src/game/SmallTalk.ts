@@ -30,6 +30,13 @@ export const LEND = {
 };
 
 /** The driver of a taxi or bajaj: pulling up for the attendant, setting off, and there. */
+/** The driver of an angkot or Jeklungko: no asking where to, they say where to get off. */
+export const LINE = {
+  go: ['Masuk, Bang, duduk dulu.', 'Ayo, Bang, geser dikit ya.', 'Naik, Bang, jalan nih.'],
+  stop: ['Ngetem bentar ya, Bang.', 'Bentar, Bang, nunggu penumpang.'],
+  there: ['Turun sini ya, Bang.', 'Sampai sini aja, Bang, saya puter balik.', 'Udah, Bang, turun sini.'],
+};
+
 export const CAB = {
   ask: ['Mau ke mana, Bang?', 'Naik, Bang, mau diantar ke mana?'],
   go: ['Siap, Bang, berangkat.', 'Oke, Bang, kita jalan ya.'],

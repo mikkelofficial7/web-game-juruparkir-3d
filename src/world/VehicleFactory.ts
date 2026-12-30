@@ -29,6 +29,8 @@ export interface VehicleParts {
   /** How many of them steer; by default two on cars, one on bikes. */
   steered?: number;
   plates: Array<{ y: number; z: number; w: number; front: boolean }>;
+  /** An angkot: where the code of its line is shown, facing `h` (0: forward), `w` m wide. */
+  codes?: Array<{ at: V3; h: number; w: number }>;
   seat?: V3;
   /** How the rider sits: lean forward, feet drawn back (0..1), and the left grip seen from the seat. */
   ride?: { lean: number; feet: number; grip?: V3 };
@@ -124,6 +126,39 @@ export class VehicleFactory {
     const key = color * 4 + grime;
     let m = this.paints.get(key);
     if (!m) this.paints.set(key, (m = paintMaterial(color, [0.45, 0.8, 1.15][grime])));
+    return m;
+  }
+
+  /** The board with the code of an angkot's line, 1 m wide: one geometry for all. */
+  readonly codeSign = (() => {
+    const b = new MeshBatch();
+    b.quad([-0.5, -0.19, 0], [0.5, -0.19, 0], [0.5, 0.19, 0], [-0.5, 0.19, 0], W, [0, 0, 1, 0, 1, 1, 0, 1]);
+    return b.build();
+  })();
+  private codes = new Map<string, THREE.MeshStandardMaterial>();
+  /** The code painted as on a real one: black on white for an angkot, white on blue for a Jeklungko. Made when first seen. */
+  codeMat(code: string, jak: boolean): THREE.MeshStandardMaterial {
+    const key = `${+jak}${code}`;
+    let m = this.codes.get(key);
+    if (m) return m;
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [256, 98];
+    const g = c.getContext('2d')!;
+    g.fillStyle = jak ? '#1450b4' : '#f4f2ea';
+    g.fillRect(0, 0, 256, 98);
+    g.strokeStyle = jak ? '#ffffff' : '#1d1d1d';
+    g.lineWidth = 6;
+    g.strokeRect(5, 5, 246, 88);
+    g.fillStyle = jak ? '#ffffff' : '#141414';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    let size = 74;
+    do g.font = `800 ${size}px "Arial Black", Arial, sans-serif`; while (g.measureText(code).width > 226 && (size -= 4) > 30);
+    g.fillText(code, 128, 52);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 2;
+    this.codes.set(key, (m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     return m;
   }
 

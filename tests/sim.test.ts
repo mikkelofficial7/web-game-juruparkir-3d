@@ -5,8 +5,9 @@ import test from 'node:test';
 import { DataUtils } from 'three';
 import { deviceOf, type DeviceSigns } from '../src/app/device';
 import { fitOf } from '../src/app/viewport';
-import { isPublic } from '../src/game/Fleet';
-import { CONFIG, fuelPrice, VEHICLE_DEFS } from '../src/game/GameConfig';
+import { isLine, isPublic } from '../src/game/Fleet';
+import { CONFIG, fuelPrice, lineFare, VEHICLE_DEFS } from '../src/game/GameConfig';
+import { LINES, linesIn } from '../src/game/AngkotRoutes';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
 import { TrafficManager, TrafficVehicle } from '../src/game/TrafficManager';
@@ -1599,19 +1600,22 @@ test('taxis and bajaj wait at famous places, and most public transport passes by
 
   const w = worlds[0], hub = { x: 0, z: w.lot.roadZ, reach: 30 };
   const share = (hubs: typeof hub[]) => {
-    let all = 0, open = 0;
+    let all = 0, open = 0, lines = 0;
     for (let k = 0; k < 40; k++) {
       const t = new TrafficManager(w.routes, new DynamicWorld(), seededRandom(k + 1));
       t.hubs = hubs;
       t.focus = { x: 0, z: 0 };
       t.populate();
       all += t.vehicles.length;
-      open += t.vehicles.filter((v) => isPublic(v.def)).length;
+      // Angkot run their lines everywhere alike: counted apart.
+      open += t.vehicles.filter((v) => isPublic(v.def) && !isLine(v.def)).length;
+      lines += t.vehicles.filter((v) => isLine(v.def)).length;
     }
-    return open / all;
+    return [open / all, lines / all];
   };
-  const [by, away] = [share([hub]), share([])];
-  assert.ok(by > 0.35 && by > away * 1.6 && away > 0.08, `${by.toFixed(2)} by a famous place, ${away.toFixed(2)} elsewhere`);
+  const [[by, linesBy], [away, linesAway]] = [share([hub]), share([])];
+  assert.ok(by > 0.18 && by > away * 1.6 && away > 0.05, `${by.toFixed(2)} by a famous place, ${away.toFixed(2)} elsewhere`);
+  assert.ok(linesBy > 0.1 && linesAway > 0.1, `angkot: ${linesBy.toFixed(2)} by a famous place, ${linesAway.toFixed(2)} elsewhere`);
 });
 
 test('buildings mapped as a bridge stand over the street, with the street free below', () => {
@@ -2155,4 +2159,104 @@ test('on the real maps no building stands on a street, an alley or a path, unles
     const raw = parseOsm(starts.get(l.id)!, new Projection(l.lat, l.lon));
     assert.equal(onStreet(raw), null, l.id);
   }
+});
+
+test('angkot and Jeklungko carry the code of a line of the part of the city they run in', () => {
+  assert.equal(new Set(LINES.map((l) => l.code)).size, LINES.length);
+  for (const id of Object.keys(CITIES) as CityId[]) for (const jak of [false, true]) assert.ok(linesIn(id, jak).length > 2, `${id} ${jak ? 'Jeklungko' : 'angkot'}`);
+  assert.ok(LINES.every((l) => l.jak === l.code.startsWith('JAK') && l.from && l.to && l.areas.length));
+  let seen = 0;
+  for (let k = 0; k < 30; k++) {
+    const t = new TrafficManager(worlds[0].routes, new DynamicWorld(), seededRandom(k + 7));
+    t.areaAt = () => 'jaksel';
+    t.focus = { x: 0, z: 0 };
+    t.populate();
+    for (const v of t.vehicles.filter((x) => isLine(x.def))) {
+      seen++;
+      assert.ok(linesIn('jaksel', v.def.livery === 'jeklungko').some((l) => l.code === v.code), `${v.def.livery} ${v.code}`);
+    }
+  }
+  assert.ok(seen > 10, `${seen} angkot`);
+  assert.equal(lineFare(1), 3500);
+  assert.equal(lineFare(3), 10500);
+});
+
+test('an angkot at the end of its street turns round into the other lane: back and forth', () => {
+  const a = { track: PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 300 }], 0.5), weight: 1, speed: 8 };
+  const b = { track: PathTrack.fromPolyline([{ x: 3.2, z: 300 }, { x: 3.2, z: 0 }], 0.5), weight: 1, speed: 8 };
+  const van = new TrafficVehicle('angkot', VEHICLE_DEFS.angkot, a, seededRandom(1));
+  van.code = 'S01';
+  van.s = a.track.length - 10;
+  van.goOn([a, b]);
+  const end = van.route.track.at(van.route.track.length);
+  assert.ok(van.route !== a && Math.hypot(end.x - 3.2, end.z) < 2, `ends at ${end.x.toFixed(1)}, ${end.z.toFixed(1)}`);
+  // Lanes 3 m apart leave no room for a wide turn (a real one would back up once): at least not on the spot.
+  for (let s = 0; s < 30; s += 0.5) assert.ok(Math.abs(van.route.track.curvature(s)) < 1 / 1, `bend at ${s}`);
+  // A taxi goes on its way instead.
+  const taxi = new TrafficVehicle('taxi', VEHICLE_DEFS.taxi, a, seededRandom(1));
+  taxi.s = a.track.length - 10;
+  taxi.goOn([a, b]);
+  assert.equal(taxi.route, a);
+});
+
+test('in an angkot there is no map: it keeps to its line, the driver lets the attendant off at a stop, Rp 3.500 each', () => {
+  const world = new DynamicWorld(), traffic = new TrafficManager([], world), stops = new CabStops(world, () => null!);
+  const cabs = new CabRide(world, traffic, { vehicles: [], take() {}, onRank: () => false } as unknown as StreetCars, { unattended: [], wayOf: () => null, take() {} } as unknown as AreaParking, stops);
+  const route = { track: PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 3000 }], 0.5), weight: 1, speed: 9 };
+  for (let k = 0; k < 6; k++) {
+    const van = new TrafficVehicle(k % 2 ? 'jeklungko' : 'angkot', VEHICLE_DEFS[k % 2 ? 'jeklungko' : 'angkot'], route, seededRandom(k));
+    van.code = k % 2 ? 'JAK31' : 'S01';
+    van.fuel = 0.2;
+    traffic.vehicles = [van];
+    world.movers = [van];
+    cabs.board(van);
+    assert.ok(cabs.line && van.fuel === 1 && van.kept);
+    cabs.leave(); // the attendant cannot say where
+    let how: string | null = null, t = 0, stood = 0, wasStill = false;
+    const from = van.s;
+    for (; t < 600 && !how; t += 1 / 20) {
+      how = cabs.update(1 / 20, null, [], () => null);
+      traffic.update(1 / 20);
+      const still = !!van.stop?.parked;
+      if (still && !wasStill) stood++;
+      wasStill = still;
+      assert.equal(van.fuel, 1);
+    }
+    const [a, b] = CONFIG.angkot.stops;
+    assert.ok(how === 'there' && cabs.passed >= a && cabs.passed <= b && stood === cabs.passed, `${how}: ${cabs.passed} stops, stood ${stood} times`);
+    assert.ok(van.s - from > CONFIG.angkot.every[0] * cabs.passed * 0.8, `rode ${(van.s - from).toFixed(0)} m`);
+    assert.ok(!van.kept && !van.hired);
+  }
+});
+
+test('people on foot wave an angkot or Jeklungko down too, and ride along', () => {
+  const world = new DynamicWorld(), rnd = seededRandom(9);
+  const track = PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 900 }], 0.5), route = { track, weight: 1, speed: 9 };
+  const lot = worlds[0].lot, side = [{ x: 4.5, z: 0 }, { x: 4.5, z: 900 }];
+  const people = new PedestrianManager([side.map((p) => ({ x: p.x, z: p.z + 200 }))], lot, new CollisionWorld(), world, rnd);
+  people.populate();
+  people.walkers = people.walkers.filter((w) => !w.vendor && !w.rest).slice(0, 6);
+  people.walkers.forEach((w, i) => { w.jogger = i % 2 === 0; w.cabIn = 0; });
+  const traffic = new TrafficManager([], world, rnd), stops = new CabStops(world, () => people, rnd);
+  const rode = new Set<object>();
+  let joggers = 0;
+  for (let t = 0; t < 900 && rode.size < 3; t += 1 / 20) {
+    if (traffic.vehicles.length < 2 && t % 20 < 0.05) {
+      const key = rnd() < 0.5 ? 'angkot' : 'jeklungko', v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, rnd);
+      v.code = key === 'angkot' ? 'M08' : 'JAK10';
+      traffic.vehicles.push(v);
+    }
+    world.movers = [...traffic.vehicles];
+    world.people = people.obstacles({ x: 500, z: 0 });
+    traffic.update(1 / 20);
+    stops.update(1 / 20, traffic.vehicles);
+    people.update(1 / 20, { x: 0, z: 400 });
+    for (const w of people.walkers) if (w.cab === 'in' && !rode.has(w)) {
+      rode.add(w);
+      if (w.jogger) joggers++;
+      assert.ok(!w.visible, 'out of sight in the van');
+    }
+  }
+  assert.ok(rode.size >= 2, `${rode.size} rode`);
+  console.log(`  ${rode.size} rode an angkot, ${joggers} of them joggers`);
 });

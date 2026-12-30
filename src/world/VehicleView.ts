@@ -2,7 +2,9 @@
 // lights, suspension, rider and the floating status badge.
 
 import * as THREE from 'three';
+import { anyLine } from '../game/AngkotRoutes';
 import { isWreck, wearKey } from '../game/Damage';
+import { isLine } from '../game/Fleet';
 import { damp } from '../game/utils';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
@@ -119,6 +121,17 @@ export class VehicleView {
       m.scale.setScalar(p.w);
       m.position.set(0, p.y, p.z);
       if (!p.front) m.rotation.y = Math.PI;
+    }
+    // The code of its line, on an angkot or Jeklungko.
+    if (isLine(mover.def) && !wreck) {
+      const jak = mover.def.livery === 'jeklungko', code = (mover.code ??= anyLine(jak, mover.skin).code);
+      for (const c of parts.codes ?? []) {
+        const m = add(factory.codeSign, factory.codeMat(code, jak), false);
+        this.small.push(m);
+        m.scale.setScalar(c.w);
+        m.position.set(...c.at);
+        m.rotation.y = c.h;
+      }
     }
     const steered = (this.steered = parts.steered ?? (mover.def.type === 'motorcycle' ? 1 : 2));
     parts.wheels.forEach(([x, y, z], i) => {

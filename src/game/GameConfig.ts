@@ -56,6 +56,12 @@ export const CONFIG = {
    * `parties` at a time, riding `ride` seconds. `trike`: top speed of a hired bajaj (m/s); `bench`: its seat behind the middle, and the floor under the feet.
    */
   /** `fare`: rupiah a kilometre, by taxi and by bajaj, paid on getting out; rounded up to Rp 100. */
+  /**
+   * Angkot and Jeklungko running their lines: `share` of the new traffic that is one of the part of the
+   * city it is in; it pulls up every `every` metres (a stop), stands `dwell` s, and lets the attendant
+   * off after as many stops as the driver likes (`stops`); `fare` rupiah each stop. Never short of fuel.
+   */
+  angkot: { share: 0.14, fare: 3500, every: [170, 280] as const, dwell: 3.5, stops: [1, 4] as const },
   cabs: { fare: { taxi: 3000, bajaj: 1000 }, call: 45, wait: 25, reach: 1.5, chance: 0.35, parties: 3, ride: [15, 50] as const, trike: 9, bench: { back: 0.55, high: 0.62, floor: 0.315 } },
   /** Working at a blue P other than the main lot: metres from its bays. */
   posts: { reach: 14 },
@@ -183,6 +189,9 @@ export function cabFare(d: VehicleDef, metres: number): number {
   const rate = d.livery === 'bajaj' ? CONFIG.cabs.fare.bajaj : CONFIG.cabs.fare.taxi;
   return metres > 0 ? Math.ceil((rate * metres) / 1000 / 100) * 100 : 0;
 }
+
+/** What a ride in an angkot or Jeklungko costs: the same for every stop it pulls up at. */
+export const lineFare = (stops: number): number => Math.max(1, stops) * CONFIG.angkot.fare;
 
 /** What filling up costs (rupiah). */
 export function fuelPrice(d: VehicleDef): number {

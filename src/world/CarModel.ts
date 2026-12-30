@@ -619,6 +619,13 @@ export function carModel(d: VehicleDef, k: CarLook, open_ = false): VehicleParts
       decal(decals, 'jeklungkoName', [0, y0 + 0.1, z0 - 0.078], REAR, 0.52, 0.125);
     }
   }
+  // Where the code of its line goes on an angkot: low on both flanks behind the sliding door, on the
+  // back under the window, and on a card behind the windscreen on the kerb side.
+  const codes = van ? [
+    ...[-1, 1].map((s) => ({ at: side(s, zr + 0.62, 0.6, 0.012), h: (s * Math.PI) / 2, w: 0.64 })),
+    { at: rear(0, 0.83, 0.016), h: Math.PI, w: 0.42 },
+    { at: [-0.3, beltF + 0.09, cowlZ - 0.14] as V3, h: 0, w: 0.34 },
+  ] : undefined;
   if (open) {
     // The cabin behind the open door: lined walls, benches along the sides, pole and step.
     const x1 = cabW - 0.03, xt = wt - 0.03, x0 = -cabW + 0.07, xl = -wt + 0.04, y0 = k.sill + 0.1, y1 = roofAt(0) - 0.07, za = open[0] + 0.3, zb = zr + 0.16;
@@ -680,6 +687,7 @@ export function carModel(d: VehicleDef, k: CarLook, open_ = false): VehicleParts
     paint: paint.build(), trim: trim.build(), glass: glass.build(), decals: decals.build(), tail: tail.build(), lamp: lamp.build(),
     wheel: wheelModel(rw, tw, k.rim), wheelRear: big ? wheelModel(rw, tw + 0.1, 'dual') : undefined,
     wheels,
+    codes,
     plates: [
       { y: plateY, z: fpz, w: 0.42, front: true },
       { y: rp ? rp[1] : deckY - 0.2, z: rp ? rp[2] : end - 0.02, w: 0.42, front: false },
