@@ -373,7 +373,11 @@ export class UIManager {
     this.$('btn-character-cancel').addEventListener('click', () => this.closeModal('modal-character'));
     this.$('btn-character-start').addEventListener('click', start);
     name.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') start();
+      if (e.key !== 'Enter') return;
+      if (!TOUCH) return start();
+      // The on-screen keyboard covers the choices below: its Enter key only puts it away.
+      e.preventDefault();
+      name.blur();
     });
   }
 

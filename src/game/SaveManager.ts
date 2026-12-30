@@ -2,7 +2,7 @@
 // No accounts, no sensitive data, small payloads only.
 
 import { QUALITIES } from './Graphics';
-import { TOUCH } from '../app/device';
+import { appleMac, TOUCH } from '../app/device';
 import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
@@ -133,10 +133,10 @@ export const SaveManager = {
   loadSettings(): Settings {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      if (!raw) return { ...DEFAULT_SETTINGS, ...(TOUCH ? { quality: 'low' as const } : {}) }; // phones: smooth first
+      if (!raw) return { ...DEFAULT_SETTINGS, ...(appleMac() ? { quality: 'high' as const } : {}) }; // a weak device goes to Low once its hardware is known (UIManager.hardwareKnown)
       // Hidden options must not stay "on" from an earlier visit: invert-Y, and less motion on phones and tablets.
       const saved = JSON.parse(raw) as Settings;
-      if (!QUALITIES.includes(saved.quality)) saved.quality = TOUCH ? 'low' : 'medium';
+      if (!QUALITIES.includes(saved.quality)) saved.quality = DEFAULT_SETTINGS.quality;
       return { ...DEFAULT_SETTINGS, ...saved, invertY: false, ...(TOUCH ? { reducedMotion: false } : {}) };
     } catch {
       return { ...DEFAULT_SETTINGS };

@@ -12,12 +12,14 @@ import type { Materials } from '../world/Materials';
 import { MeshBatch } from '../world/MeshBatch';
 import { Rain } from '../world/Rain';
 import { SkyDome } from '../world/SkyDome';
+import { FINE_SHADOWS, installFineShading, SUN_DEPTH } from './FineShading';
 import { CONFIG } from './GameConfig';
 import { GRAPHICS, type Preset } from './Graphics';
 import { FramePace, Relief } from './Smooth';
 import type { Quality } from './types';
 import { clamp, lerp } from './utils';
 
+const PLAIN_SHADOWS = TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 const PLAIN = THREE.Object3D.prototype.updateMatrixWorld;
 
 /**
@@ -72,10 +74,11 @@ export class SceneManager {
   private dark: 'day' | 'dusk' | 'night' = 'day';
 
   constructor(canvas: HTMLCanvasElement) {
+    installFineShading();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PLAIN_SHADOWS;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -110,9 +113,18 @@ export class SceneManager {
     const o = GRAPHICS.now;
     this.pace.limit = o.fps;
     this.ease();
-    // No shadow map at all (Rendah on phones): the street is drawn once a frame instead of twice.
+    // No shadow map at all (Rendah and Sedang on phones): the street is drawn once a frame instead of twice.
     this.sun.castShadow = this.renderer.shadowMap.enabled = o.shadow > 0;
+    const type = o.fine ? FINE_SHADOWS : PLAIN_SHADOWS;
+    if (this.renderer.shadowMap.type !== type) {
+      this.renderer.shadowMap.type = type;
+      this.scene.traverse((q) => {
+        const m = (q as THREE.Mesh).material;
+        if (m) for (const one of Array.isArray(m) ? m : [m]) one.needsUpdate = true;
+      });
+    }
     const s = this.sun.shadow;
+    s.radius = o.fine ? 1 / (o.shadowRange * 2) : 1; // see FineShading: the map's share of a metre
     s.mapSize.set(Math.max(1, o.shadow), Math.max(1, o.shadow));
     s.map?.dispose();
     s.map = null as unknown as THREE.WebGLRenderTarget;
@@ -120,7 +132,7 @@ export class SceneManager {
     cam.left = cam.bottom = -o.shadowRange;
     cam.right = cam.top = o.shadowRange;
     cam.near = 1;
-    cam.far = 190;
+    cam.far = 1 + SUN_DEPTH;
     cam.updateProjectionMatrix();
     this.envMinutes = -999; // its own mirror of the sky
     this.composer?.dispose();

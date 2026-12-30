@@ -187,7 +187,8 @@ When a location is removed, remove the kelurahan only it used.
    game pauses behind the notice.
 2. **Name rule: the name must have at least 3 characters** (leading and
    trailing spaces do not count; at most 100). The start button stays disabled
-   below 3, and Enter shows "Nama minimal 3 huruf." instead of starting.
+   below 3, and Enter shows "Nama minimal 3 huruf." instead of starting. On phones
+   and tablets the Enter key of the on-screen keyboard only closes the keyboard.
    Constants: `MIN_NAME_LENGTH = 3`, `MAX_NAME_LENGTH = 100`
    (`src/game/Character.ts`).
 3. **Lama jaga** (shift length), pick one: 5, 10, 15 or 30 minutes, or
@@ -298,7 +299,7 @@ or control is added or changed, do all of this in the same change:
   at the left.
 - Phones up to about 6.1 inch (at most 860×400 CSS pixels): notes at 11px.
 - Kontrol explains these buttons instead of the keys. Picture quality starts at
-  Rendah until the player changes it; "Kurangi animasi" is not shown.
+  Sedang, on a weak phone at Rendah (10a), until the player changes it; "Kurangi animasi" is not shown.
 - Phones and tablets have their own version of the four graphics presets (10a).
 
 | Key | Action |
@@ -1417,12 +1418,14 @@ Four presets, chosen in Setelan > Kualitas gambar. All numbers are in one table,
 little GPU power or memory. Half-size textures, simple lighting and small
 shadows, a blurred sky in reflections, no post-processing, few weeds and early
 simplification of props and facades, the shortest view. On phones and tablets
-also no sun shadows and no lamps with real light, drawn at 1 pixel per CSS pixel.
+it is half of Medium: half the pixels, view, texture size and detail.
 Aims at a stable frame rate, low memory use and a long battery life.
 
 **2. MEDIUM (Sedang): balanced.** For mid-range phones and everyday laptops.
 Standard textures, basic moving shadows, moderate reflections, standard detail,
-a medium view. Balances picture, frame rate and use of the device.
+a medium view. Balances picture, frame rate and use of the device. On phones and
+tablets it is what holds 60 on a Galaxy S22: half-size textures, no sun shadows, no
+lamps with real light, about 1 pixel per CSS pixel.
 
 **3. HIGH (Tinggi): enhanced picture.** For flagship phones, gaming laptops and
 capable computers. Full textures, detailed shadows, clear reflections, dense
@@ -1432,28 +1435,29 @@ as long as it stays smooth.
 **4. ULTRA: best picture.** For premium gaming phones and PCs with a powerful
 graphics card. Full textures at the greatest sharpness, the finest and widest
 shadows, more lamp light, the sharpest reflections with clouds in them, extra
-plants, the most detail, the longest view; on computers also finer ambient
-occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
+plants, the most detail, the longest view; on computers also finer shaders of
+objects (below), finer ambient occlusion, a glow round bright lights, and at least 1.5 pixels per CSS pixel.
 
 | Computer / phone and tablet | Low | Medium | High | Ultra |
 |---|---|---|---|---|
-| Pixels per CSS pixel, at most | 1 / 1 | 1.5 / 1.1 | 2 / 1.75 | 3 (at least 1.5) / 2.25 |
-| Pixels in all, phones (tablets x1.4) | 0.32 M | 0.38 M | 0.95 M | 1.6 M |
-| Texture size | 0.5 | 0.75 / 0.5 | 1 / 0.75 | 1 |
-| Anisotropy | 2 / 1 | 4 / 2 | 8 / 4 | 16 / 8 |
-| Shadow map (px) | 1024 / none | 2048 / 768 | 4096 / 1536 | 8192 / 2048 |
-| Shadow reach (m) | 26 / none | 38 / 20 | 48 / 30 | 70 / 40 |
-| View (m) | 230 / 140 | 330 / 160 | 370 / 250 | 400 / 330 |
-| Facade detail up to (m) | 55 / 35 | 75 / 40 | 100 / 65 | 150 / 90 |
-| Reach of prop detail | 0.6 / 0.4 | 0.85 / 0.45 | 1 / 0.75 | 1.5 / 1 |
+| Pixels per CSS pixel, at most | 1 / 0.71 | 1.5 / 1 | 2 / 1.75 | 3 (at least 1.5) / 2.25 |
+| Pixels in all, phones (tablets x1.4) | 0.16 M | 0.32 M | 0.95 M | 1.6 M |
+| Texture size | 0.5 / 0.25 | 0.75 / 0.5 | 1 / 0.75 | 1 |
+| Anisotropy | 2 / 1 | 4 / 1 | 8 / 4 | 16 / 8 |
+| Shadow map (px) | 1024 / none | 2048 / none | 4096 / 1536 | 8192 / 2048 |
+| Shadow reach (m) | 26 / none | 38 / none | 48 / 30 | 70 / 40 |
+| View (m) | 230 / 70 | 330 / 140 | 370 / 250 | 400 / 330 |
+| Facade detail up to (m) | 55 / 18 | 75 / 35 | 100 / 65 | 150 / 90 |
+| Reach of prop detail | 0.6 / 0.2 | 0.85 / 0.4 | 1 / 0.75 | 1.5 / 1 |
 | Frames a second, at most | screen / 60 | screen / 60 | screen | screen |
-| Shadows drawn every … frames | 2 / – | 1 / 2 | 1 / 2 | 1 |
-| People move in every frame up to (m) | 20 / 10 | 35 / 12 | 60 / 28 | 150 / 60 |
-| Weeds | 35% / 20% | 70% / 30% | 100% / 70% | 200% / 120% |
-| Street lamps with real light | 2 / 0 | 3 / 1 | 4 / 2 | 6 / 3 |
-| Sky in reflections | blurred | soft | clear | sharpest, with clouds |
+| Shadows drawn every … frames | 2 / – | 1 / – | 1 / 2 | 1 |
+| People move in every frame up to (m) | 20 / 5 | 35 / 10 | 60 / 28 | 150 / 60 |
+| Weeds | 35% / 10% | 70% / 20% | 100% / 70% | 200% / 120% |
+| Street lamps with real light | 2 / 0 | 3 / 0 | 4 / 2 | 6 / 3 |
+| Sky in reflections | blurred | soft / blurred | clear | sharpest, with clouds |
 | Ambient occlusion (samples) | no | no | 12 / no | 20 / no |
 | Glow | no | no | no | yes / no |
+| Finer shaders of objects | no | no | no | yes / no |
 
 Performance profile, measured at the start of a shift in Kemang on an Apple M2 Pro
 (computer 1440x810 at 1x; "phone" is a simulated 844x390 screen on the same Mac,
@@ -1469,7 +1473,12 @@ above (December 2026) and is to be measured again:
 
 Rules:
 - **Every preset stays distinct**: each value is at least that of the preset below,
-  and view, shadow reach, detail, plants and lamps always rise (`npm test`).
+  and view, shadow reach, detail and plants always rise, lamps too except from Low to Medium
+  on phones, which have none (`npm test`).
+- **Finer shaders of objects** (`src/game/FineShading.ts`, Ultra on computers): shadows are sharp where
+  a thing touches the ground and softer further off, rough surfaces get relief from their own picture,
+  body paint has a coat of clear lacquer, skin and cloth take light more softly. They are compiled only
+  for Ultra; High and below run the shaders without them. About 2 to 4 ms a frame on an Apple M2 Pro.
 - **Few draw calls on phones and tablets** (each costs the processor about 30 µs on a Galaxy S22, more
   than its triangles cost the graphics chip): blocks of houses are built and shown as squares of 92 m
   instead of 46 m, and map-wide batches are cut into squares of 220 m instead of 110 m (`WORLD.chunk`,
@@ -1505,8 +1514,8 @@ Rules:
   "Disarankan". Browsers that do not tell get Medium. Phones get High from Adreno 740 up;
   Adreno 730 (Snapdragon 8 Gen 1, which slows down once warm) gets Medium. It is only a suggestion:
   every preset can be chosen on every device.
-- A new player starts on Medium on a computer (Low when that is recommended) and
-  on Low on a phone or tablet. Ultra is never chosen by itself.
+- A new player starts on High on a Mac with Apple's own chip, else on Medium, or on Low when that is recommended (weak or unknown
+  phones, 4 GB or less). A preset once saved stays. Ultra is never chosen by itself.
 - **Same game in every preset**: traffic, people, vendors, collision, how far
   people are seen, money and time never depend on it. Only plants nobody can bump
   into (weeds) are thinned; anything solid is always drawn within 45 m.

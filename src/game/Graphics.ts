@@ -38,6 +38,8 @@ export interface Preset {
   ao: number;
   /** Glow round bright lights. */
   bloom: boolean;
+  /** The finer shaders of objects (FineShading). */
+  fine: boolean;
   /** Frames a second at most: a fast screen would only warm the phone, which then slows down. */
   fps: number;
   /** Shadows are drawn anew once in so many frames. */
@@ -47,23 +49,23 @@ export interface Preset {
 }
 
 const COMPUTER: Record<Quality, Preset> = {
-  low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false, fps: Infinity, shadowEvery: 2, lively: 20 },
-  medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false, fps: Infinity, shadowEvery: 1, lively: 35 },
-  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false, fps: Infinity, shadowEvery: 1, lively: 60 },
-  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true, fps: Infinity, shadowEvery: 1, lively: 150 },
+  low: { dpr: 1, least: 0, pixels: Infinity, shadow: 1024, shadowRange: 26, far: 230, textures: 0.5, anisotropy: 2, mirrorBlur: 0.25, mirrorClouds: false, lamps: 2, weeds: 0.35, props: 0.6, facades: 55, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 2, lively: 20 },
+  medium: { dpr: 1.5, least: 0, pixels: Infinity, shadow: 2048, shadowRange: 38, far: 330, textures: 0.75, anisotropy: 4, mirrorBlur: 0.08, mirrorClouds: false, lamps: 3, weeds: 0.7, props: 0.85, facades: 75, ao: 0, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 35 },
+  high: { dpr: 2, least: 0, pixels: Infinity, shadow: 4096, shadowRange: 48, far: 370, textures: 1, anisotropy: 8, mirrorBlur: 0.03, mirrorClouds: false, lamps: 4, weeds: 1, props: 1, facades: 100, ao: 12, bloom: false, fine: false, fps: Infinity, shadowEvery: 1, lively: 60 },
+  ultra: { dpr: 3, least: 1.5, pixels: Infinity, shadow: 8192, shadowRange: 70, far: 400, textures: 1, anisotropy: 16, mirrorBlur: 0, mirrorClouds: true, lamps: 6, weeds: 2, props: 1.5, facades: 150, ao: 20, bloom: true, fine: true, fps: Infinity, shadowEvery: 1, lively: 150 },
 };
 // Phones and tablets: a pixel budget instead of a fixed ratio, shorter views and
 // smaller shadows, and no full-screen effects (they draw the street again).
-// Sized so that Sedang holds 60 on an upper-middle phone (Snapdragon 8 Gen 1,
-// Adreno 730) after it has warmed up: a phone screen in landscape is about
-// 0.3 M CSS pixels, so Rendah draws it at 1x and Sedang at about 1.3x.
-// Rendah has no sun shadows (the shadow pass draws the street a second time)
-// and no real lamp lights (each one is paid by every pixel of the street).
+// Sedang is what was seen to hold 60 on an upper-middle phone (Galaxy S22:
+// Snapdragon 8 Gen 1, Adreno 730); Rendah is half of it in pixels, view and
+// detail, for weaker ones. A phone screen in landscape is about 0.3 M CSS pixels,
+// so Sedang draws it at about 1x. Neither has sun shadows (the shadow pass draws the
+// street a second time) or real lamp lights (every pixel of the street pays for each).
 const MOBILE: Record<Quality, Preset> = {
-  low: { ...COMPUTER.low, dpr: 1, pixels: 0.32e6, shadow: 0, shadowRange: 16, far: 140, textures: 0.5, anisotropy: 1, lamps: 0, weeds: 0.2, props: 0.4, facades: 35, fps: 60, shadowEvery: 2, lively: 10 },
-  medium: { ...COMPUTER.medium, dpr: 1.1, pixels: 0.38e6, shadow: 768, shadowRange: 20, far: 160, textures: 0.5, anisotropy: 2, lamps: 1, weeds: 0.3, props: 0.45, facades: 40, fps: 60, shadowEvery: 2, lively: 12 },
+  low: { ...COMPUTER.low, dpr: 0.71, pixels: 0.16e6, shadow: 0, shadowRange: 8, far: 70, textures: 0.25, anisotropy: 1, lamps: 0, weeds: 0.1, props: 0.2, facades: 18, fps: 60, shadowEvery: 2, lively: 5 },
+  medium: { ...COMPUTER.low, dpr: 1, pixels: 0.32e6, shadow: 0, shadowRange: 16, far: 140, textures: 0.5, anisotropy: 1, lamps: 0, weeds: 0.2, props: 0.4, facades: 35, fps: 60, shadowEvery: 2, lively: 10 },
   high: { ...COMPUTER.high, dpr: 1.75, pixels: 0.95e6, shadow: 1536, shadowRange: 30, far: 250, textures: 0.75, anisotropy: 4, lamps: 2, weeds: 0.7, props: 0.75, facades: 65, ao: 0, shadowEvery: 2, lively: 28 },
-  ultra: { ...COMPUTER.ultra, dpr: 2.25, least: 0, pixels: 1.6e6, shadow: 2048, shadowRange: 40, far: 330, anisotropy: 8, lamps: 3, weeds: 1.2, props: 1, facades: 90, ao: 0, bloom: false, shadowEvery: 1, lively: 60 },
+  ultra: { ...COMPUTER.ultra, dpr: 2.25, least: 0, pixels: 1.6e6, shadow: 2048, shadowRange: 40, far: 330, anisotropy: 8, lamps: 3, weeds: 1.2, props: 1, facades: 90, ao: 0, bloom: false, fine: false, shadowEvery: 1, lively: 60 },
 };
 
 /** What the browser tells about the hardware. */

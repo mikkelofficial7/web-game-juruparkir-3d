@@ -48,6 +48,16 @@ function thisDevice(): Device {
 /** Played with fingers: on-screen buttons, landscape only. */
 export const TOUCH = typeof window !== 'undefined' && thisDevice() !== 'computer';
 
+/** A Mac with Apple's own chip. Browsers only tell by the name of the graphics chip (Safari: "Apple GPU"). */
+export function appleMac(): boolean {
+  if (TOUCH || typeof document === 'undefined' || !/^Mac/.test(navigator.platform ?? '')) return false;
+  const gl = document.createElement('canvas').getContext('webgl');
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const name = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return /Apple (M\d|GPU)/.test(name);
+}
+
 /**
  * Opened from its icon on the home screen instead of in a browser. Read once at
  * the start: filling the screen from a browser tab looks the same later on.

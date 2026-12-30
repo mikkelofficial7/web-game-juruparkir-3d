@@ -1758,8 +1758,11 @@ test('graphics presets rise step by step, fit the device, and one is recommended
     for (let i = 1; i < all.length; i++) {
       const [a, b] = [all[i - 1], all[i]];
       for (const k of ['dpr', 'pixels', 'shadow', 'textures', 'ao'] as const) assert.ok(b[k] >= a[k], k);
-      for (const k of ['shadowRange', 'far', 'anisotropy', 'lamps', 'weeds', 'props', 'facades', 'lively'] as const) assert.ok(b[k] > a[k], `${k} of ${QUALITIES[i]}`);
-      assert.ok(b.mirrorBlur < a.mirrorBlur && b.fps >= a.fps && b.shadowEvery <= a.shadowEvery);
+      for (const k of ['shadowRange', 'far', 'weeds', 'props', 'facades', 'lively'] as const) assert.ok(b[k] > a[k], `${k} of ${QUALITIES[i]}`);
+      // Low and Medium on a phone both go without lamps, sharpening and a clear mirror.
+      const bare = h.touch && i === 1;
+      for (const k of ['anisotropy', 'lamps'] as const) assert.ok(bare ? b[k] === a[k] : b[k] > a[k], `${k} of ${QUALITIES[i]}`);
+      assert.ok((bare ? b.mirrorBlur === a.mirrorBlur : b.mirrorBlur < a.mirrorBlur) && b.fps >= a.fps && b.shadowEvery <= a.shadowEvery);
     }
   }
   for (const q of ['low', 'medium'] as const) assert.equal(fitted(q, phone).fps, 60, 'a phone with a fast screen keeps cool');

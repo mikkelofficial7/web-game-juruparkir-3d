@@ -2,6 +2,7 @@
 // the noise every such shader shares (see MotorSkin and CartSkin).
 
 import * as THREE from 'three';
+import { PEOPLE } from '../game/FineShading';
 
 /** GLSL: cheap 3D value noise and a few octaves of it. */
 export const NOISE = /* glsl */ `
@@ -131,7 +132,8 @@ export function personSkin(mat: THREE.MeshStandardMaterial): THREE.MeshStandardM
       vRough = 0.45;
     }
   }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vRough > 0.0) roughnessFactor = vRough;\n');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vRough > 0.0) roughnessFactor = vRough;\n')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + PEOPLE);
   };
   mat.customProgramCacheKey = () => 'person';
   return mat;

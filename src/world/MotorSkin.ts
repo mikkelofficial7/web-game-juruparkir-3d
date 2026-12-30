@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { MeshBatch, rgb, type RGB } from './MeshBatch';
+import { LACQUER } from '../game/FineShading';
 import { NOISE } from './PersonSkin';
 import { skyline } from './SurfaceSkin';
 
@@ -394,7 +395,8 @@ const mirrored = (dim: number, soft: number) => (f: string) => f.replace('#inclu
 export const trimMaterial = (dirt = 0.6) => build(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 0.9 }), 'trim', TRIM, dirt);
 
 /** Body paint. `dirt` is 0 (just washed) to about 1.2 (weeks of Jakarta rain and dust). */
-export const paintMaterial = (color: number, dirt: number) => build(new THREE.MeshStandardMaterial({ color, vertexColors: true, envMapIntensity: 1.15 }), 'paint', BODY, dirt, mirrored(0.5, 0.16));
+export const paintMaterial = (color: number, dirt: number) => build(new THREE.MeshStandardMaterial({ color, vertexColors: true, envMapIntensity: 1.15 }), 'paint', BODY, dirt, (f) => mirrored(0.5, 0.16)(f)
+  .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LACQUER('step(vMark, 1.5)')));
 
 export const glassMaterial = (dirt = 0.5) => build(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.6 }), 'glass', PANE, dirt, mirrored(0.3, 0.03));
 
