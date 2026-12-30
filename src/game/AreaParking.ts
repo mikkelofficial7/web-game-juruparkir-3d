@@ -9,6 +9,7 @@ import type { P2 } from '../geo/geometry2d';
 import { pointInPolygon } from '../geo/geometry2d';
 import { BAY, islands } from '../geo/ParkingSpots';
 import type { CollisionWorld } from '../sim/CollisionWorld';
+import { type Mart, MartVisit } from '../sim/Mart';
 import { Mover, type DynamicWorld } from '../sim/Mover';
 import { circleVsObb, obbOverlap, type OBB, type Pose } from '../sim/obb';
 import { PathTrack } from '../sim/PathTrack';
@@ -106,6 +107,9 @@ export interface AreaCar {
   /** The way it came in, and where its driver went. */
   way: WayIn | null;
   door: P2 | null;
+  /** The minimarket its driver goes into, and their round of it. */
+  mart?: Mart | null;
+  visit?: MartVisit | null;
   /** Times it looked for a gap to drive off. */
   tries?: number;
 }
@@ -420,6 +424,7 @@ export class AreaParking {
     const fits = (x: number, z: number, h: number) => {
       const o = outline(x, z, h);
       return o.every((p) => pointInPolygon(p, ring) && !a.islands?.some((i) => pointInPolygon(p, i)) && !index?.map.clear?.some((i) => pointInPolygon(p, i)) && (index?.nearestRoad(p.x, p.z, 0.2)?.edge ?? 1) > 0.15)
+        && !this.collision.inDoorway({ x, z, h, hw: BAY_W / 2, hl: BAY_L / 2 })
         && !this.collision.blocked(x, z, 1.3) && !o.some((p) => this.collision.blocked(p.x, p.z, 0.3));
     };
     // The same three of every ten for motorbikes: they are painted.
@@ -636,9 +641,19 @@ export class AreaParking {
     Object.assign(p, { of: c.v, x: at.x, z: at.z, h: c.v.axle.h });
     c.driver = p;
     const g = this.posts?.ground(c.bay);
-    c.door = (g && doorFor(c.bay, g.map, c.area.building?.ring)) ?? null;
+    c.mart = this.martFor(c);
+    c.visit = null;
+    c.door = c.mart?.front ?? (g && doorFor(c.bay, g.map, c.area.building?.ring)) ?? null;
     c.phase = 'out';
     c.t = 0;
+  }
+
+  /** The minimarket the bay belongs to; from a mapped parking area some go to one close by. */
+  private martFor(c: AreaCar): Mart | null {
+    const of = c.area.building?.id, far = (m: Mart) => Math.hypot(m.front.x - c.bay.x, m.front.z - c.bay.z);
+    const near = this.collision.marts.filter((m) => far(m) < 40).sort((a, b) => far(a) - far(b));
+    if (of !== undefined) return near.find((m) => m.id === of) ?? null;
+    return near[0] && this.rnd() < 0.6 ? near[0] : null;
   }
 
   /** Beside the driver's door. */
@@ -674,9 +689,18 @@ export class AreaParking {
       p.startled = Math.max(0, p.startled - dt);
       p.dodge = null;
       if (flee(p, dt, this.collision, this.world)) return;
+      if (c.visit) {
+        if (c.visit.step(p, dt, player) !== 'in') return;
+        [c.phase, c.t] = ['parked', 0]; // and stays in view, at the shelves
+        return;
+      }
       const to = c.door ?? { x: p.x + Math.sin(p.h) * 4, z: p.z + Math.cos(p.h) * 4 };
       const left = this.walk(p, to, dt);
       const unseen = this.world.canVanish(p.x, p.z);
+      if (c.mart && left < 0.6) {
+        c.visit = new MartVisit(c.mart);
+        return;
+      }
       if (!(c.door && left < 0.6) && !(unseen && c.t > 8) && c.t < 30) return;
       c.door = { x: p.x, z: p.z }; // and comes back the same way
       c.driver = null;
@@ -700,7 +724,13 @@ export class AreaParking {
     }
     if (c.phase === 'parked') {
       c.left -= dt;
+      if (c.visit && c.driver) c.visit.step(c.driver, dt, player);
       if (c.left > 0) return;
+      if (c.visit && c.driver) {
+        c.visit.leave();
+        [c.phase, c.t] = ['back', 0];
+        return;
+      }
       const door = this.door(c.v);
       if (c.door) {
         // Out of the building they went into.
@@ -736,6 +766,11 @@ export class AreaParking {
       p.startled = Math.max(0, p.startled - dt);
       p.dodge = null;
       if (flee(p, dt, this.collision, this.world)) return;
+      if (c.visit) {
+        if (c.visit.step(p, dt, player) === 'out') c.visit = null;
+        c.t = 0;
+        return;
+      }
       if (Math.hypot(door.x - p.x, door.z - p.z) < 0.35 || c.t > 45) {
         c.phase = 'ready';
         c.t = 0;

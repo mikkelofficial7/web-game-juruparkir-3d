@@ -99,6 +99,9 @@ export class CameraController {
     const dir = { x: -this.forward.x * cp, y: Math.sin(this.pitch), z: -this.forward.z * cp };
     const L = this.distance + further; // a car needs more room
     let free = world.raycast({ x: tx, y: from.y, z: tz }, { x: tx + dir.x * L, y: from.y + dir.y * L, z: tz + dir.z * L }) * L;
+    // In a shop it stays under the ceiling.
+    const roof = world.martAt(p.x, p.z)?.roof;
+    if (roof !== undefined && dir.y > 0.01) free = Math.min(free, Math.max(0, (roof - 0.12 - from.y) / dir.y) + 0.35);
     // Tall vehicles also block the view; low ones are looked over.
     for (const m of movers) {
       if (m.ridden) continue;

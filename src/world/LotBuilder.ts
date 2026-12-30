@@ -17,7 +17,10 @@ import type { Materials } from './Materials';
 import { MeshBatch, rgb, shade, type RGB } from './MeshBatch';
 import { addSeats, STAND_TOP, type PropField } from './Props';
 import { stripe, type StreetIndex } from './RoadBuilder';
+import { drawMart, hollow, MINIMARKET, type MartRoom, openMart, planRoom } from './Mart';
 import { labelTexture } from './Textures';
+import type { Wall } from './Walls';
+import { LOT_MART } from '../sim/Mart';
 
 const WHITE = rgb(0xe9e7df);
 const YELLOW = rgb(0xe0ae2c);
@@ -277,43 +280,37 @@ function minimarket(lot: LotLayout, out: Batches, g: THREE.Group, mats: Material
   const plaster = out('plaster');
   const t = out('trim');
   const cream = rgb(0xf1eee5);
-  world.addRect(-STORE_HALF, z0, STORE_HALF, z1, H);
-  world.addShop(0, z1 + 0.8, true); // at its doors
+  // A room to walk into, like every minimarket with a parking lot (see Mart).
+  const wall: Wall = { a: { x: STORE_HALF, z: z1 }, dx: -1, dz: 0, nx: 0, nz: 1, len: W, front: true, exposed: true, gap: 10 };
+  const room: MartRoom = { wall, u0: 0.25, plan: planRoom(W - 0.5, D - 0.3), floor: 0.16, roof: 3.04 };
+  world.addPolygon(hollow([{ x: STORE_HALF, z: z1 }, { x: -STORE_HALF, z: z1 }, { x: -STORE_HALF, z: z0 }, { x: STORE_HALF, z: z0 }], 0, room), H);
+  openMart(LOT_MART, room, world, MINIMARKET.get('indomerat')!);
+  drawMart(room, out);
 
   plaster.box(-STORE_HALF + 0.1, H / 2, mid, 0.2, H, D, cream, 0, { uvScale: 0.2 });
   plaster.box(STORE_HALF - 0.1, H / 2, mid, 0.2, H, D, cream, 0, { uvScale: 0.2 });
   plaster.box(0, H / 2, z0 + 0.1, W, H, 0.2, cream, 0, { uvScale: 0.2 });
   t.box(0, H, mid, W, 0.2, D, rgb(0xb9b5ab), 0, { bottom: true });
   t.box(0, H + 0.35, mid, W + 0.1, 0.6, D + 0.1, cream);
-  // Interior: lit floor, aisles of goods, back wall of coolers, cashier.
-  t.box(0, 0.09, mid, W - 0.4, 0.14, D - 0.2, rgb(0xe9e6de));
   const lamp = out('lamp');
-  for (let x = -6.5; x <= 6.5; x += 3.25) lamp.box(x, 3.35, mid + 0.8, 1.6, 0.05, 0.22, [1, 1, 1], 0, { bottom: true });
-  t.box(0, 3.45, mid, W - 0.4, 0.08, D - 0.3, rgb(0xdedbd3), 0, { bottom: true });
-  const shelves = out('shelves');
-  const face = (x0: number, x1: number, y0: number, y1: number, z: number, u: number) =>
-    shelves.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [1, 1, 1], [u, 0, u + (x1 - x0) / 4.5, 0, u + (x1 - x0) / 4.5, 1, u, 1]);
-  face(-STORE_HALF + 0.3, STORE_HALF - 0.3, 0.2, 2.7, z0 + 0.35, 0);
-  for (const [z, u] of [[z1 - 2.4, 0.13], [z1 - 4.6, 0.47]]) {
-    for (const [a, b] of [[-8.2, -4.4], [-3.4, 0.4], [1.4, 4.6]]) {
-      t.box((a + b) / 2, 0.85, z - 0.25, b - a, 1.5, 0.46, rgb(0xd0ccc2));
-      face(a, b, 0.2, 1.6, z, u + a * 0.07);
-    }
-  }
-  t.box(6.9, 0.65, z1 - 1.7, 2.6, 1.0, 0.7, BLUE);
-  t.box(6.9, 1.17, z1 - 1.7, 2.75, 0.06, 0.85, rgb(0xe9e7df));
-  t.box(6.5, 1.4, z1 - 1.7, 0.42, 0.34, 0.08, rgb(0x2a2c2f));
 
   // Glazed front with mullions and automatic doors.
   const zf = z1 - 0.05;
-  t.box(0, 0.28, zf, W, 0.42, 0.18, BLUE);
+  // The doors stand open: a gap in the low wall and the glass.
+  const [d0, d1] = room.plan.door.map((u) => STORE_HALF - room.u0 - u).sort((a, b) => a - b);
+  const sides = [[-STORE_HALF, d0], [d1, STORE_HALF]] as const;
+  for (const [a, b] of sides) t.box((a + b) / 2, 0.28, zf, b - a, 0.42, 0.18, BLUE);
   t.box(0, 3.15, zf, W, 0.22, 0.2, rgb(0x5b6266));
-  for (const [y, col] of [[0.52, GOLD], [0.58, RED]] as const) t.box(0, y, zf, W, 0.06, 0.182, col);
-  for (let x = -STORE_HALF; x <= STORE_HALF + 0.01; x += 2.25) t.box(Math.max(-8.9, Math.min(8.9, x)), 1.7, zf, 0.1, 2.9, 0.16, rgb(0x5b6266));
-  t.box(0, 0.28, zf + 0.012, 2.1, 0.44, 0.2, rgb(0x3b3f42));
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 2.75), new THREE.MeshStandardMaterial({ color: 0xbfd6d8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.3, envMapIntensity: 1.6 }));
-  glass.position.set(0, 1.82, zf + 0.04);
-  g.add(glass);
+  for (const [y, col] of [[0.52, GOLD], [0.58, RED]] as const) for (const [a, b] of sides) t.box((a + b) / 2, y, zf, b - a, 0.06, 0.182, col);
+  for (let x = -STORE_HALF; x <= STORE_HALF + 0.01; x += 2.25) if (Math.abs(x) > 0.1) t.box(Math.max(-8.9, Math.min(8.9, x)), 1.7, zf, 0.1, 2.9, 0.16, rgb(0x5b6266));
+  for (const x of [d0, d1]) t.box(x, 1.6, zf, 0.08, 3.1, 0.16, rgb(0x5b6266));
+  t.box((d0 + d1) / 2, 0.155, zf, d1 - d0, 0.02, 0.24, rgb(0x3b3f42));
+  const pane = new THREE.MeshStandardMaterial({ color: 0xbfd6d8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.3, envMapIntensity: 1.6 });
+  for (const [a, b] of sides) {
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(b - a - 0.1, 2.55), pane);
+    glass.position.set((a + b) / 2, 1.82, zf + 0.04);
+    g.add(glass);
+  }
   // Posters on the glass.
   const poster = labelTexture(1024, 256, (c) => {
     [['PROMO', 'HARI INI', '#d32f2f'], ['TEBUS', 'MURAH', '#f57c00'], ['BELI 2', 'GRATIS 1', '#0055a5'], ['KOPI', 'Rp 8.000', '#4e342e']].forEach(([a, b, bg], i) => {

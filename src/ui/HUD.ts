@@ -177,9 +177,10 @@ export class HUD {
     this.timerDigits.textContent = open ? '∞' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     this.timerLabel.textContent = t(open ? 'tanpa batas waktu' : left === 0 ? 'waktu habis' : 'sisa waktu jaga');
     this.timer.classList.toggle('open', open);
+    this.hud.classList.toggle('casual', open); // playing at ease: no card with the bays, reputation and raid risk
     this.timer.classList.toggle('warn', !open && left <= 60 && left > 30);
     this.timer.classList.toggle('danger', !open && left <= 30);
-    this.timer.setAttribute('aria-label', open ? t('Tanpa batas waktu') : t('Sisa {m} menit {s} detik', { m: Math.floor(left / 60), s: left % 60 }));
+    this.timer.setAttribute('aria-label', open ? t('Tanpa batas/bermain santai') : t('Sisa {m} menit {s} detik', { m: Math.floor(left / 60), s: left % 60 }));
   }
 
   update(s: SessionState): void {

@@ -4,18 +4,20 @@
 
 import { AGAIN, FIRST, type DazzledKind } from '../game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
-import { ASK, CHAT, PAY, THANKS } from '../game/SmallTalk';
+import { ASK, CHAT, PAY, THANKS, TILL } from '../game/SmallTalk';
 import { VENDOR_TYPES } from '../game/VendorTypes';
 
-/** Children of 12, men and women of 35, grandparents of 75. */
-export type Voice = 'boy' | 'girl' | 'man' | 'woman' | 'grandpa' | 'grandma';
-export const VOICES: readonly Voice[] = ['man', 'woman', 'grandpa', 'grandma', 'boy', 'girl'];
+/** Children of 12, men and women of 35, grandparents of 75, and the two cashiers of the minimarkets, of 25. */
+export type Voice = 'boy' | 'girl' | 'man' | 'woman' | 'grandpa' | 'grandma' | 'cashierMan' | 'cashierWoman';
+const STREET: readonly Voice[] = ['man', 'woman', 'grandpa', 'grandma', 'boy', 'girl'];
+export const VOICES: readonly Voice[] = [...STREET, 'cashierMan', 'cashierWoman'];
 
 /** Every model in public/cast has its voice here; a new one is added with it. */
 export const BY_MODEL: Record<string, Voice> = {
   boy: 'boy', girl: 'girl', grandpa: 'grandpa', grandma: 'grandma', grandmaHijab: 'grandma',
   hijabNavy: 'woman', sweater: 'woman', navyTee: 'woman', woman: 'woman',
   youngMan: 'man', polo: 'man', man: 'man', jacket: 'man', peci: 'man', ojek: 'man', police: 'man', policeBike: 'man', soldier: 'man',
+  cashierMan: 'cashierMan', cashierWoman: 'cashierWoman',
 };
 /** The voice that goes with a figure on the street. */
 export const voiceOfModel = (model: string | undefined): Voice => BY_MODEL[model ?? ''] ?? 'man';
@@ -37,7 +39,8 @@ export function voiceLines(): Record<Voice, string[]> {
   for (const t of VENDOR_TYPES) add([t.female ? 'woman' : 'man'], t.shouts);
   add(both, [...CART_BROKEN, THANKS, ...mind('seller'), ...mind('driver'), ...ASK]);
   add(['man'], [...mind('officer'), ...CHAT.officer]);
-  add(VOICES, mind('foot'));
+  add(STREET, mind('foot'));
+  add(['cashierMan', 'cashierWoman'], [...TILL.welcome, ...TILL.serve, ...TILL.bye]);
   add(['man', 'woman', 'grandpa', 'grandma'], [...FREE_PARKED, ...FREE_LEAVING, ...FED_UP, ...PAY]);
   add(['grandpa', 'grandma'], [...mind('driver'), ...ASK]);
   add(['boy', 'girl'], CHAT.child);

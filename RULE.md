@@ -53,7 +53,7 @@ No backend, no API keys, no secrets, no analytics. Refreshing the city maps:
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/city` | The map of each city, packed (about 79 MB in all) |
-| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `list-streets.ts` (the network of main streets, for distances), `list-bridges.ts` (small bridges over the rivers), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `build-sw.mjs` (writes `dist/sw.js`) |
+| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `list-streets.ts` (the network of main streets, for distances), `list-bridges.ts` (small bridges over the rivers), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `draw-avatars.mjs` (pictures of the outfits), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
@@ -192,7 +192,7 @@ When a location is removed, remove the kelurahan only it used.
    Constants: `MIN_NAME_LENGTH = 3`, `MAX_NAME_LENGTH = 100`
    (`src/game/Character.ts`).
 3. **Lama jaga** (shift length), pick one: 5, 10, 15 or 30 minutes, or
-   "Tanpa batas waktu" (no timer: the shift runs until you leave it). Saved
+   "Tanpa batas/bermain santai" (no timer: the shift runs until you leave it). Saved
    with the character (`SHIFT_MINUTES`, `src/game/Character.ts`). The time
    left shows under the collected money as a stopwatch: a ring that empties
    and big m:ss digits, green, amber in the last minute, red and pulsing in
@@ -203,9 +203,9 @@ When a location is removed, remove the kelurahan only it used.
 4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
    (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
    Satpum, Dinas Berhubungan, Tantara; a hand-held metal detector, lettered
-  "GARRET", with a side-handle baton in a loop on the right thigh) and **Versi Kostum
+  "GARRET", with a side-handle baton in a loop on the left thigh) and **Versi Kostum
    Spesial** (Pemudi Oranye, FDR, GRID JAYA; a small
-   hand flag the size of the lightstick, split diagonally in red and orange, kept upright in the hand). Tag text on the back turns light on
+   hand flag the size of the lightstick, split diagonally in red and orange, kept upright when in the hand). Tag text on the back turns light on
    dark outfits.
    The attendant is one man in every outfit, modelled on the owner's reference
    picture: heavy-set with a belly, short dark hair, light stubble.
@@ -214,11 +214,17 @@ When a location is removed, remove the kelurahan only it used.
    have long trousers. Each outfit is its own model (`public/cast/mc-<outfit
    id>.glb`); the choice on this form decides which one is worn. Passers-by
    have their own builds.
-   On phones and tablets this form is laid out differently: Lama jaga is a
-   dropdown to the right of the name (the game's own list, not a `<select>`,
-   so it always opens right below the field), and the three outfit groups are three
-   tabs (a dot marks the tab with the chosen outfit). It must fit a 667×331
-   screen without scrolling. A computer keeps the buttons and all groups.
+   **The outfit is chosen like an avatar** (`src/ui/OutfitPager.ts`): a pager on the
+   left with one picture to a page and the neighbours looking in from both sides. The
+   page in the middle is the choice; swipe, drag with the mouse, press an arrow (on
+   screen or ← →), or tap a neighbour. The three groups are tabs that jump to their
+   first outfit. The model is fetched only when the pager comes to rest. Name, Lama
+   jaga and the buttons are on the right.
+   The pictures (`public/avatars/<outfit id>.webp`, 15-35 KB) are taken of the real
+   attendant by `npm run avatars` (needs Chrome), never by hand.
+   On phones and tablets the form has no title, and Lama jaga is a dropdown (the
+   game's own list, not a `<select>`). It must fit a 667×331 screen without
+   scrolling. A computer keeps the title and the time buttons.
    Mulai Jaga first shows a black screen with a progress bar for 3 s
    (`OPENING_MS`); the shift, its timer and all sound start after it. Main
    Ulang, Main Lagi and a refresh go straight in.
@@ -656,12 +662,37 @@ promptness; at stalls and other areas a random 0.5–0.8.
 
 **P** opens the shelf ("Belanja di Minimarket" / "Belanja di Warung") within 1.8 m of:
 
-- the doors of the minimarket at the lot;
-- the shop front of any minimarket on the street (the ones with the cyan mark on
+- anywhere inside a minimarket to walk into (below);
+- the shop front of any other minimarket on the street (the ones with the cyan mark on
   the maps, `Building.store`); not of one inside a mall, station or other building
   with a design of its own;
 - a warung counter: open shop-house fronts may have one (glass snack case, poster,
   price board, jars of crackers) and stacked drink crates, both solid. They stand clear of the doors behind them.
+
+**Minimarkets to walk into** (`walkInMarts` in `src/geo/ParkingSpots.ts`, `src/world/Mart.ts`,
+`src/sim/Mart.ts`): every minimarket with an official parking lot, its own or a blue P within
+25 m, and the one at the main lot. Not one in a building over 8 floors or 1500 m², or with a
+design of its own.
+
+- On both maps they have the same cyan mark 1.5 times as large (`BIG_MARK`), with a row in the legend.
+- The door stands open. The room is cut out of the solid building, up to three shop units wide
+  and 9 m deep: wall shelves, islands, coolers, lamps (it glows after dark) and a till with a
+  cashier, a man or a woman (`Human`, only within 55 m), in the two
+  colours of the shop (`MINIMARKET`: shirt in the first, collar and sleeves in the second;
+  `cashierLook`) and long black trousers. They have voices of their own (`TILL` in `SmallTalk.ts`):
+  a welcome when the attendant comes in, a question to whoever pays and thanks after, said
+  aloud only with the attendant inside or within 7 m. After dark two of the real lights hang in
+  the shop within 16 m, so that people in it are lit. Where the building leaves
+  no room for this it stays an ordinary front, still with the large mark.
+- The attendant walks in; the camera stays under the ceiling.
+- Everybody else goes in too, by the same round (`MartVisit`): in at the door, along one or more
+  shelves reaching for goods (pose `pick`), with something in the left hand to the till, one at a
+  time, 3.2 s paying across from the cashier, and out with a carrier bag (`Shopping.ts`). Whoever
+  is called away before the shelves buys nothing. 30% of passers-by, walking or jogging,
+  who come within 16 m, for 8–33 s at the shelves, then not again for 50–140 s;
+  drivers parked at its lot (60% at a mapped parking area within 40 m); customers of the main
+  lot. Those stay in view until they come out.
+- No vehicle, bay, post or parked bike stands in front of the door (`inDoorway`).
 
 The shelf (`src/ui/ShopDialog.ts`) is a grid of all goods with picture, name and price.
 A tap puts one more in the basket (at most 9 of each), − takes one out; several goods go
@@ -704,6 +735,10 @@ through a page reload and gone with a new shift.
 | Revenue targets | A ladder of 6 per shift length (below); **no timer: no target** (HUD "Target tidak ada", no bonus; the money never decides the result) |
 | Bonus for reaching it | 20% of the target |
 | Starting reputation | 50 (range 0–100) |
+
+Without a timer ("Tanpa batas/bermain santai") the card with the bays, Nama baik and
+Risiko razia is not shown, at the main lot or any other P (`#hud.casual`). Both still count,
+and Jeda shows them.
 
 Reputation changes: good park +2, perfect park +3, misparked −2, paid +2,
 sent away −1, left unpaid −4, angry exit −6.
@@ -1070,21 +1105,28 @@ and corner posts.
 
 ### How people look
 - **Everyone is a modelled character** (`public/cast/*.glb`, loaded by
-  `src/world/Cast.ts`): 18 people of 210-285 KB with a 1024 px texture, and the
+  `src/world/Cast.ts`): 20 people of 210-285 KB with a 1024 px texture, and the
   attendant, one file of 250-345 KB per outfit with a 2048 px texture. Each has
   about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes, hair and shoes are separate parts of one skinned mesh with the driver's 15
   bones plus 10 half-turn helper bones (`*_h`). All movement still comes from
   `Human.ts`; a file that does not load falls back to the figure built in code.
+- The two cashiers (`cashierMan`, `cashierWoman`) are dyed in the colours of their shop (`dyed` in
+  `Cast.ts`). The alpha of their texture is no transparency: 255 stays as it is, 170 takes the
+  first colour (shirt), 85 the second (collar and sleeves).
 - Adding or changing a person: work from a front, side and back reference, look
   at the result from the front, side, back and three-quarter, then in every pose
   (walk, run, sit, ride, push, lean) and on the street before calling it done.
 - Only the attendant's chosen outfit is fetched, when it is picked; they keep
   what they wear until it has arrived. **A new outfit** needs a row in
-  `Character.ts` and a model `mc-<id>.glb`; without the file it is drawn in code.
+  `Character.ts`, a model `mc-<id>.glb` (without the file it is drawn in code), and
+  `npm run avatars` for its picture; so does any change to how an outfit looks.
 - Tags, name tapes, badges, prints and sleeve patches are not in the model:
   `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
   they bend with the body. Keep them clear of pockets and silver strips.
-- Lightstick, metal detector and flag are held **in the fist** (`Human.grip`), the right
+- Lightstick, metal detector and flag hang **in a loop at the right thigh**, pointing down; the
+  baton of the officers hangs at the left one. For a whistle (`gesture` 'direct' or 'stop') and
+  1.5 s longer the attendant has the tool in the right hand (`stow` in `PlayerController.ts`).
+- In the hand it is held **in the fist** (`Human.grip`), the right
   elbow bent to carry them. They point up as far as the wrist allows without
   leaving the line of the fist (`animate()` in `PlayerController.ts`). The
   flashlight sits in the left fist the same way.
@@ -1431,7 +1473,7 @@ Rules:
 - **Every new person gets a voice, always**: whenever someone is added (selling,
   walking, driving, riding, on patrol or anything else), in the same change:
   1. give the model its voice in `BY_MODEL` (`src/audio/Voices.ts`), by the
-     person's sex and age, from the six above;
+     person's sex and age, from those above;
   2. give them something to say, in Indonesian and in `src/i18n/en.ts`, and add
      the lines to `voiceLines()` for every voice that can say them;
   3. show it in a bubble and say it through `onSpeak` (`WorldSession.say` does both);

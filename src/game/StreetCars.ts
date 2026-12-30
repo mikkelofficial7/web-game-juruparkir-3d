@@ -308,7 +308,7 @@ export class StreetCars {
     // Motorbikes in front of a house are longer than the post that stands for them.
     const bike = this.collision.postNear(b.x, b.z, reach, ['motor', 'scooter']);
     if (bike && circleVsObb(bike.x, bike.z, 1.1, b)) return false;
-    if (this.collision.shopNear(b.x, b.z, b.hl + 1, true)) return false; // not in front of a counter
+    if (this.collision.shopNear(b.x, b.z, b.hl + 1, true) || this.collision.inDoorway(b)) return false; // not in front of a counter or a shop door
     const wide = { ...b, hw: b.hw + 0.4, hl: b.hl + 0.4 };
     return !this.world.movers.some((m) => obbOverlap(wide, m.body()));
   }

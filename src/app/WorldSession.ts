@@ -7,6 +7,7 @@ import { GEO } from '../geo/GeoConfig';
 import { merge, readTile } from '../geo/MapStore';
 import { famousSpots, isOfficial, officialParking, parkingSigns, parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { LandmarkId } from '../geo/Landmarks';
+import type { Mart } from '../sim/Mart';
 import { BORDERS, cityAt, type CityId } from '../geo/Cities';
 import { loadCity, type CityPack } from '../geo/CityPack';
 import { CityBorder } from '../game/CityBorder';
@@ -22,7 +23,7 @@ import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
 import { hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
-import { THANKS } from '../game/SmallTalk';
+import { THANKS, TILL } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { CART_BROKEN } from '../game/Remarks';
 import { CART, PedestrianManager, Person } from '../game/PedestrianManager';
@@ -36,8 +37,8 @@ import { CONFIG, VEHICLE_DEFS } from '../game/GameConfig';
 import { isWreck, wearKey, wearOf } from '../game/Damage';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
-import { Human, policeLook, soldierLook } from '../world/Human';
-import { driverLook, forgetDriver, joggerLook, riderLook, sellerLook, walkerLook } from '../world/People';
+import { Human, type HumanPose, policeLook, soldierLook } from '../world/Human';
+import { driverLook, forgetDriver, joggerLook, riderLook, cashierLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
@@ -86,6 +87,20 @@ const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'e
 
 /** Something to buy within reach: one dish, or a shop with a shelf to choose from. */
 export type Offer = { thank: () => void } & ({ name: string; price: number; shelf?: undefined } | { shelf: 'Minimarket' | 'Warung' });
+
+/** Somebody at a till: what they are doing, what they last noticed, and what they are saying. */
+interface Keeper {
+  human: Human;
+  busy: number;
+  next: number;
+  thanks: number;
+  sold: number;
+  serving: boolean;
+  guest: boolean;
+  talk: { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } } | null;
+}
+/** Of somebody on foot: startled, choosing from a shelf, paying, or nothing special. */
+const poseOf = (p: Person): HumanPose => (p.startled > 0.2 ? 'surprise' : p.speed > 0.4 ? 'stand' : p.act === 'pick' ? 'pick' : p.act === 'pay' ? 'interact' : 'stand');
 
 export class WorldSession {
   readonly world: World;
@@ -212,6 +227,16 @@ export class WorldSession {
       };
     }
     // Minimarkets, and warung counters along the shop-houses: snacks and drinks, picked from the shelf.
+    // In one with a parking lot the attendant goes in and buys anywhere in the room.
+    const mart = this.world.collision.martAt(x, z);
+    if (mart) {
+      return { shelf: 'Minimarket', thank: () => {
+        const k = this.keepers.get(mart);
+        if (!k) return;
+        k.thanks = 3;
+        this.cashierSays(mart, k, TILL.bye);
+      } };
+    }
     const sh = this.world.collision.shopNear(x, z, 1.8);
     if (sh) {
       const label = sh.store ? 'Minimarket' : 'Warung';
@@ -224,6 +249,57 @@ export class WorldSession {
       };
     }
     return null;
+  }
+
+  /** At the tills of the minimarkets near enough to look into. */
+  private keepers = new Map<Mart, Keeper>();
+  /** A line from the till, in its own voice and a bubble; the last one gives way to it. */
+  private cashierSays(m: Mart, k: Keeper, lines: readonly string[]): void {
+    this.shopTalk = this.shopTalk.filter((t) => t !== k.talk);
+    k.talk = { x: m.keeper.x, z: m.keeper.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
+    this.shopTalk.push(k.talk);
+    this.onSpeak?.(m.keeper, voiceOfModel(k.human.look.model), k.talk.vendor);
+  }
+  private syncKeepers(dt: number, viewer: P2): void {
+    const marts = this.world.collision.marts, far = (m: Mart) => Math.hypot(m.keeper.x - viewer.x, m.keeper.z - viewer.z);
+    for (const [m, k] of this.keepers) {
+      if (marts.includes(m) && far(m) < 65) continue;
+      k.human.group.removeFromParent();
+      k.human.dispose();
+      this.keepers.delete(m);
+    }
+    for (const m of marts) {
+      const d = far(m);
+      let k = this.keepers.get(m);
+      if (!k) {
+        if (d > 55) continue;
+        const human = new Human(cashierLook(m.colours, Math.random, Math.random() < 0.5), this.mats.skinned).hideBones();
+        human.group.position.set(m.keeper.x, m.floor, m.keeper.z);
+        human.group.rotation.y = m.keeper.h;
+        this.scene.add(human.group);
+        this.keepers.set(m, (k = { human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: m.till.sold, serving: false, guest: false, talk: null }));
+      }
+      k.thanks -= dt;
+      k.busy -= dt;
+      if ((k.next -= dt) <= 0) {
+        k.busy = 1.5 + Math.random() * 3;
+        k.next = k.busy + 2 + Math.random() * 6;
+      }
+      // Greets the attendant at the door; serves and thanks whoever pays, out loud when the attendant is near enough.
+      const guest = this.world.collision.martAt(viewer.x, viewer.z) === m, serving = (m.till.serving -= dt) > 0;
+      const near = guest || d < 7;
+      if (guest && !k.guest) {
+        k.thanks = 1.6;
+        this.cashierSays(m, k, TILL.welcome);
+      } else if (m.till.sold !== k.sold) {
+        k.thanks = 1.8;
+        if (near) this.cashierSays(m, k, TILL.bye);
+      } else if (serving && !k.serving && near) this.cashierSays(m, k, TILL.serve);
+      [k.guest, k.serving, k.sold] = [guest, serving, m.till.sold];
+      k.human.pose = k.thanks > 0 ? 'wave' : serving || k.busy > 0 ? 'interact' : 'stand';
+      const step = this.share(k.human, d, dt);
+      if (step) k.human.update(step, 0);
+    }
   }
 
   /** Warung keepers saying thanks, for speech bubbles. */
@@ -680,7 +756,7 @@ export class WorldSession {
     this.syncMovers();
     this.traffic.focus = player;
     this.people.update(dt, player);
-    this.people.updateCustomers(this.vehicles.vehicles, dt);
+    this.people.updateCustomers(this.vehicles.vehicles, dt, player);
     this.world.update(dt, viewer);
     this.cones.update(
       dt,
@@ -927,6 +1003,7 @@ export class WorldSession {
       if (step) s.human.update(step, pace);
     }
 
+    this.syncKeepers(dt, viewer);
     const people = new Set<Person>(this.people.walkers);
     for (const c of this.people.customers.values()) {
       people.add(c.person);
@@ -982,7 +1059,8 @@ export class WorldSession {
         continue;
       }
       h.sitAt = p.sitAt === null ? null : p.sitAt - h.group.position.y;
-      h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
+      h.pose = poseOf(p);
+      h.hold(p.goods);
       h.update(step, p.speed);
     }
     for (const [p, v] of this.special) {
@@ -1048,7 +1126,10 @@ export class WorldSession {
       h.pose = p.vendor.back || p.vendor.broken ? (p.startled > 0.2 ? 'surprise' : 'stand') : p.thanks > 0 ? 'wave' : p.startled > 0.2 && p.speed < 0.6 ? 'surprise' : p.vendor.shoutLeft > 0 && p.speed < 0.15 ? 'call' : 'push';
       const c = p.vendor.cart;
       s.cart!.update(c.x, c.z, c.h, p.vendor.rolled, this.under(c.x, c.z));
-    } else h.pose = p.startled > 0.2 ? 'surprise' : 'stand';
+    } else {
+      h.pose = poseOf(p);
+      h.hold(p.goods);
+    }
     h.update(step, p.speed);
   }
 
@@ -1176,6 +1257,11 @@ export class WorldSession {
   }
 
   dispose(): void {
+    for (const k of this.keepers.values()) {
+      k.human.group.removeFromParent();
+      k.human.dispose();
+    }
+    this.keepers.clear();
     this.disposed = true;
     this.footprints.mesh.removeFromParent();
     this.footprints.splash.removeFromParent();

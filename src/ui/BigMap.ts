@@ -5,7 +5,7 @@
 import type { MapData } from '../geo/types';
 import { farText } from './HUD';
 import type { P2 } from '../geo/geometry2d';
-import { type CityMark, arrow, BLIP, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
+import { type CityMark, arrow, BIG_MARK, BLIP, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
 
 const MIN = 0.45; // CSS pixels per metre
 const MAX = 6;
@@ -147,7 +147,8 @@ export class BigMap {
     };
     this.names(place, w, h);
     const u = 1.25;
-    for (const m of this.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u));
+    for (const m of this.maps) for (const q of marksOf(m)) markAt(g, ...place(q), q.mark, 8 * (this.scale < 0.8 ? 0.85 : u) * (q.big ? BIG_MARK : 1));
+    markAt(g, ...place(storeOf(s.lot)), 'store', 8 * (this.scale < 0.8 ? 0.85 : u) * BIG_MARK);
     for (const m of this.maps) for (const q of mosquesOf(m)) mosque(g, ...place(q), (q.big ? 9.5 : 8) * (this.scale < 0.8 ? 0.8 : u));
     this.put = [];
     for (const m of this.maps) for (const q of landmarksOf(m)) this.landmark(q.name, ...place(q), 10 * u, s.official.has(q.id));

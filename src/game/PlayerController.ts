@@ -134,7 +134,7 @@ export class PlayerController {
     const human = new Human(look, this.material);
     if (human.modelled) {
       this.dress(human, look, tag, name);
-      human.rightHand.add(this.buildProp(attribute, human));
+      this.equip(attribute, human);
       return human;
     }
     const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean, text = tag): THREE.Mesh => {
@@ -168,7 +168,7 @@ export class PlayerController {
         human.upperArm(-1).add(patch(sleevePatch(look, -1), 'satpum'));
       }
     }
-    human.rightHand.add(this.buildProp(attribute, human));
+    this.equip(attribute, human);
     return human;
   }
 
@@ -225,12 +225,34 @@ export class PlayerController {
 
   /** What the right hand holds, how far it tips (radians), and the flag's cloth and how long it has been blowing. */
   private held: { prop: THREE.Group; forward: number; side: number; cloth: THREE.Mesh | null; t: number } | null = null;
+  /** Seconds the tool stays in the hand after a whistle; otherwise it hangs at the right thigh. */
+  private drawn = 0;
+
+  /** Into the right fist, or into its loop at the thigh, pointing down. */
+  private stow(human: Human, away: boolean): void {
+    const f = this.held;
+    if (!f) return;
+    human.carry = !away;
+    const to = away ? human.thigh(-1) : human.rightHand;
+    if (f.prop.parent === to) return;
+    to.add(f.prop);
+    if (!away) human.grip(-1, f.prop.position);
+    else {
+      f.prop.position.set(human.modelled ? -0.149 : -0.13, -0.02, -0.03);
+      // Its flat side against the leg, the flag's cloth to the back.
+      f.prop.rotation.set(Math.PI, f.cloth ? -Math.PI / 2 : Math.PI / 2, 0.085, 'ZYX');
+    }
+  }
 
   /** Move the body, then keep the stick, baton or flag pointing up whatever the arm does. */
   private animate(dt: number, speed: number, turn: number): void {
     this.human.update(dt, speed, turn);
     const f = this.held;
-    if (!f?.prop.parent) return;
+    if (!f) return;
+    this.drawn -= dt;
+    this.stow(this.human, this.drawn <= 0);
+    if (this.drawn <= 0) return;
+    if (!f.prop.parent) return;
     f.prop.parent.getWorldQuaternion(HELD_Q).invert();
     // Leaning back with folded arms, it tips forward and out past the shoulder, clear of the face.
     const lean = this.leanSpot?.t ?? 0;
@@ -284,11 +306,30 @@ export class PlayerController {
     return g;
   }
 
-  /** Held firmly in the right hand: a glowing parking lightstick, a metal detector or a flag. */
+  /** At the right thigh, and in the right hand for a whistle: a glowing parking lightstick, a metal detector or a flag. */
+  private equip(attribute: OutfitAttribute, human: Human): void {
+    this.buildProp(attribute, human).removeFromParent();
+    human.thigh(-1).add(this.buildLoop(human.modelled));
+    this.stow(human, this.drawn <= 0);
+  }
+
+  /** The belt loop the tool hangs in. */
+  private buildLoop(modelled: boolean): THREE.Group {
+    const g = new THREE.Group(), leather = new THREE.MeshStandardMaterial({ color: 0x0f0f11, roughness: 0.9 });
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.12, 0.04), leather);
+    strap.position.set(0.026, 0.02, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.006, 8, 18), leather.clone());
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.03;
+    g.add(strap, ring);
+    g.position.set(modelled ? -0.149 : -0.13, -0.02, -0.03);
+    g.rotation.z = 0.085;
+    return g;
+  }
+
   private buildProp(attribute: OutfitAttribute, human: Human): THREE.Group {
-    human.carry = true;
-    // Security officers scan with a detector; their baton hangs at the thigh.
-    if (attribute === 'baton') human.thigh(-1).add(this.buildThighBaton(human.modelled));
+    // Security officers scan with a detector; their baton hangs at the left thigh.
+    if (attribute === 'baton') human.thigh(1).add(this.buildThighBaton(human.modelled));
     const grip = human.grip(-1, new THREE.Vector3());
     if (attribute === 'flag') return this.buildFlag(grip);
     const g = new THREE.Group();
@@ -365,7 +406,7 @@ export class PlayerController {
   }
 
   /**
-   * A side-handle security baton in its belt loop on the right thigh: handle end
+   * A side-handle security baton in its belt loop on the left thigh: handle end
    * up, the side grip forward, the long shaft down the outside of the leg.
    */
   private buildThighBaton(modelled: boolean): THREE.Group {
@@ -394,11 +435,11 @@ export class PlayerController {
     for (let i = 0; i < 5; i++) side(0.0155, 0.008, 0.045 + i * 0.015);
     side(0.019, 0.016, 0.12);
     // Loop from the belt that the collar rests in.
-    add(new THREE.BoxGeometry(0.012, 0.17, 0.045), leather, 0.02, -0.07, 0);
+    add(new THREE.BoxGeometry(0.012, 0.17, 0.045), leather, -0.02, -0.07, 0);
     add(new THREE.TorusGeometry(0.022, 0.006, 8, 18), leather, 0, -0.15, 0).rotation.x = Math.PI / 2;
     // Against the outside of the thigh, narrowing toward the knee as the leg does.
-    g.position.set(modelled ? -0.168 : -0.125, 0.03, 0.01);
-    g.rotation.z = 0.085;
+    g.position.set(modelled ? 0.152 : 0.125, 0.03, 0);
+    g.rotation.z = -0.085;
     return g;
   }
 
@@ -413,7 +454,7 @@ export class PlayerController {
     human.pieces.forEach(disposeMesh);
     human.chest.traverse(disposeMesh);
     human.rightHand.traverse(disposeMesh);
-    human.thigh(-1).traverse(disposeMesh);
+    for (const side of [1, -1] as const) human.thigh(side).traverse(disposeMesh);
   }
 
   private asked = 0;
@@ -612,6 +653,8 @@ export class PlayerController {
   gesture(pose: HumanPose, seconds: number, toward?: { x: number; z: number }): void {
     this.human.pose = pose;
     this.poseHold = seconds;
+    // Whistling and waving traffic about is done with the tool in hand, and a moment longer.
+    if (pose === 'direct' || pose === 'stop') this.drawn = Math.max(this.drawn, seconds + 1.5);
     this.facing = toward ?? null;
   }
 

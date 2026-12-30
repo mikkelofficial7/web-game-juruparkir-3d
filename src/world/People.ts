@@ -17,7 +17,7 @@ const DARK_JEANS = { bottom: 0x232f41, bottomFabric: FABRIC.denim };
 /** Finished models in public/cast. */
 export const CAST = [
   'hijabNavy', 'girl', 'boy', 'grandpa', 'grandmaHijab', 'sweater', 'navyTee', 'grandma', 'youngMan', 'polo',
-  'jacket', 'peci', 'ojek', 'woman', 'man', 'police', 'policeBike', 'soldier',
+  'jacket', 'peci', 'ojek', 'woman', 'man', 'police', 'policeBike', 'soldier', 'cashierMan', 'cashierWoman',
 ];
 
 export const WALKERS: Record<string, HumanLook> = {
@@ -116,4 +116,13 @@ export const forgetDriver = (v: object): void => void drivers.delete(v);
 
 export function sellerLook(rnd: () => number, female = false): HumanLook {
   return vary(female ? SELLERS.woman : SELLERS.man, rnd);
+}
+
+/** At the till of a minimarket: a shirt in the two colours of the shop, and long black trousers. */
+export function cashierLook(dye: readonly [number, number], rnd: () => number, female = false): HumanLook {
+  const [main, second] = dye;
+  const shirt = { dye, neck: 'polo', top: main, sleeve: second, collar: second, bottom: 0x101114, shoes: 0x17181a } as const;
+  return vary(female
+    ? { ...BASE, ...shirt, model: 'cashierWoman', slim: true, skin: 0xcf9a74, hairdo: 'ponytail', scale: 0.94 }
+    : { ...BASE, ...shirt, model: 'cashierMan', skin: 0xbf8660, hairdo: 'tousled' }, rnd);
 }

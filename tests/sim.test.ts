@@ -67,7 +67,7 @@ import { CITY_DATA } from '../src/geo/CityData';
 import { FUEL_STATIONS } from '../src/geo/FuelStations';
 import { CityPack } from '../src/geo/CityPack';
 import { CityBorder } from '../src/game/CityBorder';
-import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots } from '../src/geo/ParkingSpots';
+import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts } from '../src/geo/ParkingSpots';
 import { BLOCK, buildable, kindOf, miniRing, settle } from '../src/geo/Kampung';
 import { MINI_FUEL } from '../src/geo/MiniFuel';
 import { pumpRoutes } from '../src/geo/FuelLanes';
@@ -77,6 +77,9 @@ import { Coast } from '../src/geo/Coast';
 import type { Building, GeoLocation, MapData, Road } from '../src/geo/types';
 import { RoadGraph } from '../src/geo/RoadGraph';
 import { buildBuilding } from '../src/world/BuildingBuilder';
+import { addSolid, drawMart, martOf, planRoom } from '../src/world/Mart';
+import { BAG, MartVisit } from '../src/sim/Mart';
+import { BIG_MARK, marksOf } from '../src/ui/MapArt';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
 import { MeshBatch } from '../src/world/MeshBatch';
 import { paintArea } from '../src/world/ParkingPaint';
@@ -1943,4 +1946,78 @@ test('a shop shows the room its sign promises, unsqueezed and with its doors in 
     cells.add(`${uv[0] >= 0.5} ${uv[1] >= 0.5}`);
   }
   assert.equal(cells.size, 4, 'four rooms');
+});
+
+test('minimarkets with an official parking lot are large on the map, and people can walk in', () => {
+  let all = 0, open = 0;
+  for (const { l, map } of wide) {
+    const marts = walkInMarts(map), index = new StreetIndex(map), col = new CollisionWorld();
+    for (const b of map.buildings) if (!b.open) addSolid(b, index, marts, col);
+    const marks = marksOf(map).filter((m) => m.mark === 'store');
+    assert.equal(marks.filter((m) => m.big).length, marts.size, `${l.id}: one large mark each`);
+    assert.ok(BIG_MARK > 1.3);
+    for (const b of marts) {
+      all++;
+      const m = martOf(b, index);
+      if (!m) continue;
+      open++;
+      drawn(b.name || 'minimarket', (out) => buildBuilding(b, index, out as never, new CollisionWorld(), -1, () => {}, m));
+      const mart = col.marts.find((o) => o.id === b.id)!;
+      assert.ok(mart.spots.length > 0 && !col.blocked(mart.keeper.x, mart.keeper.z, 0) === false, 'the cashier stands behind the till');
+      // Every way in is clear, from the door to the shelves, for the attendant's width too.
+      for (const s of mart.spots) for (let i = 1; i < s.path.length; i++) {
+        const [p, q] = [s.path[i - 1], s.path[i]], n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.2);
+        for (let k = i === 1 ? Math.ceil(n * 0.6) : 0; k <= n; k++) {
+          const [x, z] = [p.x + ((q.x - p.x) * k) / n, p.z + ((q.z - p.z) * k) / n];
+          assert.ok(!col.blocked(x, z, 0.32), `${l.id} ${b.id}: the way to the shelves`);
+        }
+      }
+      const at = mart.spots[0].path.at(-1)!;
+      assert.equal(col.martAt(at.x, at.z), mart);
+      assert.equal(col.martAt(mart.front.x, mart.front.z), null);
+      assert.ok(col.raycast({ ...at, y: 1.6 }, { x: at.x + 40, y: 1.6, z: at.z }) < 1, 'walls all round');
+    }
+  }
+  console.log(`  minimarkets with a P: ${all}, with a room: ${open}`);
+  assert.ok(all > 20 && open / all > 0.95, `${open} of ${all}`);
+});
+
+test('somebody goes into a minimarket, stands at the shelves and comes out again', () => {
+  for (const [W, D] of [[3.2, 3.4], [4.1, 5], [8.7, 8], [17.5, 8.4]]) {
+    const plan = planRoom(W, D);
+    assert.ok(plan.spots.length > 0 && plan.door[0] >= 0 && plan.door[1] <= plan.till.u0, `${W} x ${D}`);
+  }
+  const { map } = wide[0], index = new StreetIndex(map), marts = walkInMarts(map), col = new CollisionWorld();
+  for (const b of marts) addSolid(b, index, marts, col);
+  const mart = col.marts[0], p = Object.assign(new Person(), mart.front), visit = new MartVisit(mart);
+  let at = 'going', t = 0;
+  for (; t < 30 && at !== 'in'; t += 1 / 30) {
+    at = visit.step(p, 1 / 30);
+    assert.ok(!col.blocked(p.x, p.z, 0.15), 'not through the shelves');
+  }
+  assert.ok(at === 'in' && col.martAt(p.x, p.z) === mart);
+  // Along the shelves for a while, reaching for things.
+  const acts = new Set<string>();
+  for (t = 0; t < 14; t += 1 / 30) {
+    assert.equal(visit.step(p, 1 / 30), 'in');
+    if (p.act) acts.add(p.act);
+    assert.ok(!col.blocked(p.x, p.z, 0.15), 'not through the shelves');
+  }
+  assert.ok(acts.has('pick') && !acts.has('pay') && p.goods !== null && p.goods !== BAG);
+  // Then to the till, across from the cashier, and out with a bag.
+  visit.leave();
+  for (t = 0; t < 60 && at !== 'out'; t += 1 / 30) {
+    at = visit.step(p, 1 / 30);
+    if (p.act === 'pay') assert.ok(Math.hypot(p.x - mart.keeper.x, p.z - mart.keeper.z) < 1.7 && mart.till.serving > 0);
+    if (p.act) acts.add(p.act);
+    assert.ok(!col.blocked(p.x, p.z, 0.15), 'not through the shelves');
+  }
+  assert.ok(at === 'out' && Math.hypot(p.x - mart.front.x, p.z - mart.front.z) < 0.3);
+  assert.ok(acts.has('pay') && p.goods === BAG && mart.till.sold === 1 && !mart.till.by);
+  // Called away before reaching the shelves: straight out again, with nothing.
+  const q = Object.assign(new Person(), mart.front), short = new MartVisit(mart);
+  for (t = 0; t < 2; t += 1 / 30) short.step(q, 1 / 30);
+  short.leave();
+  for (at = 'going', t = 0; t < 20 && at !== 'out'; t += 1 / 30) at = short.step(q, 1 / 30);
+  assert.ok(at === 'out' && q.goods === null && mart.till.sold === 1);
 });

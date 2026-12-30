@@ -14,6 +14,7 @@ export interface CastModel {
   unit: number; // metres per unit of the driver, whose legs are always 0.91 long
   palm: number; // elbow to palm
   hang: number; // how far the arms hang clear of the body
+  dyes?: Map<string, THREE.Material>; // see `dyed`
   sphere?: THREE.Sphere; // round the figure in any pose, worked out once
 }
 
@@ -49,6 +50,30 @@ async function load(name: string): Promise<void> {
     parts = null;
     console.warn(`Model ${name} did not load; the drawn figure is used instead.`, e);
   }
+}
+
+/**
+ * The material of a cashier in the colours of a shop. The alpha of their texture is no
+ * transparency but says what is dyed: 255 nothing, 170 the first colour, 85 the second.
+ */
+export function dyed(m: CastModel, [first, second]: readonly [number, number]): THREE.Material {
+  const key = `${first},${second}`;
+  let mat = (m.dyes ??= new Map()).get(key);
+  if (mat) return mat;
+  const a = { value: new THREE.Color(first) }, b = { value: new THREE.Color(second) };
+  mat = m.material.clone();
+  mat.onBeforeCompile = (sh: { uniforms: object; fragmentShader: string }) => {
+    Object.assign(sh.uniforms, { uFirst: a, uSecond: b });
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uFirst;\nuniform vec3 uSecond;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float dye = (1.0 - texture2D(map, vMapUv).a) * 3.0;
+        diffuseColor.rgb *= mix(vec3(1.0), mix(uFirst, uSecond, clamp(dye - 1.0, 0.0, 1.0)) * 1.25, clamp(dye, 0.0, 1.0));
+        diffuseColor.a = 1.0;`);
+  };
+  mat.customProgramCacheKey = () => 'dyed';
+  m.dyes.set(key, mat);
+  return mat;
 }
 
 /** Fetch one model, once. Never fails: without it the drawn figure is used. */

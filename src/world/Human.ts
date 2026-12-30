@@ -5,12 +5,14 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
 import { bagFor, type BagKind } from './Bags';
 import { decalUV, type DecalKey } from './Brands';
-import { castModel, type CastModel } from './Cast';
+import { castModel, type CastModel, dyed } from './Cast';
+import { shopping } from './Shopping';
 import { type DecalSide, layOn, restInverses } from './Decal';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import { seededRandom } from '../geo/geometry2d';
 
 export interface HumanLook {
+  dye?: readonly [number, number]; // a cashier's model: the shirt, then its collar and sleeves
   model?: string; // a finished model from Cast.ts instead of a body sewn from the fields below
   vary?: number; // small personal difference in height
   skin: number;
@@ -74,7 +76,7 @@ export interface HumanLook {
   scale: number;
 }
 
-export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'ride' | 'push' | 'call' | 'surprise' | 'wave';
+export type HumanPose = 'stand' | 'direct' | 'stop' | 'interact' | 'pick' | 'ride' | 'push' | 'call' | 'surprise' | 'wave';
 
 const SKIN = [0xc68a5e, 0xb5794f, 0xd29a6e, 0x9c6541, 0xc08058];
 const TOPS = [0xf0eee6, 0x2f4d73, 0x8a2f35, 0x3f6b4f, 0xd6a53a, 0x6a6f78, 0x2a2c30, 0x9c5d7c, 0x4f8fa8, 0x5e2430, 0x7d8f4e];
@@ -658,8 +660,8 @@ function dress(l: HumanLook, on: On, as: As, SHIRT: Hoop[]): void {
   }
   if (l.neck === 'collar') as('torso', topK, (b) => openCollar(b, SHIRT, rgb(l.collar ?? l.top), skin));
   if (l.neck === 'polo') {
-    panel(t, SHIRT, -0.014, 0.014, 1.27, 1.4, 0.004, shade(top, 0.92));
-    openCollar(t, SHIRT, shade(top, 1.12), skin);
+    panel(t, SHIRT, -0.014, 0.014, 1.27, 1.4, 0.004, l.collar === undefined ? shade(top, 0.92) : rgb(l.collar));
+    openCollar(t, SHIRT, l.collar === undefined ? shade(top, 1.12) : rgb(l.collar), skin);
     for (const y of [1.3, 1.345]) dot(t, 0, y, 0.005, shade(top, 0.6), 0.005);
   }
   if (l.neck === 'vest') {
@@ -1251,7 +1253,7 @@ export class Human {
     seed: Math.random() * 9, stride: 0.95 + Math.random() * 0.1, sway: 0.8 + Math.random() * 0.5,
     arms: 0.75 + Math.random() * 0.5, tempo: 0.8 + Math.random() * 0.4, posture: (Math.random() - 0.4) * 0.035,
   };
-  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, ride: 0, push: 0, call: 0, surprise: 0, wave: 0 };
+  private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, pick: 0, ride: 0, push: 0, call: 0, surprise: 0, wave: 0 };
 
   constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
     const model = (this.model = castModel(look.model));
@@ -1304,7 +1306,7 @@ export class Human {
       bone.position.copy(at);
       return bone;
     });
-    const mesh = new THREE.SkinnedMesh(model.near, model.material);
+    const mesh = new THREE.SkinnedMesh(model.near, this.look.dye ? dyed(model, this.look.dye) : model.material);
     model.bones.forEach(({ name, parent }, i) => {
       (parent < 0 ? mesh : list[parent]).add(list[i]);
       if (name.endsWith('_h')) this.halves.push([list[i], list[model.bones.findIndex((b) => b.name === name.slice(0, -2))]]);
@@ -1439,6 +1441,21 @@ export class Human {
 
   /** Carrying something upright in the right hand: the elbow stays bent. */
   carry = false;
+  private carryW = 0;
+
+  private load: THREE.Mesh | null = null;
+  private loadOf: number | null = null;
+  /** In the left hand: something from the shelf in this colour, a carrier bag (BAG), or nothing. */
+  hold(goods: number | null): void {
+    if (goods === this.loadOf) return;
+    this.loadOf = goods;
+    this.load?.removeFromParent();
+    this.load = goods === null ? null : shopping(goods);
+    if (!this.load) return void this.hideBones();
+    this.bones.hips.visible = true;
+    this.grip(1, this.load.position);
+    this.leftHand.add(this.load);
+  }
 
   dispose(): void {
     if (!this.model) this.mesh.geometry.dispose(); // models are shared
@@ -1671,7 +1688,8 @@ export class Human {
     const wave = Math.sin(this.clock * 6.2);
     const mixTo = (a: number[], b: number[], k: number) => a.forEach((_, i) => (a[i] = lerp(a[i], b[i], k)));
     // Carrying: forearm forward, thumb up, the arm still swinging a little.
-    if (this.carry) mixTo(arm.R, [arm.R[0] * 0.45, -0.1, arm.R[2] - 0.05, -1.25 + (arm.R[3] + 0.17) * 0.15], 1);
+    this.carryW = damp(this.carryW, this.carry ? 1 : 0, 10, dt);
+    if (this.carryW > 0.001) mixTo(arm.R, [arm.R[0] * 0.45, -0.1, arm.R[2] - 0.05, -1.25 + (arm.R[3] + 0.17) * 0.15], this.carryW);
     // Beckoning: right arm raised and waving in, left arm pointing to the bay.
     mixTo(arm.R, [-2.1, 0, -0.32, -0.75 - wave * 0.5], w.direct);
     mixTo(arm.L, [-1.35, 0, 0.75, -0.08], w.direct);
@@ -1688,6 +1706,10 @@ export class Human {
     mixTo(arm.R, [-1.05, 0.3, 0.42, -2.25], w.call);
     mixTo(arm.R, [-0.85, 0, 0.05, -0.75], w.interact);
     mixTo(arm.L, [-0.45, 0, 0, -0.9], w.interact);
+    // Choosing from a shelf: the right hand goes to one thing and another, the left holds what is taken.
+    const seek = Math.sin(this.clock * 2.6);
+    mixTo(arm.R, [-1.3 + seek * 0.16, 0.12 * Math.sin(this.clock * 1.7), 0.04, -0.42 - seek * 0.2], w.pick);
+    mixTo(arm.L, [-0.3, 0, 0.02, -1.2], w.pick);
     // Startled: hands up in front of the chest, palms out, the body pulled back.
     mixTo(arm.L, [-1.15, -0.35, 0.55, -1.75], w.surprise);
     mixTo(arm.R, [-1.15, 0.35, -0.55, -1.75], w.surprise);

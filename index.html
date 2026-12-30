@@ -264,26 +264,30 @@
     <div id="modal-character" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="character-title">
       <div class="modal-panel dlg character-panel">
         <div class="dlg-bar"><button type="button" id="btn-character-x" class="dlg-x" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-        <h3 id="character-title">Siap mulai jaga?</h3>
-        <div class="char-top">
-          <div class="char-who">
-            <label class="char-field" for="char-name">Nama juru parkir</label>
-            <div class="char-name-row">
-              <input id="char-name" type="text" maxlength="100" placeholder="Tulis nama kamu..." autocomplete="nickname" />
-              <span id="char-count" class="char-count">0/100</span>
+        <h3 id="character-title">Pilih persona</h3>
+        <div class="char-body">
+          <div id="char-outfits" class="char-outfits"></div>
+          <div class="char-side">
+            <div class="char-top">
+              <div class="char-who">
+                <label class="char-field" for="char-name">Nama juru parkir</label>
+                <div class="char-name-row">
+                  <input id="char-name" type="text" maxlength="100" placeholder="Tulis nama kamu..." autocomplete="nickname" />
+                  <span id="char-count" class="char-count">0/100</span>
+                </div>
+                <p id="char-name-error" class="char-name-error" role="alert" hidden>Nama minimal 3 huruf.</p>
+              </div>
+              <div class="char-long">
+                <div class="char-field" id="char-timer-label">Lama jaga</div>
+                <button id="char-timer-drop" type="button" aria-expanded="false" aria-controls="char-timer" aria-labelledby="char-timer-label char-timer-drop"></button>
+                <div id="char-timer" class="char-timer" role="radiogroup" aria-labelledby="char-timer-label"></div>
+              </div>
             </div>
-            <p id="char-name-error" class="char-name-error" role="alert" hidden>Nama minimal 3 huruf.</p>
+            <div class="menu-buttons">
+              <button id="btn-character-cancel" class="btn ghost cancel">Batal</button>
+              <button id="btn-character-start" class="btn primary">Mulai Jaga</button>
+            </div>
           </div>
-          <div class="char-long">
-            <div class="char-field" id="char-timer-label">Lama jaga</div>
-            <button id="char-timer-drop" type="button" aria-expanded="false" aria-controls="char-timer" aria-labelledby="char-timer-label char-timer-drop"></button>
-            <div id="char-timer" class="char-timer" role="radiogroup" aria-labelledby="char-timer-label"></div>
-          </div>
-        </div>
-        <div id="char-outfits" class="char-outfits"></div>
-        <div class="menu-buttons">
-          <button id="btn-character-cancel" class="btn ghost cancel">Batal</button>
-          <button id="btn-character-start" class="btn primary">Mulai Jaga</button>
         </div>
       </div>
     </div>
@@ -377,6 +381,7 @@
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#11c0f2" stroke="#000" stroke-width="1.2"/><path fill="#000" fill-rule="evenodd" d="M-5.400 6.200V-6H5.400V6.200H1.500V3.600H-1.500V6.200ZM-1.100-4.600V-2.500H-3.200V-.3H-1.100V1.800H1.100V-.3H3.200V-2.500H1.100V-4.600Z"/></svg>Rumah sakit / klinik</li>
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#000" stroke="#fff" stroke-width="1.2"/><path fill="#fff" fill-rule="evenodd" transform="rotate(45)" d="M-1.500-.4V6.200a1.500 1.500 0 0 0 3 0V-.4A3.900 3.900 0 0 0 1.600-7.400V-4L0-2.900-1.600-4V-7.400A3.900 3.900 0 0 0-1.500-.4Z"/></svg>Bengkel</li>
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#00d5e0" stroke="#fff" stroke-width="1.2"/><path fill="#000" fill-rule="evenodd" d="M-5.600-6H5.600L7-1.700a1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0ZM-5.500 1H5.500V6H-5.500ZM1 2.200H3.900V6H1ZM-4 2.200H-.6V4.500H-4Z"/></svg>Minimarket</li>
+            <li><svg class="fuel big" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#00d5e0" stroke="#fff" stroke-width="1.2"/><path fill="#000" fill-rule="evenodd" d="M-5.600-6H5.600L7-1.700a1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0ZM-5.500 1H5.500V6H-5.500ZM1 2.200H3.900V6H1ZM-4 2.200H-.6V4.500H-4Z"/></svg>Minimarket, bisa masuk</li>
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="9.3" fill="#7a3fd1" stroke="#fff" stroke-width="1.4"/><path fill="#fff" d="M0-6.200 1.530-2.100 5.900-1.920 2.470.800 3.640 5.020 0 2.600-3.640 5.020-2.470.800-5.900-1.920-1.530-2.100Z"/></svg>Tempat terkenal</li>
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><rect x="-8.500" y="-8.500" width="17" height="17" rx="4" fill="#1d3f7c" stroke="#fff" stroke-width="1.2"/><text y="4.600" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">S</text></svg>Stasiun</li>
             <li><svg class="fuel" viewBox="-10 -10 20 20" aria-hidden="true"><rect x="-8.500" y="-8.500" width="17" height="17" rx="4" fill="#0f5a3c" stroke="#fff" stroke-width="1.2"/><text y="4.600" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">T</text></svg>Terminal bus</li>

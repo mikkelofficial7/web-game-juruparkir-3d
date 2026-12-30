@@ -8,7 +8,7 @@
 import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, TRANSIT_COLOUR } from './MapArt';
+import { arrow, BIG_MARK, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -86,7 +86,7 @@ export class MiniMap {
     };
     for (const m of v.maps) for (const q of marksOf(m)) {
       const at = place(q, false);
-      if (at) markAt(g, at[0], at[1], q.mark, 8 * u);
+      if (at) markAt(g, at[0], at[1], q.mark, 8 * u * (q.big ? BIG_MARK : 1));
     }
     for (const m of v.maps) for (const q of mosquesOf(m)) {
       const at = place(q, false);
@@ -116,6 +116,8 @@ export class MiniMap {
       const at = b.kind !== 'food' && place(b, !!b.far);
       if (at) dot(g, at[0], at[1], 5.2 * u, BLIP[b.kind as Exclude<BlipKind, 'food'>], u);
     }
+    const shop = place(storeOf(v.lot), false);
+    if (shop) markAt(g, shop[0], shop[1], 'store', 8 * u * BIG_MARK);
     const home = place({ x: 0, z: -v.lot.depth / 2 }, true)!;
     sign(g, home[0], home[1], 'P', '#1f6feb', 8 * u);
 

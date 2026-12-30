@@ -293,10 +293,11 @@
 #hud .free-text { display: none; }
 #hud.off-duty .free-text { display: block; }
 #hud.off-duty #hud-objective,
-#hud.off-duty .capacity-card { display: none; }
+#hud.off-duty .capacity-card,
+#hud.casual .capacity-card { display: none; } /* casual: no time limit */
 /* At another blue P: its bays, but still no reputation or raid risk. */
-#hud.off-duty.at-post .capacity-card { display: block; }
-.touch #hud.off-duty.at-post .capacity-card, #hud.touch.off-duty.at-post .capacity-card { display: grid; }
+#hud.off-duty.at-post:not(.casual) .capacity-card { display: block; }
+.touch #hud.off-duty.at-post:not(.casual) .capacity-card, #hud.touch.off-duty.at-post:not(.casual) .capacity-card { display: grid; }
 #hud.off-duty.at-post .capacity-card .meter,
 #hud.off-duty.at-post .free-text { display: none; }
 

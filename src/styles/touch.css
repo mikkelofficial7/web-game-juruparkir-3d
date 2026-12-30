@@ -166,14 +166,13 @@
 .touch #screen-menu .menu-panel { max-height: none; overflow: visible; }
 .touch #char-name, .touch #char-timer-drop { font-size: 16px; } /* smaller, and an iPhone zooms the page in */
 
-/* Siap mulai jaga: shift length as a dropdown right of the name, outfits under three tabs. */
-.touch .char-top { display: flex; align-items: flex-start; gap: 16px; }
-.touch .char-who { flex: 1; min-width: 0; }
-.touch .char-long { flex: 0 0 200px; }
+/* Pilih persona: no title, shift length as a dropdown under the name. */
+.touch .character-panel h3 { display: none; }
+.touch .char-side { padding-top: 24px; } /* the close mark is above it */
 .touch .char-long { position: relative; }
 .touch #char-timer-drop { display: block; width: 100%; height: 44px; padding: 0 30px 0 13px; background-position: right 12px center; border-radius: 10px; text-align: left; white-space: nowrap; cursor: pointer; }
 .touch #char-timer-drop[aria-expanded='true'] { border-color: var(--accent); }
-/* The list opens right below the field, over the outfits. */
+/* The list opens right below the field, over the buttons. */
 .touch .char-timer { display: none; position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.24); background: #28303c; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); }
 .touch .char-timer.open { display: grid; gap: 0; }
 .touch .timer-btn { height: 37px; padding: 0 9px; border: 0; border-radius: 7px; background: none; font-size: 15px; text-align: left; }
@@ -182,19 +181,6 @@
 .touch .char-name-row { margin-bottom: 14px; }
 .touch .char-count { min-width: 0; }
 .touch .char-name-error { margin: -8px 0 10px; }
-.touch .char-outfits { display: grid; }
-.touch .outfit-tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.16); }
-.touch .outfit-tab { position: relative; min-height: 42px; padding: 6px 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.touch .outfit-tab[aria-selected='true'] { color: var(--accent); }
-.touch .outfit-tab[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
-/* A dot on the tab that holds the chosen outfit. */
-.touch .outfit-tab.chosen::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
-/* The groups share one cell, so the popup keeps its height from tab to tab. */
-.touch .outfit-group { grid-area: 2 / 1; margin: 0; visibility: hidden; }
-.touch .outfit-group.open { visibility: visible; }
-.touch .outfit-group-title { display: none; }
-.touch .outfit-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.touch .outfit-btn { min-height: 48px; }
 .touch .setting-row.toggle input { width: 26px; height: 26px; }
 
 @media (max-height: 520px) {
@@ -217,12 +203,21 @@
   .touch .setting-row { padding: 6px 0; }
   .touch .quality-card img { max-width: 52px; }
   .touch .character-panel { padding-top: 9px; padding-bottom: 10px; }
-  .touch .character-panel h3 { margin-bottom: 4px; }
-  .touch .character-panel .menu-buttons { margin: 10px 0 0; display: grid; grid-template-columns: 1fr 2fr; }
+  .touch .character-panel .menu-buttons { margin: auto 0 0; padding-top: 10px; display: grid; grid-template-columns: 1fr 2fr; }
   .touch .char-name-row { margin-bottom: 6px; }
-  .touch .outfit-tabs { margin-bottom: 8px; }
-  .touch .outfit-tab { min-height: 38px; }
-  .touch .outfit-btn { padding: 5px 9px; min-height: 44px; }
+  .touch .char-body { gap: 18px; }
+  /* No room below the field: the list lies over it, two to a row. */
+  .touch .char-timer { top: 20px; }
+  .touch .char-timer.open { grid-template-columns: 1fr 1fr; }
+  .touch .timer-btn:last-child { grid-column: 1 / -1; }
+  .touch .outfit-tab { min-height: 34px; padding: 4px 2px; font-size: 12px; }
+  .touch .outfit-stage { margin-top: 6px; }
+  .touch .outfit-track { height: max(110px, calc(100vh - 142px)); }
+  .touch .outfit-page { padding: 4px 0; }
+  .touch .outfit-info { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin-top: 4px; }
+  .touch .outfit-label { font-size: 15px; }
+  .touch .outfit-attr { font-size: 10px; }
+  .touch .outfit-dots { margin-top: 4px; }
   .touch .credits-text { font-size: 13.5px; line-height: 1.55; margin-bottom: 10px; }
   .touch .map-panel { padding: 10px 14px 8px; }
   .touch .map-panel h3 { display: none; }

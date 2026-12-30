@@ -2,6 +2,8 @@
 // Used by the player, pedestrians and the camera boom.
 
 import type { Coast } from '../geo/Coast';
+import type { Mart } from './Mart';
+import { obbOverlap, type OBB } from './obb';
 import { closestOnSegment, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 
 interface Solid {
@@ -93,6 +95,7 @@ export class CollisionWorld {
       this.posts.insert(p, p.x - r, p.z - r, p.x + r, p.z + r);
     }
     this.shops = this.shops.filter((s) => s.layer !== layer);
+    this.marts = this.marts.filter((m) => m.layer !== layer);
     this.allPave = this.allPave.filter((w) => w.layer !== layer);
     this.pave = new Grid(12);
     for (const w of this.allPave) this.pave.insert(w, ...w.box);
@@ -114,6 +117,20 @@ export class CollisionWorld {
   /** A place to buy, standing at (x, z): a warung counter, or the front of a minimarket (`store`). */
   addShop(x: number, z: number, store = false): void {
     this.shops.push({ x, z, store, layer: this.layer });
+  }
+
+  /** The minimarkets people can walk into. */
+  marts: Mart[] = [];
+  addMart(m: Mart): void {
+    this.marts.push(m);
+  }
+  /** The minimarket whose room this is in. */
+  martAt(x: number, z: number): Mart | null {
+    return this.marts.find((m) => Math.abs(m.front.x - x) < 25 && Math.abs(m.front.z - z) < 25 && pointInPolygon({ x, z }, m.room)) ?? null;
+  }
+  /** Standing here would shut people out of (or in) a minimarket. */
+  inDoorway(b: OBB): boolean {
+    return this.marts.some((m) => Math.abs(m.front.x - b.x) < 20 && Math.abs(m.front.z - b.z) < 20 && obbOverlap(b, m.doorway));
   }
 
   /** The nearest place to buy within `r`. */

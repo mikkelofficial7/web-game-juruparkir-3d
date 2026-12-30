@@ -7,17 +7,17 @@ import { label, language, onLanguage, setLanguage, t, type Lang } from '../i18n'
 import { LOCATIONS } from '../geo/GeoConfig';
 import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
+import { OutfitPager } from './OutfitPager';
 import { ShopDialog } from './ShopDialog';
 import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
-import { ATTRIBUTE_LABELS, MAX_NAME_LENGTH, MIN_NAME_LENGTH, OUTFIT_GROUPS, OUTFITS, SHIFT_MINUTES, outfitById, type CharacterData } from '../game/Character';
+import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData } from '../game/Character';
 import { SaveManager } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
 import type { Quality, Settings } from '../game/types';
 import { formatRupiah } from '../game/utils';
-import { loadModel } from '../world/Cast';
 
 export interface SummaryData {
   title: string;
@@ -274,10 +274,11 @@ export class UIManager {
     this.$('btn-location-close').addEventListener('click', () => this.closeModal('modal-location'));
   }
 
+  private outfits!: OutfitPager;
+
   private wireCharacter(): void {
     const name = this.$('char-name') as HTMLInputElement;
     const count = this.$('char-count');
-    const list = this.$('char-outfits');
     name.maxLength = MAX_NAME_LENGTH;
     name.value = '';
     count.textContent = `0/${MAX_NAME_LENGTH}`;
@@ -296,7 +297,7 @@ export class UIManager {
     // Buttons on a computer, a dropdown beside the name on phones and tablets.
     const timer = this.$('char-timer');
     const drop = this.$('char-timer-drop');
-    const timerText = (m: number) => (m ? t('{n} menit', { n: m }) : t('Tanpa batas waktu'));
+    const timerText = (m: number) => (m ? t('{n} menit', { n: m }) : t('Tanpa batas/bermain santai'));
     const unfold = (on: boolean) => {
       timer.classList.toggle('open', on);
       drop.setAttribute('aria-expanded', String(on));
@@ -336,79 +337,9 @@ export class UIManager {
     }));
     pickTimer(this.character.minutes);
 
-    const select = (id: string) => {
+    this.outfits = new OutfitPager(this.$('char-outfits'), this.character.outfit, (id) => {
       this.character = { ...this.character, outfit: id };
-      void loadModel(outfitById(id).look.model!); // ready by the time the shift starts
-      for (const b of list.querySelectorAll<HTMLButtonElement>('.outfit-btn')) {
-        const on = b.dataset.outfit === id;
-        b.classList.toggle('selected', on);
-        b.setAttribute('aria-pressed', String(on));
-      }
-      tabs.forEach((t, i) => t.classList.toggle('chosen', i === outfitById(id).group));
-    };
-
-    // Phones and tablets show one outfit group at a time, under three tabs.
-    const tabs = OUTFIT_GROUPS.map((title, i) => {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.className = 'outfit-tab';
-      tab.id = `outfit-tab-${i}`;
-      label(tab, () => t(title));
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-controls', `outfit-group-${i}`);
-      tab.addEventListener('click', () => openTab(i));
-      return tab;
     });
-    const openTab = (n: number) => {
-      tabs.forEach((t, i) => t.setAttribute('aria-selected', String(i === n)));
-      list.querySelectorAll('.outfit-group').forEach((g, i) => g.classList.toggle('open', i === n));
-    };
-    const bar = document.createElement('div');
-    bar.className = 'outfit-tabs';
-    bar.setAttribute('role', 'tablist');
-    onLanguage(() => bar.setAttribute('aria-label', t('Kostum')));
-    bar.append(...tabs);
-
-    list.replaceChildren(bar, ...OUTFIT_GROUPS.map((title, group) => {
-      const section = document.createElement('div');
-      section.className = 'outfit-group';
-      section.id = `outfit-group-${group}`;
-      if (TOUCH) {
-        section.setAttribute('role', 'tabpanel');
-        section.setAttribute('aria-labelledby', `outfit-tab-${group}`);
-      }
-      const heading = document.createElement('div');
-      heading.className = 'outfit-group-title';
-      label(heading, () => t(title));
-      const grid = document.createElement('div');
-      grid.className = 'outfit-grid';
-      for (const o of OUTFITS.filter((x) => x.group === group)) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'outfit-btn';
-        b.dataset.outfit = o.id;
-        const sw = document.createElement('span');
-        sw.className = 'outfit-swatch' + (o.look.camo ? ' camo' : o.look.army ? ' army' : o.look.print ? ` ${o.look.print}-print` : '');
-        sw.style.setProperty('--swatch', '#' + o.swatch.toString(16).padStart(6, '0'));
-        sw.style.setProperty('--shirt', '#' + o.look.top.toString(16).padStart(6, '0'));
-        const info = document.createElement('span');
-        info.className = 'outfit-info';
-        const name = document.createElement('span');
-        name.className = 'outfit-label';
-        label(name, () => t(o.label));
-        const attr = document.createElement('small');
-        attr.className = 'outfit-attr';
-        label(attr, () => t(ATTRIBUTE_LABELS[o.attribute]));
-        info.append(name, attr);
-        b.append(sw, info);
-        b.addEventListener('click', () => select(o.id));
-        grid.append(b);
-      }
-      section.append(heading, grid);
-      return section;
-    }));
-    select(this.character.outfit);
-    openTab(outfitById(this.character.outfit).group);
 
     const start = () => {
       if (!nameOk()) {

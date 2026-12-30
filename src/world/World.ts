@@ -19,6 +19,8 @@ import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
 import type { PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
+import { walkInMarts } from '../geo/ParkingSpots';
+import { addSolid, martOf } from './Mart';
 import { buildLandmark } from './landmarks';
 import { CENTRE_RADIUS, FESTIVE, festoon } from './Festive';
 import { footbridge } from './Footbridge';
@@ -435,7 +437,15 @@ export class World {
     const lit = GRAPHICS.now.lamps;
     this.lamps.forEach((l, i) => (l.visible = on && i < lit));
     if (!on) return;
-    const near: Array<{ x: number; z: number; y: number; d: number }> = [];
+    const near: Array<{ x: number; z: number; y: number; d: number; room?: number }> = [];
+    // Two of them go inside a minimarket close by: over the till and in the middle, white and weaker.
+    for (const m of this.collision.marts) {
+      const far = Math.hypot(m.front.x - viewer.x, m.front.z - viewer.z);
+      if (far > 16) continue;
+      const mid = { x: (m.room[0].x + m.room[2].x) / 2, z: (m.room[0].z + m.room[2].z) / 2 };
+      const room = Math.min(1, (16 - far) / 5), y = m.roof - 0.3;
+      near.push({ ...m.till.at, y, d: far - 40, room }, { ...mid, y, d: far - 39, room });
+    }
     for (const r of all) {
       for (const [key, y, reach] of [['lamp', 6.6, 1.78], ['pole', 6.1, 1.32]] as const) {
         for (const p of r.props.placements(key)) {
@@ -450,7 +460,9 @@ export class World {
     this.lamps.forEach((l, i) => {
       const p = i < lit ? near[i] : undefined;
       if (p) l.position.set(p.x, p.y, p.z);
-      l.intensity = p ? 85 * NIGHT.value * Math.min(1, Math.max(0, (edge - p.d) / 6)) : 0;
+      l.color.setHex(p?.room ? 0xfff3df : 0xffc27a);
+      l.distance = p?.room ? 9 : 17;
+      l.intensity = !p ? 0 : NIGHT.value * (p.room ? 11 * p.room : 85 * Math.min(1, Math.max(0, (edge - p.d) / 6)));
     });
   }
 
@@ -474,7 +486,8 @@ export class World {
       id, layer, map, group, index, chunks: [], pending: [], jobs: [], walkways: [], stalls: [], fuel: [], pumps: [], closedStalls: [], carts: [], streetCarts: [], tables: [], routes: [], awake: id === 'start', ready: false, contains, sample, area, batches, props,
     };
     this.within(layer, () => {
-      for (const b of map.buildings) if (!b.open) this.collision.addPolygon(b.ring, b.height);
+      const marts = walkInMarts(map);
+      for (const b of map.buildings) if (!b.open) addSolid(b, index, marts, this.collision);
     });
     let roads: RoadMeshes;
     r.jobs.push(function* (this: World): Steps {
@@ -660,9 +673,10 @@ export class World {
         } as unknown as CollisionWorld;
       buildBuilding(b, r.index, get, extras, -1, (key, x, z, radius, o) => {
         // Bikes, weeds and the like that belong to a house front.
+        if (radius && this.collision.inDoorway({ x, z, h: 0, hw: radius, hl: radius })) return;
         r.props.add(key, x, z, o);
         if (radius) this.within(r.layer, () => this.collision.addPost(x, z, radius, undefined, key));
-      });
+      }, walkInMarts(r.map).has(b) ? martOf(b, r.index) : null);
       yield;
     }
     this.drawn.touch();
@@ -744,6 +758,7 @@ export class World {
     const take = (x: number, z: number) => taken.insert({ x, z }, x, z, x, z);
     const put = (key: Parameters<PropField['add']>[0], x: number, z: number, r: number, o: Parameters<PropField['add']>[3] = {}) => {
       if (key !== 'pole' && this.collision.depthAt(x, z) > 0) return; // nothing grows or stands in a river; cables go over it
+      if (r && key !== 'pole' && key !== 'cart' && this.collision.inDoorway({ x, z, h: 0, hw: r, hl: r })) return;
       props.add(key, x, z, o);
       take(x, z);
       const s = o.scale ?? 1;

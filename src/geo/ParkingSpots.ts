@@ -145,6 +145,28 @@ function work(map: MapData): ParkingSpot[] {
   return out;
 }
 
+/** Taller than this (floors) is an office or flats with a shop in it. */
+const MART_FLOORS = 8;
+const marts = new WeakMap<MapData, Set<Building>>();
+/**
+ * The minimarkets with an official parking lot, a P within 25 m: large on the maps, and
+ * people walk in (world/Mart). Not one inside a mall, station or other building with a
+ * design of its own.
+ */
+export function walkInMarts(map: MapData): ReadonlySet<Building> {
+  let out = marts.get(map);
+  if (out) return out;
+  marts.set(map, (out = new Set()));
+  const lots = parkingSpots(map).filter(isOfficial);
+  for (const b of map.buildings) {
+    if (!b.store || b.open || b.landmark || b.look || b.hospital || b.hotel || b.hall || b.levels > MART_FLOORS) continue;
+    if ((b.facility && b.facility !== 'restaurant') || b.use === 'mosque' || b.use === 'office' || b.use === 'apartments' || Math.abs(signedArea(b.ring)) >= OWN_LOT) continue;
+    const n = b.ring.length;
+    if (lots.some((s) => s.building === b || (Math.abs(s.x - b.ring[0].x) < 90 && Math.abs(s.z - b.ring[0].z) < 90 && b.ring.some((p, i) => closestOnSegment(s.x, s.z, p.x, p.z, b.ring[(i + 1) % n].x, b.ring[(i + 1) % n].z).d < 25)))) out.add(b);
+  }
+  return out;
+}
+
 /**
  * The parking of every famous place on these maps. Its grounds may lie in another
  * tile than the street or parking area nearest to it, so all are searched.

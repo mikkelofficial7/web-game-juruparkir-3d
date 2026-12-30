@@ -7,6 +7,7 @@ import { advance, finish, type Steps } from '../app/steps';
 import { cartPlan, clearFor, lengthOf, pointAt, REACH, resample, smooth, STEP, turnSide } from '../sim/CartRoute';
 import type { CollisionWorld, Seat } from '../sim/CollisionWorld';
 import { alongPath, customerPath } from '../sim/CustomerPath';
+import { LOT_MART, type Mart, MartVisit, type ShopAct } from '../sim/Mart';
 import type { LotLayout } from '../sim/LotLayout';
 import type { DynamicWorld, Mover } from '../sim/Mover';
 import { circleVsObb, type OBB } from '../sim/obb';
@@ -75,6 +76,9 @@ export class Person {
   patrolLeft = 0;
   /** A vendor just paid: seconds left of standing still, waving thanks. */
   thanks = 0;
+  /** In a minimarket: reaching for the shelf or paying; and what they carry (a colour, or BAG once paid). */
+  act: ShopAct | null = null;
+  goods: number | null = null;
   /** Killed in the vehicle they drove: lies beside it. */
   dead = false;
   /** The vehicle this person drives. */
@@ -121,6 +125,10 @@ interface Walker extends Person {
   rest: { seat: Seat; phase: 'go' | 'down'; t: number; left: number; from: P2 } | null;
   /** Seconds until this person might sit down somewhere again. */
   restIn: number;
+  /** Going into a minimarket: on the way to its door, then in it for `left` seconds. */
+  shop: { mart: Mart; visit: MartVisit | null; t: number; left: number } | null;
+  /** Seconds until this person might want something there. */
+  shopIn: number;
 }
 
 export interface Customer {
@@ -133,6 +141,8 @@ export interface Customer {
   shown: number;
   /** Jumped aside for a horn: which way (m), how far of it (0..1), seconds left there. */
   aside: { x: number; z: number; k: number; t: number; fast?: true } | null;
+  /** In the minimarket. */
+  visit?: MartVisit | null;
 }
 
 export class PedestrianManager {
@@ -300,7 +310,7 @@ export class PedestrianManager {
 
   private place(way: P2[], leg: number): Walker {
     const pace = 1 + this.rnd() * 0.55;
-    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, detour: null, trail: [], side: 1 as 1 | -1, jams: 0, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30 });
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, detour: null, trail: [], side: 1 as 1 | -1, jams: 0, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30, shop: null, shopIn: this.rnd() * 25 });
     const a = way[leg - 1];
     const b = way[leg];
     const t = this.rnd();
@@ -886,6 +896,59 @@ export class PedestrianManager {
     return true;
   }
 
+  /** Going into a minimarket on the way, looking round, and out again; true while that is what this person does. */
+  private shopping(w: Walker, dt: number, player: P2): boolean {
+    if (!w.shop) {
+      if (w.vendor || w.crossing || (w.shopIn -= dt) > 0) return false;
+      w.shopIn = 2;
+      const mart = this.collision.marts.find((m) => dist(m.front, w) < 16);
+      if (!mart || this.rnd() > 0.3) return false;
+      w.shopIn = 6;
+      if (!this.open(w, mart.front)) return false;
+      w.goods = null; // the last bag is long home
+      w.shop = { mart, visit: null, t: 0, left: 8 + this.rnd() * 25 };
+    }
+    const s = w.shop;
+    const done = () => {
+      w.shop = null;
+      w.act = null;
+      w.shopIn = 50 + this.rnd() * 90;
+      w.detour = null;
+      return false;
+    };
+    if (!this.collision.marts.includes(s.mart)) return done(); // its part of the map is gone
+    if (s.visit) {
+      const at = s.visit.step(w, dt, player);
+      if (at === 'in' && (s.left -= dt) <= 0) s.visit.leave();
+      return at === 'out' ? done() : true;
+    }
+    s.t += dt;
+    const f = s.mart.front, d = dist(f, w);
+    if (d < 0.35) {
+      s.visit = new MartVisit(s.mart);
+      return true;
+    }
+    if (s.t > 25) return done(); // could not get there
+    const left = Math.abs(w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 16));
+    const want = this.vehicleNear(w, 1.1, (f.x - w.x) / d, (f.z - w.z) / d) ? 0 : Math.min(w.pace0, d * 1.6 + 0.1) * Math.max(0.3, Math.cos(Math.min(left, 1.5)));
+    w.speed += Math.max(-2.8 * dt, Math.min(1.7 * dt, want - w.speed));
+    const p = { x: w.x + Math.sin(w.h) * w.speed * dt, z: w.z + Math.cos(w.h) * w.speed * dt };
+    for (const m of this.world.movers) {
+      if (Math.abs(m.axle.x - p.x) > 8 || Math.abs(m.axle.z - p.z) > 8) continue;
+      const push = circleVsObb(p.x, p.z, w.r, m.body());
+      if (push) {
+        // Round it, on the side that leads to the door.
+        const side = Math.sign(push.x * (f.z - w.z) - push.z * (f.x - w.x)) || 1;
+        p.x += push.x + side * push.z * 0.3;
+        p.z += push.z - side * push.x * 0.3;
+      }
+    }
+    this.collision.resolve(p, w.r - 0.05);
+    w.x = p.x;
+    w.z = p.z;
+    return true;
+  }
+
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
     if (depth > 3) return;
     if (depth === 0) w.startled = Math.max(0, w.startled - dt);
@@ -916,7 +979,8 @@ export class PedestrianManager {
       w.speed = Math.max(0, w.speed - 4 * dt);
       return;
     }
-    if (depth === 0 && this.rest(w, dt)) return;
+    if (depth === 0 && !w.shop && this.rest(w, dt)) return;
+    if (depth === 0 && this.shopping(w, dt, player)) return;
     const resting = w.pause > 0;
     if (resting) w.pause -= dt;
     const goal = w.detour ?? w.crossing ?? w.way[w.leg];
@@ -1186,7 +1250,8 @@ export class PedestrianManager {
   // --- Customers --------------------------------------------------------
 
   /** Reconcile customers with vehicle states; called every frame. */
-  updateCustomers(vehicles: readonly Vehicle[], dt: number): void {
+  updateCustomers(vehicles: readonly Vehicle[], dt: number, player?: P2): void {
+    const mart = this.collision.marts.find((m) => m.id === LOT_MART);
     for (const v of vehicles) {
       let c = this.customers.get(v);
       v.customerHeld = false;
@@ -1197,6 +1262,14 @@ export class PedestrianManager {
         const before = { x: p.x, z: p.z };
         const fresh = p.x === 0 && p.z === 0;
         const shaken = !!c.aside || p.startled > 0.35;
+        if (c.visit && !p.scare) {
+          // In the shop; when it is time they first come out again.
+          if (v.status !== 'parked') c.visit.leave();
+          v.customerHeld = true;
+          p.visible = true;
+          if (c.visit.step(p, dt, player) === 'out') c.visit = null;
+          else continue;
+        }
         const at = alongPath(c.path, c.shown);
         const [sx, sz] = [Math.sin(at.h), Math.cos(at.h)];
         let turn = 0;
@@ -1233,7 +1306,8 @@ export class PedestrianManager {
         } else if (fresh) p.h = to.h + turn;
         else if (p.startled > 0.35 && p.faceTo) p.turnTo(Math.atan2(p.faceTo.x - p.x, p.faceTo.z - p.z), dt, 30);
         else p.turnTo(to.h + turn, dt);
-        p.visible = c.phase !== 'inside';
+        if (c.phase === 'inside' && mart && c.visit === undefined) c.visit = new MartVisit(mart);
+        p.visible = c.phase !== 'inside' || !!c.visit;
         const moved = Math.hypot(p.x - before.x, p.z - before.z);
         p.speed = dt > 0 && moved < 1 ? moved / dt : 0;
       } else if (c) this.customers.delete(v);

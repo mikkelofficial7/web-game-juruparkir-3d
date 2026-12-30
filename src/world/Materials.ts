@@ -77,6 +77,8 @@ export function createMaterials() {
     patternsLit: std({ map: t.patterns, roughness: 0.6, emissiveMap: t.patterns, emissive: 0xffe2b0, emissiveIntensity: 0 }),
     decals: std({ map: t.decals, roughness: 0.45, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }),
     shelves: surface(std({ map: t.shelves, roughness: 0.8, emissiveMap: t.shelves, emissive: 0xffffff, emissiveIntensity: 0.1 }), 'interior'),
+    // Floor, walls and ceiling of a shop to walk into, lit from its own lamps.
+    room: tintGlow(std({ roughness: 0.7, emissive: 0xffffff, emissiveIntensity: 0.16 })),
     // Whole shop fronts: the glazing and the lit room behind it (see ShopArt).
     fronts: surface(std({ map: t.fronts, roughness: 0.45, emissiveMap: t.fronts, emissive: 0xffffff, emissiveIntensity: 0.12 }), 'front'),
     leaves: foliage(std({ map: t.leaves, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.82 })),
@@ -102,6 +104,7 @@ export function lightCity(m: Materials, night: number): void {
   m.places.emissiveIntensity = 0.55 * night;
   m.patternsLit.emissiveIntensity = 0.75 * night;
   m.shelves.emissiveIntensity = 0.1 + 0.8 * night;
+  m.room.emissiveIntensity = 0.16 + 0.34 * night;
   m.fronts.emissiveIntensity = 0.12 + 0.6 * night;
   m.lamp.emissiveIntensity = 0.18 + 3.2 * night;
   m.pool.opacity = night;

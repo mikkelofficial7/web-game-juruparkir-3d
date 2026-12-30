@@ -9,7 +9,7 @@ const DIST = 'dist';
 /** Not part of the game itself: hosting files, other pages, pictures for search and sharing. */
 const SKIP = new Set(['404.html', 'about-game.html', 'robots.txt', 'sitemap.xml', 'share.jpg', 'sw.js']);
 /** Fetched when used (or all together by an installed game), not before the first visit is over. */
-const LATER = /^(cast|voice|icons)\/|^(cover\.gif|citymap\.webp|streets\.json)$/;
+const LATER = /^(avatars|cast|voice|icons)\/|^(cover\.gif|citymap\.webp|streets\.json)$/;
 
 const files = {};
 (function walk(dir) {

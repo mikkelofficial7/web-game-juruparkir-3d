@@ -15,3 +15,10 @@ export const ASK = ['Bang, parkir di mana?', 'Masih ada tempat, Bang?', 'Bang, t
 export const PAY = ['Ini uangnya, Bang.', 'Makasih ya, Bang.', 'Makasih sudah dijagain, Bang.', 'Pas ya, Bang, uangnya.'];
 
 export const THANKS = 'Terima kasih sudah beli';
+
+/** The cashier of a minimarket: as the attendant comes in, while somebody pays, and after. */
+export const TILL = {
+  welcome: ['Selamat datang, selamat belanja!', 'Halo, Kak, silakan dipilih.'],
+  serve: ['Ada tambahan lagi, Kak?', 'Pakai kantong belanja, Kak?', 'Sudah semua, Kak?'],
+  bye: ['Terima kasih, selamat datang kembali!', 'Ini kembaliannya, terima kasih ya, Kak.'],
+};

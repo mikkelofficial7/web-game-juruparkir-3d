@@ -27,6 +27,8 @@ RATE = 44100
 VOICES = {
     'man': ('M3', 1.1, 1.0, ''),
     'woman': ('F3', 1.1, 1.0, ''),
+    'cashierMan': ('M4', 1.12, 1.0, ''),
+    'cashierWoman': ('F1', 1.12, 1.0, ''),
     'boy': ('M1', 1.0, 1.36, ''),
     'girl': ('F4', 1.0, 1.16, ''),
     'grandpa': ('M2', 0.92, 1.04, 'vibrato=f=5.2:d=0.1,tremolo=f=4.6:d=0.22,lowpass=f=5200'),

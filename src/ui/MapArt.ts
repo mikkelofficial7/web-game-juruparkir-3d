@@ -1,6 +1,7 @@
 // What the round map and the full map are drawn with: the ground (streets,
 // buildings, parks, water, parking) and the marks on it.
 
+import { walkInMarts } from '../geo/ParkingSpots';
 import { LANDMARKS, type LandmarkId } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
 import type { MapData, MarkKind, RoadClass } from '../geo/types';
@@ -294,12 +295,19 @@ export function cityOf(m: MapData): readonly CityMark[] {
 }
 export const TRANSIT_COLOUR = { S: '#1d3f7c', T: '#0f5a3c', H: '#1d6fd1' } as const;
 
-const marks = new WeakMap<MapData, Array<P2 & { mark: MarkKind }>>();
+export interface Mark extends P2 {
+  mark: MarkKind;
+  /** A minimarket with an official parking lot, which people can walk into. */
+  big?: true;
+}
+/** So much larger is such a minimarket. */
+export const BIG_MARK = 1.5;
+const marks = new WeakMap<MapData, Mark[]>();
 /** Every school, hospital or clinic, workshop and convenience store on a map; the same kind within 30 m counts once. */
-export function marksOf(m: MapData): ReadonlyArray<P2 & { mark: MarkKind }> {
+export function marksOf(m: MapData): readonly Mark[] {
   let l = marks.get(m);
   if (!l) {
-    l = [];
+    l = [...walkInMarts(m)].map((b): Mark => ({ ...centroid(b.ring), mark: 'store', big: true }));
     const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois];
     for (const { mark, at } of all) {
       if (mark && at && !l.some((o) => o.mark === mark && Math.hypot(o.x - at.x, o.z - at.z) < 30)) l.push({ x: at.x, z: at.z, mark });
@@ -308,6 +316,9 @@ export function marksOf(m: MapData): ReadonlyArray<P2 & { mark: MarkKind }> {
   }
   return l;
 }
+
+/** The minimarket at the main lot. */
+export const storeOf = (lot: LotLayout): P2 => ({ x: (lot.store.x0 + lot.store.x1) / 2, z: (lot.store.z0 + lot.store.z1) / 2 });
 
 // Drawn for a disc of radius 10; the same paths are in the legend (index.html).
 const MARKS: Record<MarkKind, { disc: string; ink: string; /** the border, where it is not in the colour of the picture */ rim?: string; path: string; turn: number }> = {

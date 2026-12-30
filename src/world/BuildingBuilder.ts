@@ -16,6 +16,7 @@ import { buildFacility, designOf } from './Facilities';
 import { hospital } from './Hospital';
 import { buildKnown } from './city';
 import { gardenBush } from './Props';
+import { type BuildingMart, coloursOf, drawMart, MINIMARKET } from './Mart';
 import { type Batches, hipRoof, makeWall, type Place, type Wall, WallPen } from './Walls';
 
 // Mostly the whites, creams and greys of Jakarta streets, with the odd pastel.
@@ -30,21 +31,21 @@ const SHUTTER = [0x9aa3a8, 0x4f7ea3, 0x5e8a6b, 0xb9a98a, 0x8a4b3f, 0x6f767b].map
 const CONCRETE = rgb(0xb7b3a9);
 const DARK = rgb(0x1c1d1f);
 
-export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1, place?: Place): void {
+export function buildBuilding(b: Building, index: StreetIndex, out: Batches, world: CollisionWorld, frontEdge = -1, place?: Place, mart: BuildingMart | null = null): void {
   const rnd = seededRandom(b.id * 31 + 5);
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   if (!b.open) world.addPolygon(b.ring, b.height);
   if (frontEdge < 0 && buildKnown(b, index, out, world, place)) return;
   if (b.hospital) return hospital(b, b.hospital, index, out, world, place);
   const brands = [b.name, ...(b.tenants ?? [])].map(brandFor).filter((i) => i >= 0);
-  const design = frontEdge < 0 ? designOf(b, brands.length > 0) : null;
+  const design = frontEdge < 0 && !mart ? designOf(b, brands.length > 0) : null;
   if (design) return buildFacility(design, b, index, out, world, place);
 
   const box = minAreaBox(b.ring);
   const area = signedArea(b.ring);
   const boxy = area / (box.hl * box.hw * 4) > 0.86;
   const shop = b.use === 'shophouse' || b.use === 'commercial' || brands.length > 0 || !!b.store;
-  const tall = b.use === 'office' || b.use === 'apartments' || (b.use === 'commercial' && b.levels > 3);
+  const tall = !mart && (b.use === 'office' || b.use === 'apartments' || (b.use === 'commercial' && b.levels > 3));
   const own = pick(b.use === 'house' ? HOUSE : tall ? OFFICE : SHOP);
   const base = brands.length && !tall ? rgb(BRANDS[brands[0]].wall) : own;
   const accent = pick(ACCENT);
@@ -68,21 +69,41 @@ export function buildBuilding(b: Building, index: StreetIndex, out: Batches, wor
     if (best && best.gap < 40) best.front = true;
   }
 
+  if (mart) {
+    walls[mart.edge].front = true;
+    const c = coloursOf(b.id, mart.sign);
+    drawMart(mart.room, out, [rgb(c[0]), rgb(c[1])]);
+  }
+
   // Only homes have cracked walls; a house with a shop in it is kept up.
   const below = (m: number) => (b.use === 'house' && !shop ? houseMark(b.id, m) : -m);
-  for (const w of walls) {
-    const pen = new WallPen(w);
+  for (const [i, w] of walls.entries()) {
+    const pen = new WallPen(w), open = mart?.edge === i ? mart : null;
     const uv = [w.len / 5, 0, 0, 0, 0, b.height / 5, w.len / 5, b.height / 5];
     const flipped = [0, 0, uv[0], 0, uv[0], uv[5], 0, uv[5]];
     // Grime at the foot of the wall doubles as cheap ambient occlusion.
     const foot = Math.min(1.1, b.height * 0.3);
+    if (open) {
+      // The wall stops where the shop's own front begins.
+      const { u0, plan, roof } = open.room, u1 = u0 + plan.W;
+      const piece = (a: number, c: number, y0: number, y1: number, lo: RGB, hi: RGB) => {
+        const [p, q] = [(w.len - c) / 5, (w.len - a) / 5];
+        pen.panel(plaster, a, c, y0, y1, 0, lo, [p, y0 / 5, q, y0 / 5, q, y1 / 5, p, y1 / 5], hi, below(b.height - y0), below(b.height - y1));
+      };
+      for (const [a, c] of [[0, u0], [u1, w.len]]) {
+        piece(a, c, 0, foot, shade(base, 0.72), base);
+        piece(a, c, foot, roof, base, base);
+      }
+      piece(0, w.len, roof, b.height, base, shade(base, 1.03));
+    } else {
     pen.panel(plaster, 0, w.len, 0, foot, 0, shade(base, 0.72), [0, 0, uv[0], 0, uv[0], foot / 5, 0, foot / 5], base, below(b.height - 0.01), below(b.height - foot));
     pen.panel(plaster, 0, w.len, foot, b.height, 0, base, [0, foot / 5, uv[0], foot / 5, flipped[4], flipped[5], 0, flipped[7]], shade(base, 1.03), below(b.height - foot), below(0.01));
+    }
     if (!w.exposed || w.len < 1.6) continue;
     // In a tall building the way in is under the awning, in the middle.
     if (tall && b.store && w.front && w.len > 7) for (const u of [-2, 0, 2]) world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at(w.len / 2 + u, 0, 1.2)), true);
     if (tall) officeWall(pen, b, floor, out, accent, rnd, brands);
-    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world, index, place);
+    else if (w.front && shop) shopFront(pen, b, floor, out, base, accent, frame, rnd, brands, world, index, place, open);
     else if (w.front) houseFront(pen, b, floor, out, base, accent, frame, rnd, index, world);
     else sideWall(pen, b, floor, out, frame, rnd);
     pipes(pen, b, out, rnd);
@@ -193,10 +214,7 @@ function signPanel(pen: WallPen, u0: number, u1: number, y0: number, y1: number,
   pen.panel(out('signs'), u0, u1, y0, y1, o, [1, 1, 1], [c + e, r + e, c + 1 / SIGN_COLS - e, r + e, c + 1 / SIGN_COLS - e, r + 1 / SIGN_ROWS - e, c + e, r + 1 / SIGN_ROWS - e]);
 }
 
-/** The brands that are minimarkets (see Brands). */
-const MINIMARKET = new Set(['indomerat', 'alfamerat', 'alfamedi', 'familimerat']);
-
-function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld, index: StreetIndex, place?: Place): void {
+function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base: RGB, accent: RGB, frame: RGB, rnd: () => number, brands: number[], world: CollisionWorld, index: StreetIndex, place?: Place, mart: BuildingMart | null = null): void {
   const L = pen.w.len;
   const units = Math.max(1, Math.round(L / 4.6));
   const uw = L / units;
@@ -208,17 +226,20 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     const u0 = i * uw;
     const u1 = u0 + uw;
     const roll = rnd();
+    const inside = !!mart && i >= mart.first && i <= mart.last; // people walk in here (see Mart)
     // Mapped tenants take the first units; one alone fills a small frontage.
-    const brand = brands[i] ?? (units <= 2 && brands.length ? brands[0] : undefined);
+    const other = brands[i] ?? (units <= 2 && brands.length ? brands[0] : undefined);
+    const brand = inside ? mart!.sign : mart && other === mart.sign ? undefined : other; // its name only on the room
     // A minimarket of no known chain is stocked and lit like the others; as there, it fills a small frontage.
-    const store = b.store && (brand === undefined ? (i === 0 || units <= 2) && !brands.length : MINIMARKET.has(BRANDS[brand].id)), lit = brand !== undefined || store;
+    const store = !mart && b.store && (brand === undefined ? (i === 0 || units <= 2) && !brands.length : MINIMARKET.has(BRANDS[brand].id)), lit = inside || brand !== undefined || store;
     const kind = lit ? 1 : roll;
     if (store) for (let u = u0 + Math.min(1.2, uw / 2); u < u1; u += 2.4) world.addShop(...((p) => [p[0], p[2]] as [number, number])(pen.at(u, 0, 1.2)), true);
     const col = SHUTTER[Math.floor(rnd() * SHUTTER.length)];
     const top = g - 0.95;
     // The name over the door says what is behind it.
-    const sign = brand ?? b.id * 5 + i * 7 + Math.round(L), room = store ? 'mart' : frontOf(sign);
-    if (kind < 0.3) {
+    const sign = brand ?? b.id * 5 + (inside ? mart!.first : i) * 7 + Math.round(L), room = store ? 'mart' : frontOf(sign);
+    if (inside) spill(pen, (u0 + u1) / 2, uw, out);
+    else if (kind < 0.3) {
       // Closed rolling door.
       pen.panel(out('shutter', true), u0 + 0.25, u1 - 0.25, 0.08, top, 0.03, col);
       pen.box(fine, u0 + 0.2, u1 - 0.2, top - 0.02, top + 0.22, 0, 0.3, shade(col, 0.8));
@@ -285,9 +306,9 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
       }
     }
     // Pilaster, sign band, canopy.
-    pen.box(trim, u0 - 0.02, u0 + 0.24, 0, b.height, 0, 0.14, shade(base, 0.93));
+    pen.box(trim, u0 - 0.02, u0 + 0.24, inside && i > mart!.first ? top : 0, b.height, 0, 0.14, shade(base, 0.93));
     if (rnd() < 0.9 || brand !== undefined) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, sign);
-    if (rnd() < 0.75 && brand === undefined) awning(pen, u0 + 0.15, u1 - 0.1, g - 0.9, Math.min(1.5, Math.max(0.7, pen.w.gap - 0.3)), out, rnd() < 0.55 ? null : accent, rnd);
+    if (rnd() < 0.75 && brand === undefined && !inside) awning(pen, u0 + 0.15, u1 - 0.1, g - 0.9, Math.min(1.5, Math.max(0.7, pen.w.gap - 0.3)), out, rnd() < 0.55 ? null : accent, rnd);
     // Upper floors.
     for (let l = 1; l < b.levels; l++) {
       const y = l * floor;
