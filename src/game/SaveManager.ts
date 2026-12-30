@@ -12,20 +12,22 @@ import type { SavedLoan } from './BikeRide';
 import type { ParkingTransaction, Settings } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
-// v2 and up: one of Jakarta's five cities is played in. What was saved before that is removed (`pruneOld`).
-const SUMMARY_KEY = 'pas.summary.v2';
-const LOCATION_KEY = 'pas.location.v3';
-const CHARACTER_KEY = 'pas.character.v1';
-const LIVE_KEY = 'pas.live.v2'; // index.html looks at it too
+// Keys not listed in `pruneOld` are removed from older saves.
+const SUMMARY_KEY = 'pas.summary.v1';
+const PLAYER_KEY = 'pas.player.v1'; // index.html looks at it too
 const HOLIDAYS_KEY = 'pas.holidays.v1';
 
 /**
- * A shift in progress, kept for this browser tab only (sessionStorage), so a
- * page refresh goes straight back into play instead of the main menu. The
- * installed game keeps it in localStorage: a phone closes apps in the background.
+ * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
+ * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
+ * through the main menu. A timed shift only survives a refresh of the page, or the installed
+ * game being closed in the background; on a fresh visit it is dropped.
  */
 export interface LiveShift {
   location: string;
+  /** Where the attendant stood on the globe: still right after an update moves the lot. */
+  lat?: number;
+  lon?: number;
   /** The city the attendant was in: perhaps not the one they started from. */
   city?: CityId | null;
   /** Where the lot was (`lotKey`): x, z and the loans are measured from it. */
@@ -54,7 +56,62 @@ export interface LiveShift {
 
 export const lotKey = (l: { lat: number; lon: number }): string => `${l.lat},${l.lon}`;
 
-const liveStore = (): Storage => (INSTALLED ? localStorage : sessionStorage);
+/**
+ * Everything about the player in one place (`pas.player.v1`): who they are, where they last were,
+ * and the game in progress. RULE.md: anything new on the attendant gets a field here.
+ */
+export interface PlayerSave {
+  name: string;
+  outfit: string;
+  /** Shift length last chosen; 0 = casual, no timer. */
+  minutes: number;
+  /** The location last played. */
+  location: string | null;
+  /** The game in progress, if any. */
+  shift: LiveShift | null;
+  /** When this was written (ms since 1970). */
+  savedAt: number;
+}
+
+const validShift = (s: LiveShift | null | undefined): s is LiveShift =>
+  !!s && typeof s === 'object' && LOCATIONS.some((l) => l.id === s.location) && [s.x, s.z, s.timeRemaining].every(Number.isFinite);
+
+function readPlayer(): PlayerSave {
+  let raw: Partial<PlayerSave> | null = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(PLAYER_KEY) ?? 'null') as Partial<PlayerSave> | null;
+  } catch {
+    /* unreadable: start afresh */
+  }
+  const c = cleanCharacter(raw ?? DEFAULT_CHARACTER);
+  return {
+    ...c,
+    location: typeof raw?.location === 'string' && LOCATIONS.some((l) => l.id === raw!.location) ? raw.location : null,
+    shift: validShift(raw?.shift) ? raw!.shift! : null,
+    savedAt: Number.isFinite(raw?.savedAt) ? raw!.savedAt! : 0,
+  };
+}
+
+function writePlayer(change: Partial<PlayerSave>): void {
+  try {
+    localStorage.setItem(PLAYER_KEY, JSON.stringify({ ...readPlayer(), ...change, savedAt: Date.now() }));
+  } catch {
+    /* storage full or unavailable: ignore */
+  }
+}
+
+/** The page was refreshed (or come back to), not opened anew. */
+export const RELOADED = (() => {
+  try {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === 'reload' || nav?.type === 'back_forward';
+  } catch {
+    return false;
+  }
+})();
+
+/** A shift without a timer: the casual game, kept as a saved game. */
+export const isCasual = (s: LiveShift): boolean => s.timeRemaining < 0;
 
 export const DEFAULT_SETTINGS: Settings = {
   volume: 80,
@@ -121,20 +178,12 @@ export const SaveManager = {
   },
 
   loadLocation(): GeoLocation {
-    try {
-      const id = localStorage.getItem(LOCATION_KEY);
-      return LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0];
-    } catch {
-      return LOCATIONS[0];
-    }
+    const id = readPlayer().location;
+    return LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0];
   },
 
   saveLocation(l: GeoLocation): void {
-    try {
-      localStorage.setItem(LOCATION_KEY, l.id);
-    } catch {
-      /* ignore */
-    }
+    writePlayer({ location: l.id });
   },
 
   /** The public holidays of a year, as last fetched. */
@@ -155,27 +204,28 @@ export const SaveManager = {
     }
   },
 
+  /** The game to go on with: a casual one always, a timed one only after a refresh or in the installed game. */
   loadLive(): LiveShift | null {
-    try {
-      const raw = liveStore().getItem(LIVE_KEY);
-      const s = raw ? (JSON.parse(raw) as LiveShift) : null;
-      return s && LOCATIONS.some((l) => l.id === s.location) && [s.x, s.z, s.timeRemaining].every(Number.isFinite) ? s : null;
-    } catch {
-      return null;
-    }
+    const s = readPlayer().shift;
+    if (!s) return null;
+    if (isCasual(s) || INSTALLED || RELOADED) return s;
+    writePlayer({ shift: null }); // a timed shift from an earlier visit is over
+    return null;
+  },
+
+  /** The saved casual game, whatever way the page was opened. */
+  loadCasual(): LiveShift | null {
+    const s = readPlayer().shift;
+    return s && isCasual(s) ? s : null;
   },
 
   saveLive(s: LiveShift): void {
-    try {
-      liveStore().setItem(LIVE_KEY, JSON.stringify(s));
-    } catch {
-      /* ignore */
-    }
+    writePlayer({ shift: s });
   },
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, LOCATION_KEY, CHARACTER_KEY, LIVE_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
+    const known = new Set([SETTINGS_KEY, SUMMARY_KEY, PLAYER_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
     let n = 0;
     try {
       for (const store of [localStorage, sessionStorage]) {
@@ -192,29 +242,36 @@ export const SaveManager = {
     return n;
   },
 
-  clearLive(): void {
+  /**
+   * A new casual game: every value of `pas.player.v1` goes, and only the name, outfit and shift length
+   * just chosen on the start screen, and the place it starts at, are written again.
+   */
+  resetPlayer(c: CharacterData, at: GeoLocation): void {
     try {
-      liveStore().removeItem(LIVE_KEY);
+      localStorage.removeItem(PLAYER_KEY);
     } catch {
-      /* ignore */
+      /* storage unavailable */
     }
+    writePlayer({ ...cleanCharacter(c), location: at.id, shift: null });
+  },
+
+  /** The game in progress is over (lost, finished or replaced). */
+  clearLive(): void {
+    if (readPlayer().shift) writePlayer({ shift: null });
+  },
+
+  /** Back on the main menu: a timed shift ends there, a casual one is kept to go on with. */
+  clearTimed(): void {
+    const s = readPlayer().shift;
+    if (s && !isCasual(s)) writePlayer({ shift: null });
   },
 
   loadCharacter(): CharacterData {
-    try {
-      const raw = localStorage.getItem(CHARACTER_KEY);
-      return cleanCharacter(raw ? JSON.parse(raw) : DEFAULT_CHARACTER);
-    } catch {
-      return { ...DEFAULT_CHARACTER };
-    }
+    return cleanCharacter(readPlayer());
   },
 
   saveCharacter(c: CharacterData): void {
-    try {
-      localStorage.setItem(CHARACTER_KEY, JSON.stringify(cleanCharacter(c)));
-    } catch {
-      /* ignore */
-    }
+    writePlayer(cleanCharacter(c));
   },
 
   hasSummary(): boolean {

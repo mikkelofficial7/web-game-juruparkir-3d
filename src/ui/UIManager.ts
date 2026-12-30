@@ -40,6 +40,8 @@ export interface SummaryData {
 export interface UICallbacks {
   /** Mulai Jaga: open a shift from the menu. */
   onBegin: () => void;
+  /** Lanjut Main: go on with the saved casual game. */
+  onContinue: () => void;
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -111,6 +113,7 @@ export class UIManager {
         this.openCities();
       }
     });
+    on('btn-continue', () => this.cb.onContinue());
     this.openCharacter = () => {
       const name = this.$('char-name') as HTMLInputElement;
       this.$('char-count').textContent = `${name.value.length}/${MAX_NAME_LENGTH}`;
@@ -251,6 +254,12 @@ export class UIManager {
     start.classList.toggle('loading', text !== null);
     label(this.$('btn-start-label'), () => text ?? t('Mulai Main'));
     (this.$('btn-location') as HTMLButtonElement).disabled = text !== null;
+    (this.$('btn-continue') as HTMLButtonElement).disabled = text !== null;
+  }
+
+  /** Lanjut Main beside the start button, only while there is a saved game to go on with. */
+  setContinue(on: boolean): void {
+    this.$('btn-continue').classList.toggle('hidden', !on);
   }
 
   /** The choice of city, with what is saved already. */

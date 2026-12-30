@@ -10,6 +10,7 @@ export const EN: Record<string, string> = {
   'Pilih wilayah': 'Choose a city',
   'Ganti wilayah': 'Change city',
   'Mulai Main': 'Start Game',
+  'Lanjut Main': 'Continue Game',
   'Setelan': 'Settings',
   'Kontrol': 'Controls',
   'Tentang': 'About',

@@ -118,6 +118,11 @@
 .link-btn:hover:not(:disabled) { color: #ffd0a3; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn:disabled { opacity: 0.55; cursor: default; }
 /* Main menu: one big start button, and under it three see-through tiles with an icon. */
+/* Lanjut Main, when there is a saved casual game, shares the row with the start button. */
+.menu-start { display: grid; grid-template-columns: 1fr; gap: 11px; }
+.menu-start:has(#btn-continue:not(.hidden)) { grid-template-columns: 1fr 1fr; }
+#btn-continue { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 23px; padding: 20px 24px; border-radius: 14px; }
+#btn-continue .ico { width: 26px; height: 26px; flex: none; }
 #btn-start { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 23px; padding: 20px 24px; border-radius: 14px; }
 #btn-start .ico { width: 26px; height: 26px; flex: none; }
 #btn-start.loading .ico { display: none; }

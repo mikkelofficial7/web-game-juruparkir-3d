@@ -32,7 +32,7 @@ import type { InteractionTarget } from '../game/InteractionManager';
 import { PlayerController } from '../game/PlayerController';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
-import { lotKey, SaveManager, type LiveShift } from '../game/SaveManager';
+import { isCasual, lotKey, RELOADED, SaveManager, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
@@ -134,6 +134,7 @@ export class GameApp {
   constructor(private canvas: HTMLCanvasElement) {
     this.ui = new UIManager({
       onBegin: () => void this.begin(),
+      onContinue: () => void this.continueGame(),
       onStart: () => this.again(),
       onResume: () => this.resume(),
       onRestart: () => this.again(),
@@ -354,7 +355,7 @@ export class GameApp {
     this.ui.setLocation(this.session!.data.location, notice);
     if (live && used.id === live.location) {
       this.resumeShift(live);
-      if (INSTALLED) this.pause(); // opened again, maybe much later: the player says when
+      if (INSTALLED || !RELOADED) this.pause(); // opened again, maybe much later: the player says when
     } else {
       this.toMenu();
       this.ui.ready();
@@ -486,8 +487,19 @@ export class GameApp {
 
   // --- Session flow -----------------------------------------------------
 
-  /** From the menu: about 3 s of black with a progress bar, then the shift. */
-  private async begin(): Promise<void> {
+  /** Lanjut Main: the saved casual game, at its own place (loaded first if another is on screen). */
+  private async continueGame(): Promise<void> {
+    const saved = SaveManager.loadCasual();
+    if (!saved || this.state !== 'main-menu') return;
+    if (this.session?.data.location.id !== saved.location) {
+      await this.load(LOCATIONS.find((l) => l.id === saved.location)!, null, true);
+      if (this.session?.data.location.id !== saved.location) return; // could not be loaded: the menu says so
+    }
+    await this.begin(saved);
+  }
+
+  /** From the menu: about 3 s of black with a progress bar, then the shift (or the saved game given). */
+  private async begin(saved: LiveShift | null = null): Promise<void> {
     if (!this.session || this.state !== 'main-menu') return;
     void fillScreen(); // while the tap still counts
     this.state = 'loading'; // nothing moves or counts down yet
@@ -495,15 +507,24 @@ export class GameApp {
     void this.weather.check(); // known by the time the street shows
     await this.ui.opening(OPENING_MS);
     if ((this.state as string) !== 'loading') return; // the graphics gave out meanwhile
-    this.startSession();
+    // Mulai Main always starts anew (replacing a saved game); Lanjut Main goes on with it.
+    if (saved && saved.location === this.session.data.location.id) this.resumeShift(saved);
+    else this.newGame();
     this.checkViewport();
     if (document.hidden) this.pause();
   }
 
   /** Main Ulang and Main Lagi: straight in, without the black screen. */
   private again(): void {
-    this.startSession();
+    this.newGame();
     if (this.session) void this.weather.check();
+  }
+
+  /** A new shift, not one taken up again. A new casual game wipes the whole saved player first. */
+  private newGame(): void {
+    const c = SaveManager.loadCharacter();
+    if (c.minutes === 0 && this.session) SaveManager.resetPlayer(c, this.session.data.location);
+    this.startSession();
   }
 
   private startSession(): void {
@@ -569,6 +590,10 @@ export class GameApp {
   /** Back into the shift that was on before the page was reloaded. */
   private resumeShift(live: LiveShift): void {
     this.startSession();
+    if (isCasual(live)) {
+      this.time.setMinutes(0); // a casual game stays one, whatever shift length was picked since
+      this.time.reset();
+    }
     this.time.restore(live.timeRemaining, live.elapsed);
     this.elapsed = live.elapsed;
     this.economy.revenue = live.revenue;
@@ -584,7 +609,14 @@ export class GameApp {
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
-    if (!moved && (!this.askedSpot || this.askedSpot === live.spot)) {
+    const asked = !!this.askedSpot && this.askedSpot !== live.spot;
+    if (moved && !asked && Number.isFinite(live.lat) && Number.isFinite(live.lon)) {
+      // The lot is somewhere else now: the attendant is still put where they stood on the globe.
+      const wf = this.session!.data.frame, at = wf.toLot(wf.proj.toLocal(live.lat!, live.lon!));
+      this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(at));
+      this.player.place(at.x, at.z, live.heading);
+      this.cam.snapTo(this.player.position, live.heading + Math.PI);
+    } else if (!moved && !asked) {
       if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z)) this.aim(live.pin);
       this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(live));
       this.player.place(live.x, live.z, live.heading);
@@ -604,13 +636,15 @@ export class GameApp {
     window.addEventListener('keydown', wake, { once: true });
   }
 
-  /** Remember the shift in this tab, in case the page is reloaded. */
+  /** Remember the game in progress (`pas.player.v1`), in case the page is reloaded or opened again. */
   private saveLive(): void {
     const s = this.session;
     if (!s || this.overIn > 0 || (this.state !== 'playing' && this.state !== 'paused')) return;
     const cab = s.cabs.cab ?? this.rideFrom, p = cab ? s.cabs.door(cab) : this.player.position; // a ride is over after a reload: at the kerb
+    const g = s.data.frame.geo(p);
     SaveManager.saveLive({
       location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
+      lat: Math.round(g.lat * 1e7) / 1e7, lon: Math.round(g.lon * 1e7) / 1e7,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
@@ -655,7 +689,8 @@ export class GameApp {
   }
 
   private toMenu(): void {
-    SaveManager.clearLive();
+    this.saveLive(); // a casual game is kept to go on with later
+    SaveManager.clearTimed();
     this.menuJedaOpen = false;
     this.audio.freeze(false); // the menu has its own sounds
     this.state = 'main-menu';
@@ -664,6 +699,7 @@ export class GameApp {
     this.hud.setVisible(false);
     this.hud.hidePrompt();
     this.ui.setBest(SaveManager.loadSummary()?.bestRevenue ?? 0);
+    this.ui.setContinue(!!SaveManager.loadCasual());
     this.ui.showScreen('menu');
   }
 

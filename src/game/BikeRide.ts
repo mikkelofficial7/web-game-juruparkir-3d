@@ -24,7 +24,11 @@ interface Loan {
 
 /** A borrowed vehicle as kept through a page reload. */
 export interface SavedLoan {
+  /** Which vehicle it is (a key of VEHICLE_DEFS): this alone brings it back. */
   key: string;
+  /** Its type and maker, for reading the save; taken from `key` again when written. */
+  type?: string;
+  brand?: string;
   color: number;
   plate: string;
   skin: number;
@@ -108,7 +112,7 @@ export class BikeRide {
 
   /** Every vehicle away from its place, to find it again after a reload. */
   save(): SavedLoan[] {
-    return [...this.loans.keys()].map((m) => ({ key: m.key, color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden, fuel: Math.round(m.fuel * 1000) / 1000, ...(m.hits ? { hits: [m.hits, m.hitEnds.front, m.hitEnds.rear] as [number, number, number] } : {}) }));
+    return [...this.loans.keys()].map((m) => ({ key: m.key, type: m.def.type, brand: m.def.badge[0], color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden, fuel: Math.round(m.fuel * 1000) / 1000, ...(m.hits ? { hits: [m.hits, m.hitEnds.front, m.hitEnds.rear] as [number, number, number] } : {}) }));
   }
 
   /** A vehicle from before a reload: under the attendant again, or standing where it was left. */
