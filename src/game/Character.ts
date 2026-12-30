@@ -4,12 +4,6 @@ export const MAX_NAME_LENGTH = 100;
 /** A shift cannot start until the attendant has a name at least this long. */
 export const MIN_NAME_LENGTH = 3;
 
-export const OUTFIT_GROUPS = [
-  'Versi Rompi',
-  'Versi Resmi',
-  'Versi Kostum Spesial',
-] as const;
-
 export type OutfitAttribute = 'lightstick' | 'baton' | 'flag';
 
 export const ATTRIBUTE_LABELS: Record<OutfitAttribute, string> = {
@@ -21,7 +15,6 @@ export const ATTRIBUTE_LABELS: Record<OutfitAttribute, string> = {
 export interface Outfit {
   id: string;
   label: string;
-  group: 0 | 1 | 2;
   tag: string;
   swatch: number;
   attribute: OutfitAttribute;
@@ -30,40 +23,22 @@ export interface Outfit {
 
 const look = (over: Partial<HumanLook>): HumanLook => ({ ...ATTENDANT, ...over });
 
-/** Under the vests: grey T-shirt, khaki cargo shorts and worn sneakers. Every other outfit has long trousers. */
+/** Under the vests: grey T-shirt, khaki cargo shorts and worn sneakers. */
 const CASUAL = { top: 0x85878a, bottom: 0x8f7d5c, shorts: true, cargo: true, shoes: 0x857d71, sole: 0xb3a386, laces: true };
 
 const RAW_OUTFITS: Omit<Outfit, 'attribute'>[] = [
-  { id: 'rompi-oranye', label: 'Rompi Oranye', group: 0, tag: 'PARKIR', swatch: 0xf26a16,
+  { id: 'rompi-oranye', label: 'Rompi Oranye', tag: 'PARKIR', swatch: 0xf26a16,
     look: look({ vest: 0xf26a16, ...CASUAL, headColor: 0xf26a16 }) },
-  { id: 'rompi-biru', label: 'Rompi Biru', group: 0, tag: 'PARKIR', swatch: 0x1f6feb,
+  { id: 'rompi-biru', label: 'Rompi Biru', tag: 'PARKIR', swatch: 0x1f6feb,
     look: look({ vest: 0x1f6feb, ...CASUAL, headColor: 0x1f6feb }) },
-  { id: 'rompi-hijau-stabilo', label: 'Rompi Hijau Stabilo', group: 0, tag: 'PARKIR', swatch: 0x86e02a,
+  { id: 'rompi-hijau-stabilo', label: 'Rompi Hijau Stabilo', tag: 'PARKIR', swatch: 0x86e02a,
     look: look({ vest: 0x86e02a, ...CASUAL, headColor: 0x86e02a, reflective: true }) },
-
-  { id: 'satpol-pp', label: 'Satpol BB', group: 1, tag: 'POL BB', swatch: 0x827e60,
-    look: look({ vest: undefined, top: 0x827e60, bottom: 0x171b22, sleeves: 'long', head: 'pet', headColor: 0x171b22 }) },
-  // Was Dushub Biru Tua; the id stays so a saved choice still opens.
-  { id: 'dishub-biru-tua', label: 'Satpum', group: 1, tag: 'SATPUM', swatch: 0xf3e29a,
-    look: look({ vest: undefined, top: 0xf3e29a, bottom: 0x17181c, shoes: 0x101113, head: 'pet', headColor: 0x17181c, uniform: 'satpum' }) },
-  { id: 'dinas-perhubungan', label: 'Dinas Berhubungan', group: 1, tag: 'DUSHUB', swatch: 0xe3e5f6,
-    look: look({ vest: undefined, top: 0xe3e5f6, bottom: 0x18233f, shoes: 0x101113, sleeves: 'long', head: 'pet', headColor: 0x18233f, uniform: 'dushub' }) },
-  // Was Dushub Formal; the id stays so a saved choice still opens.
-  { id: 'dishub-formal', label: 'Tantara', group: 1, tag: 'TANTARA', swatch: 0x3b4d3c,
-    look: look({ vest: undefined, top: 0x3b4d3c, bottom: 0x3b4d3c, shoes: 0x141412, sleeves: 'long', head: 'pet', headColor: 0x2b3d2c, army: true }) },
-
-  { id: 'dishub-putih', label: 'Pemudi Oranye', group: 2, tag: 'PEMUDI ORANYE', swatch: 0xf03a22,
-    look: look({ vest: undefined, top: 0xf03a22, bottom: 0xf03a22, shoes: 0x141214, sleeves: 'long', headColor: 0xf03a22, camo: true }) },
-  { id: 'fdr', label: 'FDR', group: 2, tag: 'FDR', swatch: 0xd8231d,
-    look: look({ vest: undefined, top: 0x17171a, bottom: 0x1b1d22, head: 'peci', headColor: 0xb3161c, print: 'fdr', flag: true }) },
-  { id: 'grid-jaya', label: 'GRID JAYA', group: 2, tag: 'GRID JAYA', swatch: 0xe9b83c,
-    look: look({ vest: undefined, top: 0x17171a, bottom: 0x1b1d22, head: 'peci', headColor: 0xb3161c, print: 'grid' }) },
 ];
 
 export const OUTFITS: Outfit[] = RAW_OUTFITS.map((o) => ({
   ...o,
   look: { ...o.look, model: `mc-${o.id}` }, // the same man, dressed in this outfit
-  attribute: o.group === 0 ? 'lightstick' : o.group === 1 ? 'baton' : 'flag',
+  attribute: 'lightstick',
 }));
 
 export interface CharacterData {

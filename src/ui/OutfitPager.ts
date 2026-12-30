@@ -1,7 +1,7 @@
 // The attendant's outfit, chosen like an avatar: one picture to a page, swiped,
 // dragged, or stepped through with the arrows. The page in the middle is the choice.
 
-import { ATTRIBUTE_LABELS, OUTFIT_GROUPS, OUTFITS, outfitById } from '../game/Character';
+import { ATTRIBUTE_LABELS, OUTFITS, outfitById } from '../game/Character';
 import { label, onLanguage, t } from '../i18n';
 import { loadModel } from '../world/Cast';
 
@@ -21,7 +21,6 @@ export class OutfitPager {
   private attribute = make('small', 'outfit-attr');
   private pages: HTMLElement[];
   private dots: HTMLElement[];
-  private tabs: HTMLButtonElement[];
   private prev = this.arrow('prev', 'Kostum sebelumnya', -1);
   private next = this.arrow('next', 'Kostum berikutnya', 1);
   private at = -1;
@@ -32,17 +31,6 @@ export class OutfitPager {
   private rest = 0;
 
   constructor(box: HTMLElement, outfit: string, private onPick: (id: string) => void) {
-    this.tabs = OUTFIT_GROUPS.map((title, group) => {
-      const b = make('button', 'outfit-tab');
-      b.type = 'button';
-      label(b, () => t(title));
-      b.addEventListener('click', () => OUTFITS[this.at].group !== group && this.go(OUTFITS.findIndex((o) => o.group === group)));
-      return b;
-    });
-    const bar = make('div', 'outfit-tabs');
-    bar.setAttribute('role', 'group');
-    bar.append(...this.tabs);
-
     this.pages = OUTFITS.map((o, i) => {
       const page = make('div', 'outfit-page');
       page.id = `outfit-${o.id}`;
@@ -61,10 +49,7 @@ export class OutfitPager {
     this.track.setAttribute('role', 'listbox');
     this.track.setAttribute('aria-orientation', 'horizontal');
     this.track.append(...this.pages);
-    onLanguage(() => {
-      bar.setAttribute('aria-label', t('Kostum'));
-      this.track.setAttribute('aria-label', t('Kostum'));
-    });
+    onLanguage(() => this.track.setAttribute('aria-label', t('Kostum')));
 
     const stage = make('div', 'outfit-stage');
     stage.append(this.track, this.prev, this.next);
@@ -74,7 +59,7 @@ export class OutfitPager {
     dots.setAttribute('aria-hidden', 'true');
     this.dots = OUTFITS.map(() => document.createElement('i'));
     dots.append(...this.dots);
-    box.replaceChildren(bar, stage, info, dots);
+    box.replaceChildren(stage, info, dots);
 
     this.track.addEventListener('scroll', () => this.onScroll());
     for (const e of ['touchstart', 'wheel'] as const) this.track.addEventListener(e, () => (this.going = false), { passive: true });
@@ -130,7 +115,6 @@ export class OutfitPager {
     const o = OUTFITS[i];
     this.pages.forEach((p, n) => p.setAttribute('aria-selected', String(n === i)));
     this.dots.forEach((d, n) => d.classList.toggle('on', n === i));
-    this.tabs.forEach((b, n) => b.setAttribute('aria-pressed', String(n === o.group)));
     this.track.setAttribute('aria-activedescendant', this.pages[i].id);
     label(this.name, () => t(o.label));
     label(this.attribute, () => t(ATTRIBUTE_LABELS[o.attribute]));

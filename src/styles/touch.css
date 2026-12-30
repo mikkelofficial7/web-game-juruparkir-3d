@@ -211,9 +211,7 @@
   .touch .char-timer { top: 20px; }
   .touch .char-timer.open { grid-template-columns: 1fr 1fr; }
   .touch .timer-btn:last-child { grid-column: 1 / -1; }
-  .touch .outfit-tab { min-height: 34px; padding: 4px 2px; font-size: 12px; }
-  .touch .outfit-stage { margin-top: 6px; }
-  .touch .outfit-track { height: max(110px, calc(100vh - 142px)); }
+  .touch .outfit-track { height: max(110px, calc(100vh - 102px)); }
   .touch .outfit-page { padding: 4px 0; }
   .touch .outfit-info { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin-top: 4px; }
   .touch .outfit-label { font-size: 15px; }

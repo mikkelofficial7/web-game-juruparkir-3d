@@ -255,15 +255,10 @@
 .char-side { display: flex; flex-direction: column; min-width: 0; }
 .char-side .menu-buttons { margin-top: auto; }
 .char-outfits { display: flex; flex-direction: column; min-width: 0; }
-.outfit-tabs { display: grid; grid-template-columns: repeat(3, auto); border-bottom: 1px solid rgba(255, 255, 255, 0.16); }
-.outfit-tab { position: relative; min-height: 40px; padding: 6px 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.outfit-tab:hover { color: var(--text); }
-.outfit-tab[aria-pressed='true'] { color: var(--accent); }
-.outfit-tab[aria-pressed='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
 
 /* One outfit to a page; its neighbours look in from both sides. */
 .outfit-stage {
-  position: relative; margin-top: 10px; border-radius: 16px; overflow: hidden;
+  position: relative; border-radius: 16px; overflow: hidden;
   background: radial-gradient(ellipse 46% 9% at 50% 93%, rgba(255, 127, 17, 0.5), transparent), radial-gradient(ellipse 60% 62% at 50% 48%, rgba(130, 160, 215, 0.3), transparent), rgba(255, 255, 255, 0.04);
 }
 .outfit-track {

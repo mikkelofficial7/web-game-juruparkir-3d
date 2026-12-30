@@ -200,25 +200,20 @@ When a location is removed, remove the kelurahan only it used.
    the device's real time, with the weekday and the part of the day beside
    it ("01:42  Sabtu · Malam"): Pagi
    04:00–10:59, Siang 11:00–14:59, Sore 15:00–17:59, Malam 18:00–03:59.
-4. Choose an outfit, in three groups (`src/game/Character.ts`): **Versi Rompi**
-   (Oranye, Biru, Hijau Stabilo; lightstick), **Versi Resmi** (Satpol BB,
-   Satpum, Dinas Berhubungan, Tantara; a hand-held metal detector, lettered
-  "GARRET", with a side-handle baton in a loop on the left thigh) and **Versi Kostum
-   Spesial** (Pemudi Oranye, FDR, GRID JAYA; a small
-   hand flag the size of the lightstick, split diagonally in red and orange, kept upright when in the hand). Tag text on the back turns light on
-   dark outfits.
+4. Choose an outfit (`src/game/Character.ts`): a vest, **Rompi Oranye**, **Rompi Biru** or
+   **Rompi Hijau Stabilo**, each with a lightstick. The uniforms (Versi Resmi) and special
+   costumes (Versi Kostum Spesial) are no longer offered; a saved choice of one opens as Rompi
+   Oranye. Their models, pictures and drawing code are still there, but nothing uses them.
    The attendant is one man in every outfit, modelled on the owner's reference
    picture: heavy-set with a belly, short dark hair, light stubble.
-   **Versi Rompi** goes over a grey T-shirt with khaki cargo shorts and
-   sneakers (`CASUAL`); **Versi Resmi** and **Versi Kostum Spesial** always
-   have long trousers. Each outfit is its own model (`public/cast/mc-<outfit
+   The vest goes over a grey T-shirt with khaki cargo shorts and
+   sneakers (`CASUAL`). Each outfit is its own model (`public/cast/mc-<outfit
    id>.glb`); the choice on this form decides which one is worn. Passers-by
    have their own builds.
    **The outfit is chosen like an avatar** (`src/ui/OutfitPager.ts`): a pager on the
    left with one picture to a page and the neighbours looking in from both sides. The
    page in the middle is the choice; swipe, drag with the mouse, press an arrow (on
-   screen or ← →), or tap a neighbour. The three groups are tabs that jump to their
-   first outfit. The model is fetched only when the pager comes to rest. Name, Lama
+   screen or ← →), or tap a neighbour. The model is fetched only when the pager comes to rest. Name, Lama
    jaga and the buttons are on the right.
    The pictures (`public/avatars/<outfit id>.webp`, 15-35 KB) are taken of the real
    attendant by `npm run avatars` (needs Chrome), never by hand.
@@ -1282,6 +1277,7 @@ and corner posts.
 - Surfaces come from a shader (`personSkin` in `src/world/PersonSkin.ts`) by a
   per-vertex kind: skin (uneven tone, soft sheen), cloth (weave, folds, worn
   patches), hair (strands, shine), shoes. It uses no textures.
+- The outfits from here to Pemudi Oranye are not offered any more (section 4, step 4); the rules hold if one returns.
 - The **FDR** outfit ("Forum Dua Ribu", our own made-up club) is a black shirt
   with a tiger print on the back (`src/world/ShirtArt.ts`), a red-and-white
   sleeve patch and a red peci. Never use the name, branch or emblem of a real
