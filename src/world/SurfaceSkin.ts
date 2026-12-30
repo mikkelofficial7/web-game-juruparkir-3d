@@ -155,34 +155,23 @@ const BODY: Record<Surface, string> = {
   path: /* glsl */ `
     diffuseColor.rgb = concreteCracks(diffuseColor.rgb, vW.xz);`,
   ground: /* glsl */ `
-    // Open land in the city is trodden earth, old cement and rubble with weeds, not lawn.
+    // Open land is lawn (green on the map as well): a little drier than a kept park, worn bare in places.
     vec2 p = vW.xz;
-    vec4 a = texture2D(uNoise, p * 0.017), b = texture2D(uNoise, p * 0.093 + 0.13), c = texture2D(uNoise, p * 0.61);
-    float l = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)) * 4.2;
-    vec3 earth = mix(vec3(0.205, 0.158, 0.110), vec3(0.30, 0.245, 0.175), b.r);
-    vec3 cement = vec3(0.285, 0.275, 0.25) * (0.78 + 0.35 * b.g);
-    float slab = smoothstep(0.47, 0.53, a.r * 0.7 + b.b * 0.3);
-    vec2 joint = abs(fract(p / 2.4) - 0.5);
-    cement *= 1.0 - smoothstep(0.488, 0.497, max(joint.x, joint.y)) * 0.4;
-    cement = concreteCracks(cement, p);
-    float green = 0.8;
-    float grown = 0.0;
-    vec3 tone = vec3(1.0);
+    vec4 a = texture2D(uNoise, p * 0.03), b = texture2D(uNoise, p * 0.21 + 0.3), c = texture2D(uNoise, p * 0.61);
+    vec3 tone = vec3(0.84, 0.86, 0.66);
+    float worn = 0.0;
     if (vMark > 5.0) {
       // A block of empty land: tens tell its kind, the fraction fades out at its rim.
       float k = floor(vMark / 10.0);
       if ((vMark - k * 10.0) + (b.g - 0.5) * 1.1 + (c.r - 0.5) * 0.5 < 0.5) discard;
-      earth = k < 1.5 ? vec3(0.175, 0.128, 0.084) * (0.86 + b.r * 0.28) : vec3(0.325, 0.262, 0.182) * (0.88 + b.r * 0.24);
-      slab = k > 2.5 && k < 3.5 ? 1.0 : 0.0;
-      tone = k < 1.5 ? vec3(0.87, 0.89, 0.89) : k < 2.5 ? vec3(0.60, 0.59, 0.55) : k < 3.5 ? vec3(0.61, 0.64, 0.69) : vec3(0.62, 0.675, 0.565);
-      green = k > 3.5 ? 0.95 : k > 2.5 ? 0.3 : 0.45;
-      grown = k > 3.5 ? 0.45 : k > 2.5 ? -0.06 : -0.08;
+      tone = k < 1.5 ? vec3(0.70, 0.78, 0.58) : k < 2.5 ? vec3(0.92, 0.90, 0.66) : k < 3.5 ? vec3(0.82, 0.84, 0.70) : vec3(0.74, 0.86, 0.58);
+      worn = k < 1.5 ? 0.06 : k < 2.5 ? 0.1 : k < 3.5 ? 0.08 : -0.06;
     }
-    vec3 col = mix(earth, cement, slab * 0.92) * (0.62 + 0.38 * l) * (0.85 + c.a * 0.3);
-    float weeds = smoothstep(0.55, 0.72, grown + a.g * 0.6 + b.a * 0.45 + (c.g - 0.5) * 0.4) * (1.0 - slab * 0.75);
-    col = mix(col, diffuseColor.rgb * vec3(0.62, 0.86, 0.5), weeds * green);
+    vec3 col = diffuseColor.rgb * tone * (0.72 + a.r * 0.5);
+    float bare = smoothstep(0.62, 0.76, a.g * 0.65 + b.r * 0.4 + worn);
+    col = mix(col, vec3(0.235, 0.185, 0.125) * (0.8 + b.g * 0.4), bare * 0.75);
     // Pebbles and scraps.
-    col *= tone * (1.0 + (step(0.80, c.a) - step(c.a, 0.2)) * 0.22);
+    col *= 1.0 + (step(0.84, c.a) - step(c.a, 0.14)) * 0.12;
     diffuseColor.rgb = col;`,
   grass: /* glsl */ `
     vec2 p = vW.xz;
@@ -337,7 +326,7 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
   const uNoise = { value: noise };
   const panes = kind === 'glass';
   const walls = kind === 'plaster';
-  const flat = kind === 'paving' || kind === 'ground' || kind === 'path'; // concrete underfoot
+  const flat = kind === 'paving' || kind === 'path'; // concrete underfoot
   if (walls || flat) cracks ??= crackTexture();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNoise = uNoise;

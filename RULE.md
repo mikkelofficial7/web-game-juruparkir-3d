@@ -937,9 +937,10 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   of ground, the houses and every plant follow from the block's coordinates and the
   map alone: the same after each reload and from each start. No `Math.random`, no
   loading order, nothing that depends on which way the lot frame is turned.
-- Dark earth (`#7d6f5d`) and light earth (`#958874`): ordinary houses with fence and
-  gate along alleys; a bin, bushes and trees by each. Old cement (`#918f89`): houses
-  and alleys only. Weeds (`#738147`): trees, bushes, rocks, small ponds, no houses.
+- The four kinds of block are all lawn, in shades: lush (`dark`) and dry (`light`):
+  ordinary houses with fence and gate along alleys; a bin, bushes and trees by each. Worn
+  (`cement`): houses and alleys only. Overgrown (`weeds`): trees, bushes, rocks, small
+  ponds, no houses. (The kind names are kept from when they were earth and cement.)
 - **Roadside pumps** ("pom mini", `src/world/MiniStation.ts`, after the owner's picture): all
   over the five cities, about one in every square of 1.5 km, by chance beside a road or in an
   alley (275 in all). Only where the ground is clear: no house, shop front, water, park,
@@ -1018,9 +1019,13 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 ### City detail
 - Wear comes from `src/world/SurfaceSkin.ts`, by world position: patched,
   cracked and oil-stained asphalt with manholes and damp spots, chipped road
-  paint, rain-streaked and mouldy walls, earth and old cement instead of lawn
-  on open land, mossy roof tiles, rusty sheet metal, guiding blocks on the
-  pavements.
+  paint, rain-streaked and mouldy walls, mossy roof tiles, rusty sheet metal,
+  guiding blocks on the pavements.
+- **What is green on the map is grass in 3D.** Open land (olive on the map, `LAND`) is
+  lawn, a little drier than a kept park and worn bare in patches (`ground` in
+  `SurfaceSkin.ts`, on the grass texture); parks, grass and pitches (bright green) are the
+  kept lawn (`grass`). Water, streets, paths, parking areas and landmark grounds lie over it
+  and keep their own look.
 - Every house (`use: 'house'` without a shop in it; no other building) has
   finely cracked walls: thin, short, faint cracks and small clefts, as colour
   only (no relief, no bare brick, nothing wide or black). One

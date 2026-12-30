@@ -9,7 +9,7 @@ import { personSkin } from './PersonSkin';
 import { decorMaterial } from './DecorSkin';
 import { bagMaterial } from './BagSkin';
 
-/** Ground layers, bottom to top: open land, grass, paths, streets, basins, (free), paint, dirt on it. */
+/** Ground layers, bottom to top: open land (lawn), kept grass, paths, streets, basins, (free), paint, dirt on it. */
 const GROUND_LAYERS = 7;
 
 export function createMaterials() {
@@ -22,10 +22,11 @@ export function createMaterials() {
   const under = (o: THREE.MeshStandardMaterialParameters, k: number) => layer(o, k - GROUND_LAYERS);
   return {
     tex: t,
-    ground: surface(under({ map: t.ground, roughness: 1 }, 0), 'ground'),
+    // Open land: lawn, like the green of the map (SurfaceSkin 'ground').
+    ground: surface(under({ map: t.grass, roughness: 1 }, 0), 'ground'),
     sea: surface(under({ roughness: 0.16, metalness: 0.1 }, 0), 'water'),
     // Blocks of empty land, each its own kind of ground (see Kampung).
-    plot: surface(under({ map: t.ground, roughness: 1 }, 0.4), 'ground'),
+    plot: surface(under({ map: t.grass, roughness: 1 }, 0.4), 'ground'),
     lowTrim: surface(under({ roughness: 0.78 }, 0), 'trim'),
     lowGrass: surface(under({ map: t.grass, roughness: 1 }, 1), 'grass'),
     lowWater: surface(under({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),

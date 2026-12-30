@@ -1,5 +1,5 @@
-// The ground of the blocks laid out on empty land (geo/Kampung): dark earth,
-// light earth, old cement or weeds, ending raggedly where the next kind begins.
+// The ground of the blocks laid out on empty land (geo/Kampung): lawn in four shades
+// (lush, dry, worn, overgrown), ending raggedly where the next kind begins.
 
 import { rgb, type MeshBatch } from './MeshBatch';
 import type { Plot, PlotKind } from '../geo/types';

@@ -1,8 +1,8 @@
-// What stands on land the map leaves empty. Four kinds of ground (dark earth,
-// light earth, old cement, weeds) in blocks on a fixed grid of latitude and
-// longitude: houses along alleys on the first three, with trees, bushes and a
-// bin by each house on earth; trees, bushes, rocks and little ponds among the
-// weeds. Everything follows from the coordinates and the map, never from chance,
+// What stands on land the map leaves empty. Four kinds of ground, all lawn in
+// shades (dark: lush, light: dry, cement: worn, weeds: overgrown; see PlotGround),
+// in blocks on a fixed grid of latitude and longitude: houses along alleys on the
+// first three, with trees, bushes and a bin by each house on the first two; trees,
+// bushes, rocks and little ponds among the weeds. Everything follows from the coordinates and the map, never from chance,
 // so a place looks the same after every reload and from every start.
 
 import { GEO } from './GeoConfig';

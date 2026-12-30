@@ -169,15 +169,6 @@ export function createTextures() {
     }
     grain(c, w, h, r, 26, 18, 4);
   });
-  const ground = make(512, 512, 13, (c, w, h, r) => {
-    fill(c, '#8f8a64', w, h);
-    grain(c, w, h, r, 26, 40, 6);
-    for (let i = 0; i < 5200; i++) {
-      const g = 90 + r() * 50;
-      c.fillStyle = `rgba(${g * 0.72},${g},${g * 0.45},${0.25 + r() * 0.35})`;
-      c.fillRect(r() * w, r() * h, 1 + r() * 3, 2 + r() * 5);
-    }
-  });
   const grass = make(512, 512, 14, (c, w, h, r) => {
     fill(c, '#66803f', w, h);
     for (let i = 0; i < 14000; i++) {
@@ -897,7 +888,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, grime, paving, ground, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
+  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 
