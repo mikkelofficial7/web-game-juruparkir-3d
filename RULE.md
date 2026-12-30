@@ -560,8 +560,9 @@ Only with `TOUCH`; a computer gets none of this. Code: `src/app/AppShell.ts`,
   Beside it, shown and hidden with it, an info icon with the blinking text
   "Pelajari lanjut tentang pasang" opens a popup on what installing does, with
   Pasang sekarang in it. With reduced motion the text does not blink.
-- **Screen**: the installed game opens full screen in landscape. In an Android
-  browser Mulai Jaga and Lanjut do the same. Safari on an iPhone allows neither.
+- **Screen**: the installed game opens full screen in landscape. Played in the
+  browser it stays in the browser window: starting or resuming never goes full screen. Only the
+  button on the "turn your screen" notice does (Android), as the screen cannot be turned without it.
   The screen stays on while a shift is played, not in menus or Jeda.
 - **Back button or gesture**: closes a popup, else pauses, resumes, or goes from
   the result to the menu. On the menu it says "Tekan sekali lagi buat keluar".
@@ -1469,6 +1470,13 @@ above (December 2026) and is to be measured again:
 Rules:
 - **Every preset stays distinct**: each value is at least that of the preset below,
   and view, shadow reach, detail, plants and lamps always rise (`npm test`).
+- **Few draw calls on phones and tablets** (each costs the processor about 30 µs on a Galaxy S22, more
+  than its triangles cost the graphics chip): blocks of houses are built and shown as squares of 92 m
+  instead of 46 m, and map-wide batches are cut into squares of 220 m instead of 110 m (`WORLD.chunk`,
+  `WORLD.cell`); facade detail follows the distance to a block's nearest houses, not its middle. A food
+  stall seen from beyond 38 m is drawn as one mesh per material (shared by all stalls of a trade). A
+  transparent material seen from both sides is drawn in one pass (`forceSinglePass`), and only what is
+  shown has its place in the world worked out each frame (`SceneManager`). Computers keep the finer cut.
 - **Measured on the device** (`src/ui/PerfOverlay.ts`): open the game with `?perf=1` for live numbers
   during play: frames a second, frame time and its worst, processor time split into simulation and
   drawing (and whether the processor or the graphics chip is behind), draw calls, triangles, pixels and

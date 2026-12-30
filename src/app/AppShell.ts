@@ -85,7 +85,7 @@ export function canFillScreen(): boolean {
   return TOUCH && !INSTALLED && document.fullscreenEnabled && !!(screen.orientation as Lockable | undefined)?.lock;
 }
 
-/** Only works straight from a tap. */
+/** Only for the button that turns the screen (viewport.ts): play itself stays in the browser window. Only works straight from a tap. */
 export async function fillScreen(): Promise<void> {
   if (!canFillScreen()) return;
   try {

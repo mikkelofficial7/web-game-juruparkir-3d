@@ -77,8 +77,9 @@ export class PerfOverlay {
   private show(): void {
     const f = this.last!, t = this.total, n = this.n;
     const fps = n / this.time, cpu = (this.sim + this.draw) / n, frame = (this.time * 1000) / n;
-    // Much longer frames than the processor needs: the graphics chip is behind (or the screen paces it).
-    const bound = cpu > frame * 0.75 ? 'CPU-bound' : frame > 18 ? 'GPU-bound?' : 'ok';
+    // Held at 30 by the game itself: then the frame time says nothing, the processor's share of 60's budget does.
+    const budget = f.half ? 1000 / 60 : frame;
+    const bound = cpu > budget * 0.75 ? 'CPU-bound' : frame > 18 && !f.half ? 'GPU-bound?' : 'ok';
     const mins = Math.floor(t.time / 60), secs = Math.floor(t.time % 60);
     this.text = [
       `${f.quality} · ${fps.toFixed(0)} fps · frame ${frame.toFixed(1)} ms (worst ${this.worst.toFixed(0)}) · ${bound}`,

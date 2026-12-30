@@ -5,6 +5,7 @@
 // detail is hidden for distant chunks.
 
 import * as THREE from 'three';
+import { TOUCH } from '../app/device';
 import { stallTrades, type VendorType } from '../game/VendorTypes';
 import { VendorCartView } from './VendorCart';
 import { centroid, dist, Grid, pointInPolygon, seededRandom, type P2 } from '../geo/geometry2d';
@@ -40,12 +41,18 @@ import { plotGround } from './PlotGround';
 import type { Batches } from './Walls';
 import { NIGHT, WIND } from './SurfaceSkin';
 
+// Phones and tablets: blocks and map-wide batches twice as wide, so a quarter as many pieces are drawn.
+// Each one costs the processor a draw call, which on a phone counts far more than the extra triangles
+// of a coarser cut (a Galaxy S22 spends about 30 µs a call); computers keep the finer cut.
+const WIDE = TOUCH ? 2 : 1;
+
 export const WORLD = {
-  chunk: 46,
+  /** Side of a block of houses (m): built, shown and hidden as one. */
+  chunk: 46 * WIDE,
   /** Past the longest view, a block is not even looked at. */
   solidDistance: 540,
   /** Map-wide batches are cut into squares this wide, so unseen ones are skipped. */
-  cell: 110,
+  cell: 110 * WIDE,
   /** A tile is built once its edge is this near (m), or the longest view of the preset and a bit; further off it is only on the map, or it would fill the memory. */
   buildDistance: LIGHT.net ? 420 : 330,
   buildAhead: 80,
@@ -337,7 +344,8 @@ export class World {
     for (const r of all) for (const c of r.chunks) {
       const d = Math.hypot(c.cx - viewer.x, c.cz - viewer.z) - (c.landmark?.reach ?? 0);
       c.near = d < Math.min(WORLD.solidDistance, GRAPHICS.view + 60 + WORLD.chunk); // nothing of it shows beyond the haze
-      c.close = d < GRAPHICS.now.facades;
+      // Facade detail by the nearest houses, not the middle of the block: wider blocks reach closer than their middle.
+      c.close = d - (WORLD.chunk - 46) * 0.71 < GRAPHICS.now.facades;
     }
     for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z), GRAPHICS.view);
     this.lightLamps(viewer, all);

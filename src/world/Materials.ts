@@ -95,8 +95,9 @@ export function createMaterials() {
     lamp: tintGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.18 })),
     // Decorations of a celebration, in all their stuffs (see DecorSkin).
     decor: decorMaterial(),
-    // Light from lamps and shop fronts lying on the street; only seen after dark.
-    pool: new THREE.MeshBasicMaterial({ map: t.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, visible: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -50 }),
+    // Light from lamps and shop fronts lying on the street; only seen after dark. Added light: one pass
+    // is enough (three.js draws a transparent double-sided object twice otherwise, and rechecks its shader).
+    pool: new THREE.MeshBasicMaterial({ map: t.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, visible: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -50 }),
     blob: new THREE.MeshBasicMaterial({ map: t.blob, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 }),
   };
 }

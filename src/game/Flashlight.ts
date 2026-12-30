@@ -56,7 +56,7 @@ export class Flashlight {
     const fade = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) fade.fill((1 - clamp(pos.getZ(i) / BEAM, 0, 1)) ** 2, i * 3, i * 3 + 3);
     cone.setAttribute('color', new THREE.BufferAttribute(fade, 3));
-    this.beam = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xffecc4, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    this.beam = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xffecc4, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false }));
     this.beam.visible = false;
     scene.add(this.light, this.light.target, this.beam);
   }

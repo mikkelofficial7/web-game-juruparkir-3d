@@ -1,7 +1,7 @@
 // Application lifecycle: loading a location, menus, the session, scoring and
 // the main loop. Simulation, geography and rendering live in their own modules.
 
-import { fillScreen, keepAwake, onBack, whenIdle } from './AppShell';
+import { keepAwake, onBack, whenIdle } from './AppShell';
 import { INSTALLED, TOUCH } from './device';
 import { language, t as tr } from '../i18n';
 import { checkWindow } from './viewport';
@@ -506,7 +506,6 @@ export class GameApp {
   /** From the menu: about 3 s of black with a progress bar, then the shift (or the saved game given). */
   private async begin(saved: LiveShift | null = null): Promise<void> {
     if (!this.session || this.state !== 'main-menu') return;
-    void fillScreen(); // while the tap still counts
     this.state = 'loading'; // nothing moves or counts down yet
     this.ui.showScreen(null);
     void this.weather.check(); // known by the time the street shows
@@ -675,7 +674,6 @@ export class GameApp {
       return;
     }
     if (this.state !== 'paused') return;
-    void fillScreen();
     this.state = 'playing';
     this.ui.showScreen(null);
     this.input.setEnabled(!this.overIn);

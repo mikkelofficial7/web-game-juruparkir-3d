@@ -18,6 +18,32 @@ import { FramePace, Relief } from './Smooth';
 import type { Quality } from './types';
 import { clamp, lerp } from './utils';
 
+const PLAIN = THREE.Object3D.prototype.updateMatrixWorld;
+
+/**
+ * `Object3D.updateMatrixWorld`, except that hidden branches are skipped. One whose parent moved meanwhile
+ * is marked, so it is brought up to date the frame it shows again (before anything is drawn). A kind of
+ * object with its own `updateMatrixWorld` (a skinned person keeps its bind matrix there) is left to it.
+ */
+function updateShown(o: THREE.Object3D, force: boolean): void {
+  if (Object.getPrototypeOf(o).updateMatrixWorld !== PLAIN) {
+    o.updateMatrixWorld(force);
+    return;
+  }
+  if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixWorldNeedsUpdate || force) {
+    if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+    else o.matrixWorld.copy(o.matrix);
+    o.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  for (const c of o.children) {
+    if (!c.matrixWorldAutoUpdate && !force) continue;
+    if (c.visible) updateShown(c, force);
+    else if (force) c.matrixWorldNeedsUpdate = true;
+  }
+}
+
 /** Pixel ratio for a window of w x h; tablets (larger windows) get 1.4 times the budget. */
 function ratio(o: Preset, w: number, h: number): number {
   const budget = o.pixels * (w * h > 6e5 ? 1.4 : 1);
@@ -58,6 +84,9 @@ export class SceneManager {
     this.scene.fog = this.fog;
     // The root never moves. Left on, it would force every matrix in the city to be worked out each frame.
     this.scene.matrixAutoUpdate = false;
+    // Only what can be drawn needs its place in the world worked out: most of the city is hidden at any
+    // time (blocks out of view, vehicles far off), and three.js would walk all of it every frame.
+    this.scene.updateMatrixWorld = (force = false) => updateShown(this.scene, force);
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 600);
     this.hemi = new THREE.HemisphereLight(0xfff6e8, 0xb09a78, 0.75);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 3);

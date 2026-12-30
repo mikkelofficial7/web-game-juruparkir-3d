@@ -7,6 +7,8 @@
 // the back end; at a standing stall the +x side faces the customers.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TOUCH } from '../app/device';
 import { CART } from '../game/PedestrianManager';
 import type { VendorType } from '../game/VendorTypes';
 import { glassAtlas, glassUV, panelAtlas, panelUV } from './CartArt';
@@ -20,6 +22,12 @@ const STALL_SCALE = 1.08;
 /** Drawn in full up to here (m), simplified beyond. */
 const NEAR = 38;
 
+/**
+ * A food stall seen from afar on a phone or tablet, all of it in one mesh per material (2 draw calls
+ * instead of 6 to 8): shared by every stall of the same trade and state.
+ */
+const merged = new Map<string, Array<{ geo: THREE.BufferGeometry; mat: THREE.Material }> | null>();
+
 interface Shared {
   cart: THREE.MeshStandardMaterial;
   signs: THREE.MeshStandardMaterial;
@@ -32,7 +40,7 @@ function materials(): Shared {
   return (shared ??= {
     cart: cartMaterial(),
     signs: new THREE.MeshStandardMaterial({ map: panelAtlas(), roughness: 0.5 }),
-    glass: new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }),
+    glass: new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), // faint: one pass
     film: new THREE.MeshStandardMaterial({ map: glassAtlas(), alphaTest: 0.45, roughness: 0.6 }),
   });
 }
@@ -948,7 +956,7 @@ export class VendorCartView {
   private swaps: Array<{ mesh: THREE.Mesh; of: (p: Built) => THREE.BufferGeometry | null }> = [];
 
   /** `at` makes it a food stall that stays at one place, its long side to the customers. */
-  constructor(readonly type: VendorType, at?: 'open' | 'closed') {
+  constructor(readonly type: VendorType, private at?: 'open' | 'closed') {
     const m = materials();
     const p = partsOf(type, !!at);
     this.radius = p.radius;
@@ -981,8 +989,13 @@ export class VendorCartView {
     }
   }
 
+  /** Where it stands for good (a food stall), and as what: then it may be drawn merged from afar. */
+  private stall: string | null = null;
+  private whole: THREE.Mesh[] | null = null;
+
   /** Stand it at a stall's place: `yaw` faces the customers, the cooking end is on the seller's side. */
   place(x: number, z: number, yaw: number, y = 0): void {
+    this.stall = `${this.type.id}:${this.at ?? 'cart'}:${this.group.children.length}`;
     this.update(x, z, yaw - Math.PI / 2, 0, y);
     // It never moves again.
     this.group.updateMatrixWorld(true);
@@ -997,18 +1010,77 @@ export class VendorCartView {
     if (!w) return;
     w.position.set(w.position.x * 2.6, w.position.y + 0.1, w.position.z * 1.5);
     w.rotation.set(0.5, 0, 0.9);
+    this.unmerge(); // not like the others any more
+    this.stall = null;
+  }
+
+  /** On a phone, from afar: the stall's pieces as one mesh per material, or false where they do not merge. */
+  private merge(): boolean {
+    if (!this.stall) return false;
+    if (!this.whole) {
+      let parts = merged.get(this.stall);
+      if (parts === undefined) {
+        const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+        for (const o of this.group.children) {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || !m.visible) continue;
+          m.updateMatrix();
+          const list = byMat.get(m.material as THREE.Material) ?? [];
+          list.push(m.geometry.clone().applyMatrix4(m.matrix));
+          byMat.set(m.material as THREE.Material, list);
+        }
+        const out: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material }> = [];
+        for (const [mat, geos] of byMat) {
+          const geo = mergeGeometries(geos.every((g) => g.index) ? geos : geos.map((g) => (g.index ? g.toNonIndexed() : g)));
+          if (!geo) break;
+          // Merging copies half floats (MeshBatch's colours) as plain numbers: say what they are again.
+          for (const [name, a] of Object.entries(geos[0].attributes)) {
+            const was = a as THREE.BufferAttribute & { isFloat16BufferAttribute?: boolean };
+            const now = geo.getAttribute(name) as THREE.BufferAttribute;
+            if (was.isFloat16BufferAttribute && !(now as typeof was).isFloat16BufferAttribute) geo.setAttribute(name, new THREE.Float16BufferAttribute(now.array as Uint16Array, now.itemSize, now.normalized));
+          }
+          out.push({ geo, mat });
+        }
+        parts = out.length === byMat.size ? out : null;
+        merged.set(this.stall, parts);
+      }
+      if (!parts) return false;
+      this.whole = parts.map(({ geo, mat }) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+        m.receiveShadow = true;
+        m.visible = false;
+        this.group.add(m);
+        m.updateMatrixWorld(true);
+        return m;
+      });
+    }
+    for (const o of this.group.children) o.visible = this.whole.includes(o as THREE.Mesh);
+    return true;
+  }
+
+  /** Back to its own pieces. */
+  private unmerge(): void {
+    if (!this.whole) return;
+    for (const o of this.group.children) o.visible = !this.whole.includes(o as THREE.Mesh);
+    for (const o of this.clear) o.visible = this.shadows;
   }
 
   /** Draw a stall for this distance (m): in full with shadows close by, simplified further off, or not at all. */
   seenFrom(d: number, view = 190): void {
     this.group.visible = !this.gone && d < Math.min(190, view);
     const close = d < (this.shadows ? NEAR + 4 : NEAR); // no flicker at the border
-    if (close === this.shadows) return;
+    if (close === this.shadows) {
+      if (!close && TOUCH && !this.whole) this.merge(); // a stall far off from the start
+      return;
+    }
     this.shadows = close;
+    this.unmerge();
     for (const o of this.clear) o.visible = close;
     const p = partsOf(this.type, !close);
     for (const s of this.swaps) s.mesh.geometry = s.of(p) ?? s.mesh.geometry;
     for (const o of this.group.children) if (o.receiveShadow) o.castShadow = close;
+    if (!close && TOUCH) this.merge();
   }
 
   /** `y` is the height of the pavement; the cart eases up and down a kerb. */
