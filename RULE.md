@@ -1,4 +1,4 @@
-# RULE.md: Dua Ribu Bang: Jukir Simulator
+# RULE.md: Dua Ribu Bang: Open World Parking Master
 
 The rule book for building and changing this game: what it is, how it is
 built, how every system behaves, and the numbers behind it. When code and this
@@ -138,9 +138,9 @@ When a location is removed, remove the kelurahan only it used.
    the map board with the five cities; choosing one loads that map and then opens the character
    panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
    shift loads the map by itself, to resume that shift.
-   **Cover**: `public/cover.gif` (4 s, 1280×720, seamless loop, about 1.2 MB;
-   never let it grow past 3 MB) with `public/cover.jpg` as the still shown until
-   it has arrived. It is the **permanent background of the main menu**, from
+   **Cover**: `public/cover.png` (1672×941, 2.3 MB; never let it grow past 3 MB),
+   a still picture. `public/favicon.png` and the app icons in `public/icons/` are cut
+   from it: the attendant's head. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
    never covers the menu: the buttons can be used at once, and while a location
    loads the start button shows the progress and the others keep working.
@@ -167,14 +167,14 @@ When a location is removed, remove the kelurahan only it used.
    install the game), 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched, it fills the window and is cropped
    from the centre. The title is a separate picture (`public/title.webp`) laid
-   over it, so the crop never cuts it. Beside "Jukir Simulator" sits a badge:
+   over it, so the crop never cuts it. It ends left of the attendant's face. Under it sits a badge:
    "Baru" + "Mendukung permainan mobile"; it goes away by itself on 11 January
-   2027, 00:00 WIB (date in `index.html`). Reduced motion or Data Saver get the still. While the menu
+   2027, 00:00 WIB (date in `index.html`). While the menu
    is up the 3D street is not drawn.
-   Look: a quiet film still, not a cartoon. Dusk, wet street, blurred background,
-   a photo-real attendant from behind (cut out of the owner's reference picture,
-   relit) against headlights, a thin wide-set title. No
-   speech bubbles, outlined lettering or busy movement.
+   Look: the owner's painted picture: Jakarta at sunset, the attendant in an orange helmet
+   and vest with a lightstick. The title takes its colours: heavy slanted letters in cream
+   (sky) and orange (vest) with a dark blue outline, and "Open World Parking Master" in white
+   on the blue of the parking sign.
    **Device** (`src/app/device.ts`): phones and tablets get the touch look, also
    with the browser's "desktop site" on (`deviceOf` looks at touch, screen size
    and `window.orientation`, which that mode does not change). Browsers do not
@@ -299,7 +299,7 @@ or control is added or changed, do all of this in the same change:
 | **E** | Parking action: direct a car to a bay, collect payment (main lot, food stalls, every other blue P), tell a driver to re-park; with nothing to do, wave traffic on with a whistle |
 | E (hold) | Guide a driver into the bay |
 | Q | Choose another bay |
-| **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
+| **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **hail and ride a taxi or bajaj**, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
 | **O** | Flashlight on / off |
 | **I** | Smoke, with cigarettes in the pocket: 4 presses finish one |
 | Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
@@ -309,6 +309,7 @@ or control is added or changed, do all of this in the same change:
 Rules:
 - E is for parking only and always does a parking act. P is for everything
   else.
+- Getting in a cab and hailing one (P) come before every other P but buying food: a cab does not wait long.
 - Prompt priority on screen: parking action (E) → collect at a stall or other
   P (E) → wave a waiting vehicle in at another P (E) → stand up / stop leaning (P) → buy food (P) → sit / lean /
   kick (P).
@@ -333,11 +334,19 @@ Rules:
 - **Vehicles by places** (same file, `CONFIG.placeCars`): up to 14 within 150 m,
   at most 3 at each hospital, filling station, school, mall, place of worship,
   office, police station, station or famous place. **Every kind in `Fleet.ts`
-  except taxis and angkot** (taxis: see the next point): also trucks, buses, bajaj, bicycles, police and army,
+  except angkot**: also taxis, trucks, buses, bajaj, bicycles, police and army,
   each kind coming up before any repeats. They stand on open ground beside the
   building with a clear way to a street, not before the middle of a long front
   (the doors) nor on the squares of famous places. No fee. A place without room
   has fewer, or none. A police car's lights flash only with someone in it.
+  Three in ten car-sized spots there get a taxi or bajaj (`CONFIG.placeCars.cabs`).
+  **A taxi or bajaj standing by a place has its driver standing beside it** (by the
+  driver's door on the right, else the other side, else in front; `syncOwners` in
+  `src/app/WorldSession.ts`): he turns to the attendant within 9 m and lends it,
+  so P drives it ("Kemudikan …"). He waves and says a line (`LEND` in `SmallTalk.ts`)
+  as it is taken, and another when it comes back within 12 m of him. He stays
+  on his spot and goes with the vehicle. That is the difference to see: driver
+  **inside** = a cab to ride in as a passenger ("Naik …", next points); driver **beside** = drive it yourself.
 - **Steering** (`CONFIG.ride`: `lock`, `grip`, `wheel`, `bend`), the same left and right for everything the attendant drives:
   the wheel goes over in about a fifth of a second (a little slower at speed), so a tap is a small correction and holding it a full turn;
   letting go or steering the other way straightens it faster still. Long vehicles turn their wheels further, heavy ones hold the road
@@ -346,11 +355,31 @@ Rules:
   the bend. The camera swings round behind faster than on foot.
 - **Taxis and bajaj wait at every famous place** (`CONFIG.ranks`, `fillRanks`): up to 4
   on open ground within 110 m of its parking, and in half the car bays of a mapped
-  parking area there. A bajaj can be driven, a taxi cannot. **Most public transport
+  parking area there. Those have their driver in them and take passengers (next point);
+  a taxi or bajaj with its driver standing beside it (by a place, above) can be driven. **Most public transport
   passes famous places**: on streets within 60 m of one, 45% of the traffic is
   taxis, bajaj, angkot and Jeklungko; everywhere else 20% (`CONFIG.traffic.hubShare`,
   `elsewhere`). In mapped parking areas away from famous places 15% of the car bays
-  (`otherBays`) have one of the four. Taxis, angkot and Jeklungko cannot be driven.
+  (`otherBays`) have one of the four. Angkot and Jeklungko can never be driven, nor a taxi
+  without its driver beside it (one parked in the lot, a mapped area or the street).
+- **Riding in a taxi or bajaj** (`CONFIG.cabs`, `src/game/CabRide.ts`): P gets in one that waits (at a
+  rank, in a bay), or first hails a free one coming along the street ("Setop …"), which pulls up at the
+  kerb and waits 25 s. They sit down in it, a small popup with a map opens (`src/ui/RideDialog.ts`) and the game stands still:
+  the player puts the pin where they want to go, and **Berangkat** works once a street for cars leads there.
+  Below the map, a button for each kind of building icon in view (as in the legend: famous place, station,
+  terminal, halte, hospital, school, masjid, filling station, minimarket, clothes shop, shoe shop, workshop;
+  `onSpots` in `BigMap.ts`, `spots` in `RideDialog.ts`) puts the pin on the nearest one of that kind in view to
+  the attendant; the cab drops them at the street nearest to it. A pin moved by hand turns the button off.
+  The pin set before is still there. **Batal** (or the close mark, or Esc) puts the pin back as it was and the attendant
+  out at the kerb; a cab that was called drives on at once (close past them, and after 8 s even if something stands beside it), one at a rank or in a bay goes on waiting there. The driver takes the shortest way by car (`Way.path`): one-way streets kept,
+  on the left, no turning round on the spot unless there is no other way, over the map as it loads. At the
+  spot the cab pulls up at the kerb, the attendant gets out and the pin goes; where no car gets nearer
+  than 40 m the pin stays, for the rest on foot. P gets off anywhere; another pin on the big map changes
+  the way. It is free, and unhurt by traffic. The attendant is seen on the bench of a bajaj, not in a taxi.
+  After a reload they stand at the kerb where they were.
+- **People walking and jogging take them too** (`src/game/CabStops.ts`): they wave a free one down, walk
+  to its kerb door, ride for a while and are let out beside a pavement further on, where they walk on.
+  At most 3 at a time; a cab with somebody in it, or called by somebody, stops for nobody else.
 - **A blue P on the maps is a real parking lot where the attendant can work**
   (`src/geo/ParkingSpots.ts`, `isOfficial`), never just a place where vehicles stand:
   - every public parking area mapped in OSM, outline or point (not `access=private|no`);
@@ -462,8 +491,9 @@ Rules:
   turn and put their hands up; carts stop. Nobody in a
   parked, empty vehicle reacts. Reputation and raid risk do not change.
 - **Radar** (`src/ui/MiniMap.ts`): round map in the bottom-left corner, ahead
-  is up, white arrow = the attendant. Blue **P** = the main lot, **U** = north
-  (utara); both stay on the rim when far. A slightly smaller blue **P** marks
+  is up, white arrow = the attendant. The favicon (`public/favicon.png`, 10 px each way from its middle, rounded,
+  white edge; `homeMark` in `src/ui/MapArt.ts`) = the main lot, where the attendant starts, also on the big
+  map; **U** = north (utara); both stay on the rim when far. A blue **P** marks
   every other parking lot the attendant can work at (one per part if
   the area is long or split by a road). There too a yellow dot waits to be waved in
   and a green one is ready to pay. A red disc with a white jerrycan marks
@@ -475,7 +505,8 @@ Rules:
   doctors (#11C0F2, black hospital), workshops (black, white wrench; repair
   and tyre shops, or a parts shop whose name says so) and convenience stores
   (cyan #00D5E0, black shop front, white border; OSM `shop=convenience`, and the chains also
-  where mapped as a supermarket): `markOf` in
+  where mapped as a supermarket), clothes shops (#590404, white T-shirt, white border;
+  `shop=clothes`) and shoe shops (#696407, white shoe, white border; `shop=shoes`): `markOf` in
   `src/geo/OsmParser.ts`, one per kind within 30 m. Every disc with
   a picture has a border in the colour of that picture, but the store's is white. Yellow = driver to direct, green =
   parking money to collect, red = badly parked, orange burger = open food
@@ -969,6 +1000,21 @@ west, deep blue sky with an orange horizon, dimmer warm light); malam turns
 to night (near-black sky, cool moonlight, faint clouds), still bright enough
 to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 
+### Streets are never under a building
+- No building stands on a street, an alley or a path, unless it is raised over it on columns (mapped as a bridge,
+  `Building.open`). This is enforced in the map data (`src/geo/ClearStreets.ts`, the last step of `parseOsm`),
+  so cars, motorbikes and people never pass through a wall.
+- A street that ends inside a building (a dead end mapped into it) is cut back to stop just short of the wall
+  (0.3 m past the street's edge clearance); if almost nothing is left of it (under 3 m), it is dropped. Where the
+  loaded radius cut a street is not a dead end.
+- Where a street goes through a building, its width (plus 0.35 m, or 0.2 m for a path, each side) is cut out of the
+  building: the pieces on either side stay, each with its own walls. The biggest piece keeps the building's name,
+  shop and people; the others are plain. Slivers (under 4 m², or thinner than about 1 m) go.
+- Judged on whole streets as mapped, at the widest they may be fitted, so every stretch of map (the start and each
+  tile) cuts the same building the same way; pieces belong to the tile of the whole building (`Building.origin`).
+- Tests check it on every start place and on a made-up block; a scan of all five cities (one spot every 400 m) found
+  none left.
+
 ### City detail
 - Wear comes from `src/world/SurfaceSkin.ts`, by world position: patched,
   cracked and oil-stained asphalt with manholes and damp spots, chipped road
@@ -1365,7 +1411,7 @@ Rules:
 - **Same game in every preset**: traffic, people, vendors, collision, how far
   people are seen, money and time never depend on it. Only plants nobody can bump
   into (weeds) are thinned; anything solid is always drawn within 45 m.
-- Setelan shows a grid of four cards with the picture of `favicon.svg`, softer for
+- Setelan shows a grid of four cards with the picture of `favicon.png`, softer for
   lower presets, and below it for the chosen one: its aim, the devices it suits,
   bars out of four for quality, graphics load, and battery and heat, and the
   warning that higher quality uses more battery and warms the device.
@@ -1575,7 +1621,7 @@ Play saved by versions before the five cities (places, records, shifts, the
   Cloudflare's `CF_PAGES_URL` without its build prefix. The build then also writes `sitemap.xml` and `robots.txt`.
 - Only true claims, in text people can see: no hidden keywords, invented
   ratings or player numbers, and no real brand names.
-- `public/share.jpg` (1200×630) is the picture shown when a link is shared.
+- `public/cover.png` is also the picture shown when a link is shared.
 - Ad texts and keywords: `docs/SEM.md`.
 
 ---

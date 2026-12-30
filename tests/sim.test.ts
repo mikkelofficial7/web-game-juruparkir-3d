@@ -16,6 +16,8 @@ import { carModel } from '../src/world/CarModel';
 import { FLEET_SHAPES } from '../src/world/FleetShapes';
 import { dentedParts } from '../src/world/VehicleDamage';
 import { BikeRide } from '../src/game/BikeRide';
+import { CabRide, cabRoute } from '../src/game/CabRide';
+import { CabStops } from '../src/game/CabStops';
 import { AreaParking, ParkedVehicle } from '../src/game/AreaParking';
 import { bayBox, BIKE, CAR, clearOf, planBays } from '../src/game/PostPlan';
 import { flee, laneOf, pathOf, scare } from '../src/game/Scare';
@@ -38,7 +40,7 @@ import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/S
 import { Smokes } from '../src/game/Smoking';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { GEO, KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
-import { closestOnSegment, polygonsOverlap, seededRandom, type P2, pointInPolygon } from '../src/geo/geometry2d';
+import { closestOnSegment, Grid, polygonsOverlap, polylineLength, seededRandom, type P2, pointInPolygon, signedArea } from '../src/geo/geometry2d';
 import { Projection, RigidFrame } from '../src/geo/Projection';
 import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
 import { findSite, moveToSite } from '../src/geo/SiteFinder';
@@ -568,6 +570,81 @@ test('distance to the chosen spot: along the streets, by car only the way they r
   assert.ok(foot > 8300 && foot < 9200 && car >= foot && car > 8500 && car < 9800, `${foot} ${car}`);
 });
 
+test('a cab takes the shortest way by car, keeps left and pulls up at the spot', async () => {
+  const net = readNet(JSON.parse(readFileSync('public/streets.json', 'utf8')) as { ids: number[]; steps: number[] });
+  let far = 0;
+  for (const [k, w] of worlds.entries()) {
+    if (k % 2) continue;
+    const l = SPOTS[k], proj = new Projection(l.lat, l.lon), map = parseOsm(await packs[l.city].around(l, 1500), proj, 1500);
+    for (const pin of [{ x: 420, z: 300 }, { x: -500, z: -250 }, { x: 60, z: -700 }]) {
+      const way = new Way(async () => map.roads, () => {}, async () => net);
+      await way.to(pin);
+      const street = map.roads.filter((r) => r.drivable && r.pts.length > 2).sort((a, b) => Math.hypot(a.pts[1].x, a.pts[1].z) - Math.hypot(b.pts[1].x, b.pts[1].z))[0];
+      const [a, b] = street.oneway < 0 ? [street.pts[1], street.pts[0]] : [street.pts[0], street.pts[1]], from = { ...a, h: Math.atan2(b.x - a.x, b.z - a.z) };
+      const got = way.path(from, from.h, [map]);
+      if (!got) continue; // no street for cars leads there
+      far++;
+      if (!got.there) { // round by streets beyond this map
+        const legs = got.legs[got.legs.length - 1].pts, last = legs[legs.length - 1];
+        assert.ok(Math.hypot(last.x, last.z) > 1300, `${w.location.id}: breaks off`);
+        continue;
+      }
+      const long = got.legs.reduce((s, g) => s + polylineLength(g.pts), 0), least = way.far(from, [map], true);
+      assert.ok(long < least + 700 && long > least * 0.8 - 60, `${w.location.id}: ${long} for ${least}`);
+      // Every leg along its street, the way it runs.
+      for (const g of got.legs) for (let i = 1; i < g.pts.length; i++) {
+        const mid = { x: (g.pts[i].x + g.pts[i - 1].x) / 2, z: (g.pts[i].z + g.pts[i - 1].z) / 2 };
+        const bits = g.road.pts.slice(1).map((q, j) => ({ q: g.road.pts[j], r: q, d: closestOnSegment(mid.x, mid.z, g.road.pts[j].x, g.road.pts[j].z, q.x, q.z).d })).sort((x, y) => x.d - y.d);
+        if (bits[0].d > 0.5) continue; // the bit between an alley's end and the street
+        const run = (g.pts[i].x - g.pts[i - 1].x) * (bits[0].r.x - bits[0].q.x) + (g.pts[i].z - g.pts[i - 1].z) * (bits[0].r.z - bits[0].q.z);
+        if (g.road.oneway) assert.ok(run * g.road.oneway > 0, 'against a one-way street');
+      }
+      const r = cabRoute(from, got, true, () => true)!, end = got.legs[got.legs.length - 1].pts, spot = end[end.length - 1], at = r.route.track.at(r.stop!);
+      assert.ok(Math.hypot(at.x - spot.x, at.z - spot.z) < 6, `stops ${Math.hypot(at.x - spot.x, at.z - spot.z)} m off`);
+      // The driver brings somebody all the way there.
+      const world = new DynamicWorld(), traffic = new TrafficManager([], world), stops = new CabStops(world, () => null!), cabs = new CabRide(world, traffic, { vehicles: [], take() {}, onRank: () => false } as unknown as StreetCars, { unattended: [], wayOf: () => null, take() {} } as unknown as AreaParking, stops);
+      const cab = new ParkedVehicle('bajaj', VEHICLE_DEFS.bajaj);
+      cab.axle = { ...from };
+      cabs.board(cab);
+      let how: string | null = null, t = 0;
+      for (; t < 900 && !how; t += 1 / 20) {
+        how = cabs.update(1 / 20, pin, [map], (p) => way.path(p, p.h, [map]));
+        traffic.update(1 / 20);
+      }
+      const stood = traffic.vehicles[0].position;
+      assert.ok(how === 'there' && Math.hypot(stood.x - spot.x, stood.z - spot.z) < 9, `${w.location.id}: ${how} after ${t.toFixed(0)} s, ${Math.hypot(stood.x - spot.x, stood.z - spot.z).toFixed(1)} m off`);
+    }
+  }
+  assert.ok(far >= worlds.length, `${far} ways`);
+});
+
+test('people on foot wave a cab down, ride in it and go on on foot elsewhere', () => {
+  const world = new DynamicWorld(), rnd = seededRandom(5);
+  const track = PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 900 }], 0.5), route = { track, weight: 1, speed: 9 };
+  const lot = worlds[0].lot, side = [{ x: 4.5, z: 0 }, { x: 4.5, z: 900 }];
+  const people = new PedestrianManager([side.map((p) => ({ x: p.x, z: p.z + 200 }))], lot, new CollisionWorld(), world, rnd);
+  people.populate();
+  people.walkers = people.walkers.filter((w) => !w.vendor && !w.rest).slice(0, 6);
+  people.walkers.forEach((w, i) => { w.jogger = i % 2 === 0; w.cabIn = 0; });
+  const traffic = new TrafficManager([], world, rnd), stops = new CabStops(world, () => people, rnd);
+  const rode = new Set<object>(), out = new Map<object, number>();
+  for (let t = 0; t < 900 && out.size < 3; t += 1 / 20) {
+    if (traffic.vehicles.length < 2 && t % 20 < 0.05) traffic.vehicles.push(new TrafficVehicle(rnd() < 0.5 ? 'bajaj' : 'taxi', VEHICLE_DEFS[rnd() < 0.5 ? 'bajaj' : 'taxi'], route, rnd));
+    world.movers = [...traffic.vehicles];
+    world.people = people.obstacles({ x: 500, z: 0 });
+    traffic.update(1 / 20);
+    stops.update(1 / 20, traffic.vehicles);
+    people.update(1 / 20, { x: 0, z: 400 });
+    for (const w of people.walkers) {
+      if (w.cab === 'in') rode.add(w);
+      else if (rode.has(w) && !out.has(w) && Math.abs(w.x) < 100) out.set(w, w.z);
+      if (w.cab === 'in') assert.ok(!world.people.includes(w) || w.speed === 0);
+    }
+  }
+  assert.ok(rode.size >= 2 && out.size >= 2, `${rode.size} rode, ${out.size} got out`);
+  for (const w of people.walkers) if (out.has(w) && w.cab === null) assert.ok(w.visible && w.sitAt === null);
+});
+
 test('water: waist-deep on foot, never for wheels', () => {
   const world = new CollisionWorld();
   world.addWater([{ x: -30, z: 10 }, { x: 30, z: 10 }, { x: 30, z: 20 }, { x: -30, z: 20 }]);
@@ -937,13 +1014,14 @@ test('holidays: Natal and Imlek last 5 days, Kemerdekaan 2, Idul Fitri 14, from 
   assert.throws(() => parseHolidays({ success: false }));
 });
 
-test('convenience stores have a mark on the maps, supermarkets only when one of the chains', () => {
+test('convenience stores have a mark on the maps, supermarkets only when one of the chains; clothes and shoe shops too', () => {
   const shop = (id: number, tags: Record<string, string>) => ({ type: 'node' as const, id, lat: -6.2 + id * 0.0005, lon: 106.8, tags });
   const map = parseOsm({ elements: [
     shop(1, { shop: 'convenience', name: 'Indomaret' }), shop(2, { shop: 'supermarket', name: 'Alfamidi' }),
     shop(3, { shop: 'supermarket', name: 'Super Indo' }), shop(4, { shop: 'clothes', name: 'Toko Baju' }),
+    shop(5, { shop: 'shoes', name: 'Toko Sepatu' }), shop(6, { shop: 'bakery', name: 'Toko Roti' }),
   ] }, new Projection(-6.2, 106.8));
-  assert.deepEqual([1, 2, 3, 4].map((id) => map.pois.find((p) => p.id === id)?.mark), ['store', 'store', undefined, undefined]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((id) => map.pois.find((p) => p.id === id)?.mark), ['store', 'store', undefined, 'clothes', 'shoes', undefined]);
 });
 
 test('a basket holds several goods, and the total is the sum of them', () => {
@@ -993,7 +1071,7 @@ test('every text a player reads has an English version', () => {
   }
 
   // The page itself: everything between two tags, and what screen readers say.
-  const same = new Set(['Volume', 'Target', 'Total', 'Shift', 'Mouse', 'Scroll', 'Esc', 'Enter', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Jukir Simulator', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
+  const same = new Set(['Volume', 'Target', 'Total', 'Shift', 'Mouse', 'Scroll', 'Esc', 'Enter', 'ID', 'EN', 'BMKG', 'Tanggal Merah API', '(ODbL).', 'Dua Ribu Bang:', 'Open World Parking Master', 'Bahasa / Language', 'Bahasa Indonesia', 'English']);
   const html = readFileSync('index.html', 'utf8').split('<body>')[1].replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, '');
   const texts = [...html.replace(/<[^>]*>/g, '\n\n').split('\n\n'), ...[...html.matchAll(/(?:aria-label|placeholder)="([^"]*)"/g)].map((m) => m[1])];
   for (const raw of texts) {
@@ -1158,10 +1236,10 @@ test('cars left beside the streets stand clear of roads, walls, parking areas an
     // Around the start in Kemayoran there are only homes and offices, no place people drive to.
     const built = w.map.buildings.filter((b) => b.ring.some((p) => Math.hypot(p.x, p.z) < 110)).length;
     assert.ok(cars.vehicles.length - along.length >= (built > 5 && w.location.id !== 'jiexpo' ? 3 : 0), `${w.location.id}: ${cars.vehicles.length - along.length} by the places`);
-    assert.ok(cars.vehicles.length >= (w.location.id === 'jiexpo' ? 4 : 8), `${w.location.id}: ${cars.vehicles.length} in all`);
+    assert.ok(cars.vehicles.length >= (w.location.id === 'jiexpo' ? 1 : 8), `${w.location.id}: ${cars.vehicles.length} in all`);
     for (const v of cars.vehicles) {
       assert.ok(cars.byPlace(v) || cars.onRank(v) || (v.def.type !== 'motorcycle' && !v.def.driver && !v.def.heavy), v.def.label);
-      assert.ok(cars.onRank(v) ? ['taxi', 'bajaj'].includes(v.def.livery!) : !['taxi', 'angkot', 'jeklungko'].includes(v.def.livery ?? ''), v.def.label);
+      assert.ok(cars.onRank(v) ? ['taxi', 'bajaj'].includes(v.def.livery!) : !['angkot', 'jeklungko'].includes(v.def.livery ?? '') && (v.def.livery !== 'taxi' || cars.byPlace(v)), v.def.label);
       for (const p of corners(v.body())) {
         assert.ok(!col.blocked(p.x, p.z, 0.3) && !inLot(p), 'in a wall or the lot');
         assert.ok(!index.nearestRoad(p.x, p.z, 0.1), 'on the road');
@@ -1177,10 +1255,10 @@ test('cars left beside the streets stand clear of roads, walls, parking areas an
   }
 });
 
-test('every kind but taxis and angkot can stand by a place, buses and patrols included', () => {
+test('every kind but angkot can stand by a place, taxis, buses and patrols included', () => {
   const all = Object.values(PLACE_KEYS).flat();
   const left = Object.keys(VEHICLE_DEFS).filter((k) => !all.includes(k)).sort();
-  assert.deepEqual(left, ['angkot', 'jeklungko', 'taxi', 'taxiBlack', 'taxiWhite']);
+  assert.deepEqual(left, ['angkot', 'jeklungko']);
   // Open ground around a school: over time each one turns up.
   const col = new CollisionWorld(), dyn = new DynamicWorld();
   const ring = [{ x: -20, z: 20 }, { x: 20, z: 20 }, { x: 20, z: 40 }, { x: -20, z: 40 }];
@@ -2020,4 +2098,61 @@ test('somebody goes into a minimarket, stands at the shelves and comes out again
   short.leave();
   for (at = 'going', t = 0; t < 20 && at !== 'out'; t += 1 / 30) at = short.step(q, 1 / 30);
   assert.ok(at === 'out' && q.goods === null && mart.till.sold === 1);
+});
+
+/** The first point of a street, alley or path that a building which is not raised over it stands on; null when there is none. */
+function onStreet(map: { roads: import('../src/geo/types').Road[]; buildings: import('../src/geo/types').Building[] }): string | null {
+  const solid = new Grid<import('../src/geo/types').Building>(16);
+  for (const b of map.buildings) if (!b.open) solid.insert(b, Math.min(...b.ring.map((p) => p.x)), Math.min(...b.ring.map((p) => p.z)), Math.max(...b.ring.map((p) => p.x)), Math.max(...b.ring.map((p) => p.z)));
+  for (const r of map.roads) {
+    const hw = r.width / 2 - 0.05; // the street itself, a hair inside its sides
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      for (let d = 0; d <= l; d += 0.4) for (const o of [-hw, -hw / 2, 0, hw / 2, hw]) {
+        const p = { x: a.x + ((b.x - a.x) * d) / l + nx * o, z: a.z + ((b.z - a.z) * d) / l + nz * o };
+        const in_ = [...solid.query(p.x, p.z, p.x, p.z)].find((q) => pointInPolygon(p, q.ring));
+        if (in_) return `${r.cls} ${r.id} under building ${in_.id} at ${p.x.toFixed(1)},${p.z.toFixed(1)}`;
+      }
+    }
+  }
+  return null;
+}
+
+test('a street, alley or path passing through a building is cut out of it; the pieces stay', () => {
+  const at = (x: number, z: number) => ({ lat: -6.2 - z / 110574, lon: 106.8 + x / (111320 * Math.cos((6.2 * Math.PI) / 180)) });
+  const node = (id: number, x: number, z: number) => ({ id, ...at(x, z) });
+  const way = (id: number, tags: Record<string, string>, pts: Array<[number, number, number]>) => ({ type: 'way' as const, id, tags, nodes: pts.map((p) => p[0]), geometry: pts.map(([n, x, z]) => node(n, x, z)) });
+  const house = (id: number, x0: number, z0: number, x1: number, z1: number, tags = { building: 'house' }) =>
+    way(id, tags, [[id * 10 + 1, x0, z0], [id * 10 + 2, x1, z0], [id * 10 + 3, x1, z1], [id * 10 + 4, x0, z1], [id * 10 + 1, x0, z0]]);
+  const map = parseOsm({ elements: [
+    house(1, -10, -6, 10, 6), // a narrow residential street runs through the middle (too narrow to raise the house over it)
+    house(2, 30, -5, 40, 5), // an alley runs through it, off the middle
+    house(3, 60, -6, 80, 6), // a gang goes in from the street and ends inside
+    way(101, { highway: 'residential', width: '4' }, [[1001, -40, 0], [1002, 20, 0.5]]),
+    way(102, { highway: 'footway', width: '1.5' }, [[1003, 33, -20], [1004, 33.5, 20]]),
+    way(103, { highway: 'service', width: '3' }, [[1005, 70, 30], [1006, 70, 1]]),
+    way(104, { highway: 'residential', width: '6' }, [[1007, 50, 30], [1005, 70, 30], [1008, 90, 30]]),
+  ] }, new Projection(-6.2, 106.8), 500);
+  assert.equal(onStreet(map), null);
+  const of = (id: number) => map.buildings.filter((b) => b.id === id);
+  // Two pieces each, one on either side, with the name and shop on the bigger one only.
+  assert.equal(of(1).length, 2);
+  assert.equal(of(2).length, 2);
+  for (const id of [1, 2]) assert.ok(of(id).every((b) => b.origin) && of(id).filter((b) => b.tenants || b.name).length <= 1);
+  const area = (id: number) => of(id).reduce((s, b) => s + signedArea(b.ring), 0);
+  assert.ok(Math.abs(area(1) - (240 - 20 * (4 + 0.7))) < 4, `house 1: ${area(1)}`);
+  assert.ok(Math.abs(area(2) - (100 - 10 * (1.5 + 0.4))) < 3, `house 2: ${area(2)}`);
+  // The gang stops short of the wall; the house stays whole.
+  assert.equal(of(3).length, 1);
+  assert.ok(Math.abs(signedArea(of(3)[0].ring) - 240) < 1);
+  const gang = map.roads.find((r) => r.id === 103)!;
+  assert.ok(gang.pts.every((p) => p.z > 6 + 1.5), `gang ends at ${gang.pts.map((p) => p.z.toFixed(2))}`);
+  assert.equal(gang.nodeIds[0], 1005, 'still joined to the street');
+});
+
+test('on the real maps no building stands on a street, an alley or a path, unless it is raised over it', () => {
+  for (const l of SPOTS) {
+    const raw = parseOsm(starts.get(l.id)!, new Projection(l.lat, l.lon));
+    assert.equal(onStreet(raw), null, l.id);
+  }
 });

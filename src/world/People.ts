@@ -111,6 +111,9 @@ export function driverLook(v: { def: VehicleDef }): HumanLook {
   return l;
 }
 
+/** The same person at the wheel of what is now another object. */
+export const sameDriver = (from: { def: VehicleDef }, to: object): void => void drivers.set(to, driverLook(from));
+
 /** Somebody else drives it from now on. */
 export const forgetDriver = (v: object): void => void drivers.delete(v);
 

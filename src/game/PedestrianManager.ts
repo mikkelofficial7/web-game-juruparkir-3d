@@ -76,7 +76,7 @@ export class Person {
   patrolLeft = 0;
   /** A vendor just paid: seconds left of standing still, waving thanks. */
   thanks = 0;
-  /** In a minimarket: reaching for the shelf or paying; and what they carry (a colour, or BAG once paid). */
+  /** In a minimarket: reaching for the shelf or paying; at the kerb: waving a cab down. And what they carry (a colour, or BAG once paid). */
   act: ShopAct | null = null;
   goods: number | null = null;
   /** Killed in the vehicle they drove: lies beside it. */
@@ -101,7 +101,15 @@ export class Person {
   }
 }
 
-interface Walker extends Person {
+/** Tells walkers apart for as long as the page is open. */
+let walkerSerial = 0;
+
+export interface Walker extends Person {
+  serial: number;
+  /** Waiting for a taxi or bajaj, walking to its door, or riding in it (see CabStops.ts). */
+  cab: 'wait' | 'go' | 'in' | null;
+  /** Seconds until this person might want one again. */
+  cabIn: number;
   way: P2[];
   leg: number;
   dir: 1 | -1;
@@ -310,7 +318,7 @@ export class PedestrianManager {
 
   private place(way: P2[], leg: number): Walker {
     const pace = 1 + this.rnd() * 0.55;
-    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, detour: null, trail: [], side: 1 as 1 | -1, jams: 0, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30, shop: null, shopIn: this.rnd() * 25 });
+    const w: Walker = Object.assign(new Person(), { way, leg, dir: (this.rnd() < 0.5 ? 1 : -1) as 1 | -1, pace, pace0: pace, lateral: (this.rnd() - 0.5) * 0.4, stuck: 0, crossing: null, detour: null, trail: [], side: 1 as 1 | -1, jams: 0, pause: 0, away: 0, rest: null, restIn: 5 + this.rnd() * 30, shop: null, shopIn: this.rnd() * 25, serial: ++walkerSerial, cab: null, cabIn: this.rnd() * 12 });
     const a = way[leg - 1];
     const b = way[leg];
     const t = this.rnd();
@@ -576,6 +584,7 @@ export class PedestrianManager {
   /** The attendant sounds the horn of what they drive: people start, and whoever is in the way gets out of it. */
   honked(l: Lane): void {
     for (const w of this.walkers) {
+      if (w.cab === 'in') continue;
       if (w.vendor) {
         this.cartHears(w, l);
         continue;
@@ -703,9 +712,37 @@ export class PedestrianManager {
         this.vend(w, dt, player);
         continue;
       }
+      if (w.cab === 'in') continue;
       this.walk(w, dt, player);
-      this.roam(w, dt, player);
+      if (!w.cab) this.roam(w, dt, player);
     }
+  }
+
+  /** Whoever was in a cab that has gone turns up again near the attendant, out of sight. */
+  recycle(w: Walker): void {
+    Object.assign(w, { cab: null, act: null, sitAt: null, visible: true, x: 1e6, z: 1e6, away: 10 });
+  }
+
+  /** The pavement people walk on nearest to a point, within `reach`. */
+  wayNear(p: P2, reach: number): { way: P2[]; leg: number } | null {
+    let best: { way: P2[]; leg: number } | null = null, bd = reach;
+    for (const way of this.ways) {
+      if (dist(way[0], p) > way.length * 1.5 + reach) continue; // points are a metre apart
+      for (let i = 0; i < way.length; i++) {
+        const d = Math.hypot(way[i].x - p.x, way[i].z - p.z);
+        if (d < bd) [best, bd] = [{ way, leg: i }, d];
+      }
+    }
+    return best;
+  }
+
+  /** Out of a cab at `p`, and on along the pavement there; false when there is none, or no room to stand. */
+  land(w: Walker, p: P2): boolean {
+    const n = this.wayNear(p, 8);
+    if (!n || this.collision.blocked(p.x, p.z, w.r)) return false;
+    const { way, leg } = n, dir = leg === 0 ? 1 : leg === way.length - 1 ? -1 : this.rnd() < 0.5 ? 1 : -1;
+    Object.assign(w, { x: p.x, z: p.z, way, leg, dir, crossing: { ...way[leg] }, detour: null, trail: [], stuck: 0, jams: 0, pause: 0.6, away: 0, speed: 0, act: null, sitAt: null, visible: true });
+    return true;
   }
 
   /** Walkers long out of sight come back near the player, wherever it went. */
@@ -923,12 +960,18 @@ export class PedestrianManager {
       return at === 'out' ? done() : true;
     }
     s.t += dt;
-    const f = s.mart.front, d = dist(f, w);
-    if (d < 0.35) {
+    if (dist(s.mart.front, w) < 0.35) {
       s.visit = new MartVisit(s.mart);
       return true;
     }
     if (s.t > 25) return done(); // could not get there
+    this.head(w, s.mart.front, dt);
+    return true;
+  }
+
+  /** Off the pavement straight to a door, round vehicles in between; returns how far it still is. */
+  head(w: Walker, f: P2, dt: number): number {
+    const d = dist(f, w) || 1e-6;
     const left = Math.abs(w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 16));
     const want = this.vehicleNear(w, 1.1, (f.x - w.x) / d, (f.z - w.z) / d) ? 0 : Math.min(w.pace0, d * 1.6 + 0.1) * Math.max(0.3, Math.cos(Math.min(left, 1.5)));
     w.speed += Math.max(-2.8 * dt, Math.min(1.7 * dt, want - w.speed));
@@ -946,7 +989,7 @@ export class PedestrianManager {
     this.collision.resolve(p, w.r - 0.05);
     w.x = p.x;
     w.z = p.z;
-    return true;
+    return dist(f, w);
   }
 
   private walk(w: Walker, dt: number, player: P2, depth = 0): void {
@@ -979,6 +1022,8 @@ export class PedestrianManager {
       w.speed = Math.max(0, w.speed - 4 * dt);
       return;
     }
+    if (w.cab) return; // CabStops has them now
+    if (depth === 0 && w.cabIn > 0) w.cabIn -= dt;
     if (depth === 0 && !w.shop && this.rest(w, dt)) return;
     if (depth === 0 && this.shopping(w, dt, player)) return;
     const resting = w.pause > 0;
@@ -1003,7 +1048,7 @@ export class PedestrianManager {
     // Give way to others; everyone keeps left, as traffic does.
     const others: Array<P2 & { r?: number }> = [player];
     for (const o of this.walkers) {
-      if (o === w) continue;
+      if (o === w || o.cab === 'in') continue;
       others.push(o);
       if (o.vendor) others.push(...this.cartCircles(o));
     }
@@ -1226,7 +1271,8 @@ export class PedestrianManager {
     w.pause = w.jogger ? 0 : this.rnd() * 2;
   }
 
-  private open(a: P2, b: P2): boolean {
+  /** Nothing solid on the straight way between two spots. */
+  open(a: P2, b: P2): boolean {
     const l = dist(a, b);
     for (let s = 0.5; s < l; s += 0.6) if (this.collision.blocked(a.x + ((b.x - a.x) * s) / l, a.z + ((b.z - a.z) * s) / l, 0.25)) return false;
     return true;
@@ -1319,6 +1365,7 @@ export class PedestrianManager {
   obstacles(player: P2): Array<{ x: number; z: number; r: number }> {
     const out = [{ x: player.x, z: player.z, r: CONFIG.player.radius }];
     for (const w of this.walkers) {
+      if (w.cab === 'in') continue;
       out.push(w);
       if (w.vendor) out.push(...this.cartCircles(w));
     }

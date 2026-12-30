@@ -1,19 +1,24 @@
 // The full map, opened with "Peta" in the Jeda popup: north up, drag to move,
 // wheel or buttons to zoom, click to choose where to go. The game stands still behind it, so it is only
-// drawn again when moved, zoomed or resized.
+// drawn again when moved, zoomed or resized. The popup of a taxi or bajaj has a small one of its own.
 
-import type { MapData } from '../geo/types';
+import type { MapData, MarkKind } from '../geo/types';
 import { farText } from './HUD';
 import type { P2 } from '../geo/geometry2d';
-import { type CityMark, arrow, BIG_MARK, BLIP, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
+import { type CityMark, arrow, BIG_MARK, BLIP, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, onHomeMark, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
+
+/** The buildings with an icon of their own on the map, as the legend names them. */
+export type SpotKind = MarkKind | 'fuel' | 'mosque' | 'famous' | 'S' | 'T' | 'H';
+/** Where each kind of them is, of those within view. */
+export type Spots = ReadonlyMap<SpotKind, readonly P2[]>;
 
 const MIN = 0.45; // CSS pixels per metre
 const MAX = 6;
 const START = 1.6;
 
 export class BigMap {
-  private canvas = document.getElementById('big-map') as HTMLCanvasElement;
-  private g = this.canvas.getContext('2d')!;
+  private canvas: HTMLCanvasElement;
+  private g: CanvasRenderingContext2D;
   private state: MapState | null = null;
   private mid: P2 = { x: 0, z: 0 };
   private scale = START;
@@ -21,9 +26,13 @@ export class BigMap {
   private box = [0, 0, 0, 0];
   /** What is drawn now: the loaded streets, and map-only sheets further out. */
   private maps: readonly MapData[] = [];
+  /** Told after every drawing which buildings with an icon are in view, and where the pin is. */
+  onSpots: ((spots: Spots, pin: P2 | null) => void) | null = null;
 
-  constructor(private onPick: (p: P2 | null) => void) {
-    const c = this.canvas;
+  /** On the canvas `id`, with the buttons `tools`-in, -out and -me. */
+  constructor(private onPick: (p: P2 | null) => void, id = 'big-map', tools = 'map') {
+    const c = (this.canvas = document.getElementById(id) as HTMLCanvasElement);
+    this.g = c.getContext('2d')!;
     const held = new Map<number, { x: number; y: number }>(); // mouse button or fingers
     let tap: { x: number; y: number } | null = null; // pressed, and not dragged so far
     c.addEventListener('pointerdown', (e) => {
@@ -70,10 +79,11 @@ export class BigMap {
       const d = this.toMap(...step);
       this.moveTo(this.mid.x + d.x, this.mid.z + d.z);
     });
-    document.getElementById('map-in')!.addEventListener('click', () => this.zoom(1.5));
-    document.getElementById('map-out')!.addEventListener('click', () => this.zoom(1 / 1.5));
-    document.getElementById('map-me')!.addEventListener('click', () => this.state && this.moveTo(this.state.at.x, this.state.at.z));
+    document.getElementById(`${tools}-in`)!.addEventListener('click', () => this.zoom(1.5));
+    document.getElementById(`${tools}-out`)!.addEventListener('click', () => this.zoom(1 / 1.5));
+    document.getElementById(`${tools}-me`)!.addEventListener('click', () => this.state && this.moveTo(this.state.at.x, this.state.at.z));
     new ResizeObserver(() => (this.state ? this.moveTo(this.mid.x, this.mid.z) : this.draw())).observe(c);
+    onHomeMark(() => this.redraw());
   }
 
   /** Show this moment of the game, centred on the attendant. */
@@ -157,9 +167,25 @@ export class BigMap {
     for (const b of s.blips) if (b.kind === 'food') burger(g, ...place(b), this.scale < 0.8 ? 0.7 : u);
     for (const f of s.fuel) jerrycan(g, ...place(f), 9.5 * u);
     for (const b of s.blips) if (b.kind !== 'food') dot(g, ...place(b), 5.2 * u, BLIP[b.kind], u);
-    sign(g, ...place({ x: 0, z: -s.lot.depth / 2 }), 'P', '#1f6feb', 11 * u);
+    homeMark(g, ...place({ x: 0, z: -s.lot.depth / 2 }));
     if (s.pin) this.goal(s.pin, place);
     this.ruler(w, h);
+    if (this.onSpots) {
+      const spots = new Map<SpotKind, P2[]>();
+      const seen = (kind: SpotKind, p: P2) => {
+        const [x, y] = place(p);
+        if (Math.abs(x) <= w / 2 && Math.abs(y) <= h / 2) (spots.get(kind) ?? spots.set(kind, []).get(kind)!).push({ x: p.x, z: p.z });
+      };
+      for (const m of this.maps) {
+        for (const q of marksOf(m)) seen(q.mark, q);
+        for (const q of mosquesOf(m)) seen('mosque', q);
+        for (const q of landmarksOf(m)) seen('famous', q);
+        for (const q of cityOf(m)) if (q.transit) seen(q.transit, q);
+      }
+      seen('store', storeOf(s.lot));
+      for (const f of s.fuel) seen('fuel', f);
+      this.onSpots(spots, s.pin);
+    }
     const [x, y] = place(s.at);
     const [ax, ay] = place({ x: s.at.x + Math.sin(s.heading), z: s.at.z + Math.cos(s.heading) });
     g.translate(x, y);
@@ -215,6 +241,13 @@ export class BigMap {
   redraw(): void {
     cancelAnimationFrame(this.due);
     this.due = requestAnimationFrame(() => this.canvas.clientWidth && this.draw());
+  }
+
+  /** The chosen spot, put there from outside the map (null takes it away). */
+  setPin(p: P2 | null): void {
+    if (!this.state) return;
+    this.state.pin = p;
+    this.draw();
   }
 
   /** A click or tap on the map: the chosen spot goes there, or away when it was clicked itself. */

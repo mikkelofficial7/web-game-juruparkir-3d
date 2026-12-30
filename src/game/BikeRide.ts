@@ -150,14 +150,15 @@ export class BikeRide {
   }
 
   /** A place to stand beside the bike: left first, as riders do, then right, then behind. */
-  stepOff(m: Mover, world: CollisionWorld, others: readonly Mover[]): { x: number; z: number } {
+  stepOff(m: Mover, world: CollisionWorld, others: readonly Mover[], passenger = false): { x: number; z: number } {
     const b = m.body();
     const r = CONFIG.player.radius;
     const side = b.hw + r + 0.08, back = b.hl + r + 0.08;
     const at = (u: number, v: number) => ({ x: b.x + Math.cos(b.h) * u + Math.sin(b.h) * v, z: b.z - Math.sin(b.h) * u + Math.cos(b.h) * v });
-    // A car's driver sits on the right in Indonesia; a rider gets off to the left.
-    const first = m.def.type === 'motorcycle' ? side : -side;
-    const spots = [at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
+    // A car's driver sits on the right in Indonesia; a rider gets off to the left, a passenger at the kerb.
+    const first = passenger || m.def.type === 'motorcycle' ? side : -side;
+    // A passenger steps well clear, so that the cab can drive off.
+    const spots = [...(passenger ? [at(side + 0.5, -0.2)] : []), at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
     return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 

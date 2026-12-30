@@ -23,7 +23,7 @@ import { outfitById, type CharacterData } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
-import { CONFIG, fuelPrice } from '../game/GameConfig';
+import { CONFIG, cabFare, fuelPrice, tankRange } from '../game/GameConfig';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../game/ShopGoods';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
@@ -35,7 +35,7 @@ import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
 import { FED_UP, FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
-import { ASK, PAY } from '../game/SmallTalk';
+import { ASK, CAB, PAY } from '../game/SmallTalk';
 import { FESTIVE } from '../world/Festive';
 import { decorate } from '../world/Props';
 import { WeatherWatch } from '../game/WeatherWatch';
@@ -371,14 +371,14 @@ export class GameApp {
     const s = this.session!;
     const p = this.player.position;
     for (const m of s.dynamic.movers) {
-      if (m.parkedLike || this.held.has(m)) continue;
+      if (m.parkedLike || m === s.cabs.cab || (m.leaving && Math.abs(m.v) < 0.3) || this.held.has(m)) continue;
       if (Math.abs(m.axle.x - p.x) > 8 || Math.abs(m.axle.z - p.z) > 8) continue;
       if (!circleVsObb(p.x, p.z, CONFIG.player.radius + 0.12, m.body())) continue;
       m.held = true;
       this.held.set(m, { x: p.x, z: p.z });
     }
     for (const [m, h] of this.held) {
-      const gone = !s.dynamic.movers.includes(m);
+      const gone = m === s.cabs.cab || !s.dynamic.movers.includes(m);
       if (gone || Math.hypot(p.x - h.x, p.z - h.z) > 0.7) {
         m.held = false;
         this.held.delete(m);
@@ -388,7 +388,7 @@ export class GameApp {
 
   private viewPoint = new THREE.Vector3();
   /** What P would do here, apart from parking work: sit, kick a bin or cone, or lean on something. */
-  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
+  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
   private outOfView(x: number, z: number): boolean {
@@ -448,7 +448,7 @@ export class GameApp {
 
   /** Where the attendant is among the cities, each frame. */
   private updateBorder(): void {
-    const s = this.session!, m = s.ride.bike;
+    const s = this.session!, m = s.ride.bike ?? s.cabs.cab;
     const v = m ? m.v : this.player.speed, h = m ? m.axle.h : this.player.heading;
     const p = this.player.position;
     if (s.border.update({ x: p.x, z: p.z }, { x: Math.sin(h) * v, z: Math.cos(h) * v })) {
@@ -606,7 +606,7 @@ export class GameApp {
   private saveLive(): void {
     const s = this.session;
     if (!s || this.overIn > 0 || (this.state !== 'playing' && this.state !== 'paused')) return;
-    const p = this.player.position;
+    const cab = s.cabs.cab ?? this.rideFrom, p = cab ? s.cabs.door(cab) : this.player.position; // a ride is over after a reload: at the kerb
     SaveManager.saveLive({
       location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
@@ -749,8 +749,13 @@ export class GameApp {
     if (pl.riding || pl.seat || pl.leanSpot || pl.airborne) return null;
     const col = this.session!.world.collision;
     const { x, z } = pl.position;
+    const { cabs } = this.session!, cab = cabs.near(x, z);
+    if (cab) return { kind: 'ride', ride: () => this.askCab(cab), label: tr('Naik {x}', { x: tr(cab.def.label) }) };
+    // It is only there for a moment: before anything that stays.
+    const taxi = cabs.passing({ x, z });
+    if (taxi) return { kind: 'hail', ...taxi, label: tr('Setop {x}', { x: tr(taxi.v.def.label) }) };
     const bike = this.session!.bikeNear(x, z);
-    if (bike) return { kind: 'ride', ride: bike.ride, label: tr(bike.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(bike.label) }) };
+    if (bike) return { kind: 'ride', ride: () => this.getOn(bike.ride), label: tr(bike.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(bike.label) }) };
     const seat = col.freeSeat(x, z, 1.4);
     if (seat) return { kind: 'sit', seat, label: tr('Duduk') };
     const bin = col.postNear(x, z, 0.9, ['bin']);
@@ -774,12 +779,14 @@ export class GameApp {
       ride.stopping = true; // brakes first when still rolling
       return;
     }
+    if (this.session!.cabs.cab) return this.session!.cabs.leave();
     if (pl.seat) return pl.standUp();
     if (pl.leanSpot) return pl.stopLeaning();
     if (this.food) return this.food.shelf ? this.shop(this.food.shelf, this.food.thank) : this.buy(this.food);
     const c = this.chore;
     if (!c) return;
-    if (c.kind === 'ride') this.getOn(c.ride);
+    if (c.kind === 'ride') c.ride();
+    else if (c.kind === 'hail') this.hail(c.v, c.s);
     else if (c.kind === 'sit') pl.sit(c.seat);
     else if (c.kind === 'lean') pl.leanOn(c.spot);
     else if (c.kind === 'cone') this.kickCone();
@@ -808,6 +815,101 @@ export class GameApp {
     }, 300);
   }
 
+  /** Waving a taxi or bajaj down: it pulls up near by. */
+  private hail(v: TrafficVehicle, s: number): void {
+    this.session!.cabStops.call(v, s);
+    this.player.gesture('stop', 1.4, v.position);
+    this.hud.notify(tr('{x} datang, tunggu di pinggir.', { x: tr(v.def.label) }), 'info');
+    this.asking = v;
+  }
+  /** Called, and still to ask where to. */
+  private asking: TrafficVehicle | null = null;
+
+  /** In, and the popup with the small map: the street stands still while the attendant picks a spot. Batal: out again. */
+  private askCab(cab: Mover): void {
+    const s = this.session!, was = this.pin;
+    this.state = 'paused';
+    this.input.setEnabled(false);
+    this.audio.freeze(true);
+    this.rideFrom = cab;
+    this.input.running = false;
+    this.player.ridePassenger(s.cabs.seatIn(cab), 1); // seated at once: no time passes behind the popup
+    this.ui.openRide(tr(cab.def.label), (go) => {
+      this.rideFrom = null;
+      this.resume();
+      if (!go) {
+        if (this.pin !== was) this.aim(was);
+        const at = s.ride.stepOff(cab, s.world.collision, s.dynamic.movers, true);
+        this.player.getOff(at.x, at.z);
+        s.cabs.decline(cab);
+        return;
+      }
+      s.cabs.board(cab, this.fuelStop(cab));
+      this.remark(cab, CAB.go);
+      this.sitOnBike();
+      this.cam.recenter(this.player.heading);
+    });
+    this.rideMap.show({ ...this.mapState(true), pinFar: () => this.way.far(cab.axle, s.world.maps, true) });
+    this.showRide();
+  }
+  /** The cab whose popup is open. */
+  private rideFrom: Mover | null = null;
+  private rideMap = (() => {
+    const m = new BigMap((p) => void this.pickRide(p), 'ride-map', 'ride');
+    // One of the buildings in view, chosen below the map: the nearest of its kind.
+    m.onSpots = (spots, pin) => this.ui.rideSpots(spots, pin, this.player.position, (p) => {
+      m.setPin(p);
+      void this.pickRide(p);
+    });
+    return m;
+  })();
+  /** A spot in a city whose map did not come. */
+  private rideLost: P2 | null = null;
+  private async pickRide(p: P2 | null): Promise<void> {
+    this.aim(p);
+    this.showRide();
+    // In a city whose map is not here yet: that first.
+    const s = this.session!, city = p && s.border.at(p);
+    if (!p || !city || s.hasCity(city)) return;
+    try {
+      await s.openCity(city);
+    } catch (err) {
+      console.warn('[kota]', city, err);
+      this.rideLost = p;
+    }
+    if (this.pin === p && this.session === s) this.aim(p);
+  }
+  private showRide(): void {
+    const cab = this.rideFrom, s = this.session;
+    if (!cab || !s) return;
+    const at = s.cabs.start(cab), city = this.pin && s.border.at(this.pin);
+    const way = city && !s.hasCity(city) ? (this.rideLost === this.pin ? null : undefined) : this.way.path(at, at.h, s.world.maps);
+    const far = way && this.way.far(at, s.world.maps, true);
+    this.ui.showRide(!!this.pin, way && { far: far!, fare: cabFare(cab.def, far!), rate: cabFare(cab.def, 1000) });
+  }
+
+  /** In the back of a cab: the driver does the rest. */
+  private rideCab(dt: number): void {
+    const s = this.session!, cab = s.cabs.cab!;
+    const how = s.cabs.update(dt, this.pin, s.world.maps, (p) => this.way.path(p, p.h, s.world.maps),
+      { aim: this.pumpPin, path: (p) => this.pumpWay.path(p, p.h, s.world.maps) });
+    // Out of its bay it is another object: what the driver just said goes along.
+    if (s.cabs.cab) for (const r of this.remarks) if (r.vehicle === cab) r.vehicle = s.cabs.cab;
+    if (!how) return;
+    this.toPump(null);
+    const at = s.ride.stepOff(cab, s.world.collision, s.dynamic.movers, true);
+    this.player.getOff(at.x, at.z);
+    this.payFare(cab, s.cabs.metres);
+    if (how === 'nowhere') this.hud.notify(tr('Sopirnya nggak nemu jalan ke situ. Turun di sini ya.'), 'warn');
+    if (how !== 'there') return;
+    this.remark(cab, CAB.there);
+    if (this.pin && !this.atPin(this.pin, at) && Math.hypot(this.pin.x - at.x, this.pin.z - at.z) > 40) this.hud.notify(tr('Mobil cuma bisa sampai sini. Sisanya jalan kaki.'), 'info');
+    else if (this.pin) {
+      this.aim(null);
+      this.hud.notify(tr('Kamu sampai di tujuan.'), 'good');
+    }
+  }
+
   private getOn(ride: () => void): void {
     this.input.running = false;
     ride();
@@ -833,7 +935,8 @@ export class GameApp {
 
   /** Keep the attendant in the saddle, or at the wheel, of what is drawn this frame. */
   private sitOnBike(): void {
-    const s = this.session!;
+    const s = this.session!, seat = s.cabs.seat;
+    if (seat) return this.player.ridePassenger(seat, this.state === 'playing' ? this.step : 0);
     const bike = s.ride.bike;
     const view = bike && s.viewOf(bike);
     if (!view) return;
@@ -947,6 +1050,47 @@ export class GameApp {
   }
 
   /** Out of the money collected so far; false, with a word about it, when that is not enough. */
+  /**
+   * Further than a full tank of this cab goes: its driver fills up at the nearest pump first.
+   * True when there is a pump to go to.
+   */
+  private fuelStop(cab: Mover): boolean {
+    const s = this.session!;
+    s.cabs.onRefill = (stage) => {
+      if (stage === 'go') this.hud.notify(tr('Jauh nih, sopirnya isi bensin dulu.'), 'info');
+      else if (stage === 'fill') this.hud.notify(tr('Sopirnya lagi isi bensin…'), 'info');
+      else {
+        this.toPump(null);
+        this.hud.notify(tr('Tangki penuh, lanjut jalan.'), 'good');
+      }
+    };
+    const at = s.cabs.start(cab);
+    if (this.way.far(at, s.world.maps, true) <= tankRange(cab.def)) return false;
+    let best: P2 | null = null;
+    for (const p of s.world.pumps) if (!best || Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z)) best = p;
+    this.toPump(best);
+    return !!best;
+  }
+  /** Where the cab fills up on the way, if anywhere. */
+  private pumpPin: P2 | null = null;
+  private pumpWay = new Way((at) => this.session!.streetsBy(at), () => {});
+  private toPump(p: P2 | null): void {
+    this.pumpPin = p;
+    void this.pumpWay.to(p);
+  }
+
+  /** Out of a taxi or bajaj: the meter, or all there is when that is not enough. */
+  private payFare(cab: Mover, metres: number): void {
+    const fare = cabFare(cab.def, metres);
+    if (!fare) return;
+    const paid = Math.min(fare, this.economy.revenue);
+    this.economy.revenue -= paid;
+    if (paid) this.audio.coins();
+    const x = tr(cab.def.label);
+    if (paid === fare) this.hud.notify(tr('Bayar {x}: -{p}', { x, p: formatRupiah(fare) }), 'warn');
+    else this.hud.notify(tr('Ongkos {x} {p}, uangnya cuma {y}. Sopirnya ambil semua.', { x, p: formatRupiah(fare), y: formatRupiah(paid) }), 'warn');
+  }
+
   private pay(price: number): boolean {
     if (this.economy.revenue < price) {
       this.hud.notify(tr('Uangnya kurang: perlu {x}, baru ada {y}.', { x: formatRupiah(price), y: formatRupiah(this.economy.revenue) }), 'warn');
@@ -1173,9 +1317,12 @@ export class GameApp {
     if (this.state === 'playing') this.scene.adapt(raw, performance.now() - began);
   };
 
+  /** Seconds since the last frame. */
+  private step = 0;
   private play(dt: number): void {
     const s = this.session!;
     const p = this.player.position;
+    this.step = dt;
     this.updateDuty();
     this.elapsed += dt;
     // The shift clock only runs while someone minds the lot.
@@ -1195,7 +1342,7 @@ export class GameApp {
     // Everyone on foot nearby is solid to the attendant.
     const bodies: Person[] = [];
     const near = s.ride.bike ? 5 : 3;
-    for (const w of s.people.walkers) if (Math.abs(w.x - p.x) < near && Math.abs(w.z - p.z) < near) bodies.push(w);
+    for (const w of s.people.walkers) if (w.cab !== 'in' && Math.abs(w.x - p.x) < near && Math.abs(w.z - p.z) < near) bodies.push(w);
     for (const c of s.people.customers.values()) if (c.person.visible && Math.abs(c.person.x - p.x) < near && Math.abs(c.person.z - p.z) < near) bodies.push(c.person);
     for (const d of [...s.stops.people, ...s.areas.people, ...s.victims]) if (Math.abs(d.x - p.x) < near && Math.abs(d.z - p.z) < near) bodies.push(d);
     // Before anything moves, so a cart gives way instead of stopping the vehicle.
@@ -1203,14 +1350,16 @@ export class GameApp {
       if (c.mine || Math.hypot(c.x - p.x, c.z - p.z) < 60) this.audio.crash(c.mine ? 8 : 4);
       if (c.mine) this.hud.notify(tr('Gerobaknya hancur, penjualnya kabur!'), 'warn');
     }
+    const riding = !!s.ride.bike || !!s.cabs.cab;
     if (s.ride.bike) this.driveBike(dt, bodies);
+    else if (s.cabs.cab) this.rideCab(dt);
     else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
-    if (!s.ride.bike && this.player.struck) this.knocked(this.player.struck);
-    s.dynamic.fallen = s.ride.bike ? null : this.player.lying;
-    if (!s.ride.bike) for (const o of this.player.bumped) s.people.bump(o as Person, p);
+    if (!riding && this.player.struck) this.knocked(this.player.struck);
+    s.dynamic.fallen = riding ? null : this.player.lying;
+    if (!riding) for (const o of this.player.bumped) s.people.bump(o as Person, p);
     this.holdBumped();
     // Out at sea from the start (an old save, a spot asked for in the address): back on land.
-    if (s.world.collision.seaAt(p.x, p.z) && s.world.isBuiltAt(p)) {
+    if (!s.cabs.cab && s.world.collision.seaAt(p.x, p.z) && s.world.isBuiltAt(p)) {
       const land = s.world.collision.landing(p.x, p.z);
       if (land && s.ride.bike) Object.assign(s.ride.bike.axle, land);
       else if (land) this.player.place(land.x, land.z, this.player.heading);
@@ -1239,8 +1388,9 @@ export class GameApp {
     this.smokes.update(dt);
     this.cigarette.update(dt, this.smokes, this.player.human, this.player.heading, s.tobacco);
     this.dazzle(dt);
-    if (!s.ride.bike) s.chat(dt, p);
-    this.cam.update(dt, p, this.player.heading, s.ride.bike ? s.ride.bike.v : this.player.speed, s.world.collision, s.dynamic.movers, this.player.riding, this.player.inCab ? s.ride.bike!.def.length - 1.5 : 0);
+    if (!this.player.riding) s.chat(dt, p);
+    const on = s.ride.bike ?? s.cabs.cab;
+    this.cam.update(dt, p, this.player.heading, on ? on.v : this.player.speed, s.world.collision, s.cabs.cab ? s.dynamic.movers.filter((m) => m !== s.cabs.cab) : s.dynamic.movers, this.player.riding, on && (this.player.inCab || s.cabs.cab) ? on.def.length - 1.5 : 0);
     this.player.human.group.visible = !this.cam.tooClose && !this.player.inCab;
     this.showDrive();
     this.scene.follow(p.x, p.z);
@@ -1252,10 +1402,16 @@ export class GameApp {
       this.audio.arrival();
       this.remark(v, ASK);
     }
+    // The cab the attendant called has pulled up.
+    if (this.asking && (this.asking.stop?.parked || !this.asking.fare)) {
+      if (this.asking.fare && !s.cabs.cab) this.remark(this.asking, CAB.ask);
+      this.asking = null;
+    }
     this.hoot(dt);
     this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
 
     if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : this.player.inCab ? 'Keluar' : 'Turun'), false, false, 'P');
+    else if (s.cabs.cab) this.hud.showPrompt(tr('Turun di sini'), false, false, 'P');
     else if (this.target) this.hud.showPrompt(this.target.label, this.target.canCycle, this.target.kind === 'guide');
     else if (this.askTarget) this.hud.showPrompt(tr('Suruh {x} parkir', { x: tr(this.askTarget.v.def.label) }), false, false);
     else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
@@ -1319,7 +1475,7 @@ export class GameApp {
       ...this.mapState(false),
       forward: this.cam.forward,
       right: this.cam.right,
-      reach: this.session!.ride.bike ? 105 : 70, // riding: see further ahead
+      reach: this.player.riding ? 105 : 70, // riding: see further ahead
     }, dt);
   }
 
@@ -1359,9 +1515,13 @@ export class GameApp {
   /** Distances keep to one-way streets at the wheel, as in any map app. */
   private get byCar(): boolean {
     const m = this.session?.ride.bike;
-    return !!m && !m.def.pedal;
+    return this.session?.cabs.cab ? true : !!m && !m.def.pedal;
   }
-  private way = new Way((at) => this.session!.streetsBy(at), () => this.bigMap.redraw());
+  private way = new Way((at) => this.session!.streetsBy(at), () => {
+    this.bigMap.redraw();
+    this.rideMap.redraw();
+    this.showRide();
+  });
   private aim(pin: P2 | null): void {
     this.pin = pin;
     void this.way.to(pin);
@@ -1375,7 +1535,7 @@ export class GameApp {
   }
   private followPin(): void {
     const p = this.player.position;
-    if (this.pin && this.atPin(this.pin, p)) {
+    if (this.pin && !this.session!.cabs.cab && this.atPin(this.pin, p)) {
       this.aim(null);
       this.hud.notify(tr('Kamu sampai di tujuan.'), 'good');
     }

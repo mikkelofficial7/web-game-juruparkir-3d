@@ -59,7 +59,7 @@ export type BuildingUse = 'house' | 'shophouse' | 'commercial' | 'office' | 'apa
 export type Facility = 'police' | 'fire' | 'church' | 'temple' | 'school' | 'mall' | 'restaurant' | 'market' | 'parking' | 'government';
 
 /** Places with their own icon on the maps. */
-export type MarkKind = 'school' | 'health' | 'workshop' | 'store';
+export type MarkKind = 'school' | 'health' | 'workshop' | 'store' | 'clothes' | 'shoes';
 
 export interface Building {
   id: number;
@@ -93,6 +93,8 @@ export interface Building {
   hole?: P2[];
   /** Solid part of a real place with its own model (see Landmarks): not drawn as an ordinary building. */
   landmark?: LandmarkId;
+  /** Middle of the mapped outline, for a piece left of it where a street was cut out (ClearStreets): the map tile holding it owns them all. */
+  origin?: P2;
 }
 
 export type AreaKind = 'park' | 'grass' | 'water' | 'parking' | 'pitch';

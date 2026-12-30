@@ -1,6 +1,6 @@
 {
   "id": "./",
-  "name": "Dua Ribu Bang: Jukir Simulator",
+  "name": "Dua Ribu Bang: Open World Parking Master",
   "short_name": "Dua Ribu Bang",
   "description": "Game simulator parkir 3D. Jadi juru parkir di jalanan Jakarta: arahkan mobil dan motor, tagih uang parkirnya.",
   "lang": "id",
@@ -16,5 +16,5 @@
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "screenshots": [{ "src": "./share.jpg", "sizes": "1200x630", "type": "image/jpeg", "label": "Dua Ribu Bang: Jukir Simulator" }]
+  "screenshots": [{ "src": "./cover.png", "sizes": "1672x941", "type": "image/png", "label": "Dua Ribu Bang: Open World Parking Master" }]
 }

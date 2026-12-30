@@ -23,12 +23,15 @@ import { InteractionManager } from '../game/InteractionManager';
 import { ParkingManager } from '../game/ParkingManager';
 import type { Dazzled } from '../game/Dazzle';
 import { hears, inLane, laneOf, pathOf, runOff, scare, wayOut, type Lane } from '../game/Scare';
-import { THANKS, TILL } from '../game/SmallTalk';
+import { LEND, THANKS, TILL } from '../game/SmallTalk';
 import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { CART_BROKEN } from '../game/Remarks';
-import { CART, PedestrianManager, Person } from '../game/PedestrianManager';
+import { CART, PedestrianManager, Person, type Walker } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
 import { StallStops } from '../game/StallStops';
+import { CabStops } from '../game/CabStops';
+import { CabRide } from '../game/CabRide';
+import { isCab } from '../game/Fleet';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { StreetCars, type StreetGround } from '../game/StreetCars';
 import { Vehicle } from '../game/Vehicle';
@@ -38,7 +41,7 @@ import { isWreck, wearKey, wearOf } from '../game/Damage';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, type HumanPose, policeLook, soldierLook } from '../world/Human';
-import { driverLook, forgetDriver, joggerLook, riderLook, cashierLook, sellerLook, walkerLook } from '../world/People';
+import { driverLook, forgetDriver, sameDriver, joggerLook, riderLook, cashierLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
@@ -80,6 +83,9 @@ export interface Bubble {
   type: { label: string };
 }
 
+/** Something said out loud by somebody who stays put, for a speech bubble. */
+type Talk = { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } };
+
 const CHAT_REACH = 3.6; // metres
 const CHAT_REST = 90; // seconds before the same person talks again
 
@@ -100,7 +106,7 @@ interface Keeper {
   talk: { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } } | null;
 }
 /** Of somebody on foot: startled, choosing from a shelf, paying, or nothing special. */
-const poseOf = (p: Person): HumanPose => (p.startled > 0.2 ? 'surprise' : p.speed > 0.4 ? 'stand' : p.act === 'pick' ? 'pick' : p.act === 'pay' ? 'interact' : 'stand');
+const poseOf = (p: Person): HumanPose => (p.startled > 0.2 ? 'surprise' : p.speed > 0.4 ? 'stand' : p.act === 'pick' ? 'pick' : p.act === 'pay' ? 'interact' : p.act === 'hail' ? 'wave' : 'stand');
 
 export class WorldSession {
   readonly world: World;
@@ -110,6 +116,10 @@ export class WorldSession {
   readonly traffic: TrafficManager;
   /** Cars and motorbikes stopped at street food stalls. */
   readonly stops: StallStops;
+  /** Taxis and bajaj picking people up along the street. */
+  readonly cabStops: CabStops;
+  /** The attendant in the back of one. */
+  readonly cabs: CabRide;
   /** Parked cars in the map's other parking areas. */
   readonly areas: AreaParking;
   private readonly bayPaint: ParkingPaint;
@@ -172,6 +182,12 @@ export class WorldSession {
       { spots: () => this.lots(), ground: groundAt, room: (g, b, inArea) => this.streetCars.room(g, b, inArea) });
     this.areas.addAreas('start', data.map.areas);
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
+    this.cabStops = new CabStops(this.dynamic, () => this.people);
+    this.cabs = new CabRide(this.dynamic, this.traffic, this.streetCars, this.areas, this.cabStops);
+    this.cabs.onDriver = (from, to) => {
+      sameDriver(from, to);
+      if (this.gotOut.has(from)) this.gotOut.add(to);
+    };
     this.interaction = new InteractionManager(this.vehicles, this.parking);
     this.markers = new LotMarkers(this.parking);
     this.effects = new CrashEffects(factory, this.under);
@@ -302,8 +318,81 @@ export class WorldSession {
     }
   }
 
+  /** The drivers standing beside their own taxi or bajaj by a place, ready to lend it; where each stands. */
+  private owners = new Map<ParkedVehicle, { human: Human | null; x: number; z: number; h: number; ridden: boolean; wave: number; talk: Talk | null }>();
+  /** Beside the driver's door (right, as cars are driven on the left), else the other side, else in front. */
+  private ownerSpot(v: ParkedVehicle): { x: number; z: number; h: number } {
+    const b = v.body(), h = v.axle.h, fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
+    const fwd = b.hl * 0.25;
+    const tries = [[1, fwd], [-1, fwd], [0, b.hl + 0.7]].map(([s, f]) => {
+      const side = s ? b.hw + 0.55 : 0;
+      return { x: b.x + rx * side * s + fx * f, z: b.z + rz * side * s + fz * f, h: s ? Math.atan2(rx * s, rz * s) : h };
+    });
+    const others = this.dynamic.movers.filter((m) => m !== v);
+    return tries.find((p) => !this.world.collision.blocked(p.x, p.z, 0.3) && !others.some((m) => circleVsObb(p.x, p.z, 0.35, m.body()))) ?? tries[0];
+  }
+  private dropOwner(o: { human: Human | null }): void {
+    o.human?.group.removeFromParent();
+    o.human?.dispose();
+    o.human = null;
+  }
+  private ownerSays(o: { x: number; z: number; human: Human | null; talk: Talk | null }, lines: readonly string[]): void {
+    if (!o.human) return;
+    this.shopTalk = this.shopTalk.filter((t) => t !== o.talk);
+    o.talk = { x: o.x, z: o.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Sopir' } } };
+    this.shopTalk.push(o.talk);
+    this.onSpeak?.(o, voiceOfModel(o.human.look.model), o.talk.vendor);
+  }
+  private syncOwners(dt: number, viewer: P2): void {
+    const cabs = new Set(this.streetCars.vehicles.filter((v) => this.streetCars.byPlace(v) && isCab(v.def)));
+    for (const [v, o] of this.owners) {
+      if (cabs.has(v)) continue;
+      this.dropOwner(o);
+      this.owners.delete(v);
+    }
+    for (const v of cabs) {
+      let o = this.owners.get(v);
+      if (!o) {
+        if (v.borrowed) continue; // taken before ever seen: nobody to stand there
+        this.owners.set(v, (o = { human: null, ...this.ownerSpot(v), ridden: false, wave: 0, talk: null }));
+      }
+      const d = Math.hypot(o.x - viewer.x, o.z - viewer.z);
+      if (d > SEE + 20) {
+        this.dropOwner(o);
+        continue;
+      }
+      if (d > SEE) continue;
+      if (!o.human) {
+        o.human = new Human(driverLook(v), this.mats.skinned, this.mats.decals).hideBones();
+        o.human.group.position.set(o.x, this.under(o.x, o.z), o.z);
+        o.human.group.rotation.y = o.h;
+        this.scene.add(o.human.group);
+        o.human.update(0.016, 0);
+        o.human.group.updateMatrixWorld(true);
+      }
+      // Lends it as the attendant drives off, and thanks them when it is back.
+      if (v.ridden !== o.ridden) {
+        o.ridden = v.ridden;
+        o.wave = 1.8;
+        const home = Math.hypot(v.axle.x - o.x, v.axle.z - o.z) < 12;
+        if (v.ridden) this.ownerSays(o, LEND.take);
+        else if (home) this.ownerSays(o, LEND.back);
+      }
+      o.wave -= dt;
+      // Turns to the attendant when they come close; otherwise faces away from the vehicle.
+      const g = o.human.group, near = d < 9;
+      const want = near ? Math.atan2(viewer.x - o.x, viewer.z - o.z) : o.h;
+      g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 4);
+      g.visible = d < GRAPHICS.view + 5;
+      const step = d > 70 ? 0 : this.share(o.human, d, dt);
+      g.matrixWorldAutoUpdate = step > 0;
+      o.human.pose = o.wave > 0 ? 'wave' : 'stand';
+      if (step) o.human.update(step, 0);
+    }
+  }
+
   /** Warung keepers saying thanks, for speech bubbles. */
-  private shopTalk: Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> = [];
+  private shopTalk: Talk[] = [];
 
   /** Stall sellers saying thanks just now, for speech bubbles. */
   get sellerBubbles(): Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> {
@@ -407,6 +496,10 @@ export class WorldSession {
   readonly border: CityBorder;
   /** The city borders in the lot frame, for the maps. */
   readonly borders: ReadonlyArray<readonly P2[]>;
+
+  hasCity(c: CityId): boolean {
+    return this.packs.has(c);
+  }
 
   /** Have the map of a city ready, and show what was missing without it. */
   async openCity(c: CityId, onProgress?: (part: number) => void): Promise<void> {
@@ -649,6 +742,8 @@ export class WorldSession {
     this.effects.clear();
     this.outOf.clear();
     this.stops.reset();
+    this.cabStops.reset();
+    this.cabs.reset();
     this.areas.reset();
     this.streetCars.reset();
     this.traffic.populate();
@@ -657,8 +752,8 @@ export class WorldSession {
   }
 
   private syncMovers(): void {
-    this.dynamic.guest = this.ride.bike;
-    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles];
+    this.dynamic.guest = this.ride.bike ?? this.cabs.cab;
+    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles, ...this.cabs.vehicles];
     // A borrowed bike outlives the map tile it was parked on, while it can be seen.
     for (const [m, loan] of this.ride.loans) {
       if (this.dynamic.movers.includes(m)) continue;
@@ -667,10 +762,16 @@ export class WorldSession {
     }
   }
 
+  /** A cab with its driver in it, waiting for passengers; other bajaj have been left there by theirs. */
+  private waits(v: Mover): boolean {
+    return v instanceof ParkedVehicle && isCab(v.def) && !v.borrowed && (this.streetCars.onRank(v) || this.areas.vehicles.includes(v) || this.cabs.vehicles.includes(v));
+  }
+
   /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
   bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
+    // A taxi only where its driver stands beside it and lends it; angkot never, and no cab waiting for passengers.
     const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles]
-      .filter((v) => !/^(taxi|angkot|jeklungko)$/.test(v.def.livery ?? '')); // its driver is never far
+      .filter((v) => !/^(angkot|jeklungko)$/.test(v.def.livery ?? '') && (v.def.livery !== 'taxi' || (v instanceof ParkedVehicle && this.streetCars.byPlace(v))) && !this.waits(v));
     const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
     if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.
@@ -747,6 +848,8 @@ export class WorldSession {
     this.syncMovers();
     this.traffic.update(dt);
     this.stops.update(dt, this.traffic.vehicles, player);
+    this.cabStops.update(dt, this.traffic.vehicles);
+    this.cabs.tidy();
     this.areas.update(dt, player);
     this.bayPaint.sync(this.areas.painted);
     this.streetCars.update(dt, player);
@@ -776,7 +879,7 @@ export class WorldSession {
   /** Whether its driver sits in (or on) it. */
   private aboard(m: Mover): boolean {
     if (isWreck(m)) return false;
-    return m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m);
+    return m instanceof Vehicle ? CUSTOMER_ABOARD.has(m.status) : m instanceof ParkedVehicle ? this.areas.aboard(m) || this.waits(m) : !(m instanceof TrafficVehicle) || this.stops.aboard(m);
   }
 
   /** Everyone out on foot and in sight, with what to call them. */
@@ -784,7 +887,7 @@ export class WorldSession {
     const all: Array<[Person, string]> = this.people.walkers.map((w) => [w, w.uniform === 'police' ? 'Polisi' : w.uniform ? 'Tentara' : w.jogger ? 'Pelari' : 'Pejalan kaki']);
     for (const c of this.people.customers.values()) all.push([c.person, 'Pelanggan']);
     for (const p of [...this.stops.people, ...this.areas.people]) all.push([p, 'Pelanggan']);
-    return all.filter(([p]) => p.visible && (p.x || p.z));
+    return all.filter(([p]) => p.visible && (p.x || p.z) && (p as Partial<Walker>).cab !== 'in');
   }
 
   /**
@@ -1004,6 +1107,7 @@ export class WorldSession {
     }
 
     this.syncKeepers(dt, viewer);
+    this.syncOwners(dt, viewer);
     const people = new Set<Person>(this.people.walkers);
     for (const c of this.people.customers.values()) {
       people.add(c.person);
@@ -1048,7 +1152,7 @@ export class WorldSession {
         h.group.matrixWorldAutoUpdate = false;
         continue;
       }
-      h.group.position.set(p.x, col.footAt(p.x, p.z), p.z);
+      h.group.position.set(p.x, 'cab' in p && p.cab === 'in' ? CONFIG.cabs.bench.floor : col.footAt(p.x, p.z), p.z);
       h.group.rotation.set(0, p.h, 0);
       if (p.dead) {
         // Flat on the back, and quite still.
@@ -1262,6 +1366,8 @@ export class WorldSession {
       k.human.dispose();
     }
     this.keepers.clear();
+    for (const o of this.owners.values()) this.dropOwner(o);
+    this.owners.clear();
     this.disposed = true;
     this.footprints.mesh.removeFromParent();
     this.footprints.splash.removeFromParent();

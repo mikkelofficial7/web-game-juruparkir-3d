@@ -152,7 +152,7 @@ export class StallStops {
 
   /** Does this car stop at a stall a little way up its road, on the kerb side? */
   private consider(v: TrafficVehicle): void {
-    if (v.stop || this.visits.has(v) || v.def.patrol || v.def.heavy || v.def.noStop || v.held) return;
+    if (v.stop || v.fare || v.hired || this.visits.has(v) || v.def.patrol || v.def.heavy || v.def.noStop || v.held) return;
     const { x, z } = v.axle;
     for (const site of this.sites) {
       if (Math.abs(site.kerb.x - x) > 55 || Math.abs(site.kerb.z - z) > 55) continue;

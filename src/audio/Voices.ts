@@ -4,7 +4,7 @@
 
 import { AGAIN, FIRST, type DazzledKind } from '../game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../game/Remarks';
-import { ASK, CHAT, PAY, THANKS, TILL } from '../game/SmallTalk';
+import { ASK, CAB, CHAT, PAY, THANKS, TILL } from '../game/SmallTalk';
 import { VENDOR_TYPES } from '../game/VendorTypes';
 
 /** Children of 12, men and women of 35, grandparents of 75, and the two cashiers of the minimarkets, of 25. */
@@ -38,6 +38,7 @@ export function voiceLines(): Record<Voice, string[]> {
   const mind = (k: DazzledKind) => [...FIRST[k], ...AGAIN[k]];
   for (const t of VENDOR_TYPES) add([t.female ? 'woman' : 'man'], t.shouts);
   add(both, [...CART_BROKEN, THANKS, ...mind('seller'), ...mind('driver'), ...ASK]);
+  add(both, [...CAB.ask, ...CAB.go, ...CAB.there]);
   add(['man'], [...mind('officer'), ...CHAT.officer]);
   add(STREET, mind('foot'));
   add(['cashierMan', 'cashierWoman'], [...TILL.welcome, ...TILL.serve, ...TILL.bye]);

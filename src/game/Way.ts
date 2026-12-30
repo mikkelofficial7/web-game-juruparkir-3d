@@ -5,6 +5,7 @@
 // round the attendant. They meet at the nodes they share on OpenStreetMap.
 // As in any map app there are two lengths: on foot, whichever way a street
 // runs, and by car, which keeps to one-way streets and off footpaths.
+// `path` gives the way by car itself, for a taxi or bajaj to drive.
 
 import { closestOnSegment, Grid, type P2 } from '../geo/geometry2d';
 import type { MapData, Road } from '../geo/types';
@@ -65,22 +66,36 @@ function spread(dist: Float64Array, next: ReadonlyArray<ReadonlyArray<readonly [
 }
 
 /** A spot on the nearest street: how far off, its two ends, the lengths to them, and whether one only drives from a to b. */
-interface Near { d: number; a: number; b: number; one: boolean; la: number; lb: number }
+interface Near { d: number; a: number; b: number; one: boolean; la: number; lb: number; road: Road }
+
+/** Part of a way by car: along one street, in the order it is driven. */
+export interface Leg { road: Road; pts: P2[] }
+/** A way by car as far as the map here goes. */
+export interface CarWay {
+  legs: Leg[];
+  /** On past the spot, where the way leads there: not to stop at a dead end. */
+  beyond: Leg[];
+  /** Whether the legs end at the spot; otherwise the map does, and there is more to come. */
+  there: boolean;
+}
+interface Step { a: P2; b: P2; road: Road }
 
 /** The streets of a stretch of map, node by node, on foot or by car. */
 class Streets {
   private index = new Map<number, number>();
-  private at: P2[] = [];
+  at: P2[] = [];
   private cuts = new Grid<number>(4);
   private next: Links = [];
   /** Stretches of street; `one`: traffic only goes from the first to the second. */
-  private lines = new Grid<[from: number, to: number, one: boolean]>(40);
+  private lines = new Grid<[from: number, to: number, one: boolean, road: Road]>(40);
+  /** The same links as they are driven. */
+  out: Array<Array<{ to: number; len: number; road: Road }>> = [];
   dist = new Float64Array(0);
   /** Where the spot itself is, if it is on this stretch of map. */
   private goal: Near | null = null;
 
   constructor(roads: readonly Road[], car: boolean) {
-    const loose: Array<{ n: number; reach: number }> = [];
+    const loose: Array<{ n: number; reach: number; road: Road }> = [];
     for (const r of roads) {
       if (car && !r.drivable) continue;
       const one = car && r.oneway !== 0;
@@ -90,21 +105,21 @@ class Streets {
         if (last >= 0 && last !== n) {
           const a = this.at[last], len = Math.hypot(a.x - p.x, a.z - p.z);
           const [f, t] = r.oneway < 0 ? [n, last] : [last, n];
-          this.next[t].push([f, len]);
-          if (!one) this.next[f].push([t, len]);
-          this.lines.insert([f, t, one], Math.min(a.x, p.x), Math.min(a.z, p.z), Math.max(a.x, p.x), Math.max(a.z, p.z));
+          this.link(f, t, len, r);
+          if (!one) this.link(t, f, len, r);
+          this.lines.insert([f, t, one, r], Math.min(a.x, p.x), Math.min(a.z, p.z), Math.max(a.x, p.x), Math.max(a.z, p.z));
         }
         last = n;
-        if (r.nodeIds[i] < 0 && (i === 0 || i === r.pts.length - 1)) loose.push({ n, reach: r.width / 2 + 9 });
+        if (r.nodeIds[i] < 0 && (i === 0 || i === r.pts.length - 1)) loose.push({ n, reach: r.width / 2 + 9, road: r });
       });
     }
     // Alleys and small bridges of the game's own end beside a street without a node in common.
-    for (const { n, reach } of loose) {
+    for (const { n, reach, road } of loose) {
       if (this.next[n].length > 1) continue;
       const h = this.nearest(this.at[n], reach, n);
       if (h) for (const [m, l] of [[h.a, h.la], [h.b, h.lb]] as const) {
-        this.next[n].push([m, h.d + l]);
-        this.next[m].push([n, h.d + l]);
+        this.link(n, m, h.d + l, road);
+        this.link(m, n, h.d + l, road);
       }
     }
     this.dist = new Float64Array(this.at.length).fill(Infinity);
@@ -122,30 +137,46 @@ class Streets {
     this.cuts.insert(n, p.x, p.z, p.x, p.z);
     return n;
   }
+  /** One can go from `from` to `to`. */
+  private link(from: number, to: number, len: number, road: Road): void {
+    this.next[to].push([from, len]);
+    this.out[from].push({ to, len, road });
+  }
   private put(p: P2): number {
     this.next.push([]);
+    this.out.push([]);
     return this.at.push(p) - 1;
   }
 
-  /** The nearest street: how far off it is, its two ends and the lengths to them. */
-  private nearest(p: P2, reach: number, not = -1): Near | null {
-    let best: Near | null = null;
-    for (const [a, b, one] of this.lines.query(p.x - reach, p.z - reach, p.x + reach, p.z + reach)) {
+  /** The nearest street: how far off it is, its two ends and the lengths to them. With `h`, rather one that runs that way. */
+  nearest(p: P2, reach: number, not = -1, h?: number): Near | null {
+    let best: Near | null = null, least = reach;
+    for (const [a, b, one, road] of this.lines.query(p.x - reach, p.z - reach, p.x + reach, p.z + reach)) {
       if (a === not || b === not) continue;
-      const [q, r] = [this.at[a], this.at[b]], h = closestOnSegment(p.x, p.z, q.x, q.z, r.x, r.z);
-      if (h.d < (best?.d ?? reach)) best = { d: h.d, a, b, one, la: Math.hypot(h.x - q.x, h.z - q.z), lb: Math.hypot(h.x - r.x, h.z - r.z) };
+      const [q, r] = [this.at[a], this.at[b]], c = closestOnSegment(p.x, p.z, q.x, q.z, r.x, r.z);
+      if (c.d >= reach) continue;
+      const askew = h === undefined ? 0 : 6 * (1 - Math.abs(Math.sin(h) * (r.x - q.x) + Math.cos(h) * (r.z - q.z)) / (Math.hypot(r.x - q.x, r.z - q.z) || 1));
+      if (c.d + askew >= least + (best || h === undefined ? 0 : 6)) continue;
+      least = c.d + askew;
+      best = { d: c.d, a, b, one, la: Math.hypot(c.x - q.x, c.z - q.z), lb: Math.hypot(c.x - r.x, c.z - r.z), road };
     }
     return best;
   }
 
-  /** Start from a spot on or off the street. */
-  from(p: P2): boolean {
+  /** The point on the street nearest to a spot. */
+  on(n: Near): P2 {
+    const [a, b] = [this.at[n.a], this.at[n.b]], k = n.la / (n.la + n.lb || 1);
+    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+  }
+
+  /** Start from a spot on or off the street; where on the street that is, or null. */
+  from(p: P2): P2 | null {
     const h = this.nearest(p, 60) ?? this.nearest(p, 400);
-    if (!h) return false;
+    if (!h) return null;
     this.dist[h.a] = h.d + h.la;
     if (!h.one) this.dist[h.b] = h.d + h.lb;
     spread(this.dist, this.next);
-    return true;
+    return this.on(h);
   }
   /** Start from what is known of its nodes. */
   fromNodes(pin: P2, ...known: Reached[]): void {
@@ -165,32 +196,133 @@ class Streets {
   }
 }
 
+/** Whether the spot lies further on, going from node `from` along its street; and how far. */
+const ahead = (g: Near | null, from: number): number => (g?.a === from ? g.la : g?.b === from && !g.one ? g.lb : Infinity);
+
+/** The shortest way by car from `p`, facing `h`, to `end` on the street, or as far as these streets go. No turning round on the spot unless there is no other way. */
+function drive(s: Streets, p: P2, h: number, end: P2): CarWay | null {
+  const n = s.nearest(p, 40, -1, h) ?? s.nearest(p, 200, -1, h);
+  if (!n) return null;
+  const g = s.nearest(end, 6), here = s.on(n), [A, B] = [s.at[n.a], s.at[n.b]], l = n.la + n.lb || 1;
+  const run = ((B.x - A.x) * Math.sin(h) + (B.z - A.z) * Math.cos(h)) / l;
+  interface State { node: number; prev: number; len: number; from: State | null; road: Road }
+  const toB: State = { node: n.b, prev: n.a, len: n.lb, from: null, road: n.road }, toA: State = { node: n.a, prev: n.b, len: n.la, from: null, road: n.road };
+  const ways = n.one ? [toB] : run > 0.5 ? [toB] : run < -0.5 ? [toA] : [toB, toA];
+  const spot = g && s.on(g), same = g && ((g.a === n.a && g.b === n.b) || (g.a === n.b && g.b === n.a));
+  const between = (a: number, b: number) => Math.hypot(s.at[a].x - s.at[b].x, s.at[a].z - s.at[b].z);
+  // Already on that bit of street, with the spot in front.
+  if (same) for (const w of ways) {
+    const left = w.len - (g.a === w.node ? g.la : g.lb);
+    if (left >= 0) return finish([{ a: here, b: spot!, road: n.road }], w.prev, w.node);
+  }
+
+  /** On from a node by what is known of the lengths: the next one, or null at the spot or the edge of the map. */
+  const down = (node: number) => {
+    let best: { to: number; len: number; road: Road } | null = null;
+    for (const o of s.out[node]) if (s.dist[o.to] < s.dist[node] - 1e-6 && (!best || o.len + s.dist[o.to] < best.len + s.dist[best.to])) best = o;
+    return best && best.len + s.dist[best.to] <= s.dist[node] * 1.01 + 8 ? best : null;
+  };
+  const ends = (node: number, prev: number): boolean => ahead(g, node) < Infinity && (g!.a === node ? g!.b : g!.a) !== prev;
+
+  function search(open: State[]): State | null {
+    const seen = new Set<string>();
+    for (let k = 0; k < 1500 && open.length; k++) {
+      let i = 0;
+      open.forEach((o, j) => { if (o.len + s.dist[o.node] < open[i].len + s.dist[open[i].node]) i = j; });
+      const [o] = open.splice(i, 1);
+      if (s.dist[o.node] === Infinity) return null;
+      const key = `${o.prev}|${o.node}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (ends(o.node, o.prev) || down(o.node)?.to !== o.prev) return o;
+      for (const q of s.out[o.node]) if (q.to !== o.prev) open.push({ node: q.to, prev: o.node, len: o.len + q.len, from: o, road: q.road });
+    }
+    return null;
+  }
+  const last = search([...ways]) ?? (n.one ? null : search([toB, toA]));
+  if (!last) return null;
+
+  const chain: State[] = [];
+  for (let o: State | null = last; o; o = o.from) chain.unshift(o);
+  const steps: Step[] = chain.map((o, i) => ({ a: i ? s.at[o.prev] : here, b: s.at[o.node], road: o.road }));
+  let { node, prev } = last;
+  for (let k = 0; k < 20000; k++) {
+    if (ends(node, prev)) {
+      const other = g!.a === node ? g!.b : g!.a;
+      return finish([...steps, { a: s.at[node], b: spot!, road: g!.road }], node, other);
+    }
+    const o = down(node);
+    if (!o) break;
+    steps.push({ a: s.at[node], b: s.at[o.to], road: o.road });
+    [prev, node] = [node, o.to];
+  }
+  return { legs: legsOf(steps), beyond: [], there: false };
+
+  /** At the spot, going from node `a` to `b`: and some way on, as straight as can be. */
+  function finish(done: Step[], a: number, b: number): CarWay {
+    const on: Step[] = [{ a: spot!, b: s.at[b], road: g!.road }];
+    for (let left = 70 - Math.hypot(spot!.x - s.at[b].x, spot!.z - s.at[b].z); left > 0; ) {
+      const was = Math.atan2(s.at[b].x - s.at[a].x, s.at[b].z - s.at[a].z);
+      let next: { to: number; road: Road } | null = null, best = 0.2;
+      for (const o of s.out[b]) {
+        const c = o.to === a ? -1 : Math.cos(Math.atan2(s.at[o.to].x - s.at[b].x, s.at[o.to].z - s.at[b].z) - was);
+        if (c > best) [next, best] = [o, c];
+      }
+      if (!next) break;
+      on.push({ a: s.at[b], b: s.at[next.to], road: next.road });
+      left -= Math.max(1, between(b, next.to));
+      [a, b] = [b, next.to];
+    }
+    return { legs: legsOf(done), beyond: legsOf(on), there: true };
+  }
+}
+
+/** Put together along each street, a new leg where it turns sharply. */
+function legsOf(steps: readonly Step[]): Leg[] {
+  const out: Leg[] = [];
+  for (const { a, b, road } of steps) {
+    if (Math.hypot(b.x - a.x, b.z - a.z) < 0.05) continue;
+    const l = out[out.length - 1], p = l?.pts[l.pts.length - 2], q = l?.pts[l.pts.length - 1];
+    const turn = l ? Math.cos(Math.atan2(b.x - a.x, b.z - a.z) - Math.atan2(q.x - p.x, q.z - p.z)) : 0;
+    if (l && l.road === road && turn > 0.85) l.pts.push(b);
+    else out.push({ road, pts: [a, b] });
+  }
+  return out;
+}
+
 /** The way to one spot, on foot or by car. */
 class Trip {
   private here: { maps: readonly MapData[]; streets: Streets } | null = null;
   private last: { x: number; z: number; far: number } | null = null;
-  private constructor(private pin: P2, private car: boolean, private round: Reached, private main: Reached) {}
+  private constructor(private pin: P2, private car: boolean, private round: Reached, private main: Reached, private end: P2) {}
 
   static to(pin: P2, roads: readonly Road[], n: Net, car: boolean): Trip | null {
     const streets = new Streets(roads, car);
-    if (!streets.from(pin)) return null;
+    const end = streets.from(pin);
+    if (!end) return null;
     const round = streets.reached(), main: Reached = new Map(), dist = new Float64Array(n.ids.length).fill(Infinity);
     for (const [id, d] of round) { const i = n.at.get(id); if (i !== undefined) dist[i] = d; }
     spread(dist, car ? n.car : n.foot);
     n.ids.forEach((id, i) => dist[i] < Infinity && main.set(id, dist[i]));
-    return new Trip(pin, car, round, main);
+    return new Trip(pin, car, round, main, end);
   }
 
   far(p: P2, maps: readonly MapData[]): number {
     if (this.last && Math.hypot(this.last.x - p.x, this.last.z - p.z) < 2) return this.last.far;
+    const far = this.on(maps).far(p);
+    this.last = { x: p.x, z: p.z, far };
+    return far;
+  }
+  path(p: P2, h: number, maps: readonly MapData[]): CarWay | null {
+    return drive(this.on(maps), p, h, this.end);
+  }
+  private on(maps: readonly MapData[]): Streets {
     if (!this.here || maps.length !== this.here.maps.length || maps.some((m, i) => m !== this.here!.maps[i])) {
       const streets = new Streets(maps.flatMap((m) => m.roads), this.car);
       streets.fromNodes(this.pin, this.round, this.main);
       this.here = { maps: [...maps], streets };
     }
-    const far = this.here.streets.far(p);
-    this.last = { x: p.x, z: p.z, far };
-    return far;
+    return this.here.streets;
   }
 }
 
@@ -198,6 +330,8 @@ export class Way {
   private pin: P2 | null = null;
   private known: { roads: readonly Road[]; net: Net } | null = null;
   private trips = new Map<boolean, Trip | null>();
+  /** Looked for in vain: no internet, say. */
+  private lost = false;
 
   /** `roadsBy`: the streets round a spot, wherever it is; `ready` is called once more is known. */
   constructor(private roadsBy: (at: P2) => Promise<readonly Road[]>, private ready: () => void, private load: () => Promise<Net> = mainStreets) {}
@@ -207,6 +341,7 @@ export class Way {
     this.pin = pin;
     this.known = null;
     this.trips.clear();
+    this.lost = false;
     if (!pin) return;
     try {
       const roads = await this.roadsBy(pin), net = await this.load();
@@ -215,7 +350,21 @@ export class Way {
       this.ready();
     } catch (err) {
       console.warn('[jalan] way not known', err);
+      if (this.pin !== pin) return;
+      this.lost = true;
+      this.ready();
     }
+  }
+
+  private trip(car: boolean): Trip | null {
+    if (!this.trips.has(car)) this.trips.set(car, Trip.to(this.pin!, this.known!.roads, this.known!.net, car));
+    return this.trips.get(car)!;
+  }
+
+  /** The way there by car from `p`, facing `h`; null when there is none, undefined while it is looked for. */
+  path(p: P2, h: number, maps: readonly MapData[]): CarWay | null | undefined {
+    if (!this.pin || this.lost) return null;
+    return this.known ? this.trip(true)?.path(p, h, maps) ?? null : undefined;
   }
 
   /**
@@ -227,8 +376,7 @@ export class Way {
     if (!pin) return 0;
     const straight = Math.hypot(pin.x - p.x, pin.z - p.z);
     if (!this.known || straight < 40) return straight;
-    if (!this.trips.has(car)) this.trips.set(car, Trip.to(pin, this.known.roads, this.known.net, car));
-    const way = this.trips.get(car)?.far(p, maps) ?? Infinity;
+    const way = this.trip(car)?.far(p, maps) ?? Infinity;
     if (way < Infinity) return Math.max(straight, way);
     return car ? this.far(p, maps) : straight; // nowhere to drive to: the rest on foot
   }

@@ -22,3 +22,16 @@ export const TILL = {
   serve: ['Ada tambahan lagi, Kak?', 'Pakai kantong belanja, Kak?', 'Sudah semua, Kak?'],
   bye: ['Terima kasih, selamat datang kembali!', 'Ini kembaliannya, terima kasih ya, Kak.'],
 };
+
+/** The driver standing beside his own taxi or bajaj: lending it to the attendant, and having it back. */
+export const LEND = {
+  take: ['Bawa aja, Bang, balikin ya!', 'Hati-hati bawanya, Bang.', 'Pakai dulu, Bang, saya ngaso.'],
+  back: ['Makasih, Bang, aman.', 'Wah, balik juga. Makasih, Bang!'],
+};
+
+/** The driver of a taxi or bajaj: pulling up for the attendant, setting off, and there. */
+export const CAB = {
+  ask: ['Mau ke mana, Bang?', 'Naik, Bang, mau diantar ke mana?'],
+  go: ['Siap, Bang, berangkat.', 'Oke, Bang, kita jalan ya.'],
+  there: ['Sudah sampai, Bang.', 'Sampai, Bang, hati-hati ya.'],
+};

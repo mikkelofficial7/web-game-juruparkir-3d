@@ -45,10 +45,18 @@ export const CONFIG = {
   streetCars: { count: 9, reach: 150, near: 2, nearReach: 60, drop: 200, apart: 14 },
 
   /** Vehicles of every kind left by hospitals, filling stations, schools and other places, free to drive. */
-  placeCars: { count: 14, reach: 150, each: 3, most: 6, clearRun: 22 },
+  /** `cabs`: share of the car-sized spots by a place that get a taxi or bajaj, its driver standing beside it. */
+  placeCars: { count: 14, reach: 150, each: 3, most: 6, clearRun: 22, cabs: 0.3 },
 
   /** Taxis and bajaj waiting at the parking of each famous place, within `spread` metres of it. */
   ranks: { each: 4, reach: 170, spread: 110 },
+  /**
+   * Taxis and bajaj taking people somewhere: seen `call` metres off at most when called, waiting `wait` s
+   * for the attendant, who gets in from `reach` m. `chance`: that a passer-by wants one that comes along,
+   * `parties` at a time, riding `ride` seconds. `trike`: top speed of a hired bajaj (m/s); `bench`: its seat behind the middle, and the floor under the feet.
+   */
+  /** `fare`: rupiah a kilometre, by taxi and by bajaj, paid on getting out; rounded up to Rp 100. */
+  cabs: { fare: { taxi: 3000, bajaj: 1000 }, call: 45, wait: 25, reach: 1.5, chance: 0.35, parties: 3, ride: [15, 50] as const, trike: 9, bench: { back: 0.55, high: 0.62, floor: 0.315 } },
   /** Working at a blue P other than the main lot: metres from its bays. */
   posts: { reach: 14 },
 
@@ -164,6 +172,17 @@ export const CONFIG = {
 
   risk: { max: 100, perAngryLeave: 26, perUnpaid: 10, perMisparked: 4, decayPerSecond: 0.25, raidThreshold: 100 },
 };
+
+/** Metres a full tank lasts. */
+export function tankRange(d: VehicleDef): number {
+  return d.type === 'motorcycle' ? CONFIG.fuel.bike : CONFIG.fuel.car;
+}
+
+/** What a ride of `metres` in this taxi or bajaj costs (rupiah). */
+export function cabFare(d: VehicleDef, metres: number): number {
+  const rate = d.livery === 'bajaj' ? CONFIG.cabs.fare.bajaj : CONFIG.cabs.fare.taxi;
+  return metres > 0 ? Math.ceil((rate * metres) / 1000 / 100) * 100 : 0;
+}
 
 /** What filling up costs (rupiah). */
 export function fuelPrice(d: VehicleDef): number {

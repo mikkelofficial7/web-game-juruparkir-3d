@@ -11,14 +11,12 @@
 }
 .screen.overlay { z-index: 40; background: #000; }
 /* The main menu leaves the street visible beside it. */
-#menu-art { position: fixed; inset: 0; z-index: -1; background: #121822 url("/cover.jpg") center / cover no-repeat; }
-#menu-gif { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
-#menu-gif:not([src]) { visibility: hidden; }
+#menu-art { position: fixed; inset: 0; z-index: -1; background: #121822 url("/cover.png") center / cover no-repeat; }
 /* The title is its own picture, so the centre crop of the cover never cuts it. Same place as in #boot.art (index.html). */
-#menu-art { --tw: min(61.7vw, 110vh); }
-#menu-title { position: absolute; z-index: 1; left: 2.7vw; top: 6vh; width: var(--tw); height: auto; }
-/* Right after "Jukir Simulator", which ends at 55.5% of the picture's width, 14.2% down. */
-#menu-new { position: absolute; z-index: 1; left: calc(2.7vw + var(--tw) * 0.58); top: calc(6vh + var(--tw) * 0.1423); transform: translateY(-50%); display: flex; align-items: center; gap: 0.6em; padding: 0.25em 0.85em 0.25em 0.3em; border-radius: 99px; background: rgba(10, 15, 22, 0.62); border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; font-size: clamp(10px, calc(var(--tw) * 0.0185), 17px); font-weight: 600; line-height: 1.3; white-space: nowrap; }
+#menu-art { --tw: min(37vw, 84vh); }
+#menu-title { position: absolute; z-index: 1; left: 2.7vw; top: 5vh; width: var(--tw); height: auto; }
+/* Under the title, whose picture is 0.373 as high as wide. */
+#menu-new { position: absolute; z-index: 1; left: calc(2.7vw + var(--tw) * 0.02); top: calc(5vh + var(--tw) * 0.385); display: flex; align-items: center; gap: 0.6em; padding: 0.25em 0.85em 0.25em 0.3em; border-radius: 99px; background: rgba(10, 15, 22, 0.62); border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; font-size: clamp(10px, calc(var(--tw) * 0.03), 17px); font-weight: 600; line-height: 1.3; white-space: nowrap; }
 #menu-new b { padding: 0.15em 0.65em; border-radius: 99px; background: var(--accent); color: #1a1203; font-weight: 800; }
 /* The cover's animation on a celebration (src/ui/CoverArt.ts), over the title: the hat sits on it and shadows fall on it. */
 #menu-festive { position: absolute; z-index: 2; inset: 0; overflow: hidden; }
@@ -65,7 +63,7 @@
 .reduced-motion .city-sign { transition: none; }
 .loc-new { padding: 0.15em 0.65em; border-radius: 99px; background: var(--accent); color: #1a1203; font-size: 12px; font-weight: 800; }
 #char-timer-drop { font: inherit; color: var(--text); appearance: none; -webkit-appearance: none; background: #28303c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 6px 28px 6px 10px; }
-.credits-text a { color: #8ec5ff; }
+.credits-text span { color: var(--text); }
 
 .panel {
   background: var(--panel-bg);
@@ -217,7 +215,13 @@
 .q-ultra img { filter: contrast(1.08) saturate(1.2) drop-shadow(0 0 7px rgba(255, 140, 40, 0.75)); }
 .setting-row input[type="range"] { flex: 1; max-width: 200px; accent-color: var(--accent); }
 .setting-row.toggle input { width: 20px; height: 20px; accent-color: var(--accent); }
-.credits-text { color: var(--muted); line-height: 1.7; text-align: center; margin-bottom: 20px; }
+.credits-text { color: var(--muted); line-height: 1.7; text-align: center; margin-bottom: 16px; }
+.credits-links { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.credits-links div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.credits-links a { padding: 7px 14px; border-radius: 10px; background: var(--accent); color: #000; font-weight: 700; font-size: 14px; text-decoration: none; }
+.credits-links a:not(#link-about) { font-size: 11px; }
+.credits-links a:hover { background: #ff9a40; }
+.credits-links a:focus-visible { outline: 3px solid #8ec5ff; outline-offset: 2px; }
 
 /* Character popup: the outfits to swipe through on the left, name, time and start on the right */
 .character-panel { max-width: 860px; }
@@ -321,9 +325,9 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 /* The legend is a list beside the map, as high as the map; it scrolls by itself when it does not fit. */
 .map-body { --high: max(240px, min(72vh, 700px)); display: flex; gap: 18px; margin-bottom: 6px; }
 .map-frame { position: relative; flex: 1; min-width: 0; height: var(--high); border-radius: 12px; overflow: hidden; border: 3px solid #0b0d10; }
-#big-map { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
-#big-map:active { cursor: grabbing; }
-#big-map:focus-visible { outline: 3px solid #8ec5ff; outline-offset: -3px; }
+.map-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.map-canvas:active { cursor: grabbing; }
+.map-canvas:focus-visible { outline: 3px solid #8ec5ff; outline-offset: -3px; }
 .map-tools { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .map-tools button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 9px; background: rgba(15, 20, 28, 0.86); color: #fff; font-family: inherit; font-size: 24px; font-weight: 700; line-height: 1; cursor: pointer; }
 .map-tools button:hover, .map-tools button:focus-visible { background: var(--accent); color: #1a1203; }
@@ -334,11 +338,26 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .map-legend { list-style: none; flex: none; box-sizing: border-box; max-height: var(--high); margin: 0; padding: 2px 4px 2px 0; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; font-size: 13.5px; color: var(--text); }
 .map-legend li { display: grid; grid-template-columns: 28px auto; justify-items: center; justify-content: start; align-items: center; gap: 7px; }
 .map-legend i { width: 13px; height: 13px; border-radius: 50%; background: var(--c); border: 2px solid #0b0d10; font-style: normal; }
+.map-legend .home { width: 20px; height: 20px; border-radius: 8px; border: 1.6px solid #fff; box-sizing: border-box; object-fit: cover; }
 .map-legend .park { width: 17px; height: 17px; border-radius: 2px; border: 1.5px solid #fff; background: #1f6feb; color: #fff; font-size: 11px; font-weight: 900; display: grid; place-items: center; }
 .map-legend .fuel { width: 20px; height: 20px; }
 .map-legend .fuel.big { width: 28px; height: 28px; margin: -4px 0; }
 .map-legend .pin { width: 17px; height: 23px; }
 .map-legend .me { width: 13px; height: 16px; border: 0; border-radius: 0; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
+
+/* Where a taxi or bajaj should go: a small map, the foot with Berangkat stays in view. */
+.ride-panel { --high: max(180px, min(46vh, 380px)); max-width: 560px; padding: 20px 22px 18px; }
+.ride-panel h3 { margin-bottom: 12px; padding-right: 36px; }
+.ride-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.ride-foot .btn { width: auto; margin: 0; }
+.ride-spots { display: flex; align-items: center; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.ride-spots-head { flex: none; font-size: 12.5px; color: var(--text); opacity: 0.8; margin-right: 2px; }
+.ride-spot { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.07); color: var(--text); font: 600 12.5px system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.ride-spot:hover { background: rgba(255, 255, 255, 0.14); }
+.ride-spot.on { border-color: #ffd75a; background: rgba(255, 215, 90, 0.18); }
+.ride-spot-icon { width: 18px; height: 18px; flex: none; }
+#ride-note { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; color: var(--text); }
+#ride-note.short { color: #ff8a7a; font-weight: 700; }
 
 /* The shelf of a shop: a grid of goods; the foot with total and Bayar stays in view. */
 .shop-panel { max-width: 760px; display: flex; flex-direction: column; overflow: hidden; padding: 22px 26px 20px; }

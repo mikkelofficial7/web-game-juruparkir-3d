@@ -16,7 +16,7 @@ import { PathTrack } from '../sim/PathTrack';
 import { bodyAt } from '../sim/LotLayout';
 import type { Building } from '../geo/types';
 import { CONFIG, VEHICLE_DEFS, pickVehicleKey } from './GameConfig';
-import { isPublic } from './Fleet';
+import { isCab, isPublic } from './Fleet';
 import { flee } from './Scare';
 import { Person } from './PedestrianManager';
 import { bayBox, BIKE, CAR, doorFor, lanesBy, planBays, wayIn, WAY_STEP, type WayIn } from './PostPlan';
@@ -221,7 +221,20 @@ export class AreaParking {
   }
 
   aboard(v: Mover): boolean {
-    return this.cars.some((c) => c.v === v && ABOARD.has(c.phase));
+    return this.cars.some((c) => c.v === v && (ABOARD.has(c.phase) || (c.phase === 'parked' && isCab(v.def)))); // cab drivers wait in theirs
+  }
+
+  /** The way between its bay and the street, for one that still stands in it. */
+  wayOf(v: ParkedVehicle): WayIn | null {
+    const c = this.cars.find((o) => o.v === v);
+    if (!c) return null;
+    const way = c.way ?? this.wayTo(c.bay, c.area, v), end = way?.path[way.path.length - 1];
+    return end && Math.hypot(end.x - v.axle.x, end.z - v.axle.z) < 0.3 ? (c.way = way) : null;
+  }
+  /** Off with a passenger: somebody else runs it from now on. */
+  take(v: ParkedVehicle): void {
+    const c = this.cars.find((o) => o.v === v);
+    if (c) this.remove(c);
   }
 
   /** Cars stand in these; anything else should keep out. */
@@ -732,6 +745,12 @@ export class AreaParking {
         return;
       }
       const door = this.door(c.v);
+      if (isCab(c.v.def)) {
+        // The driver was in it all the time: gets out to pay.
+        c.driver = Object.assign(new Person(), { of: c.v, x: door.x, z: door.z, h: c.v.axle.h });
+        [c.phase, c.t] = ['ready', 0];
+        return;
+      }
       if (c.door) {
         // Out of the building they went into.
         const person = new Person(c.v.def.type === 'motorcycle');

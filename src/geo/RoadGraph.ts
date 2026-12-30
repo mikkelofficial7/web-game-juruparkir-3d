@@ -172,7 +172,7 @@ export function trimPolyline(pts: P2[], start: number, end: number): P2[] {
   return cut(cut(pts, start).reverse(), end).reverse();
 }
 
-function bezierJoin(a: P2[], b: P2[]): P2[] {
+export function bezierJoin(a: P2[], b: P2[]): P2[] {
   const p = a[a.length - 1];
   const p0 = a[a.length - 2] ?? p;
   const q = b[0];

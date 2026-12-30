@@ -1,9 +1,10 @@
 // Private cars left standing beside the smaller streets, owner away, for the
 // attendant to drive. They stand off the carriageway on open ground, never in a
 // parking area. A few are kept around the player; new ones come out of sight.
-// Others, of every kind but taxis and angkot, stand by hospitals, filling
-// stations, schools, malls and the like, with a clear way out to a street.
-// At the famous places taxis and bajaj wait for passengers.
+// Others, of every kind but angkot, stand by hospitals, filling stations,
+// schools, malls and the like, with a clear way out to a street; a taxi or
+// bajaj there has its driver standing beside it, who lends it to the attendant.
+// At the famous places taxis and bajaj wait for passengers, driver inside.
 
 import { centroid, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 import { parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
@@ -38,12 +39,15 @@ interface Place {
 const VISITED = new Set(['commercial', 'office', 'apartments', 'civic', 'mosque', 'industrial']);
 
 type Size = 'big' | 'car' | 'bike';
-/** Every vehicle that may stand by a place: all but taxis and angkot. */
+/** Every vehicle that may stand by a place: all but angkot. */
 export const PLACE_KEYS: Record<Size, string[]> = { big: [], car: [], bike: [] };
 for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
-  if (d.livery === 'taxi' || d.livery === 'angkot' || d.livery === 'jeklungko') continue;
+  if (d.livery === 'angkot' || d.livery === 'jeklungko') continue;
   PLACE_KEYS[d.type === 'motorcycle' ? 'bike' : d.length > 5.5 ? 'big' : 'car'].push(key);
 }
+
+/** What stands by a place with its driver beside it, as often as it is listed. */
+const LENT = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
 
 /** What waits at a famous place, as often as it is listed. */
 const RANK = ['bajaj', 'taxi', 'bajaj', 'taxiWhite', 'taxi', 'taxiBlack'];
@@ -89,6 +93,11 @@ export class StreetCars {
   /** Whether it stands by a place (hospital, school…) rather than along a street. */
   byPlace(v: ParkedVehicle): boolean {
     return this.placeOf.has(v);
+  }
+
+  /** Somebody else runs it from now on. */
+  take(v: ParkedVehicle): void {
+    this.vehicles = this.vehicles.filter((o) => o !== v);
   }
 
   /** Whether it waits for passengers at a famous place. */
@@ -257,8 +266,9 @@ export class StreetCars {
     const pick = this.rnd();
     const sizes: Size[] = pick < 0.4 ? ['big', 'car', 'bike'] : pick < 0.75 ? ['car', 'bike'] : ['bike'];
     const along = this.rnd() < 0.5, extra = this.rnd() * 4, flip = this.rnd() < 0.5;
+    const cab = this.rnd() < CONFIG.placeCars.cabs; // a taxi or bajaj, whatever is next on the pile
     for (const size of sizes) {
-      const key = this.nextKey(size), def = VEHICLE_DEFS[key];
+      const lent = cab && size === 'car', key = lent ? LENT[Math.floor(this.rnd() * LENT.length)] : this.nextKey(size), def = VEHICLE_DEFS[key];
       const d = (place.ring ? 0.7 : 7.4) + extra + (along ? def.width : def.length) / 2;
       const x = at.x + Math.sin(out) * d, z = at.z + Math.cos(out) * d;
       let h = along ? out + (flip ? Math.PI / 2 : -Math.PI / 2) : out;
@@ -270,7 +280,7 @@ export class StreetCars {
       v.axle = { x: x - Math.sin(h) * centre, z: z - Math.cos(h) * centre, h };
       if (!this.filling && !this.world.canVanish(x, z)) continue;
       if (!this.wayOut({ x, z }, road, def.width / 2) || !this.free(g, v.body(), 0)) continue;
-      this.decks[size].pop();
+      if (!lent) this.decks[size].pop();
       return v;
     }
     return null;

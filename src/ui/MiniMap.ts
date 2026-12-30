@@ -8,7 +8,7 @@
 import { t } from '../i18n';
 import type { P2 } from '../geo/geometry2d';
 import type { MapData } from '../geo/types';
-import { arrow, BIG_MARK, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
+import { arrow, BIG_MARK, BLIP, type BlipKind, burger, cityOf, dot, famousMark, goalPin, homeMark, jerrycan, LAND, landmarksOf, type MapState, markAt, marksOf, mosque, mosquesOf, paintBorders, paintGround, sign, storeOf, TRANSIT_COLOUR } from './MapArt';
 
 export interface MiniMapView extends MapState {
   forward: P2;
@@ -119,7 +119,7 @@ export class MiniMap {
     const shop = place(storeOf(v.lot), false);
     if (shop) markAt(g, shop[0], shop[1], 'store', 8 * u * BIG_MARK);
     const home = place({ x: 0, z: -v.lot.depth / 2 }, true)!;
-    sign(g, home[0], home[1], 'P', '#1f6feb', 8 * u);
+    homeMark(g, home[0], home[1]);
 
     const n = onMap(v.north.x, v.north.z);
     const nl = Math.hypot(n[0], n[1]) || 1;

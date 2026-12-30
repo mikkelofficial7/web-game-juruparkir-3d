@@ -154,6 +154,8 @@ export const VEHICLE_DEFS: Record<string, VehicleDef> = {};
 export const wheelsOf = (d: VehicleDef): number => (d.type === 'motorcycle' ? 2 : d.trike ? 3 : d.heavy ? 6 : 4);
 /** Taxis, angkot, Jeklungko and bajaj. */
 export const isPublic = (d: VehicleDef): boolean => /^(taxi|angkot|jeklungko|bajaj)$/.test(d.livery ?? '');
+/** Takes whoever is on foot where they want to go. */
+export const isCab = (d: VehicleDef): boolean => d.livery === 'taxi' || d.livery === 'bajaj';
 const add = (key: string, r: Row, type: VehicleType, minRadius: number, more: Partial<VehicleDef> = {}) => {
   const [label, maker, model, l, w, h, wb, front, fee, weight, colors] = r;
   VEHICLE_DEFS[key] = { label, badge: [maker, model], model: key, type, fee, weight, colors, patience: 32, skill: 0.6, ...spec(l, w, h, wb, front, minRadius), ...more };

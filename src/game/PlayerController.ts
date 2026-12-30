@@ -552,6 +552,29 @@ export class PlayerController {
     this.human.group.visible = false;
   }
 
+  /** In the back of a cab: on the bench of a bajaj, `y` high, or out of sight in a taxi. */
+  ridePassenger(at: { x: number; z: number; h: number; y: number | null }, dt: number): void {
+    if (at.y === null) return this.drive(at.x, at.z, at.h);
+    if (!this.riding) {
+      this.stopLeaning();
+      if (this.seat) this.standUp();
+      this.riding = true;
+      this.vel.set(0, 0);
+      this.y = this.vy = this.floor = this.depth = 0;
+      this.poseHold = 0;
+      this.facing = null;
+      this.human.air = false;
+    }
+    const { floor } = CONFIG.cabs.bench;
+    this.position.set(at.x, floor, at.z);
+    this.heading = at.h;
+    this.human.group.rotation.set(0, at.h, 0);
+    this.human.pose = 'stand';
+    this.human.sitAt = at.y - floor;
+    if (this.held) this.held.prop.visible = false;
+    this.human.update(dt, 0);
+  }
+
   /** Off the bike or out of the car, standing at (x, z). */
   getOff(x: number, z: number): void {
     this.riding = this.inCab = false;

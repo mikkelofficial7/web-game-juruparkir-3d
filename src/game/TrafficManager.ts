@@ -17,6 +17,8 @@ export interface TrafficRoute {
   leave?: number;
   /** A roadside pump: mostly motorbikes. */
   mini?: true;
+  /** What a hired cab drives at most, `s` metres along. */
+  limit?: (s: number) => number;
 }
 
 export class TrafficVehicle extends Mover {
@@ -35,6 +37,19 @@ export class TrafficVehicle extends Mover {
       this.stop = { s: route.pump - (this.frontLen - def.rearOverhang) / 2, lat: 0, parked: false };
       this.fillFor = CONFIG.fuel.stay[0] + rnd() * (CONFIG.fuel.stay[1] - CONFIG.fuel.stay[0]);
     }
+  }
+
+  /** A taxi or bajaj with somebody in it, or called by somebody: not to be had by anyone else. */
+  fare: object | null = null;
+  /** Taking the attendant somewhere: keeps to its own route, and stays however far it gets. */
+  hired = false;
+
+  /** Along another track from its start on, from where it is now. */
+  follow(route: TrafficRoute): void {
+    this.route = route;
+    this.s = this.lat = this.latTarget = this.overtakeLeft = 0;
+    this.stop = null;
+    this.asked = false;
   }
 
   /** Seconds still to stand at the pump. */
@@ -103,7 +118,7 @@ export class TrafficVehicle extends Mover {
   /** Near the end of its route: on along another one that runs through here, if any does, so it does not stand in the way. */
   goOn(routes: readonly TrafficRoute[]): void {
     const t = this.route.track;
-    if (this.asked || t.length - this.s > 14 || this.stop) return;
+    if (this.hired || this.asked || t.length - this.s > 14 || this.stop) return;
     this.asked = true;
     const p = t.at(this.s);
     for (const r of routes) {
@@ -144,9 +159,9 @@ export class TrafficVehicle extends Mover {
       }
     }
     const d = CONFIG.driving;
-    const horizon = Math.min(26, (this.v * this.v) / (2 * d.brake) + 6);
+    const horizon = Math.min(this.hired ? 48 : 26, (this.v * this.v) / (2 * d.brake) + 6);
     const seen = this.look((x) => this.pose(this.s + x, x < 7 ? this.lat + ((this.latTarget - this.lat) * x) / 7 : this.latTarget), world, horizon);
-    let target = this.cruise;
+    let target = this.hired && this.route.limit ? this.route.limit(this.s) : this.cruise;
     for (const a of [1.5, 5, 9]) {
       const k = Math.abs(t.curvature(this.s + a));
       if (k > 0.01) target = Math.min(target, Math.sqrt(d.lateralAccel / k) + a * 0.12);
@@ -398,7 +413,7 @@ export class TrafficManager {
     const f = this.focus;
     const lost = (v: TrafficVehicle) => !!f && Math.hypot(v.axle.x - f.x, v.axle.z - f.z) > 340;
     // A car at the end of its road (or stuck) waits there until out of view.
-    const gone = (v: TrafficVehicle) => (v.done || v.blockedFor > 40 || lost(v)) && this.world.canVanish(v.axle.x, v.axle.z);
+    const gone = (v: TrafficVehicle) => !v.hired && (v.done || v.blockedFor > 40 || lost(v)) && this.world.canVanish(v.axle.x, v.axle.z);
     if (this.vehicles.some(gone)) this.vehicles = this.vehicles.filter((v) => !gone(v));
   }
 }

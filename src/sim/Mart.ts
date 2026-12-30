@@ -37,7 +37,7 @@ export interface Mart {
 }
 
 /** What somebody in the shop is doing with their hands. */
-export type ShopAct = 'pick' | 'pay';
+export type ShopAct = 'pick' | 'pay' | 'hail';
 
 interface Body extends P2 {
   h: number;

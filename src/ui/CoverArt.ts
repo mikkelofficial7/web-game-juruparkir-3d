@@ -127,8 +127,8 @@ function open(box: HTMLElement, day: Exclude<Celebration, 'tahunbaru'>) {
       catcher(9, 5, wide / 2 - 2, -4.75, 0, 0.55, true);
       // The hat sits on the first letter of the title, wherever that is.
       const t = document.getElementById('menu-title')!.getBoundingClientRect(), u = HIGH / h;
-      const size = Math.max(0.5, t.width * u * 0.085);
-      const hx = (t.left + t.width * 0.052) * u - wide / 2, hy = HIGH / 2 - (t.top + t.width * 0.037) * u;
+      const size = Math.max(0.5, t.width * u * 0.115);
+      const hx = (t.left + t.width * 0.075) * u - wide / 2, hy = HIGH / 2 - (t.top + t.width * 0.036) * u;
       put(hat(), hx, hy, 0.2);
       pieces[pieces.length - 1].group.scale.setScalar(size);
       catcher(size * 4, size * 3, hx + size, hy, -0.3, 0.5);

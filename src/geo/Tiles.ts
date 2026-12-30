@@ -188,10 +188,12 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
     const m = centroid(ring);
     return inRect(m, rect);
   };
+  // A building cut in pieces by a street goes by where the whole of it was.
+  const middle = (b: { ring: P2[]; origin?: P2 }) => b.origin ?? centroid(b.ring);
   const buildings = raw.buildings
-    .map((b) => ({ ...b, ring: b.ring.map(move), hole: b.hole?.map(move) }))
-    .filter((b) => own(b.ring) && !loaded.buildings.has(b.id) && outsideStart(centroid(b.ring)))
-    .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole) }));
+    .map((b) => ({ ...b, ring: b.ring.map(move), hole: b.hole?.map(move), origin: b.origin && move(b.origin) }))
+    .filter((b) => inRect(middle(b), rect) && !loaded.buildings.has(b.id) && outsideStart(middle(b)))
+    .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole), origin: b.origin && lot([b.origin])[0] }));
   const all = raw.areas.map((a) => ({ ...a, ring: a.ring.map(move) })).filter((a) => !loaded.areas.has(a.id));
   const areas: Area[] = all.filter((a) => !a.river && own(a.ring)).map((a) => ({ ...a, ring: lot(a.ring) }));
   const pois = raw.pois

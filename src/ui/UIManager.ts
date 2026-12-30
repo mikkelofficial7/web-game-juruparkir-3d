@@ -9,6 +9,9 @@ import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
 import { OutfitPager } from './OutfitPager';
 import { ShopDialog } from './ShopDialog';
+import { RideDialog, type RideWay } from './RideDialog';
+import type { Spots } from './BigMap';
+import type { P2 } from '../geo/geometry2d';
 import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
@@ -382,7 +385,6 @@ export class UIManager {
 
   private applyReducedMotion(): void {
     document.body.classList.toggle('reduced-motion', this.settings.reducedMotion);
-    this.menuArt(!this.$('screen-menu').classList.contains('hidden'));
   }
 
   /**
@@ -430,12 +432,28 @@ export class UIManager {
     this.shop.open(title, money, done);
   }
 
+  private rideBox = new RideDialog(() => this.closeModal('modal-ride'));
+  /** Where a taxi or bajaj should go, on a small map; `done` tells whether to set off. */
+  openRide(cab: string, done: (go: boolean) => void): void {
+    this.openModal('modal-ride');
+    this.rideBox.open(cab, done);
+  }
+  showRide(pinned: boolean, way: RideWay): void {
+    this.rideBox.show(pinned, way);
+  }
+  /** Buttons to go straight to the nearest building of a kind in view on the ride map. */
+  rideSpots(spots: Spots, pin: P2 | null, from: P2, pick: (p: P2) => void): void {
+    this.rideBox.keep(spots);
+    this.rideBox.spots(spots, pin, from, pick);
+  }
+
   private openModal(id: string): void {
     this.$(id).classList.remove('hidden');
   }
   private closeModal(id: string): void {
     this.$(id).classList.add('hidden');
     if (id === 'modal-shop') this.shop.closed();
+    if (id === 'modal-ride') this.rideBox.closed();
   }
 
   /** The black screen before a shift: resolves when the bar is full, then fades off the street. */
@@ -459,16 +477,6 @@ export class UIManager {
         setTimeout(() => el.classList.add('hidden'), 400);
       }, 33);
     });
-  }
-
-  /** The game cover, moving, behind the main menu; a still when less motion or data is asked for. */
-  private menuArt(on: boolean): void {
-    const gif = this.$('menu-gif') as HTMLImageElement;
-    const saver = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-    const still = saver || this.settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (on && !still) {
-      if (!gif.getAttribute('src')) gif.src = './cover.gif?v=2'; // raise v with a new picture: browsers keep it for a day
-    } else gif.removeAttribute('src'); // stops decoding during play
   }
 
   /** The letters shown on Jeda's buttons, and the arrows to move between them. */
@@ -510,7 +518,6 @@ export class UIManager {
 
   showScreen(name: ScreenName): void {
     if (name === 'pause') this.fillPause(!this.screens.menu.classList.contains('hidden'));
-    this.menuArt(name === 'menu');
     for (const [key, el] of Object.entries(this.screens)) {
       el.classList.toggle('hidden', key !== name);
     }

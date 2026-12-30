@@ -303,7 +303,7 @@ export interface Mark extends P2 {
 /** So much larger is such a minimarket. */
 export const BIG_MARK = 1.5;
 const marks = new WeakMap<MapData, Mark[]>();
-/** Every school, hospital or clinic, workshop and convenience store on a map; the same kind within 30 m counts once. */
+/** Every school, hospital or clinic, workshop, convenience store, clothes and shoe shop on a map; the same kind within 30 m counts once. */
 export function marksOf(m: MapData): readonly Mark[] {
   let l = marks.get(m);
   if (!l) {
@@ -326,10 +326,12 @@ const MARKS: Record<MarkKind, { disc: string; ink: string; /** the border, where
   health: { disc: '#11c0f2', ink: '#000000', turn: 0, path: 'M-5.400 6.200V-6H5.400V6.200H1.500V3.600H-1.500V6.200ZM-1.100-4.600V-2.500H-3.200V-.3H-1.100V1.800H1.100V-.3H3.200V-2.500H1.100V-4.600Z' },
   workshop: { disc: '#000000', ink: '#ffffff', turn: Math.PI / 4, path: 'M-1.500-.4V6.200a1.500 1.500 0 0 0 3 0V-.4A3.900 3.900 0 0 0 1.600-7.400V-4L0-2.900-1.600-4V-7.400A3.900 3.900 0 0 0-1.500-.4Z' },
   store: { disc: '#00d5e0', ink: '#000000', rim: '#ffffff', turn: 0, path: 'M-5.600-6H5.600L7-1.700a1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0ZM-5.500 1H5.500V6H-5.500ZM1 2.200H3.900V6H1ZM-4 2.200H-.6V4.500H-4Z' },
+  clothes: { disc: '#590404', ink: '#ffffff', turn: 0, path: 'M-2.04-5.44L-5.78-3.74-6.97-.51-4.59.51-3.91-1.02V5.44H3.91V-1.02L4.59.51 6.97-.51 5.78-3.74 2.04-5.44A2.04 1.7 0 0 1-2.04-5.44Z' },
+  shoes: { disc: '#696407', ink: '#ffffff', turn: 0, path: 'M-6.4-4.2H-2.8L.4-1.5 4-.3C6.1.2 6.8.9 6.8 2.1H-6.5ZM-6.7 2.8H6.8V3.5Q6.8 4.3 6 4.3H-5.9Q-6.7 4.3-6.7 3.5ZM-3.1-2.1a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0ZM-1.7-1.1a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0Z' },
 };
 const markPaths = new Map<MarkKind, Path2D>();
 
-/** A school, hospital, workshop or convenience store: its picture on a disc of radius `r`. */
+/** A school, hospital, workshop, convenience store, clothes or shoe shop: its picture on a disc of radius `r`. */
 export function markAt(g: CanvasRenderingContext2D, x: number, y: number, kind: MarkKind, r: number): void {
   const m = MARKS[kind];
   dot(g, x, y, r, m.disc, r / 9, m.rim ?? m.ink);
@@ -341,6 +343,46 @@ export function markAt(g: CanvasRenderingContext2D, x: number, y: number, kind: 
   g.scale(r / 10, r / 10);
   g.fillStyle = m.ink;
   g.fill(p, 'evenodd');
+  g.restore();
+}
+
+/** Half the size of the mark of the main lot, where the attendant starts (CSS pixels). */
+export const HOME_MARK = 10;
+/** The picture of the main lot, asked for when a map first needs it (there is no Image outside a browser). */
+let picture: HTMLImageElement | null = null;
+const faceOf = (): HTMLImageElement => {
+  if (!picture) {
+    picture = new Image();
+    picture.src = './favicon.png';
+  }
+  return picture;
+};
+/** Runs once the picture of the main lot has come, for maps that are not drawn every frame. */
+export function onHomeMark(f: () => void): void {
+  const face = faceOf();
+  if (face.complete) return;
+  face.addEventListener('load', f, { once: true });
+}
+/** The main lot, where the attendant starts: the favicon, rounded as the app icon, with a white edge. */
+export function homeMark(g: CanvasRenderingContext2D, x: number, y: number, r = HOME_MARK): void {
+  const face = faceOf(), corner = r * 0.42, rim = Math.max(1.2, r * 0.16);
+  const tile = (s: number, k: number) => {
+    g.beginPath();
+    g.roundRect(x - s, y - s, s * 2, s * 2, k);
+  };
+  g.save();
+  tile(r + rim, corner + rim);
+  g.fillStyle = '#ffffff';
+  g.fill();
+  if (face.complete && face.naturalWidth) {
+    tile(r, corner);
+    g.clip();
+    g.drawImage(face, x - r, y - r, r * 2, r * 2);
+  } else {
+    tile(r, corner);
+    g.fillStyle = '#1f6feb';
+    g.fill();
+  }
   g.restore();
 }
 

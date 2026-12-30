@@ -82,6 +82,8 @@ export abstract class Mover {
   private replan = 0;
   /** Bumped by the attendant: stands still until they move off. */
   held = false;
+  /** The attendant has just got out: driving off close past them is fine, until they are some way behind. */
+  leaving = false;
   /** Ran into the attendant: stands there for a moment, and looks out from then on. */
   protected shaken = false;
   private shock = 0;
@@ -179,7 +181,7 @@ export abstract class Mover {
     // Whoever touches is left to separate, but nobody pushes on into the attendant.
     const next = bodyAt(predict(1), this.def, pad);
     const into = (x: number, z: number) => Math.hypot(next.x - x, next.z - z) < Math.hypot(here.x - x, here.z - z);
-    const unseen = this.late && !world.fallen ? (this.v * this.v) / 32 : Infinity; // half of what it takes to stop
+    const unseen = this.late && !world.fallen && (!world.guest || world.guest.ridden) ? (this.v * this.v) / 32 : Infinity; // half of what it takes to stop
     const near = world.movers.filter((m) => {
       if (m === this || ignore?.(m) || this.through.has(m) || this.breaksTie(m)) return false;
       const dx = m.axle.x - this.axle.x;
@@ -189,6 +191,7 @@ export abstract class Mover {
       const b = m.body();
       return !obbOverlap(here, b) || (m === world.guest && into(b.x, b.z)); // already touching: let them separate
     });
+    if (this.leaving && world.self && Math.hypot(world.self.x - this.axle.x, world.self.z - this.axle.z) > 8) this.leaving = false;
     const people = world.people.filter((p) => Math.hypot(p.x - this.axle.x, p.z - this.axle.z) < reach && !this.through.has(p.by ?? p) && (!circleVsObb(p.x, p.z, p.r, here) || ((p === world.self || p === world.fallen) && !world.guest && into(p.x, p.z))));
     if (!near.length && !people.length) return { dist: horizon, speed: 0, blocker: null };
     const bodies = near.map((m) => m.body());
@@ -200,7 +203,7 @@ export abstract class Mover {
           return { dist: d - 0.6, speed: Math.max(0, along * near[i].v), blocker: near[i] };
         }
       }
-      for (const p of people) if (!(p === world.self && d > unseen) && circleVsObb(p.x, p.z, p.r + 0.45 - pad, b)) return { dist: d - 0.6, speed: 0, blocker: null, person: p };
+      for (const p of people) if (!(p === world.self && d > unseen) && circleVsObb(p.x, p.z, p.r + (this.leaving && p === world.self ? 0 : 0.45) - pad, b)) return { dist: d - 0.6, speed: 0, blocker: null, person: p };
     }
     return { dist: horizon, speed: 0, blocker: null };
   }
