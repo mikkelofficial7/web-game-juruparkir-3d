@@ -168,9 +168,7 @@ When a location is removed, remove the kelurahan only it used.
    install the game), 30% see-through, each with an inline SVG icon.
    Always in proportion: never stretched, it fills the window and is cropped
    from the centre. The title is a separate picture (`public/title.webp`) laid
-   over it, so the crop never cuts it. It ends left of the attendant's face. Under it sits a badge:
-   "Baru" + "Mendukung permainan mobile"; it goes away by itself on 11 January
-   2027, 00:00 WIB (date in `index.html`). While the menu
+   over it, so the crop never cuts it. It ends left of the attendant's face. While the menu
    is up the 3D street is not drawn.
    Look: the owner's painted picture: Jakarta at sunset, the attendant in an orange helmet
    and vest with a lightstick. The title takes its colours: heavy slanted letters in cream

@@ -274,8 +274,8 @@ export class UIManager {
   }
 
   private wireLocations(): void {
-    // The cover's own "Baru" badge takes itself away on its last day; these go with it.
-    cityMap(this.$('loc-list'), LOCATIONS, !!document.getElementById('menu-new'), (l) => {
+    // The new cities are marked as such for 15 days from 27 December 2026.
+    cityMap(this.$('loc-list'), LOCATIONS, Date.now() < Date.parse('2027-01-11T00:00:00+07:00'), (l) => {
       this.closeModal('modal-location');
       this.cb.onLocation(l);
     });

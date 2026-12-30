@@ -4,7 +4,6 @@
 export const EN: Record<string, string> = {
   // --- Cover ---
   'Baru': 'New',
-  'Mendukung permainan mobile': 'Now playable on mobile',
   'Mangkal di:': 'Your spot:',
   'belum dipilih': 'not chosen yet',
   'Pilih wilayah': 'Choose a city',
@@ -34,7 +33,6 @@ export const EN: Record<string, string> = {
   'Dijeda': 'Paused',
   'Jaga berjalan': 'Shift in progress',
   'Lanjut Jaga': 'Resume Shift',
-  'Lanjut Main': 'Resume Game',
   'Ulang Jaga': 'Restart Shift',
   'Ulang': 'Restart',
   'Balik ke Menu Utama': 'Return to Main Menu',
