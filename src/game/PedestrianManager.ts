@@ -1104,7 +1104,7 @@ export class PedestrianManager {
     gz += ax * w.lateral * reach;
 
     // Give way to others; everyone keeps left, as traffic does.
-    const others: Array<P2 & { r?: number }> = sameLevel(player, w) ? [player] : [];
+    const others: Array<P2 & { r?: number }> = sameLevel({ y: yOf(player) }, w) ? [player] : [];
     for (const o of this.walkers) {
       if (o === w || o.cab === 'in' || !sameLevel(o, w)) continue;
       others.push(o);
@@ -1391,7 +1391,7 @@ export class PedestrianManager {
   }
 
   /** A vehicle is about to sweep the spot this person is stepping into. */
-  private vehicleNear(p: P2, seconds: number, gx: number, gz: number): boolean {
+  private vehicleNear(p: P2 & { y?: number }, seconds: number, gx: number, gz: number): boolean {
     const nx = p.x + gx * 0.9;
     const nz = p.z + gz * 0.9;
     return this.world.near(p).some((m) => this.sweeps(m, nx, nz, seconds) && !this.sweeps(m, p.x, p.z, seconds));

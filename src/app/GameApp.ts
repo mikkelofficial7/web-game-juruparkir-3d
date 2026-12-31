@@ -11,7 +11,7 @@ import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
 import { LANDMARKS, measured, placeLandmark, toMap, type LandmarkId } from '../geo/Landmarks';
 import type { GeoLocation } from '../geo/types';
-import { closestOnSegment, pointInPolygon, type P2 } from '../geo/geometry2d';
+import { closestOnSegment, pointInPolygon, yOf, type P2 } from '../geo/geometry2d';
 import { placeMini } from '../geo/Kampung';
 import { Way } from '../game/Way';
 import { FUEL_STATIONS } from '../geo/FuelStations';
@@ -818,7 +818,7 @@ export class GameApp {
     const cab = s.cabs.cab ?? this.rideFrom, p = cab ? s.cabs.door(cab) : this.player.position; // a ride is over after a reload: at the kerb
     const g = s.data.frame.geo(p);
     return {
-      location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, ...(this.aloft ? { y: this.aloft.y } : p.y > 0.5 && this.player.onDeck ? { y: Math.round(p.y * 100) / 100 } : {}), heading: this.player.heading,
+      location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, ...(this.aloft ? { y: this.aloft.y } : yOf(p) > 0.5 && this.player.onDeck ? { y: Math.round(yOf(p) * 100) / 100 } : {}), heading: this.player.heading,
       lat: Math.round(g.lat * 1e7) / 1e7, lon: Math.round(g.lon * 1e7) / 1e7,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,

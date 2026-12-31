@@ -28,7 +28,7 @@ money, and keep the street calm enough that the authorities do not raid you.
 | Language | TypeScript ~5.4 (strict), ES modules |
 | 3D | three.js 0.160.0 (WebGL, `MeshStandardMaterial`, instancing) |
 | Build / dev server | Vite 5 (`npm run dev`, `npm run build` = `tsc -b && vite build`, then `scripts/build-sw.mjs`) |
-| Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`) |
+| Tests | Node's built-in `node:test`, bundled with esbuild (`npm test`, `tests/sim.test.ts`), after a type check (`npm run types` = `tsc -b`; plain `tsc -p .` checks nothing here) |
 | Map data | OpenStreetMap via Overpass API; the five cities of Jakarta shipped with the game as packed files |
 | Weather | BMKG open data, forecast per kelurahan (`src/geo/WeatherClient.ts`), no key |
 | Public holidays | tanggalmerah.upset.dev (`src/geo/HolidayClient.ts`), no key |
