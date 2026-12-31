@@ -140,7 +140,7 @@
 .saves-panel .btn.hidden { display: none; }
 /* A place being loaded from the menu: in the spot of the line with the place, so the buttons stay where they are. */
 #menu-load:not(.hidden) + .menu-place { display: none; }
-#menu-load:not(.hidden) { position: relative; display: grid; place-items: center; width: 350px; max-width: 100%; height: 30px; margin: 21px 0 22px; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 23, 0.72); }
+#menu-load:not(.hidden) { position: relative; display: grid; place-items: center; width: 100%; height: 30px; margin: 21px 0 22px; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 23, 0.72); }
 #menu-load i { position: absolute; inset: 0; background: var(--accent-dark); transform: scaleX(var(--part, 0)); transform-origin: left; transition: transform 0.2s linear; }
 #menu-load span { position: relative; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .menu-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
@@ -406,6 +406,9 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .mix-text { flex: 1; min-width: 0; text-align: center; line-height: 1.25; }
 .mix-text small { display: block; font-size: 11.5px; color: var(--muted); }
 .mix-text strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-price { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 6px; background: #1c7a43; color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mix-row.own .mix-text { opacity: 0.45; }
+.mix-row.own .mix-text strong { color: var(--muted); }
 .sale { margin-left: 4px; padding: 2px 6px; border-radius: 5px; background: #d92b2b; color: #fff; font-size: 11px; font-style: normal; font-weight: 800; }
 .sale[hidden] { display: none; }
 

@@ -225,8 +225,8 @@ export class PlayerController {
     }), 0, 1.4, 0.07, 0.048, 'right');
   }
 
-  /** What the right hand holds, how far it tips (radians), and the flag's cloth and how long it has been blowing. */
-  private held: { prop: THREE.Object3D; forward: number; side: number; cloth: THREE.Mesh | null; t: number } | null = null;
+  /** What the right hand holds, how far it tips (radians), the flag's cloth and how long it has been blowing, and which way it is turned at the thigh. */
+  private held: { prop: THREE.Object3D; forward: number; side: number; cloth: THREE.Mesh | null; t: number; hang: number } | null = null;
   /** Seconds the tool stays in the hand after a whistle; otherwise it hangs at the right thigh. */
   private drawn = 0;
 
@@ -241,8 +241,8 @@ export class PlayerController {
     if (!away) human.grip(-1, f.prop.position);
     else {
       f.prop.position.set(human.modelled ? -0.149 : -0.13, -0.02, -0.03);
-      // Its flat side against the leg, the flag's cloth to the back.
-      f.prop.rotation.set(Math.PI, f.cloth ? -Math.PI / 2 : Math.PI / 2, 0.085, 'ZYX');
+      // Its flat side against the leg, the flag's cloth to the back, the side grip of the baton to the front.
+      f.prop.rotation.set(Math.PI, f.hang, 0.085, 'ZYX');
     }
   }
 
@@ -279,18 +279,28 @@ export class PlayerController {
     f.cloth.geometry.computeVertexNormals();
   }
 
-  /** The hat, and the tools (Gear.ts): one at the right thigh, in the right hand for a whistle; officers have a baton at the left thigh. */
+  /** The hat, and the tools (Gear.ts): one at the right thigh, in the right hand for a whistle; officers in full uniform have a baton at the left thigh too. */
   private equip(human: Human): void {
-    const { hat, tools = [] } = human.look, [tool, baton] = tools.map(gear), on = human.modelled ? gear(hat) : null;
+    const { hat, tools = [] } = human.look, [tool, baton] = tools.map((n, i) => (i === 0 && n === 'baton' ? this.batonInHand() : gear(n))), on = human.modelled ? gear(hat) : null;
     if (on) human.head.add(on); // the drawn figure has one of its own
     if (baton) human.thigh(1).add(this.buildThighBaton(baton, human.modelled));
     this.held = null;
     if (!tool) return;
+    const grip = tools[0] === 'baton' ? Math.PI : null;
     const cloth = (tool.getObjectByName('cloth') as THREE.Mesh | undefined) ?? null;
     if (cloth) cloth.frustumCulled = false; // its shape changes every frame
-    this.held = { prop: tool, forward: cloth ? 0.35 : 0.4, side: cloth ? 0.2 : 0.1, cloth, t: 0 };
+    this.held = { prop: tool, forward: cloth ? 0.35 : 0.4, side: cloth ? 0.2 : 0.1, cloth, t: 0, hang: cloth ? -Math.PI / 2 : grip ?? Math.PI / 2 };
     human.thigh(-1).add(this.buildLoop(human.modelled));
     this.stow(human, this.drawn <= 0);
+  }
+
+  /** The baton held by its handle, the long shaft up and the side grip forward. Its file has the handle at the top. */
+  private batonInHand(): THREE.Object3D | null {
+    const baton = gear('baton');
+    if (!baton) return null;
+    baton.rotation.z = Math.PI;
+    baton.position.y = -0.065; // the middle of the handle in the fist
+    return new THREE.Group().add(baton);
   }
 
   /** The belt loop the tool hangs in. */

@@ -22,23 +22,8 @@ import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, ty
 import { SaveManager, type StoredSummary } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
-import type { Quality, Settings } from '../game/types';
+import type { Quality, Settings, SummaryData } from '../game/types';
 import { formatRupiah } from '../game/utils';
-
-export interface SummaryData {
-  title: string;
-  rating: number; // 0..3
-  revenue: number;
-  transactions: number;
-  cars: number;
-  motorcycles: number;
-  incidents: number;
-  reputation: number;
-  target: number;
-  targetStage: number;
-  targetCount: number;
-  bonus: number;
-}
 
 export interface UICallbacks {
   /** Mulai Jaga: open a shift from the menu. */
@@ -52,6 +37,7 @@ export interface UICallbacks {
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onRefresh: () => void;
   /** Peta opened: draw it. */
   onMap: () => void;
   onMenu: () => void;
@@ -170,6 +156,7 @@ export class UIManager {
     on('btn-pause-close', () => this.cb.onResume());
     // Both ask first: leaving a timed shift, or starting over, loses what was collected. A casual game is kept.
     on('btn-restart', () => this.confirm('Main ulang dari awal?', 'Main Ulang', () => this.cb.onRestart()));
+    on('btn-refresh', () => this.cb.onRefresh());
     on('btn-quit', () => this.confirm('Balik ke menu?', 'Ke Menu', () => this.cb.onMenu(), SaveManager.loadCasual() ? 'Data otomatis ke simpan' : undefined));
     on('btn-confirm-no', () => this.closeModal('modal-confirm'));
     on('btn-confirm-x', () => this.closeModal('modal-confirm'));
@@ -561,7 +548,7 @@ export class UIManager {
 
   /** The letters shown on Jeda's buttons, and the arrows to move between them. */
   private wirePauseKeys(): void {
-    const keys: Record<string, string> = { KeyM: 'btn-map', KeyC: 'btn-keys-2', KeyS: 'btn-settings-2', KeyR: 'btn-restart', KeyQ: 'btn-quit' };
+    const keys: Record<string, string> = { KeyM: 'btn-map', KeyC: 'btn-keys-2', KeyS: 'btn-settings-2', KeyF: 'btn-refresh', KeyR: 'btn-restart', KeyQ: 'btn-quit' };
     document.addEventListener('keydown', (e) => {
       if (this.screens.pause.classList.contains('hidden') || document.querySelector('.modal:not(.hidden)')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -593,7 +580,16 @@ export class UIManager {
     this.$('pause-motos').textContent = free('moto');
     this.$('pause-rep').textContent = off ? '–' : text('rep-val');
     this.$('pause-risk').textContent = off ? '–' : text('risk-val');
-    (this.$('btn-restart') as HTMLButtonElement).disabled = fromMenu;
+    for (const id of ['btn-refresh', 'btn-restart']) (this.$(id) as HTMLButtonElement).disabled = fromMenu;
+  }
+
+  /** Refresh at work, with how far it is on its button; only the way to the menu stays open. Null when it is over. */
+  setRefreshing(part: number | null): void {
+    const b = this.$('btn-refresh'), busy = part !== null;
+    b.classList.toggle('busy', busy);
+    b.setAttribute('aria-busy', String(busy));
+    b.querySelector('span')!.textContent = busy ? loadingText(part) : t('Refresh');
+    for (const id of ['btn-resume', 'btn-pause-close', 'btn-map', 'btn-keys-2', 'btn-settings-2', 'btn-refresh', 'btn-restart']) (this.$(id) as HTMLButtonElement).disabled = busy;
   }
 
   showScreen(name: ScreenName): void {

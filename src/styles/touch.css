@@ -251,6 +251,7 @@
   .touch .mix-row .outfit-step { width: 40px; height: 100%; max-height: 34px; border-radius: 10px; }
   .touch .mix-text { line-height: 1.15; }
   .touch .mix-text small { font-size: 10px; }
+  .touch .mix-price { padding: 0 5px; border-radius: 4px; }
   .touch .mix-text strong { font-size: 12.5px; }
   .touch .shop-panel { padding: 10px 14px; }
   .touch .shop-panel h3 { margin-bottom: 8px; font-size: 16px; }

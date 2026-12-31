@@ -1,6 +1,6 @@
 // Headless checks of the geographic pipeline and the parking simulation.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DataUtils } from 'three';
 import { deviceOf, type DeviceSigns } from '../src/app/device';
@@ -40,7 +40,7 @@ import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices'
 import { CAST } from '../src/world/People';
 import { cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, PARTS, pictureOf, PIECES, setOf, shopOutfits, VESTS, wearing, worn } from '../src/game/Character';
 import { openSave, sealSave } from '../src/game/SaveFile';
-import { cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
+import { cleanPage, cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
 import { Smokes } from '../src/game/Smoking';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
@@ -2523,25 +2523,43 @@ test('clothes can be put together from pieces of every outfit, bought one by one
   for (const p of PARTS) for (const x of PIECES[p]) {
     assert.ok(EN[x.label] || x.label === 'Lightstick' || OUTFITS.some((o) => o.label === x.label), `English for ${x.label}`);
     if (x.id) assert.ok(pictures.includes(`part-${p}-${x.id}.webp`), `picture of ${p} ${x.id}`);
+    if (p !== 'bottom' && p !== 'shoes') continue;
+    // Its model is there, also of trousers and shoes that belong to no outfit.
+    const model = worn({ outfit: 'fdr', mix: { ...setOf('fdr'), [p]: x.id } }).look.model!;
+    for (const file of model.split('+')) assert.ok(existsSync(`public/cast/${file}.glb`), file);
+    if (!OUTFITS.some((o) => o.id === x.id)) assert.ok(model.includes(`mc-${x.id}`), `${x.id} is worn as itself`);
   }
+  const prices = (p: 'bottom' | 'shoes', of: RegExp) => PIECES[p].filter((x) => of.test(x.label)).map((x) => x.price);
+  assert.deepEqual([prices('bottom', /pendek/), prices('shoes', /bot/), prices('shoes', /Convirse/)], [[50_000, 50_000, 50_000, 50_000], [50_000, 50_000], [45_000, 45_000]]);
   for (const o of OUTFITS) {
     const set = setOf(o.id), sum = PARTS.reduce((n, p) => n + PIECES[p].find((x) => x.id === set[p])!.price, 0);
-    assert.ok(sum >= o.price, `${o.id} in pieces is no cheaper than the set`);
-    assert.deepEqual(dressed(set), { outfit: o.id, hat: true, mix: null }, 'all of one outfit is that outfit');
+    assert.ok(sum > o.price, `${o.id} in pieces costs more than the set`);
+    // A whole uniform has a baton at the thigh besides the detector; in pieces it is one or the other.
+    const both = o.attribute === 'baton';
+    assert.deepEqual(dressed(set), { outfit: o.id, hat: true, mix: both ? set : null }, 'all of one outfit is that outfit');
+    assert.deepEqual([hasPiece([o.id], 'tool', 'detector'), hasPiece([o.id], 'tool', 'baton')], [both, both]);
     assert.ok(PARTS.every((p) => hasPiece([o.id], p, set[p])));
   }
   assert.deepEqual(dressed(setOf('rompi-biru', false)), { outfit: 'rompi-biru', hat: false, mix: null });
-  const mix: Mix = { hat: 'fdr', top: 'rompi-biru', bottom: 'dishub-formal', shoes: 'satpol-pp', tool: 'satpol-pp' };
+  const mix: Mix = { hat: 'fdr', top: 'rompi-biru', bottom: 'dishub-formal', shoes: 'satpol-pp', tool: 'baton' };
   const c = cleanCharacter(JSON.parse(JSON.stringify({ name: 'Budi', outfit: 'fdr', mix, minutes: 5 })));
   assert.deepEqual([c.outfit, c.mix, wearing(c)], ['rompi-biru', mix, mix]);
-  const { look, tag, attribute } = worn(c);
-  assert.deepEqual([look.model, look.hat, tag, attribute], ['mc-rompi-biru+mc-dishub-formal+mc-satpol-pp', 'hat-fdr', 'PARKIR', 'baton']);
+  const { look, tag } = worn(c);
+  assert.deepEqual([look.model, look.hat, tag, look.tools], ['mc-rompi-biru+mc-dishub-formal+mc-satpol-pp', 'hat-fdr', 'PARKIR', ['baton']]);
   for (const g of [look.hat, ...look.tools!]) assert.ok(gear.includes(`${g}.glb`));
   assert.equal(worn({ ...c, mix: { ...mix, hat: '' } }).look.hat, undefined);
   for (const bad of [7, {}, { ...mix, top: 'x' }, { ...mix, shoes: 'dishub-formal' }]) assert.equal(cleanCharacter({ outfit: 'fdr', mix: bad as Mix }).mix, null);
+  // Begun without the hat: the vest is theirs, its hat is not, until it is bought.
+  const bare = cleanClothes(null, { outfit: 'rompi-biru', hat: false });
+  assert.deepEqual(PARTS.map((p) => hasPiece(bare, p, setOf('rompi-biru')[p])), [false, true, true, true, true]);
+  assert.deepEqual(cleanClothes([...bare, 'hat:rompi-biru'], { outfit: 'rompi-biru' }), ['rompi-biru']);
+  assert.deepEqual(cleanClothes(['rompi-biru'], { outfit: 'rompi-biru', hat: false }), ['rompi-biru'], 'taken off, still theirs');
   // What is worn is theirs; the last missing piece makes a set whole.
   const has = cleanClothes(['rompi-oranye', 'hat:nope', 'top:fdr'], c);
-  assert.deepEqual(has, ['rompi-oranye', 'hat:fdr', 'top:rompi-biru', 'top:fdr', 'bottom:dishub-formal', 'shoes:satpol-pp', 'tool:satpol-pp']);
+  assert.deepEqual(has, ['rompi-oranye', 'hat:fdr', 'top:rompi-biru', 'top:fdr', 'bottom:dishub-formal', 'shoes:satpol-pp', 'tool:baton']);
+  // Detector and baton were sold as one at first.
+  assert.equal(cleanCharacter({ outfit: 'fdr', mix: { ...mix, tool: 'satpol-pp' } }).mix!.tool, 'detector');
+  assert.deepEqual(cleanClothes(['tool:satpol-pp'], { outfit: 'fdr' }), ['fdr', 'tool:detector', 'tool:baton']);
   assert.deepEqual(cleanClothes(has, c), has);
   assert.deepEqual(cleanClothes([...has, 'hat:rompi-biru'], c).slice(0, 2), ['rompi-oranye', 'rompi-biru']);
 });
@@ -2592,4 +2610,17 @@ test('the questions on the about page are the ones given to search engines, as m
   assert.deepEqual(shown, told);
   const [id, en] = page.split('<article class="t" lang="en">').map((x) => x.match(/<h3>/g)!.length);
   assert.ok(id === en && id >= 15);
+});
+
+test('a refresh shows again what was there; anything else opens the menu', () => {
+  const now = 1_800_000_000_000, location = LOCATIONS[0].id;
+  assert.deepEqual(cleanPage({ at: 'shift', paused: null }, now), { at: 'shift', paused: null });
+  assert.deepEqual(cleanPage({ at: 'shift', paused: now - 60_000 }, now), { at: 'shift', paused: now - 60_000 }, 'Jeda stays Jeda');
+  // Paused by clicking the refresh button, or by the page going away.
+  for (const paused of [now - 200, now + 300, 'x']) assert.deepEqual(cleanPage({ at: 'shift', paused }, now), { at: 'shift', paused: null });
+  assert.deepEqual(cleanPage({ at: 'over', location, why: 'x' }, now), { at: 'over', location, why: 'x' });
+  const summary = { title: 'x', rating: 2, revenue: 5000, transactions: 2, cars: 1, motorcycles: 1, incidents: 0, reputation: 60, target: 0, targetStage: 0, targetCount: 0, bonus: 0 };
+  assert.deepEqual(cleanPage({ at: 'summary', location, summary }, now), { at: 'summary', location, summary });
+  for (const bad of [null, undefined, 7, {}, { at: 'menu' }, { at: 'over', location: 'nowhere', why: 'x' }, { at: 'over', location }, { at: 'summary', location },
+    { at: 'summary', location, summary: { ...summary, cars: '<b>' } }, { at: 'summary', location, summary: { ...summary, rating: 9 } }]) assert.equal(cleanPage(bad, now), null);
 });

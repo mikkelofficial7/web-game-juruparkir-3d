@@ -68,7 +68,7 @@ for (const c of sets) {
 
 // The pieces for "Batangan", each by itself on the same spot, so that they can be piled up. What is in front of
 // a piece in every outfit (the fingers round a tool, the head in a hat, the leg in a boot) is left out of it.
-const [SHORTS, LONG] = PIECES.bottom.map((x) => x.id);
+const [SHORTS, LONG] = [PIECES.bottom[0].id, 'satpol-pp'];
 for (const part of PARTS) for (const { id } of PIECES[part]) {
   if (!id) continue;
   const mix: Mix = { ...setOf(SHORTS), [part]: id };

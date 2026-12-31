@@ -11,6 +11,9 @@ type Piece = 'top' | 'bottom' | 'shoe' | 'shin';
 
 /** Long trousers end here (metres above the ground), just clear of a low shoe. */
 const HEM = 0.24;
+/** A shoe that comes higher than this is a high one; long trousers hide it from here up. */
+const SHAFT = 0.18;
+const ramp = (v: number, from: number, to: number): number => Math.min(1, Math.max(0, (v - from) / (to - from)));
 
 interface Cut {
   piece: Piece[]; // of every corner
@@ -52,12 +55,24 @@ function cut(m: CastModel): Cut {
 
 /** One figure in the shirt of `top`, the trousers of `bottom` and the shoes of `shoes`. */
 export function mix(top: CastModel, bottom: CastModel, shoes: CastModel): CastModel {
-  const legs = cut(bottom).shorts;
+  const legs = cut(bottom).shorts, shoe = cut(shoes);
+  // The leg goes into a high shoe, and a high shoe into long trousers: what is hidden is drawn in toward the
+  // middle of the shaft, or it would come through; and nothing is kept of what is far inside.
+  const high = shoe.at.reduce((y, p, i) => (shoe.piece[i] === 'shoe' ? Math.max(y, p.y) : y), 0), tall = high > SHAFT, skin = tall ? high - 0.075 : 0;
+  const shaft = [1, -1].map((side) => {
+    const box = new THREE.Box3().setFromPoints(shoe.at.filter((p, i) => shoe.piece[i] === 'shoe' && p.x * side > 0 && p.y > high - 0.07));
+    return box.getCenter(new THREE.Vector3());
+  });
+  const tuck = (p: THREE.Vector3, piece: Piece): THREE.Vector3 => {
+    const k = !tall ? 0 : piece === 'shin' ? 0.4 * ramp(p.y, high - 0.03, high - 0.06) : piece === 'shoe' && !legs ? 0.3 * ramp(p.y, 0.105, 0.145) : 0;
+    const mid = shaft[p.x > 0 ? 0 : 1];
+    return k ? new THREE.Vector3(p.x + (mid.x - p.x) * k, p.y, p.z + (mid.z - p.z) * k) : p;
+  };
   // Bare legs below shorts are their own; above a low shoe under long trousers, the ankles of the shoe's.
   const parts: Array<[CastModel, (p: Piece, y: number) => boolean]> = [
     [top, (p) => p === 'top'],
-    [bottom, (p) => p === 'bottom' || (legs && p === 'shin')],
-    [shoes, (p, y) => p === 'shoe' || (!legs && p === 'shin' && y < HEM)],
+    [bottom, (p, y) => p === 'bottom' || (legs && p === 'shin' && y > skin)],
+    [shoes, (p, y) => (p === 'shoe' && (legs || !tall || y < SHAFT)) || (!legs && p === 'shin' && y < HEM)],
   ];
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], bone: number[] = [], weight: number[] = [];
   const lists = { near: [] as number[], far: [] as number[] };
@@ -68,7 +83,8 @@ export function mix(top: CastModel, bottom: CastModel, shoes: CastModel): CastMo
       let n = to.get(i);
       if (n !== undefined) return n;
       to.set(i, (n = pos.length / 3));
-      pos.push(at[i].x, at[i].y, at[i].z);
+      const p = tuck(at[i], piece[i]);
+      pos.push(p.x, p.y, p.z);
       nor.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i));
       uv.push(a.uv.getX(i), a.uv.getY(i));
       for (let k = 0; k < 4; k++) {

@@ -1,7 +1,7 @@
 // "Batangan" in a clothes shop: hat, shirt, trousers, shoes and what is carried chosen one by one. The figure is
 // a pile of pictures, one of each piece (`npm run avatars`), so nothing has to be drawn in 3D here.
 
-import { type Mix, type Part, PART_LABELS, PARTS, type Piece, pieceById, PIECES, hasPiece } from '../game/Character';
+import { type Mix, type Part, PART_LABELS, PARTS, type Piece, pieceById, PIECES, hasPiece, isShorts } from '../game/Character';
 import { formatRupiah } from '../game/utils';
 import { onLanguage, t } from '../i18n';
 
@@ -74,13 +74,19 @@ export class MixPicker {
   }
 
   private fill(p: Part): void {
-    const { name, note, img } = this.rows[p], { id, label, price } = pieceById(p, this.mix[p]);
+    const { row, name, note, img } = this.rows[p], { id, label, price } = pieceById(p, this.mix[p]), own = hasPiece(this.has, p, id);
+    row.classList.toggle('own', own); // nothing to buy: its text is greyed
     name.textContent = t(label);
-    note.textContent = [t(PART_LABELS[p]), ...(id ? [hasPiece(this.has, p, id) ? t('Sudah punya') : formatRupiah(price)] : [])].join(' · ');
+    note.textContent = own && id ? `${t(PART_LABELS[p])} · ${t('Sudah punya')}` : t(PART_LABELS[p]);
+    if (!own) {
+      const tag = make('b', 'mix-price');
+      tag.textContent = formatRupiah(price);
+      note.append(' ', tag);
+    }
     img.hidden = !id;
     if (id) img.src = pictureOf(p, id);
     // A shoe goes over a bare leg, but under long trousers.
-    if (p === 'bottom') this.rows.shoes.img.style.zIndex = id === PIECES.bottom[0].id ? '2' : '0';
+    if (p === 'bottom') this.rows.shoes.img.style.zIndex = isShorts(id) ? '2' : '0';
     for (const step of [-1, 1]) {
       const next = this.beside(p, step).id;
       if (next) new Image().src = pictureOf(p, next); // there at once when it is asked for

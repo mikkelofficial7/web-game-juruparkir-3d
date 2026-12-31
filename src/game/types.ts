@@ -85,3 +85,19 @@ export interface Settings {
   reducedMotion: boolean;
   quality: Quality;
 }
+
+/** What the result screen shows at the end of a shift. */
+export interface SummaryData {
+  title: string;
+  rating: number; // 0..3
+  revenue: number;
+  transactions: number;
+  cars: number;
+  motorcycles: number;
+  incidents: number;
+  reputation: number;
+  target: number;
+  targetStage: number;
+  targetCount: number;
+  bonus: number;
+}

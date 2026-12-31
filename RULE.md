@@ -95,7 +95,7 @@ a question or a key.
   (`src/game/Way.ts`), as in a map app: on foot the shortest way, at the wheel one that keeps to one-way
   streets. Straight only under 40 m, or where no street leads. The main streets come from
   `public/streets.json` (`npm run streets`, after `npm run cities`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
-- Maps show the borders as dashed orange lines. A refresh (for a casual game: then Muat Game, Lanjut Main) keeps the city, the spot and the vehicle.
+- Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
 - **A shift with a timer stays within 300 m of where it starts** (`CONFIG.roam`, `CityBorder.limit`; straight line from
   the spot the attendant starts at, the same after a refresh). Tanpa batas/bermain santai has no limit; a line of 9 px
   under Lama jaga says so.
@@ -146,14 +146,14 @@ When a location is removed, remove the kelurahan only it used.
 1. **No map is loaded until the player picks a location.** On first open the
    menu shows only the backdrop. **Mulai Jaga** or the location button opens
    the map board with the five cities; choosing one loads that map and then opens the character
-   panel. "Pilih jalan" returns to the list. Only a refresh in the middle of a
-   timed shift on a computer loads the map by itself, to resume that shift.
+   panel. "Pilih jalan" returns to the list. Only a refresh during a
+   shift, on its result or on the game over loads the map by itself, to go back there (step 6).
    **Cover**: `public/cover.png` (1672×941, 2.3 MB; never let it grow past 3 MB),
    a still picture. `public/favicon.png` and the app icons in `public/icons/` are cut
    from it: the attendant's head. It is the **permanent background of the main menu**, from
    the first moment, before, during and after the loading of a location. It
    never covers the menu: the buttons can be used at once, and while a location
-   loads a progress bar (`#menu-load`, 350 × 30 px) stands above the buttons in place of the line "Mangkal di", with the
+   loads a progress bar (`#menu-load`, as wide as the rows of buttons, 30 px high) stands above the buttons in place of the line "Mangkal di", with the
    loading text in it. Mulai Main keeps its name, never the progress, and is off until it is done; the tiles keep working.
    **Every loading text reads "Memuat data 45%"** ("Loading data 45%", `loadingText` in `src/i18n`): the bar on
    the menu, the loading screen, the black opening screen, the map of the next city and new streets while walking.
@@ -174,12 +174,16 @@ When a location is removed, remove the kelurahan only it used.
    orange edge, capitals on titles and buttons, the main button in one
    plain glowing orange, no stripes or gradient, and the others outlined. The main menu keeps its own.
    Jeda shows: the badge "Jaga berjalan", the title "Dijeda", place · device
-   time (computers only) · weather; Lanjut Jaga; four tiles Peta, Kontrol,
-   Setelan and Ulang Jaga (red); Balik ke Menu Utama; the shift overview
+   time (computers only) · weather; Lanjut Jaga; five tiles Peta, Kontrol,
+   Setelan, Refresh and Ulang Jaga (red); Balik ke Menu Utama; the shift overview
    (earnings, free car and bike spots, reputation, raid risk). Computers also
    show each button's key and a footer of hints; phones and tablets get a close
    mark and shorter button names. Over the main menu only the title, Lanjut and
-   the tiles show, with Peta and Ulang greyed out.
+   the tiles show, with Peta, Refresh and Ulang greyed out.
+   **Refresh** (`refresh` in `GameApp`) does what reloading the page does, behind the popup and without the loading screen: the game is saved, the map,
+   the streets and everybody in them are made anew, and the shift goes on from what was saved, still paused, with the clock standing still. Its tile shows
+   "Memuat data <n>%"; meanwhile only Menu Utama works, which calls it off. When it fails, the old street stays and a toast says so. Like a
+   reload it ends a taxi ride at the kerb. A newer version of the game only comes with a real reload.
    Buttons rest in the game orange 25% darker (`--accent-dark`, white text) and
    light up to the full orange (`--accent`) under the pointer.
    Batal buttons are grey. In the Jeda popup, Ulang Jaga and Menu Utama ask for
@@ -255,11 +259,14 @@ When a location is removed, remove the kelurahan only it used.
    them from the front at an angle. Any move or P ends the lean.
 6. The game in progress is saved in `pas.player.v1` (section 12) every 2 s, when the page is hidden and
    when it closes. What older versions stored is cleared (never the saved map).
-   **Whenever there is a saved casual game, the game opens on the main menu,** on every
-   device and however it is opened, a refresh included. Only a timed shift refreshed on a computer resumes by itself.
-   **On a phone or tablet (`TOUCH`) the game never resumes by itself,** installed or in the browser: however
-   it is opened (fresh, from the URL again, after the phone closed it, or reloaded) it shows the main menu,
-   where a saved casual game waits behind Muat Game.
+   **Opened anew, the game always starts on the main menu; a refresh shows again what was there before it,** on every
+   device, installed or in the browser. Opened anew is a new tab, the address entered again, or the app started again: a saved
+   casual game then waits behind Muat Game, and a timed shift is over. A refresh (`RELOADED` in `src/app/device.ts`; coming back with the browser's
+   back button counts too) goes from the menu to the menu, and from a shift, timed or casual, straight back into it
+   at the same spot; from Jeda back to Jeda; from the result or the game over to that same popup. Popups (Setelan, a shop, the map) are not opened again.
+   What was shown is kept in `pas.page.v1` in `sessionStorage` (`LastPage` in `SaveManager`, written by `GameApp`), so each tab has its own and it goes with the
+   tab; none means the menu. A pause less than 1 s before the refresh does not count: clicking the browser's refresh button causes it.
+   **A new full screen of the game gets its own `LastPage`, and a way back in `GameApp.reopen`.**
    - **Casual play (Tanpa batas) is a saved game.** It stays across refreshes and later visits, and Ke Menu keeps
      it (its popup says "Data otomatis ke simpan"; for a timed shift, and for Main Ulang, it warns that the money collected is lost). **Muat Game** (English: Load Game) stands beside Mulai Main, half the
      row each, always, saved game or not. It opens a popup (`#modal-saves`, `UIManager.showSave`) with the saved game (name, city, money, when it was saved) and
@@ -285,8 +292,7 @@ When a location is removed, remove the kelurahan only it used.
      (`SaveManager.resetPlayer`): nothing of an earlier game or player stays but the results (`summary`). Only those, the name, outfit and shift
      length just confirmed on the start screen, and the place the game starts at, are written again; the
      new game itself follows within 2 s. Lanjut Main never clears it.
-   - **A timed shift** survives only a refresh on a computer; on a fresh visit, on Ke Menu, and whenever
-     the game is opened on a phone or tablet, it is over. Every tab shares the one save: the tab that saved last wins.
+   - **A timed shift** survives only a refresh; on a fresh visit and on Ke Menu it is over. Every tab shares the one save: the tab that saved last wins.
 
 ---
 
@@ -356,7 +362,7 @@ or control is added or changed, do all of this in the same change:
 | **O** | Flashlight on / off |
 | **I** | Smoke, with cigarettes in the pocket: 4 presses finish one |
 | Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
-| In Jeda: M, C, S, R, Q | Peta, Kontrol, Setelan, Ulang Jaga, Menu Utama |
+| In Jeda: M, C, S, F, R, Q | Peta, Kontrol, Setelan, Refresh, Ulang Jaga, Menu Utama |
 | In Jeda: arrows, Enter | Move between the buttons, press one (Lanjut is chosen first) |
 
 Rules:
@@ -848,13 +854,14 @@ of the two without one (a test goes through all of them in the five cities).
     **Rp 300.000** each, the vests (lightstick) **Rp 100.000** each, marked **Diskon 50%**.
   - **Batangan** (`src/ui/MixPicker.ts`): Topi (or none), Baju, Celana, Sepatu and Senjata chosen one by one from all outfits, beginning
     with what is worn; arrows on both sides of each, arrow keys too. `PIECES` has them with their prices, each once: what looks the same in
-    several outfits is listed under the first (`SAME`). In the order Topi / Baju / Celana / Sepatu / Senjata: of a vest 15 / 40 / 20 / 15 / 10 thousand,
-    of a uniform 40 / 100 / 50 / 35 / 25, of a costume 50 / 130 / 60 / 40 / 30; an outfit in pieces never costs less than the set. Only the pieces they do not have
-    are paid for. The figure in the popup is a pile of pictures, `public/avatars/part-<part>-<id>.webp`, drawn by `npm run avatars`.
+    several outfits is listed under the first (`SAME`). In the order Topi / Baju / Celana / Sepatu / Senjata: of a vest 25 / 50 / 50 / 25 / 20 thousand,
+    of a uniform 50 / 110 / 60 / 45 / 35 (detector and baton are two tools, 35 each), of a costume 60 / 140 / 70 / 50 / 40, on a green card; an outfit in pieces always costs more than the set. Only the pieces they do not have
+    are paid for. Of no outfit, only here (`EXTRA` in `Character.ts`): shorts in jeans, ivory and green camo (all shorts **Rp 50.000**), boots in
+    black and khaki (**Rp 50.000**), and high canvas shoes, "Convirse", in black and red (**Rp 45.000**). The text of those they have, and of no hat, is grey and see-through, the arrows still work. The figure in the popup is a pile of pictures, `public/avatars/part-<part>-<id>.webp`, drawn by `npm run avatars`.
   - On the street such a figure is put together from the models of the outfits (`src/world/Mix.ts`): the head and arms come with the shirt, and so do its
-    lettering and badges; bare legs come with the shorts. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
+    lettering and badges; bare legs come with the shorts. What is hidden is drawn in: the leg inside a high shoe, a high shoe inside long trousers. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
   - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as a list in the saved game
-    (`clothes`): ids of outfits, and `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it.
+    (`clothes`): ids of outfits, and `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it, and its hat only when that is on.
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -1324,11 +1331,14 @@ and corner posts.
   what they wear until it has arrived. **A new outfit** needs a row in
   `Character.ts`, a model `mc-<id>.glb` without hat or tools (without the file it is drawn in code), its `hat-<id>.glb`, and
   `npm run avatars` for its picture (of a vest also one without the hat, `<vest>--none.webp`, and one of each single piece); so does any change to how an outfit looks.
+- **Trousers or shoes of no outfit** are a model with nothing else in it, `mc-<id>.glb` (shorts with their bare legs), on the same skeleton and
+  in the same place as those of an outfit; they need a row in `PIECES` and one in `EXTRA`, and `npm run avatars`. The Convirse have a patch of our own, never the
+  star or name of a real make.
 - Tags, name tapes, badges, prints and sleeve patches are not in the model:
   `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
   they bend with the body. Keep them clear of pockets and silver strips.
-- Lightstick, metal detector and flag hang **in a loop at the right thigh**, pointing down; the
-  baton of the officers hangs at the left one. For a whistle (`gesture` 'direct' or 'stop') and
+- Lightstick, metal detector, flag and a baton bought by itself hang **in a loop at the right thigh**, pointing down; the
+  second tool of a whole uniform, the baton, hangs at the left one and stays there. For a whistle (`gesture` 'direct' or 'stop') and
   1.5 s longer the attendant has the tool in the right hand (`stow` in `PlayerController.ts`).
 - In the hand it is held **in the fist** (`Human.grip`), the right
   elbow bent to carry them. They point up as far as the wrist allows without
@@ -1828,7 +1838,7 @@ default), so an old or broken save never breaks the game.
    `GameApp.resumeShift`, checking it (type, range) and falling back to the default when absent.
 3. Add it to the table above, and to `readExport` for uploaded files.
 4. Check: change it in a timed shift, refresh, and see it come back; then do the same with Tanpa batas,
-   going on with Lanjut Main after a refresh and after closing and opening the page again.
+   and there also with Lanjut Main after closing and opening the page again.
 
 ---
 

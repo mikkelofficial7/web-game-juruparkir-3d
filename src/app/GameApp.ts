@@ -34,7 +34,7 @@ import { PlayerController } from '../game/PlayerController';
 import { knockOver } from '../game/Scare';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
-import { isCasual, lotKey, readExport, SaveManager, shiftCategory, type LiveShift } from '../game/SaveManager';
+import { isCasual, lotKey, readExport, SaveManager, shiftCategory, type LastPage, type LiveShift } from '../game/SaveManager';
 import { SceneManager } from '../game/SceneManager';
 import { TimeManager } from '../game/TimeManager';
 import { GREETING, todaysHoliday } from '../game/Holiday';
@@ -43,7 +43,7 @@ import { ASK, CAB, LINE, PAY } from '../game/SmallTalk';
 import { FESTIVE } from '../world/Festive';
 import { decorate } from '../world/Props';
 import { WeatherWatch } from '../game/WeatherWatch';
-import type { AppState, Settings } from '../game/types';
+import type { AppState, Settings, SummaryData } from '../game/types';
 import { clamp, formatRupiah } from '../game/utils';
 import type { TrafficVehicle } from '../game/TrafficManager';
 import type { Vehicle, VehicleEvent } from '../game/Vehicle';
@@ -124,6 +124,8 @@ export class GameApp {
   private loadId = 0;
   /** The location last asked for, to try again after a failure. */
   private wanted: GeoLocation | null = null;
+  /** What was to be shown there, instead of the menu (`reopen`). */
+  private wantedPage: (() => void) | null = null;
   private liveTimer = 0;
   /** The attendant is at the lot; away from it the lot is free parking. */
   private onDuty = true;
@@ -147,9 +149,10 @@ export class GameApp {
       onStart: () => this.again(),
       onResume: () => this.resume(),
       onRestart: () => this.again(),
+      onRefresh: () => void this.refresh(),
       onMap: () => this.session && this.bigMap.show(this.mapState(true)),
       onMenu: () => this.toMenu(),
-      onRetry: () => void this.load(this.wanted ?? SaveManager.loadLocation()),
+      onRetry: () => void this.load(this.wanted ?? SaveManager.loadLocation(), this.wantedPage),
       onSettingsChange: (s) => this.applySettings(s),
       onLocation: (l) => void this.load(l, null, true),
       onCharacter: (c) => this.applyCharacter(c),
@@ -193,16 +196,38 @@ export class GameApp {
     void pruneMaps().then((n) => {
       if (n + old) console.info(`[cache] ${n + old} entri lama dibersihkan`);
     });
-    // The game opens on the main menu, also after a reload; a casual game waits behind Lanjut Main.
-    const live = TOUCH ? null : SaveManager.loadLive();
-    if (live) {
-      // Only on a computer: a refresh in the middle of a timed shift picks it up again, skipping the menu.
-      void this.load(LOCATIONS.find((l) => l.id === live.location)!, live);
-    } else {
-      // Otherwise no map is fetched or built until a location is clicked.
+    // Opened anew, the game always starts on the main menu; a refresh shows again what was there before it.
+    this.reopen(SaveManager.loadPage());
+  }
+
+  /** After a refresh: back to the shift, the result or the game over that was shown. Null: the main menu. */
+  private reopen(page: LastPage | null): void {
+    const live = page?.at === 'shift' ? SaveManager.loadLive() : null;
+    const id = page?.at === 'shift' ? live?.location : page?.location;
+    const loc = LOCATIONS.find((l) => l.id === id);
+    if (!page || !loc) {
+      // No map is fetched or built until a location is clicked.
       this.toMenu();
       this.checkViewport();
+      return;
     }
+    void this.load(loc, () => {
+      if (page.at === 'shift') {
+        this.resumeShift(live!);
+        if (page.paused === null && !document.hidden) return;
+        this.play(1 / 60); // everybody in their place behind the popup
+        this.pause();
+        return;
+      }
+      this.input.setEnabled(false);
+      if (page.at === 'over') {
+        this.overWhy = page.why;
+        this.gameOver();
+      } else {
+        this.state = 'session-complete';
+        this.ui.showSummary(page.summary);
+      }
+    });
   }
 
   private wire(): void {
@@ -303,9 +328,10 @@ export class GameApp {
 
   // --- Locations --------------------------------------------------------
 
-  private async load(loc: GeoLocation, live: LiveShift | null = null, menu = false): Promise<void> {
+  private async load(loc: GeoLocation, page: (() => void) | null = null, menu = false): Promise<void> {
     const id = ++this.loadId;
     this.wanted = loc;
+    this.wantedPage = page;
     this.state = 'loading';
     this.hud.setVisible(false);
     // From the menu, the menu stays: cover, buttons and all, with a progress bar where the place was named.
@@ -321,20 +347,7 @@ export class GameApp {
     let next: WorldSession | null = null;
     let used = loc;
     let notice = '';
-    const build = async (l: GeoLocation) => {
-      const cast = Promise.all([loadCast(), loadOutfit(this.player.human.look)]);
-      // Downloading the map is the first 60%, building the streets the rest, or all of it with a saved map.
-      let before = 0;
-      const got = (part: number) => progress(part * (before = 0.6));
-      const [data, holiday] = await Promise.all([loadWorldData(l, CONFIG.lot.sizes, got), todaysHoliday()]);
-      decorate(holiday === 'tahunbaru' ? null : holiday); // New Year is for the cover only
-      // The people are fetched alongside the map; a slow connection does not hold up the game for long.
-      await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
-      const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
-      await s.prepare((f) => progress(before + f * (1 - before)));
-      this.scene.warm(this.mats);
-      return s;
-    };
+    const build = (l: GeoLocation) => this.build(l, progress);
     try {
       next = await build(loc);
     } catch (err) {
@@ -364,26 +377,7 @@ export class GameApp {
       return;
     }
     if (next) {
-      this.session?.dispose();
-      this.session = next;
-      this.weather.forget();
-      this.setWeather(null);
-      this.warm = 0;
-      next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
-      next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
-      next.cones.onKnock = (x, z, force) => this.state === 'playing' && this.audio.cone(x, z, force * 0.7);
-      next.people.onShout = (p) => {
-        if (this.state !== 'playing') return;
-        const v = p.vendor!;
-        this.audio.vendorSound(p.x, p.z, v.type.sound);
-        next.onSpeak!(p, next.voiceOf(p), v);
-        v.shoutIn = Math.max(v.shoutIn, v.shoutLeft + 1.5); // never over their own words
-      };
-      next.onSpeak = (at, voice, bubble) => {
-        if (this.state !== 'playing') return;
-        // The bubble stays until the words are out.
-        bubble.shoutLeft = Math.max(bubble.shoutLeft, this.audio.speak(at, voice, bubble.shout, language()) + 0.3);
-      };
+      this.moveInto(next);
       SaveManager.saveLocation(used);
       this.placePlayer();
     }
@@ -393,13 +387,98 @@ export class GameApp {
     }
     this.ui.setBusy(null);
     this.ui.setLocation(this.session!.data.location, notice);
-    if (live && used.id === live.location) {
-      this.resumeShift(live);
+    if (page && used.id === loc.id && next) {
+      page();
     } else {
       this.toMenu();
       this.ui.ready();
     }
     this.checkViewport();
+  }
+
+  /** The streets of a place, ready to be shown, with all that lives in them. */
+  private async build(l: GeoLocation, progress: (part: number) => void): Promise<WorldSession> {
+    const cast = Promise.all([loadCast(), loadOutfit(this.player.human.look)]);
+    // Downloading the map is the first 60%, building the streets the rest, or all of it with a saved map.
+    let before = 0;
+    const got = (part: number) => progress(part * (before = 0.6));
+    const [data, holiday] = await Promise.all([loadWorldData(l, CONFIG.lot.sizes, got), todaysHoliday()]);
+    decorate(holiday === 'tahunbaru' ? null : holiday); // New Year is for the cover only
+    // The people are fetched alongside the map; a slow connection does not hold up the game for long.
+    await Promise.race([cast, new Promise((done) => setTimeout(done, 10_000))]);
+    const s = new WorldSession(data, this.scene.scene, this.mats, this.factory);
+    await s.prepare((f) => progress(before + f * (1 - before)));
+    this.scene.warm(this.mats);
+    return s;
+  }
+
+  /** From one world into the next; the old one is thrown away. */
+  private moveInto(next: WorldSession): void {
+    this.session?.dispose();
+    this.session = next;
+    this.weather.forget();
+    this.setWeather(null);
+    this.warm = 0;
+    next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
+    next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
+    next.cones.onKnock = (x, z, force) => this.state === 'playing' && this.audio.cone(x, z, force * 0.7);
+    next.people.onShout = (p) => {
+      if (this.state !== 'playing') return;
+      const v = p.vendor!;
+      this.audio.vendorSound(p.x, p.z, v.type.sound);
+      next.onSpeak!(p, next.voiceOf(p), v);
+      v.shoutIn = Math.max(v.shoutIn, v.shoutLeft + 1.5); // never over their own words
+    };
+    next.onSpeak = (at, voice, bubble) => {
+      if (this.state !== 'playing') return;
+      // The bubble stays until the words are out.
+      bubble.shoutLeft = Math.max(bubble.shoutLeft, this.audio.speak(at, voice, bubble.shout, language()) + 0.3);
+    };
+  }
+
+  /** Refresh in Jeda is at work. */
+  private refreshing = false;
+
+  /**
+   * Refresh in Jeda: what reloading the page does, but behind the popup. The game is saved, the map, the streets and
+   * everybody in them are made anew, and the shift goes on from the saved game, still paused. Until that is done, or when
+   * it fails, the old street stays. Going to the menu calls it off.
+   */
+  private async refresh(): Promise<void> {
+    const old = this.session, saved = this.liveNow();
+    if (this.state !== 'paused' || this.refreshing || !old || !saved) return;
+    this.saveLive();
+    const live = JSON.parse(JSON.stringify(saved)) as LiveShift; // as it would come back from the saved game
+    const id = ++this.loadId;
+    this.refreshing = true;
+    let shown = 0;
+    const progress = (part: number) => {
+      if (id === this.loadId) this.ui.setRefreshing((shown = Math.max(shown, part)));
+    };
+    progress(0);
+    let next: WorldSession | null = null;
+    try {
+      next = await this.build(old.data.location, progress);
+    } catch (err) {
+      console.warn('[refresh]', err);
+    }
+    if (id !== this.loadId || (this.state as string) !== 'paused') {
+      next?.dispose();
+      if (id === this.loadId) this.endRefresh(); // the graphics gave out meanwhile
+      return;
+    }
+    this.endRefresh();
+    if (!next) return toast(tr('Gagal refresh. Cek koneksi internet, terus coba lagi.'));
+    this.moveInto(next);
+    this.resumeShift(live);
+    this.play(1 / 60); // everybody in their place behind the popup
+    this.pause();
+    toast(tr('Selesai refresh. Lanjut dari posisi terakhir.'));
+  }
+
+  private endRefresh(): void {
+    this.refreshing = false;
+    this.ui.setRefreshing(null);
   }
 
   /** Vehicles the attendant walked into, and where the attendant stood. */
@@ -619,7 +698,13 @@ export class GameApp {
     this.audio.setActive(true);
     this.audio.prepareSpeech(language());
     this.state = 'playing';
+    this.savePage(null);
     this.syncHud();
+  }
+
+  /** A shift is being played, or paused since then: a refresh comes back to it. Not once it is lost: then to the game over. */
+  private savePage(paused: number | null): void {
+    if (this.overIn <= 0) SaveManager.savePage({ at: 'shift', paused });
   }
 
   /** Targets reached this shift; the next one only counts once this many are done. */
@@ -700,11 +785,16 @@ export class GameApp {
 
   /** Remember the game in progress (`pas.player.v1`), in case the page is reloaded or opened again. */
   private saveLive(): void {
+    const live = this.liveNow();
+    if (live) SaveManager.saveLive(live);
+  }
+
+  private liveNow(): LiveShift | null {
     const s = this.session;
-    if (!s || this.overIn > 0 || (this.state !== 'playing' && this.state !== 'paused')) return;
+    if (!s || this.overIn > 0 || (this.state !== 'playing' && this.state !== 'paused')) return null;
     const cab = s.cabs.cab ?? this.rideFrom, p = cab ? s.cabs.door(cab) : this.player.position; // a ride is over after a reload: at the kerb
     const g = s.data.frame.geo(p);
-    SaveManager.saveLive({
+    return {
       location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
       lat: Math.round(g.lat * 1e7) / 1e7, lon: Math.round(g.lon * 1e7) / 1e7,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
@@ -712,12 +802,13 @@ export class GameApp {
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
       blood: this.blood, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, clothes: this.clothes,
       spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
-    });
+    };
   }
 
   private pause(): void {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.savePage(Date.now());
     this.input.setEnabled(false);
     this.audio.freeze(true); // every sound stops
     this.ui.setMapReady(true);
@@ -731,8 +822,9 @@ export class GameApp {
       this.audio.freeze(false); // the menu has its own ambient sound
       return;
     }
-    if (this.state !== 'paused') return;
+    if (this.state !== 'paused' || this.refreshing) return;
     this.state = 'playing';
+    this.savePage(null);
     this.ui.showScreen(null);
     this.input.setEnabled(!this.overIn);
     this.audio.freeze(false);
@@ -750,8 +842,13 @@ export class GameApp {
   }
 
   private toMenu(): void {
+    if (this.refreshing) {
+      this.loadId++;
+      this.endRefresh();
+    }
     this.saveLive(); // a casual game is kept to go on with later
     SaveManager.clearTimed();
+    SaveManager.savePage(null);
     this.menuJedaOpen = false;
     this.audio.freeze(false); // the menu has its own sounds
     this.state = 'main-menu';
@@ -815,7 +912,7 @@ export class GameApp {
       totalSessions: prev.totalSessions + 1,
       reputation: this.reputation,
     });
-    this.ui.showSummary({
+    const summary: SummaryData = {
       title: tr(this.raided ? 'Kena Razia!' : open ? 'Jaga selesai' : stage >= targets.length ? 'Semua target tercapai!' : reached ? '{a} dari {b} target tercapai' : 'Jamnya habis', { a: stage, b: targets.length }),
       rating,
       revenue: this.economy.revenue,
@@ -828,7 +925,9 @@ export class GameApp {
       targetStage: stage,
       targetCount: targets.length,
       bonus,
-    });
+    };
+    SaveManager.savePage({ at: 'summary', location: this.session!.data.location.id, summary });
+    this.ui.showSummary(summary);
   }
 
   // --- Interaction and events -------------------------------------------
@@ -1152,6 +1251,7 @@ export class GameApp {
     this.overIn = seconds;
     this.input.setEnabled(false);
     SaveManager.clearLive();
+    SaveManager.savePage({ at: 'over', location: this.session!.data.location.id, why });
   }
 
   /** I: a puff, with both feet on the ground or on a seat. */
@@ -1475,7 +1575,8 @@ export class GameApp {
     if (TOUCH) keepAwake(this.state === 'playing');
     // The cover hides the street behind the menu: draw a moment of it, so all
     // is compiled before the shift starts, then rest.
-    if (this.state === 'loading' || (this.state === 'main-menu' && this.warm > 1.5)) return;
+    // While a new street is being built the last picture of the old one stays: both are in the scene.
+    if (this.state === 'loading' || this.refreshing || (this.state === 'main-menu' && this.warm > 1.5)) return;
     this.warm += dt;
     if (this.state === 'playing') {
       this.play(dt);

@@ -63,7 +63,7 @@
 .dlg .resume svg { width: 24px; height: 24px; }
 .resume .hk, .quit .hk { position: absolute; right: 22px; }
 
-.pause-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.pause-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 13px; }
 .pause-tiles .tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--tile); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; text-transform: uppercase; line-height: 1.2; cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease; }
 .pause-tiles .tile > .ico { width: 30px; height: 30px; color: var(--accent); }
 .pause-tiles .tile .hk { color: var(--muted); }
@@ -71,6 +71,12 @@
 .pause-tiles .tile.danger { background: rgba(231, 76, 60, 0.14); border-color: rgba(231, 76, 60, 0.5); box-shadow: 0 0 14px rgba(231, 76, 60, 0.18); }
 .pause-tiles .tile.danger > .ico, .pause-tiles .danger .hk { color: #ff5a48; }
 .pause-tiles .tile:disabled { opacity: 0.4; cursor: default; }
+.pause-tiles .tile.busy { opacity: 1; border-color: var(--accent); cursor: progress; }
+.pause-tiles .tile.busy > span { font-size: 11px; font-variant-numeric: tabular-nums; }
+.pause-tiles .tile.busy > .ico { animation: refresh-turn 1.1s linear infinite; }
+.pause-tiles .tile.busy .hk { display: none; }
+.reduced-motion .pause-tiles .tile.busy > .ico { animation: none; }
+@keyframes refresh-turn { to { transform: rotate(360deg); } }
 .warn-mark { position: absolute; top: 7px; right: 7px; width: 17px; height: 17px; color: #ff5a48; }
 
 .dlg .btn.quit { position: relative; min-height: 46px; font-size: 15px; color: #ff9a3d; border-color: rgba(255, 127, 17, 0.5); }
@@ -117,6 +123,9 @@
   .pause-tiles { gap: 9px; }
   .pause-tiles .tile { padding: 7px 4px 6px; gap: 3px; font-size: 12px; }
   .pause-tiles .tile > .ico, .touch .pause-tiles .tile > .ico { width: 22px; height: 22px; }
+  /* Two lines in the height of the usual one. */
+  .touch .pause-tiles .tile.busy > .ico { width: 16px; height: 16px; }
+  .touch .pause-tiles .tile.busy > span { font-size: 10px; line-height: 1; }
   .dlg .btn.quit { min-height: 36px; font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
   .pause-stats { padding: 7px 12px; }
   .pause-stats h3 { display: none; }

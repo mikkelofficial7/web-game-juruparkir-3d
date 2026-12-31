@@ -84,7 +84,7 @@ export type Part = (typeof PARTS)[number];
 export const PART_LABELS: Record<Part, string> = { hat: 'Topi', top: 'Baju', bottom: 'Celana', shoes: 'Sepatu', tool: 'Senjata' };
 
 export interface Piece {
-  /** The outfit it is taken from; '' is no hat. */
+  /** The outfit it is taken from, or its own (see EXTRA); '' is no hat. */
   id: string;
   label: string;
   price: number;
@@ -99,30 +99,52 @@ const piece = (id: string, label: string, price: number): Piece => ({ id, label,
 export const PIECES: Record<Part, Piece[]> = {
   hat: [
     piece('', 'Tanpa topi', 0),
-    piece('rompi-oranye', 'Topi oranye', 15_000), piece('rompi-biru', 'Topi biru', 15_000), piece('rompi-hijau-stabilo', 'Topi hijau stabilo', 15_000),
-    piece('satpol-pp', 'Pet hitam', 40_000), piece('dinas-perhubungan', 'Pet biru tua', 40_000), piece('dishub-formal', 'Pet hijau', 40_000),
-    piece('dishub-putih', 'Topi loreng oranye', 50_000), piece('fdr', 'Peci merah', 50_000),
+    piece('rompi-oranye', 'Topi oranye', 25_000), piece('rompi-biru', 'Topi biru', 25_000), piece('rompi-hijau-stabilo', 'Topi hijau stabilo', 25_000),
+    piece('satpol-pp', 'Pet hitam', 50_000), piece('dinas-perhubungan', 'Pet biru tua', 50_000), piece('dishub-formal', 'Pet hijau', 50_000),
+    piece('dishub-putih', 'Topi loreng oranye', 60_000), piece('fdr', 'Peci merah', 60_000),
   ],
-  top: [...VESTS, ...OUTFITS.filter((o) => !VESTS.includes(o))].map((o) => piece(o.id, o.label, { lightstick: 40_000, baton: 100_000, flag: 130_000 }[o.attribute])),
+  top: [...VESTS, ...OUTFITS.filter((o) => !VESTS.includes(o))].map((o) => piece(o.id, o.label, { lightstick: 50_000, baton: 110_000, flag: 140_000 }[o.attribute])),
   bottom: [
-    piece('rompi-oranye', 'Celana pendek krem', 20_000), piece('satpol-pp', 'Celana hitam', 50_000), piece('dinas-perhubungan', 'Celana biru tua', 50_000),
-    piece('dishub-formal', 'Celana loreng hijau', 50_000), piece('dishub-putih', 'Celana loreng oranye', 60_000),
+    piece('rompi-oranye', 'Celana pendek krem', 50_000), piece('shorts-jeans', 'Celana pendek jeans', 50_000),
+    piece('shorts-ivory', 'Celana pendek putih gading', 50_000), piece('shorts-camo', 'Celana pendek loreng hijau', 50_000),
+    piece('satpol-pp', 'Celana hitam', 60_000), piece('dinas-perhubungan', 'Celana biru tua', 60_000),
+    piece('dishub-formal', 'Celana loreng hijau', 60_000), piece('dishub-putih', 'Celana loreng oranye', 70_000),
   ],
   // Of the boots only the black ones: the others have the colour of their own trousers round the ankle.
-  shoes: [piece('rompi-oranye', 'Sepatu kets', 15_000), piece('satpol-pp', 'Sepatu hitam', 35_000), piece('fdr', 'Sepatu abu-abu', 40_000)],
+  shoes: [
+    piece('rompi-oranye', 'Sepatu kets', 25_000), piece('satpol-pp', 'Sepatu hitam', 45_000), piece('fdr', 'Sepatu abu-abu', 50_000),
+    piece('boot-black', 'Sepatu bot hitam', 50_000), piece('boot-khaki', 'Sepatu bot krem', 50_000),
+    piece('convirse-black', 'Convirse hitam', 45_000), piece('convirse-red', 'Convirse merah', 45_000),
+  ],
   tool: [
-    piece('rompi-oranye', ATTRIBUTE_LABELS.lightstick, 10_000), piece('satpol-pp', ATTRIBUTE_LABELS.baton, 25_000), piece('fdr', ATTRIBUTE_LABELS.flag, 30_000),
+    piece('rompi-oranye', ATTRIBUTE_LABELS.lightstick, 20_000), piece('detector', 'Detektor', 35_000), piece('baton', 'Pentungan', 35_000),
+    piece('fdr', ATTRIBUTE_LABELS.flag, 40_000),
   ],
 };
 
-const [VEST, GUARD, CLUB] = ['rompi-oranye', 'satpol-pp', 'fdr'];
+/** Trousers and shoes of no outfit, each a model of its own (public/cast/mc-<id>.glb) with nothing else in it; the colours are for the drawn figure. */
+const EXTRA: Record<string, Partial<HumanLook>> = {
+  'shorts-jeans': { bottom: 0x4a6a92, shorts: true }, 'shorts-ivory': { bottom: 0xe9e1cc, shorts: true }, 'shorts-camo': { bottom: 0x4f6239, shorts: true },
+  'boot-black': { shoes: 0x232121, sole: 0x1d1b1a }, 'boot-khaki': { shoes: 0xa5834f, sole: 0x4b3a29 },
+  'convirse-black': { shoes: 0x262627, sole: 0xefece3, laces: true }, 'convirse-red': { shoes: 0xb3202a, sole: 0xf1eee6, laces: true },
+};
+const lookOf = (id: string): Partial<HumanLook> => (EXTRA[id] ? { ...EXTRA[id], model: `mc-${id}` } : outfitById(id).look);
+
+/** Whether these trousers are short. */
+export const isShorts = (id: string): boolean => !!lookOf(id).shorts;
+
+/** What is carried for each of them (public/gear): in the right hand, a baton too. Only a whole uniform has a second thing, at the left thigh. */
+const CARRIED: Record<string, string[]> = { 'rompi-oranye': TOOLS.lightstick, detector: ['detector'], baton: ['baton'], fdr: TOOLS.flag };
+
+const [VEST, GUARD, CLUB, DETECTOR] = ['rompi-oranye', 'satpol-pp', 'fdr', 'detector'];
 /** For the pieces of an outfit that are listed under another one. */
 const SAME: Record<string, Partial<Mix>> = {
   'rompi-biru': { bottom: VEST, shoes: VEST, tool: VEST },
   'rompi-hijau-stabilo': { bottom: VEST, shoes: VEST, tool: VEST },
-  'dishub-biru-tua': { hat: GUARD, bottom: GUARD, shoes: GUARD, tool: GUARD },
-  'dinas-perhubungan': { shoes: GUARD, tool: GUARD },
-  'dishub-formal': { shoes: GUARD, tool: GUARD },
+  'satpol-pp': { tool: DETECTOR },
+  'dishub-biru-tua': { hat: GUARD, bottom: GUARD, shoes: GUARD, tool: DETECTOR },
+  'dinas-perhubungan': { shoes: GUARD, tool: DETECTOR },
+  'dishub-formal': { shoes: GUARD, tool: DETECTOR },
   'dishub-putih': { shoes: GUARD, tool: CLUB },
   fdr: { bottom: GUARD },
   'grid-jaya': { hat: CLUB, bottom: GUARD, shoes: CLUB, tool: CLUB },
@@ -133,6 +155,8 @@ const sameMix = (a: Mix, b: Mix): boolean => PARTS.every((p) => a[p] === b[p]);
 
 /** The pieces of an outfit. */
 export const setOf = (outfit: string, hat = true): Mix => mixOf((p) => (p === 'hat' && !hatOn(outfit, hat) ? '' : SAME[outfit]?.[p] ?? outfit));
+/** All that is bought with an outfit, as `<part>:<id>`: a uniform has a baton besides what is in the hand. */
+const piecesOf = (o: Outfit): string[] => [...PARTS.map((p) => `${p}:${setOf(o.id)[p]}`), ...(o.attribute === 'baton' ? ['tool:baton'] : [])];
 /** The pieces somebody has on. */
 export const wearing = (c: Dressed): Mix => c.mix ?? setOf(c.outfit, c.hat);
 export const pieceById = (p: Part, id: string): Piece => PIECES[p].find((x) => x.id === id) ?? PIECES[p][0];
@@ -169,13 +193,13 @@ const hatOn = (outfit: string, hat: unknown): boolean => hat !== false || !VESTS
 /** What somebody has on: their outfit, with or without its hat, or the pieces they put together. */
 export function worn(c: Dressed): Outfit {
   if (c.mix) {
-    const [hat, top, bottom, shoes, tool] = PARTS.map((p) => outfitById(c.mix![p])), b = bottom.look, s = shoes.look;
+    const hat = outfitById(c.mix.hat), top = outfitById(c.mix.top), b = lookOf(c.mix.bottom), s = lookOf(c.mix.shoes);
     const look: HumanLook = {
-      ...top.look, bottom: b.bottom, shorts: b.shorts, cargo: b.cargo, shoes: s.shoes, sole: s.sole, laces: s.laces,
+      ...top.look, bottom: b.bottom!, shorts: b.shorts, cargo: b.cargo, shoes: s.shoes!, sole: s.sole, laces: s.laces,
       head: c.mix.hat ? hat.look.head : 'hair', headColor: hat.look.headColor, hat: c.mix.hat ? hat.look.hat : undefined,
-      model: mixName(top.look.model!, b.model!, s.model!), tools: tool.look.tools,
+      model: mixName(top.look.model!, b.model!, s.model!), tools: CARRIED[c.mix.tool],
     };
-    return { ...top, attribute: tool.attribute, look };
+    return { ...top, look };
   }
   const o = outfitById(c.outfit);
   return hatOn(o.id, c.hat) ? o : { ...o, look: { ...o.look, hat: undefined, head: 'hair' } };
@@ -186,14 +210,16 @@ export const pictureOf = (outfit: string, hat = true): string => (hatOn(outfit, 
 
 /** Whether a piece is among these clothes, by itself or in an outfit. No hat is always there. */
 export const hasPiece = (clothes: readonly string[], p: Part, id: string): boolean =>
-  !id || clothes.includes(`${p}:${id}`) || OUTFITS.some((o) => clothes.includes(o.id) && setOf(o.id)[p] === id);
+  !id || clothes.includes(`${p}:${id}`) || OUTFITS.some((o) => clothes.includes(o.id) && piecesOf(o).includes(`${p}:${id}`));
 
 /** The clothes somebody has, read back from a saved game: known ones, each once, and always what they wear. Outfits by id, then single
  * pieces as `<part>:<id>`; one of which they have every piece is a whole one. */
 export function cleanClothes(saved: unknown, me: Dressed): string[] {
-  const has: unknown[] = [...(Array.isArray(saved) ? saved : []), ...(me.mix ? PARTS.map((p) => `${p}:${me.mix![p]}`) : [me.outfit])];
+  const on = wearing(me); // a vest worn without its hat does not bring the hat along
+  const has: unknown[] = [...(Array.isArray(saved) ? saved : []), ...(me.mix || me.hat === false ? PARTS.map((p) => `${p}:${on[p]}`) : [me.outfit])];
   const bought = has.filter((x): x is string => typeof x === 'string');
-  const outfits = OUTFITS.filter((o) => bought.includes(o.id) || PARTS.every((p) => hasPiece(bought, p, setOf(o.id)[p]))).map((o) => o.id);
+  if (bought.includes('tool:satpol-pp')) bought.push('tool:detector', 'tool:baton'); // sold together at first
+  const outfits = OUTFITS.filter((o) => bought.includes(o.id) || piecesOf(o).every((x) => { const [p, id] = x.split(':'); return hasPiece(bought, p as Part, id); })).map((o) => o.id);
   const loose = PARTS.flatMap((p) => PIECES[p].filter((x) => bought.includes(`${p}:${x.id}`) && !hasPiece(outfits, p, x.id)).map((x) => `${p}:${x.id}`));
   return [...outfits, ...loose];
 }
@@ -202,13 +228,14 @@ export function cleanClothes(saved: unknown, me: Dressed): string[] {
 function cleanMix(m: unknown): Mix | null {
   if (!m || typeof m !== 'object') return null;
   const mix = mixOf((p) => (m as Mix)[p]);
+  if (mix.tool === 'satpol-pp') mix.tool = DETECTOR; // was detector and baton in one
   return PARTS.every((p) => PIECES[p].some((x) => x.id === mix[p])) ? mix : null;
 }
 
-/** What to wear for these pieces: the outfit itself when they are all of one. */
+/** What to wear for these pieces: the outfit itself when they are all of one (never a uniform, whose baton at the thigh is no piece of a mix). */
 export function dressed(m: Mix): Required<Dressed> {
   const outfit = m.top;
-  for (const hat of [true, false]) if (sameMix(m, setOf(outfit, hat))) return { outfit, hat, mix: null };
+  if (outfitById(outfit).attribute !== 'baton') for (const hat of [true, false]) if (sameMix(m, setOf(outfit, hat))) return { outfit, hat, mix: null };
   return { outfit, hat: true, mix: m };
 }
 

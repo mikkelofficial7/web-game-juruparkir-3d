@@ -10,22 +10,24 @@ import type { CityId } from '../geo/Cities';
 import { cleanCharacter, cleanClothes, DEFAULT_CHARACTER, SHIFT_MINUTES, type CharacterData } from './Character';
 import { CONFIG } from './GameConfig';
 import type { SavedLoan } from './BikeRide';
-import type { ParkingTransaction, Settings } from './types';
+import type { ParkingTransaction, Settings, SummaryData } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
 // Keys not listed in `pruneOld` are removed from older saves.
 /** Where the results were before they moved into the saved game: read once, then removed. */
 const OLD_SUMMARY_KEY = 'pas.summary.v1';
-const PLAYER_KEY = 'pas.player.v1'; // index.html looks at it too
+const PLAYER_KEY = 'pas.player.v1';
 const HOLIDAYS_KEY = 'pas.holidays.v1';
+/** In sessionStorage: it lives as long as the tab does. index.html looks at it as well. */
+const PAGE_KEY = 'pas.page.v1';
 /** What an exported file says it is. */
 const EXPORT = { game: 'dua-ribu-bang', version: 1 };
 
 /**
  * The game in progress, kept in `pas.player.v1` so it goes on after the page is opened again.
  * A casual shift (no timer, `timeRemaining` -1) is a saved game: it stays across visits and
- * waits on the main menu, behind Muat Game. A timed shift only survives a refresh of the page on a computer; on a
- * fresh visit, and whenever the game is opened on a phone or tablet, it is dropped.
+ * waits on the main menu, behind Muat Game. A timed shift only survives a refresh of the page; on a fresh visit it is
+ * dropped. A refresh in the middle of either goes straight back into it (`LastPage`).
  */
 export interface LiveShift {
   location: string;
@@ -61,6 +63,27 @@ export interface LiveShift {
 }
 
 export const lotKey = (l: { lat: number; lon: number }): string => `${l.lat},${l.lon}`;
+
+/** What this tab was showing, to show it again after a refresh; the main menu is none of these. `paused`: since when (ms since 1970). */
+export type LastPage =
+  | { at: 'shift'; paused: number | null }
+  | { at: 'summary'; location: string; summary: SummaryData }
+  | { at: 'over'; location: string; why: string };
+
+/** Clicking the browser's own refresh button takes the focus from the game, which pauses it: such a pause does not count. */
+const LEAVING_MS = 1000;
+
+/** The page as it was stored, checked; null is the main menu. `opened`: when this page began to load (ms since 1970). */
+export function cleanPage(raw: unknown, opened: number): LastPage | null {
+  const p = raw as { at?: unknown; paused?: unknown; location?: unknown; why?: unknown; summary?: Partial<SummaryData> } | null;
+  if (p?.at === 'shift') return { at: 'shift', paused: Number.isFinite(p.paused) && (p.paused as number) < opened - LEAVING_MS ? (p.paused as number) : null };
+  if (typeof p?.location !== 'string' || !LOCATIONS.some((l) => l.id === p.location)) return null;
+  if (p.at === 'over' && typeof p.why === 'string') return { at: 'over', location: p.location, why: p.why };
+  const s = p.summary;
+  if (p.at !== 'summary' || !s || typeof s.title !== 'string') return null;
+  const numbers = [s.rating, s.revenue, s.transactions, s.cars, s.motorcycles, s.incidents, s.reputation, s.target, s.targetStage, s.targetCount, s.bonus];
+  return numbers.every((n) => Number.isFinite(n) && n! >= 0) && s.rating! <= 3 ? { at: 'summary', location: p.location, summary: s as SummaryData } : null;
+}
 
 /** The player's results over all their shifts. */
 export interface StoredSummary {
@@ -253,13 +276,29 @@ export const SaveManager = {
     }
   },
 
-  /** The timed shift to go straight back into after a refresh on a computer; a casual game waits on the menu (`loadCasual`). */
+  /** What to show again after a refresh of this tab; null for the main menu, and always when the page is opened anew. */
+  loadPage(): LastPage | null {
+    if (!RELOADED) return null;
+    try {
+      return cleanPage(JSON.parse(sessionStorage.getItem(PAGE_KEY) ?? 'null'), Date.now() - performance.now());
+    } catch {
+      return null;
+    }
+  },
+
+  /** Null: on the main menu. */
+  savePage(p: LastPage | null): void {
+    try {
+      if (p) sessionStorage.setItem(PAGE_KEY, JSON.stringify(p));
+      else sessionStorage.removeItem(PAGE_KEY);
+    } catch {
+      /* storage unavailable: a refresh opens the menu */
+    }
+  },
+
+  /** The game in progress, timed or casual, to go straight back into after a refresh. */
   loadLive(): LiveShift | null {
-    const s = readPlayer().shift;
-    if (!s || isCasual(s)) return null;
-    if (RELOADED) return s;
-    writePlayer({ shift: null }); // a timed shift from an earlier visit is over
-    return null;
+    return readPlayer().shift;
   },
 
   /** The saved casual game, whatever way the page was opened. */
@@ -304,7 +343,7 @@ export const SaveManager = {
 
   /** Remove saved keys from older versions of the game; returns how many. */
   pruneOld(): number {
-    const known = new Set([SETTINGS_KEY, PLAYER_KEY, HOLIDAYS_KEY, 'pas.lang', 'pas.maprest.v1']);
+    const known = new Set([SETTINGS_KEY, PLAYER_KEY, HOLIDAYS_KEY, PAGE_KEY, 'pas.lang', 'pas.maprest.v1']);
     let n = 0;
     this.moveSummary();
     try {
