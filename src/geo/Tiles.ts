@@ -135,8 +135,8 @@ function clipLine(pts: P2[], ids: number[], keep: (p: P2) => boolean, serial: { 
   return runs.filter((r) => r.pts.length >= 2 && polylineLength(r.pts) > 0.5);
 }
 
-/** The part of a river, its outline in the projection frame, inside a rectangle; that part in the lot frame. */
-export function riverPiece(a: Area, r: Rect, wf: WorldFrame): Area[] {
+/** The part of some water, its outline in the projection frame, inside a rectangle; that part in the lot frame. */
+export function waterPiece(a: Area, r: Rect, wf: WorldFrame): Area[] {
   const ring = clipToRect(a.ring, r.x0, r.z0, r.x1, r.z1), e = 1e-3;
   if (ring.length < 3) return [];
   const on = (p: P2, q: P2, k: 'x' | 'z', v: number) => Math.abs(p[k] - v) < e && Math.abs(q[k] - v) < e;
@@ -152,7 +152,7 @@ export interface Loaded {
 }
 
 export function loadedFrom(map: MapData): Loaded {
-  return { buildings: new Set(map.buildings.map((b) => b.id)), areas: new Set(map.areas.filter((a) => !a.river).map((a) => a.id)), pois: new Set(map.pois.map((p) => p.id)) };
+  return { buildings: new Set(map.buildings.map((b) => b.id)), areas: new Set(map.areas.filter((a) => a.kind !== 'water').map((a) => a.id)), pois: new Set(map.pois.map((p) => p.id)) };
 }
 
 /**
@@ -195,15 +195,15 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
     .filter((b) => inRect(middle(b), rect) && !loaded.buildings.has(b.id) && outsideStart(middle(b)))
     .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole), origin: b.origin && lot([b.origin])[0] }));
   const all = raw.areas.map((a) => ({ ...a, ring: a.ring.map(move) })).filter((a) => !loaded.areas.has(a.id));
-  const areas: Area[] = all.filter((a) => !a.river && own(a.ring)).map((a) => ({ ...a, ring: lot(a.ring) }));
+  const areas: Area[] = all.filter((a) => a.kind !== 'water' && own(a.ring)).map((a) => ({ ...a, ring: lot(a.ring) }));
   const pois = raw.pois
     .map((p) => ({ ...p, at: move(p.at) }))
     .filter((p) => inRect(p.at, rect) && !loaded.pois.has(p.id))
     .map((p) => ({ ...p, at: wf.toLot(p.at) }));
   for (const b of buildings) loaded.buildings.add(b.id);
   for (const a of areas) loaded.areas.add(a.id);
-  // A river runs through many tiles: each has its own piece.
-  for (const a of all) if (a.river) areas.push(...riverPiece(a, rect, wf));
+  // A river or a lake lies in many tiles: each has its own piece, with the wall round it (World.ground).
+  for (const a of all) if (a.kind === 'water') areas.push(...waterPiece(a, rect, wf));
   for (const p of pois) loaded.pois.add(p.id);
   const owns = (p: P2) => keep(wf.fromLot(p));
   const map = addBridges(addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, owns), wf, owns);

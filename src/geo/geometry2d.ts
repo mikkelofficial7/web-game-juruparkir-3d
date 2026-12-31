@@ -95,6 +95,20 @@ export function clipToRect(r: P2[], x0: number, z0: number, x1: number, z1: numb
   return out;
 }
 
+/** At each corner of a line or outline, the way to its side (right of its direction, seen with z down) such that strips along its sides meet. */
+export function corners2d(pts: readonly P2[], closed: boolean): P2[] {
+  const n = pts.length, side = (i: number): P2 | null => {
+    if (!closed && (i < 0 || i >= n - 1)) return null;
+    const a = pts[(i + n) % n], b = pts[(i + 1 + n) % n], l = Math.hypot(b.x - a.x, b.z - a.z);
+    return l > 1e-6 ? { x: (b.z - a.z) / l, z: -(b.x - a.x) / l } : null;
+  };
+  return pts.map((_, i) => {
+    const p = side(i - 1) ?? side(i) ?? { x: 0, z: 0 }, q = side(i) ?? p;
+    const x = p.x + q.x, z = p.z + q.z, k = 2 / Math.max(0.6, x * x + z * z); // a sharp corner is not drawn out for ever
+    return { x: x * k, z: z * k };
+  });
+}
+
 /** Drop duplicate and near-collinear vertices so facades aren't split into slivers. */
 export function simplifyRing(ring: P2[], minEdge = 0.35, maxDeviation = 0.12): P2[] {
   let r = ring.slice();

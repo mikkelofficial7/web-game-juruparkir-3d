@@ -1,9 +1,10 @@
 // The coastline: which ground is land and which is sea, in the lot frame.
 
-import { clipToRect, closestOnSegment, Grid, pointInPolygon, type P2 } from './geometry2d';
+import { clipToRect, closestOnSegment, corners2d, Grid, pointInPolygon, signedArea, type P2 } from './geometry2d';
 
 const CELL = 60;
-type Edge = { a: P2; b: P2 };
+/** A stretch of shore; at both ends the way inland (see corners2d). */
+type Edge = { a: P2; b: P2; inA: P2; inB: P2 };
 
 /** The part of an outline on the inner side of the line a to b. */
 function cut(r: readonly P2[], a: P2, b: P2): P2[] {
@@ -22,11 +23,14 @@ export class Coast {
 
   /** `land`: outlines of the mainland and the islands. */
   constructor(readonly land: readonly P2[][]) {
-    for (const r of land) r.forEach((a, i) => {
-      const b = r[(i + 1) % r.length];
-      if (Math.hypot(b.x - a.x, b.z - a.z) > 20000) return; // where the mainland is closed far inland
-      this.edges.insert({ a, b }, Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z));
-    });
+    for (const r of land) {
+      const way = signedArea(r as P2[]) > 0 ? -1 : 1, inland = corners2d(r, true).map((n) => ({ x: n.x * way, z: n.z * way }));
+      r.forEach((a, i) => {
+        const j = (i + 1) % r.length, b = r[j];
+        if (Math.hypot(b.x - a.x, b.z - a.z) > 20000) return; // where the mainland is closed far inland
+        this.edges.insert({ a, b, inA: inland[i], inB: inland[j] }, Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z));
+      });
+    }
   }
 
   private inside(p: P2): boolean {
@@ -46,6 +50,11 @@ export class Coast {
   /** Whether there may be a stretch of shore in a box. */
   shoreIn(x0: number, z0: number, x1: number, z1: number): boolean {
     return this.edges.some(x0, z0, x1, z1, () => true);
+  }
+
+  /** The stretches of shore that may run through a box. */
+  edgesIn(x0: number, z0: number, x1: number, z1: number): Iterable<Readonly<Edge>> {
+    return this.edges.query(x0, z0, x1, z1);
   }
 
   /** The nearest point of the shore, within 2 km or so. */

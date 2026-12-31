@@ -8,6 +8,7 @@ import { lampMaterial, paintMaterial, trimMaterial } from './MotorSkin';
 import { personSkin } from './PersonSkin';
 import { decorMaterial } from './DecorSkin';
 import { bagMaterial } from './BagSkin';
+import { TOMB_SHEET } from './TombArt';
 
 /** Ground layers, bottom to top: open land (lawn), kept grass, paths, streets, basins, (free), paint, dirt on it. */
 const GROUND_LAYERS = 7;
@@ -27,9 +28,12 @@ export function createMaterials() {
     sea: surface(under({ roughness: 0.16, metalness: 0.1 }, 0), 'water'),
     // Blocks of empty land, each its own kind of ground (see Kampung).
     plot: surface(under({ map: t.grass, roughness: 1 }, 0.4), 'ground'),
+    // Bare earth along water outside the built-up city: over grass and the water's edge, under paths and streets.
+    bank: surface(under({ map: t.grass, roughness: 1 }, 1.2), 'ground'),
     lowTrim: surface(under({ roughness: 0.78 }, 0), 'trim'),
     lowGrass: surface(under({ map: t.grass, roughness: 1 }, 1), 'grass'),
-    lowWater: surface(under({ roughness: 0.12, metalness: 0.1 }, 1), 'water'),
+    // A pond in a park shows through its lawn.
+    lowWater: surface(under({ roughness: 0.12, metalness: 0.1 }, 1.1), 'water'),
     lowPath: surface(under({ map: t.paving }, 2), 'path'),
     lowAsphalt: surface(under({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
     lowBasin: surface(under({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
@@ -76,6 +80,9 @@ export function createMaterials() {
     patterns: std({ map: t.patterns, roughness: 0.72 }),
     // The same sheet with a light on behind it: shop doors, stained glass, market stalls, parking decks.
     patternsLit: std({ map: t.patterns, roughness: 0.6, emissiveMap: t.patterns, emissive: 0xffe2b0, emissiveIntensity: 0 }),
+    // Graves (Tombs): their stone, and the lettering cut into it.
+    stone: surface(std({ roughness: 0.4, envMapIntensity: 0.8 }), 'stone'),
+    inscription: inscriptionMaterial(t.tombs),
     decals: std({ map: t.decals, roughness: 0.45, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }),
     shelves: surface(std({ map: t.shelves, roughness: 0.8, emissiveMap: t.shelves, emissive: 0xffffff, emissiveIntensity: 0.1 }), 'interior'),
     // T-shirts and trousers in the piles of the clothes shops (Shop): five views of each in five colours.
@@ -118,6 +125,19 @@ export function lightCity(m: Materials, night: number): void {
   m.lamp.emissiveIntensity = 0.18 + 3.2 * night;
   m.pool.opacity = night;
   m.pool.visible = night > 0;
+}
+
+/** Letters on headstones: each grave shows another person of the sheet, by where it stands. */
+function inscriptionMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.5, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+  #ifdef USE_INSTANCING
+    vMapUv.x += floor(fract(sin(dot(floor(instanceMatrix[3].xz * 4.0), vec2(12.9898, 78.233))) * 43758.5453) * ${TOMB_SHEET.cols}.0) / ${TOMB_SHEET.cols}.0;
+  #endif`);
+  };
+  m.customProgramCacheKey = () => 'inscription';
+  return m;
 }
 
 /** Goods of a shop: their pictures (public/goods/<name>.webp), cut out, lit a little by the shop's own lamps. */

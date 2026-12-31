@@ -360,6 +360,7 @@ export const EN: Record<string, string> = {
   'Sopirnya nggak nemu jalan ke situ. Turun di sini ya.': 'The driver cannot find a way there. You get off here.',
   'Sopirnya yang nentuin turun di mana, Bang.': 'The driver decides where you get off, bro.',
   'Pemberhentian {n}: ongkos {p}': 'Stop {n}: fare {p}',
+  'Naik {x}{w}. Kalau lewat tujuanmu, sopirnya nurunin di situ; {p} tiap pemberhentian.': 'On the {x}{w}. If it passes your destination, the driver lets you off there; {p} for each stop.',
   'Naik {x}{w}. Sopirnya yang nentuin turun di mana; {p} tiap pemberhentian.': 'On the {x}{w}. The driver decides where you get off; {p} for each stop.',
   'Angkotnya nggak bisa lanjut. Turun di sini ya.': 'The angkot cannot go on. You get off here.',
   'Mobil cuma bisa sampai sini. Sisanya jalan kaki.': 'This is as far as a car goes. The rest is on foot.',

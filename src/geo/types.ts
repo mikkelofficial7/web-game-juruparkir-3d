@@ -106,7 +106,7 @@ export interface Area {
   ring: P2[];
   /** Not for the public (parking of staff or residents). */
   closed?: true;
-  /** Long, slim water: a river, with walls. */
+  /** Long, slim water: a river. */
   river?: true;
   /** Sides of the outline that are only where a map tile ends. */
   cut?: boolean[];
@@ -182,6 +182,8 @@ export interface MapData {
   clearOf?: LandmarkId[];
   /** Blocks laid out on empty land (see Kampung). */
   plots?: Plot[];
+  /** The streets and buildings here and a little beyond the edges, whatever is loaded next door: tells city from open country. */
+  town?: Pick<MapData, 'roads' | 'buildings'>;
   /** Where the land ends; known on the starting area, for the whole city. */
   coast?: Coast;
 }

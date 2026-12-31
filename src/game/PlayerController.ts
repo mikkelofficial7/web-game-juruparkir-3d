@@ -420,6 +420,7 @@ export class PlayerController {
       this.riding = true;
       this.vel.set(0, 0);
       this.y = this.vy = this.floor = this.depth = 0;
+      this.climbing = false;
       this.poseHold = 0;
       this.facing = null;
       this.human.air = false;
@@ -441,6 +442,7 @@ export class PlayerController {
       this.riding = this.inCab = true;
       this.vel.set(0, 0);
       this.y = this.vy = this.floor = this.depth = 0;
+      this.climbing = false;
       this.human.air = false;
     }
     this.position.set(x, 0, z);
@@ -457,6 +459,7 @@ export class PlayerController {
       this.riding = true;
       this.vel.set(0, 0);
       this.y = this.vy = this.floor = this.depth = 0;
+      this.climbing = false;
       this.poseHold = 0;
       this.facing = null;
       this.human.air = false;
@@ -533,6 +536,8 @@ export class PlayerController {
   private ground = 0;
   /** How deep they stand in water (m). */
   depth = 0;
+  /** Getting out of the water over the wall beside it. */
+  private climbing = false;
   /** The shop of more floors they are in, and which floor (see sim/Storeys). */
   private shop: Mart | null = null;
   readonly floors: Floors = groundFloor();
@@ -569,6 +574,7 @@ export class PlayerController {
     this.seat = null;
     this.human.sitAt = null;
     this.y = this.vy = this.floor = this.depth = 0;
+    this.climbing = false;
     [this.shop, this.floors.storey, this.floors.flight] = [null, 0, null];
     this.position.set(x, 0, z);
     this.heading = heading;
@@ -641,6 +647,8 @@ export class PlayerController {
 
     const before = { x: this.position.x, z: this.position.z };
     const p = { x: before.x + this.vel.x * dt, z: before.z + this.vel.y * dt };
+    // The wall along water is jumped onto or over from land, and climbed from the water.
+    const wading = this.depth > 0.1 || this.climbing;
     for (let i = 0; i < 2; i++) {
       for (const m of movers) {
         if (Math.abs(m.axle.x - p.x) > 6 || Math.abs(m.axle.z - p.z) > 6) continue;
@@ -673,6 +681,7 @@ export class PlayerController {
       }
       // What the feet are already above (a stool, a bench) is no obstacle.
       world.resolve(p, c.radius, this.y);
+      if (!wading) world.resolveWalls(p, c.radius, this.y);
     }
     world.ashore(before, p, c.radius);
     // In a shop of more floors: up and down its stairs, and no stepping into the well or through the floor.
@@ -693,8 +702,11 @@ export class PlayerController {
     // Stand on low things: land on top after a jump, drop when walking off.
     // Raised pavements: step up and down the kerb instead of wading through it.
     this.depth = world.depthAt(p.x, p.z);
+    const wall = this.upstairs ? 0 : world.wallTop(p.x, p.z, c.radius, wading ? Infinity : this.y);
+    this.climbing = wading && wall > this.y + 0.06;
+    if (wall && !this.climbing) this.depth = 0; // on top of it
     this.ground = world.surfaceAt(p.x, p.z) - this.depth;
-    this.floor = this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground);
+    this.floor = Math.max(wall || -Infinity, this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground));
     if (upY !== null) this.ground = this.floor = upY;
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     // Out of the water onto a street or deck over it: climbing up.

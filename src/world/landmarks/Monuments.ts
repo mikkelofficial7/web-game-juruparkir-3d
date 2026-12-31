@@ -255,11 +255,9 @@ export function kalibata(l: Land): void {
   l.box(-6, 6, 0.4, 3.4, 22, 22.8, 0x24282a);
   l.box(-6.4, 6.4, 0, 0.5, 21.6, 23.2, 0x8a857b);
   for (const y of [1.2, 1.9, 2.6]) l.box(-4.6 + y * 0.5, 4.6 - y * 0.5, y, y + 0.28, 22.8, 22.84, GOLD);
-  // Graves, each with its headstone and a red-and-white helmet stone.
+  // Graves, each with its headstone, the flag's colours and a helmet (see Tombs).
   for (const s of [-1, 1]) for (const i of range(8)) for (const j of range(9)) {
-    const [x, z] = [s * (34 + i * 3.1), -20 + j * 4.6];
-    l.box(x - 0.55, x + 0.55, 0, 0.3, z - 1.1, z + 1.1, 0xe6e3da);
-    l.box(x - 0.4, x + 0.4, 0.3, 1, z - 1.05, z - 0.9, 0xf2f0ea, 'trim', true);
+    l.prop('tombHero', s * (34 + i * 3.1), -20 + j * 4.6, 0, 1, 0);
   }
   for (const s of [-1, 1]) l.lawn(rect(s * 45.5 - 14, s * 45.5 + 14, -24, 21), 0.02);
   l.trees([[-28, -22], [28, -22], [-28, 26], [28, 26], [0, -24], [-12, -24], [12, -24]], 'treeWide', 1.3);

@@ -441,7 +441,11 @@ Rules:
   ("Setop Angkot Jakarta S01") and boarded with P like a taxi, but **there is no map and no popup**: the
   attendant cannot say where to. It keeps to its line, pulls up at a stop every 170–280 m and stands 3.5 s
   (ngetem), and the driver lets the attendant off at a stop of their choosing, the 1st to the 4th (or where the
-  street ends). P does not get them off ("Sopirnya yang nentuin turun di mana"). **Rp 3.500 for every stop**
+  street ends). P does not get them off ("Sopirnya yang nentuin turun di mana").
+  With a **destination marked on the map**, the driver pulls up beside it when the line passes within 60 m
+  (`near`), and the attendant pays and is let out by themselves, the pin gone when it is within 40 m. Until then
+  they are not put out as long as every stop is nearer to it than the last; a line that leads away from it lets them off as usual.
+  **Rp 3.500 for every stop**
   it pulled up at, the last included (`lineFare`), paid on getting out, always in full: when the money collected is short the
   rest is a **debt** (money below zero, shown as "-Rp 3.500" in red), and any money that comes in next pays it
   off first. Nothing can be bought while in debt. (A taxi or bajaj driver instead takes all there is.) The tank is always full while the attendant rides: never a detour to a pump.
@@ -1129,7 +1133,22 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   jumping from the deep. Narrow ditches stay ankle-deep. Wheels never go in: vehicles stop at
   the bank (`drowns`), and nobody gets off into water. Only the sea stays closed.
 - Water longer than 250 m and at least 5 times longer than wide is a river
-  (`src/geo/Rivers.ts`): it gets concrete walls, open where a street crosses.
+  (`src/geo/Rivers.ts`).
+- **Every edge of all water on the map** (rivers, canals, ponds, lakes, the sea) is finished, by
+  `World.embank`. In the built-up city, that is with a street for vehicles or a building within
+  40 m (`StreetIndex.builtUp`): a concrete wall, 0.34 m high. Everywhere else: a bank of bare
+  earth, wet at the waterline and running out raggedly into the grass (`BANK_MARK`, the
+  material `bank`, `ground` in `SurfaceSkin.ts`).
+- The wall stops the attendant on foot (`CollisionWorld.addWall`, `resolveWalls`): they jump onto
+  or over it from land, and climb it by walking on when they are in the water, so nobody is
+  ever shut in. Where a street, path or deck lies over it there is no wall. Nobody else
+  minds it: they keep off the water by themselves. The bank of earth stops nobody.
+- Stretches of either shorter than 40 m go with what is on both sides (`src/geo/CityEdge.ts`).
+  City or country follows from the map alone (`MapData.town`), never from what is loaded next door.
+- Neither where a street or building stands, where other water runs in, or where a tile cuts
+  the water (`Area.cut`): each tile has its own piece of it (`waterPiece`).
+- Landmarks that lay their own pool or paving over a mapped pond get nothing there; those that
+  show the mapped water do (`OWN_WATER_SHOWS`).
 - Small footbridges cross the rivers about every 500 m, where no street does so already
   (`src/geo/BridgeList.ts`, made by `npm run bridges`, never by hand). They are footpaths:
   people use them and both maps show them. None where the water is over 75 m wide or
@@ -1140,7 +1159,7 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - `src/geo/Coast.ts` knows the shore of the whole city. The attendant cannot walk or
   drive into the sea (`CollisionWorld.seaAt`, `ashore`): they slide along the shore.
   Streets, paths and decks over the water (anything with `addSurface`) are open.
-- Sea drawn inside a landmark is laid with `Land.sea`, not `flat`.
+- Sea drawn inside a landmark is laid with `Land.sea`, not `flat`; it is walled, but not toward the open sea.
 - Whoever is at sea from the start (an old save) is put on the nearest land.
 - Lawns of mapped parks stop at the shore, in the world and on both maps.
 
@@ -1282,6 +1301,14 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   between stations are not drawn.
 - Signs on real places name the kind of place (HALTE BUS, STASIUN, UNIVERSITAS);
   real names appear only on the maps. Photos are for looking only.
+- **Graves** (`src/world/Tombs.ts`) are props, drawn with instancing: turfed mound with a granite
+  plaque (most of them), marble, polished granite, tiles, old cement, crosses in a corner of
+  their own; white soldiers' graves with a helmet at Kalibata; ledger stones at the Prasasti
+  museum. All in one cemetery lie the same way. Their stone is `stone` in `SurfaceSkin.ts`.
+  The names on them (`TombArt.ts`) are made up; never a real person's. None stands in
+  water, on a street or on a path, and people walk round them (`TOMB_SOLID`).
+- Water mapped inside a cemetery is one of its `rings` (`water`): lanes end there, no tree or
+  grave stands in it.
 - Flat layers of a landmark lie in this order, by `polygonOffset`: paving, grass
   and water, path, asphalt, basin, paint.
 - Lettering is painted at startup on one sheet (`src/world/PlaceArt.ts` with

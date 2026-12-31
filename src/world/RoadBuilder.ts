@@ -60,6 +60,16 @@ export class StreetIndex {
     return null;
   }
 
+  /** In the built-up city: a street for vehicles or a building within 40 m (the maps know that much beyond their edges). */
+  builtUp(x: number, z: number): boolean {
+    const R = 40;
+    if (this.nearestRoad(x, z, R, (r) => r.drivable)) return true;
+    for (const b of this.blds.query(x - R, z - R, x + R, z + R)) {
+      if (b.ring.some((p, i) => { const q = b.ring[(i + 1) % b.ring.length]; return closestOnSegment(x, z, p.x, p.z, q.x, q.z).d < R; })) return true;
+    }
+    return false;
+  }
+
   /** Free of buildings and carriageways within r. */
   isOpen(x: number, z: number, r: number): boolean {
     const road = this.nearestRoad(x, z, r + 0.01);

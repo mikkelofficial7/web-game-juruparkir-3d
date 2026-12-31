@@ -50,7 +50,8 @@ import { closestOnSegment, Grid, polygonsOverlap, polylineLength, seededRandom, 
 import { Projection, RigidFrame } from '../src/geo/Projection';
 import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
 import { findSite, moveToSite } from '../src/geo/SiteFinder';
-import { buildTileMap, TILE, WorldFrame } from '../src/geo/Tiles';
+import { buildTileMap, TILE, waterPiece, WorldFrame } from '../src/geo/Tiles';
+import { cityAlong } from '../src/geo/CityEdge';
 import { advance } from '../src/app/steps';
 import { designOf } from '../src/world/Facilities';
 import { PLACE_SHEET, SIGNS } from '../src/world/PlaceArt';
@@ -2657,4 +2658,115 @@ test('a refresh shows again what was there; anything else opens the menu', () =>
   assert.deepEqual(cleanPage({ at: 'summary', location, summary }, now), { at: 'summary', location, summary });
   for (const bad of [null, undefined, 7, {}, { at: 'menu' }, { at: 'over', location: 'nowhere', why: 'x' }, { at: 'over', location }, { at: 'summary', location },
     { at: 'summary', location, summary: { ...summary, cars: '<b>' } }, { at: 'summary', location, summary: { ...summary, rating: 9 } }]) assert.equal(cleanPage(bad, now), null);
+});
+
+test('a lake over several tiles is cut into pieces that make up the whole, without a shallow ridge between them', () => {
+  const frame = new WorldFrame(new Projection(-6.2, 106.8), { ox: 0, oz: 0, ux: 1, uz: 0, apply: (p: P2) => p } as never);
+  const lake = { id: 1, kind: 'water', ring: [{ x: -60, z: -30 }, { x: 70, z: -30 }, { x: 70, z: 30 }, { x: -60, z: 30 }] } as never;
+  const [west, east] = [waterPiece(lake, { x0: -400, z0: -200, x1: 0, z1: 200 }, frame), waterPiece(lake, { x0: 0, z0: -200, x1: 400, z1: 200 }, frame)].map((l) => l[0]);
+  assert.ok(Math.abs(Math.abs(signedArea(west.ring)) + Math.abs(signedArea(east.ring)) - 130 * 60) < 1);
+  for (const a of [west, east]) {
+    assert.equal(a.cut!.filter(Boolean).length, 1);
+    a.ring.forEach((p, i) => assert.equal(a.cut![i], p.x === 0 && a.ring[(i + 1) % a.ring.length].x === 0));
+  }
+  assert.equal(waterPiece(lake, { x0: 200, z0: -200, x1: 600, z1: 200 }, frame).length, 0);
+  const world = new CollisionWorld();
+  for (const a of [west, east]) world.addWater(a.ring, a, a.cut);
+  const deep = world.depthAt(-30, 0);
+  assert.ok(deep > 1);
+  for (let x = -5; x <= 5; x += 0.25) assert.ok(Math.abs(world.depthAt(x, 0) - deep) < 1e-6, `at ${x}`);
+  assert.equal(world.depthAt(0, 35), 0);
+});
+
+test('a waterside is walled in the city and earth in the country, without short bits of either', () => {
+  const line = [{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 400, z: 0 }];
+  const along = (isCity: (x: number) => boolean | null) => { const f = cityAlong(line, false, (p) => isCity(p.x)); return (x: number) => (x < 100 ? f(0, x / 100) : f(1, (x - 100) / 300)); };
+  let is = along((x) => x < 200);
+  assert.deepEqual([50, 150, 250, 390].map(is), [true, true, false, false]);
+  is = along((x) => !(x > 90 && x < 115)); // a short gap in the city
+  assert.ok([80, 95, 105, 120].every(is));
+  is = along((x) => x > 90 && x < 115); // one house in the country
+  assert.ok([80, 95, 105, 120].every((x) => !is(x)));
+  is = along((x) => (x > 380 ? null : x > 360)); // goes on in the next tile
+  assert.deepEqual([350, 370].map(is), [false, true]);
+  // Round a pond the first and last bit belong together.
+  const ring = [{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 100, z: 100 }, { x: 0, z: 100 }];
+  const round = cityAlong(ring, true, (p) => !(p.x + p.z < 15));
+  assert.ok(round(0, 0.01) && round(3, 0.99));
+  const corner = cityAlong(ring, true, (p) => p.x + p.z < 30);
+  assert.ok(corner(0, 0.01) && corner(3, 0.99) && !corner(1, 0.5));
+});
+
+test('the wall along water stops the attendant, but can be jumped, stood on and climbed from the water', () => {
+  const world = new CollisionWorld();
+  world.layer = 3;
+  world.addWall({ x: -10, z: 0 }, { x: 10, z: 0 }, 0.34);
+  const at = (z: number, feet: number, x = 0) => { const p = { x, z }; world.resolveWalls(p, 0.32, feet); return p.z; };
+  assert.ok(Math.abs(at(0.2, 0) - 0.43) < 1e-6 && Math.abs(at(-0.2, 0) + 0.43) < 1e-6, 'pushed out on either side');
+  assert.equal(at(0.6, 0), 0.6);
+  assert.equal(at(0.1, 0.34), 0.1, 'above it');
+  assert.equal(world.wallTop(0, 0.1, 0.32, 0), 0, 'not from the ground');
+  assert.equal(world.wallTop(0, 0.1, 0.32, 0.35), 0.34, 'landed on it');
+  assert.equal(world.wallTop(0, -0.2, 0.32), 0.34, 'climbed from the water');
+  assert.equal(world.wallTop(0, 0.5, 0.32), 0);
+  // A street laid over it is open, and nobody but the attendant is held up.
+  world.addSurfaceLine({ x: 5, z: -5 }, { x: 5, z: 5 }, 1.5, 0.02);
+  assert.equal(at(0.2, 0, 5), 0.2);
+  assert.ok(!world.blocked(0, 0, 0.3));
+  world.drop(3);
+  assert.equal(at(0.2, 0), 0.2);
+});
+
+test('no grave, tree or lane of a cemetery is in its pond; all its graves lie one way', () => {
+  for (const id of ['tanahkusir', 'karetbivak', 'jerukpurut'] as const) {
+    const ring = (measured(id).rings as Record<string, number[]>).water ?? [], pond = Array.from({ length: ring.length / 2 }, (_, i) => ({ x: ring[i * 2], z: ring[i * 2 + 1] }));
+    assert.equal(pond.length > 0, id === 'tanahkusir');
+    const wet = (p: P2) => pond.length > 0 && pointInPolygon(p, pond);
+    let graves = 0;
+    const kinds = new Set<string>();
+    buildLandmarkNow({ id, x: 0, z: 0, yaw: 0, reach: 100 }, () => new MeshBatch(), (key, x, z, _r, o) => {
+      assert.ok(!wet({ x, z }), `${id}: ${key} in the water`);
+      if (!key.startsWith('tomb')) return;
+      graves++;
+      kinds.add(key);
+      assert.ok(Math.abs(o?.yaw ?? 0) < 0.05);
+    }, (lane, top) => { if (top > 0.09) assert.ok(!wet(centroid(lane)), `${id}: a lane in the water`); });
+    assert.ok(graves > 700 && graves <= 2000 && kinds.size === 6, `${id}: ${graves} graves of ${kinds.size} kinds`);
+  }
+});
+
+test('an angkot that passes the marked destination lets the attendant out beside it, not before; one leading away as usual', () => {
+  const world = new DynamicWorld(), traffic = new TrafficManager([], world), stops = new CabStops(world, () => null!);
+  const cabs = new CabRide(world, traffic, { vehicles: [], take() {}, onRank: () => false } as unknown as StreetCars, { unattended: [], wayOf: () => null, take() {} } as unknown as AreaParking, stops);
+  const route = { track: PathTrack.fromPolyline([{ x: 0, z: 0 }, { x: 0, z: 4000 }], 0.5), weight: 1, speed: 9 };
+  const ride = (pin: P2 | null, seed: number) => {
+    const van = new TrafficVehicle('angkot', VEHICLE_DEFS.angkot, route, seededRandom(seed));
+    van.code = 'S01';
+    traffic.vehicles = [van];
+    world.movers = [van];
+    cabs.board(van);
+    const from = van.position.z;
+    let how: string | null = null;
+    for (let t = 0; t < 900 && !how; t += 1 / 20) {
+      how = cabs.update(1 / 20, pin, [], () => null);
+      traffic.update(1 / 20);
+    }
+    assert.equal(how, 'there');
+    return { from, z: van.position.z };
+  };
+  for (let k = 0; k < 5; k++) for (const far of [150, 700, 1900]) {
+    // The van starts somewhere on its line: mark a spot ahead of it, 30 m off the street.
+    const probe = new TrafficVehicle('angkot', VEHICLE_DEFS.angkot, route, seededRandom(k)).position.z;
+    if (probe + far > 3900) continue;
+    const { z } = ride({ x: 30, z: probe + far }, k);
+    assert.ok(cabs.arrived && Math.abs(z - probe - far) < 12, `${far} m: let out ${(z - probe - far).toFixed(1)} m from it`);
+    assert.ok(cabs.passed >= 1 && cabs.passed <= Math.ceil(far / CONFIG.angkot.every[0]) + 1, `${cabs.passed} stops`);
+  }
+  // Behind it, or on another street altogether.
+  for (let k = 0; k < 5; k++) {
+    ride({ x: 0, z: -3000 }, k);
+    assert.ok(!cabs.arrived && cabs.passed <= CONFIG.angkot.stops[1]);
+  }
+  ride({ x: 500, z: 2000 }, 2);
+  assert.ok(!cabs.arrived);
 });

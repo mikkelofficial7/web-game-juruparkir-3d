@@ -66,7 +66,9 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       const mark = markOf(t);
       const facility = facilityOf(t);
       if ((mark || facility) && ring.length >= 3) grounds.push({ mark, ring, id: el.id, hospital: hospitalOf(t), facility });
-      if (kind && ring.length >= 3 && ring.some((p) => Math.hypot(p.x, p.z) < limit)) {
+      // Wide water may reach in here with all its corners further out.
+      const reaches = (r: P2[]) => r.some((p) => Math.hypot(p.x, p.z) < limit) || (kind === 'water' && (pointInPolygon({ x: 0, z: 0 }, r) || r.some((p, i) => { const q = r[(i + 1) % r.length]; return closestOnSegment(0, 0, p.x, p.z, q.x, q.z).d < limit; })));
+      if (kind && ring.length >= 3 && reaches(ring)) {
         const area: Area = { id: el.id, kind, ring, ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}), ...(kind === 'water' && middleLine(ring) ? { river: true as const } : {}) };
         map.areas.push(area);
       }

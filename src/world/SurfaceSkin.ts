@@ -52,7 +52,7 @@ function noiseTexture(): THREE.DataTexture {
 let noise: THREE.DataTexture | null = null;
 let cracks: THREE.DataTexture | null = null;
 
-export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior' | 'front' | 'path';
+export type Surface = 'asphalt' | 'paint' | 'paving' | 'ground' | 'grass' | 'plaster' | 'tiles' | 'metal' | 'trim' | 'glass' | 'water' | 'interior' | 'front' | 'path' | 'stone';
 
 const HEAD = /* glsl */ `
 varying vec3 vW;
@@ -170,6 +170,15 @@ const BODY: Record<Surface, string> = {
     vec3 col = diffuseColor.rgb * tone * (0.72 + a.r * 0.5);
     float bare = smoothstep(0.62, 0.76, a.g * 0.65 + b.r * 0.4 + worn);
     col = mix(col, vec3(0.235, 0.185, 0.125) * (0.8 + b.g * 0.4), bare * 0.75);
+    if (vMark > 45.0) {
+      // The bank of some water (PLOT_MARK, BANK_MARK): earth, trodden and stony, dark and wet along the waterline, with tufts further up.
+      float up = vMark < 55.0 ? 1.0 - (vMark - 50.0) / 1.5 : 0.0;
+      vec3 earth = mix(vec3(0.20, 0.145, 0.09), vec3(0.34, 0.265, 0.175), smoothstep(0.3, 0.75, a.b * 0.5 + b.r * 0.6)) * (0.82 + c.g * 0.36);
+      float damp = 1.0 - smoothstep(0.08, 0.42, up + (b.b - 0.5) * 0.3);
+      earth *= 1.0 - damp * 0.5;
+      sfRough = mix(1.0, 0.55, damp);
+      col = mix(earth, col, smoothstep(0.66, 0.74, b.g * 0.6 + up * 0.5) * 0.85);
+    }
     // Pebbles and scraps.
     col *= 1.0 + (step(0.84, c.a) - step(c.a, 0.14)) * 0.12;
     diffuseColor.rgb = col;`,
@@ -233,6 +242,41 @@ const BODY: Record<Surface, string> = {
     diffuseColor.rgb *= 0.74 + a.r * 0.32 + (b.g - 0.5) * 0.16;
     float low = (1.0 - smoothstep(0.0, 0.5, vW.y)) * 0.32;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.11), low * (0.4 + a.g));`,
+  stone: /* glsl */ `
+    // Graves (Tombs): polished granite 1, marble 2, glazed tiles 3, cement 4.
+    vec2 q = vec2(vW.x + vW.z * 0.73, vW.y + (vW.x - vW.z) * 0.31);
+    vec4 a = texture2D(uNoise, q * 0.17), b = texture2D(uNoise, q * 1.3 + 0.2), c = texture2D(uNoise, q * 6.1);
+    vec3 col = diffuseColor.rgb;
+    if (vMark < 1.5) {
+      col *= 0.86 + (c.a - 0.5) * 0.5 + (b.a - 0.5) * 0.3;
+      col += vec3(0.10, 0.10, 0.105) * smoothstep(0.70, 0.82, c.a) * (0.4 + b.r);
+      sfRough = 0.2 + a.g * 0.12;
+    } else if (vMark < 2.5) {
+      float vein = 1.0 - smoothstep(0.0, 0.05, abs(a.r * 0.6 + b.g * 0.4 - 0.5));
+      col *= mix(vec3(0.96 + (b.r - 0.5) * 0.1), vec3(0.62, 0.64, 0.67), vein * 0.55);
+      sfRough = 0.34 + b.g * 0.16;
+    } else if (vMark < 3.5) {
+      vec2 t = vUvPane / 0.2, f = abs(fract(t) - 0.5);
+      col *= 0.92 + 0.14 * sfHash(floor(t));
+      float joint = smoothstep(0.465, 0.485, max(f.x, f.y));
+      col = mix(col, vec3(0.33, 0.31, 0.27), joint);
+      sfRough = mix(0.16, 0.9, joint);
+    } else {
+      col *= 0.7 + a.r * 0.34 + (b.g - 0.5) * 0.3 + (c.a - 0.5) * 0.16;
+      sfRough = 0.95;
+    }
+    // Rain and earth: streaks down the sides, dust on what lies flat, splashes and moss at the foot.
+    float up = abs(vWN.y), old = vMark > 3.5 ? 1.0 : 0.4;
+    float run = texture2D(uNoise, vec2(q.x * 0.9, vW.y * 0.08)).g;
+    col *= 1.0 - (1.0 - up) * smoothstep(0.52, 0.75, run) * 0.35 * (0.4 + old);
+    float dust = up * smoothstep(0.5, 0.8, a.g * 0.6 + b.r * 0.5) * 0.35;
+    float foot = (1.0 - smoothstep(0.0, 0.28, vW.y)) * (0.35 + a.b * 0.5);
+    float moss = smoothstep(0.55, 0.75, a.b * 0.5 + b.g * 0.55 + foot * 0.25) * old * 0.7;
+    col = mix(col, vec3(0.36, 0.31, 0.24), dust);
+    col = mix(col, vec3(0.17, 0.135, 0.095), foot * 0.6);
+    col = mix(col, vec3(0.105, 0.14, 0.05), moss);
+    sfRough = mix(sfRough, 0.95, clamp(dust * 2.0 + foot + moss, 0.0, 1.0));
+    diffuseColor.rgb = max(col, vec3(0.0));`,
   glass: /* glsl */ `
     if (vMark > 1.5) {
       // A window: 2.x is a home or shop (3.x with security bars), 4.x an office. The fraction picks what is behind it.
@@ -324,7 +368,7 @@ export const skyline = (dim: number, soft: number): string => /* glsl */ `
 export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.MeshStandardMaterial {
   noise ??= noiseTexture();
   const uNoise = { value: noise };
-  const panes = kind === 'glass';
+  const panes = kind === 'glass', uvs = panes || kind === 'stone';
   const walls = kind === 'plaster';
   const flat = kind === 'paving' || kind === 'path'; // concrete underfoot
   if (walls || flat) cracks ??= crackTexture();
@@ -333,7 +377,7 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
     sh.uniforms.uNight = NIGHT;
     if (walls || flat) sh.uniforms.uCracks = { value: cracks };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW;\nvarying vec3 vWN;\nvarying float vMark;${panes ? '\nvarying vec2 vUvPane;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW;\nvarying vec3 vWN;\nvarying float vMark;${uvs ? '\nvarying vec2 vUvPane;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
   {
     vec4 q = vec4(transformed, 1.0);
@@ -345,10 +389,10 @@ export function surface(mat: THREE.MeshStandardMaterial, kind: Surface): THREE.M
     vW = (modelMatrix * q).xyz;
     vWN = normalize(mat3(modelMatrix) * qn);
     vMark = color.a;
-    ${panes ? 'vUvPane = uv;' : ''}
+    ${uvs ? 'vUvPane = uv;' : ''}
   }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${panes ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}${flat ? CONCRETE_CRACKS : ''}`)
+      .replace('#include <common>', `#include <common>\n${uvs ? 'varying vec2 vUvPane;\n' : ''}${walls ? 'uniform sampler2D uCracks;\n' : ''}${HEAD}${flat ? CONCRETE_CRACKS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${KEPT[kind] ? `if (abs(vMark) < 0.5) { ${KEPT[kind]} } else ` : ''}{${BODY[kind]}\n}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (sfRough >= 0.0) roughnessFactor = sfRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sfGlow;');

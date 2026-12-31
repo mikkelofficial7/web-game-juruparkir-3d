@@ -1079,7 +1079,7 @@ export class GameApp {
   }
   /**
    * In an angkot or Jeklungko: no map, no asking where to. It keeps to its line, pulls up at its stops,
-   * and the driver says at which one to get off. The tank is always full.
+   * and the driver says at which one to get off: beside the pin, if there is one on the way. The tank is always full.
    */
   private rideLine(cab: Mover): void {
     const s = this.session!, line = lineOf(cab.code);
@@ -1090,7 +1090,7 @@ export class GameApp {
     };
     s.cabs.board(cab);
     this.remark(cab, LINE.go);
-    this.hud.notify(tr('Naik {x}{w}. Sopirnya yang nentuin turun di mana; {p} tiap pemberhentian.', { x: this.cabName(cab), w: line ? ` (${line.way})` : '', p: formatRupiah(CONFIG.angkot.fare) }), 'info');
+    this.hud.notify(tr(this.pin ? 'Naik {x}{w}. Kalau lewat tujuanmu, sopirnya nurunin di situ; {p} tiap pemberhentian.' : 'Naik {x}{w}. Sopirnya yang nentuin turun di mana; {p} tiap pemberhentian.', { x: this.cabName(cab), w: line ? ` (${line.way})` : '', p: formatRupiah(CONFIG.angkot.fare) }), 'info');
     this.sitOnBike();
     this.cam.recenter(this.player.heading);
   }
@@ -1143,10 +1143,17 @@ export class GameApp {
     const at = s.ride.stepOff(cab, s.world.collision, s.dynamic.movers, true);
     this.player.getOff(at.x, at.z);
     if (s.cabs.line) {
-      // The driver said where: paid by the stops, and the pin, if any, stays where it was.
+      // The driver said where: paid by the stops. A pin not reached stays where it was.
       this.payFare(cab, 0, lineFare(s.cabs.passed));
       if (how === 'nowhere') this.hud.notify(tr('Angkotnya nggak bisa lanjut. Turun di sini ya.'), 'warn');
       else this.remark(cab, LINE.there);
+      if (how === 'there' && s.cabs.arrived && this.pin) {
+        if (!this.atPin(this.pin, at) && Math.hypot(this.pin.x - at.x, this.pin.z - at.z) > 40) this.hud.notify(tr('Mobil cuma bisa sampai sini. Sisanya jalan kaki.'), 'info');
+        else {
+          this.aim(null);
+          this.hud.notify(tr('Kamu sampai di tujuan.'), 'good');
+        }
+      }
       return;
     }
     this.payFare(cab, s.cabs.metres);

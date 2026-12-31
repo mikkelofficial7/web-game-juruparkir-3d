@@ -205,7 +205,7 @@ const SITES = {
   senayangolf: ['w228318358', 90],
   royale: ['w221309027', 330, { range: 'w221309464' }],
   jerukpurut: ['w31805757', 102],
-  tanahkusir: ['w157367787', 138],
+  tanahkusir: ['w157367787', 138, { water: 'w525796067' }],
   karetbivak: ['w28218991', 40],
   kendal: ['w546234481', 13],
   skatepark: ['w743185467', 93],

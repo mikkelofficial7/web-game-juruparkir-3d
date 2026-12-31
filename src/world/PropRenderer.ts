@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GRAPHICS } from '../game/Graphics';
 import type { Materials } from './Materials';
+import { TOMBS, type TombKey } from './Tombs';
 import { propParts, type PropField, type PropKey, type Tier } from './Props';
 
 /** Metres: [full detail and shadows up to, drawn at all up to]. */
@@ -16,7 +17,9 @@ const HORIZON = 105;
 const TREES = new Set<PropKey>(['treeRound', 'treeTall', 'treeWide', 'palm']);
 /** Things with a body stay drawn wherever the player could walk or drive into them. */
 const TOUCHABLE = 45;
+const TOMB: [number, number] = [26, 180];
 const RANGE: Record<PropKey, [number, number]> = {
+  ...(Object.fromEntries(TOMBS.map((k) => [k, TOMB])) as Record<TombKey, [number, number]>),
   treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, rock: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
   bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: MID, bollard: SMALL, signNoPark: MID, signParking: MID,
   flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, motor: [24, 120], scooter: [24, 120],
@@ -63,7 +66,7 @@ class Slot {
       const mesh = new THREE.InstancedMesh(part.geo, this.mats[part.mat], 0);
       mesh.instanceMatrix = im;
       mesh.instanceColor = part.mat === 'gloss' ? ib : ic;
-      const flat = part.mat === 'pool' || part.mat === 'decals';
+      const flat = part.mat === 'pool' || part.mat === 'decals' || part.mat === 'inscription';
       mesh.castShadow = !this.tier && !flat && !NO_SHADOW.has(this.key);
       mesh.receiveShadow = !this.tier && part.mat !== 'pool';
       mesh.frustumCulled = false; // always gathered round the viewer

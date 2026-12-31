@@ -100,15 +100,13 @@ export function court(l: Land, x: number, z: number, w = 15, d = 28, col = 0x3f7
   for (const [p, q, r, s] of [[-a, a, -b, -b + 0.12], [-a, a, b - 0.12, b], [-a, a, -0.06, 0.06], [-a, -a + 0.12, -b, b], [a - 0.12, a, -b, b], [-2.4, 2.4, b - 5.8, b - 5.68], [-2.4, 2.4, -b + 5.68, -b + 5.8]]) c.flat(rect(p, q, r, s), 0.14, L, 'paint');
   for (const s of [-1, 1]) { c.tube([0, 0, s * (b + 0.7)], [0, 3.6, s * (b + 0.4)], 0.09, 0x3a5f8f); c.box(-0.9, 0.9, 2.9, 4, s * (b - 0.2) - 0.05, s * (b - 0.2) + 0.05, WHITE); c.lathe(0, s * (b - 0.55), [[0.24, 3.05], [0.24, 3.1]], 0xd8562f, { seg: 10 }); }
 }
-/** Rows of graves under grass, each with its headstone; some have a cross or a tiled border. */
+/** Rows of old European graves: ledger stones, crosses and worn kerbs (see Tombs). */
 export function graves(l: Land, r: P[], step: P, off: Array<[number, number, number]>, most = 900): void {
   const xs = r.map((p) => p[0]), zs = r.map((p) => p[1]); let n = 0;
   for (let z = Math.min(...zs) + 3; z < Math.max(...zs) && n < most; z += step[1]) for (let x = Math.min(...xs) + 3; x < Math.max(...xs) && n < most; x += step[0]) {
     if (!within(r, x, z) || !within(r, x + 1.4, z + 2) || off.some(([a, b, q]) => Math.hypot(x - a, z - b) < q) || l.rnd() < 0.12) continue;
-    const k = Math.floor(l.rnd() * 6), c = [0x3a3d40, 0x8f918e, 0xd9d6cc, 0x55585a, 0x6f8f6a, 0xb9b2a4][k]; n++;
-    if (k < 3) l.box(x - 0.55, x + 0.55, 0, 0.32, z - 1.1, z + 1.1, c); else l.tier(x, z, 0.62, 1.15, 0, 0.3, 0.8, 0.42, 0x6f9a4f, 'trim');
-    l.box(x - 0.32, x + 0.32, 0.3, 1.05, z - 1.12, z - 0.98, c, 'trim', true);
-    if (k === 5) l.box(x - 0.05, x + 0.05, 0.9, 1.7, z - 1.1, z - 1, WHITE, 'trim', true);
+    const u = l.rnd(); n++;
+    l.prop(u < 0.6 ? 'tombLedger' : u < 0.8 ? 'tombCross' : 'tombOld', x, z, 0, 0.95 + l.rnd() * 0.15, (l.rnd() - 0.5) * 0.08);
   }
 }
 

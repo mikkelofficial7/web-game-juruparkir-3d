@@ -11,9 +11,10 @@ import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import { SIGN_COLS, SIGN_ROWS } from './Textures';
+import { tombs, type TombKey } from './Tombs';
 import { parkedBike } from './VehicleFactory';
 
-export type PropKey =
+export type PropKey = TombKey
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
   | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal'
   | 'treeWide' | 'weeds' | 'rock' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
@@ -457,6 +458,7 @@ function buildParts(): Record<PropKey, Part[]> {
     t.box(0, 3.9, 0.16, 0.34, 0.95, 0.22, DARK);
     for (const [y, c] of [[4.2, 0x5a1512], [3.9, 0x5c4a10], [3.6, 0x35d06a]]) g('lamp').tube([0, y, 0.27], [0, y, 0.29], 0.11, 0.11, 12, rgb(c), true);
   });
+  tombs(def);
   return P;
 }
 

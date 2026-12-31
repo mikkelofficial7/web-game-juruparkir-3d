@@ -133,12 +133,29 @@ export function pantaimaju(l: Land): void {
 /** Burial grounds: a white gate, lanes between the plots, frangipani and old trees, and the graves in rows. */
 function cemetery(l: Land, at: P, turn: number, o: { gate: number; roof: number; reach: number }): void {
   const r = l.ring(), g = l.sub(at[0], at[1], turn), [x, z] = [at[0], at[1]], dir: P = [-Math.sin(turn), -Math.cos(turn)]; for (const s of [-1, 1]) { g.block(s * 4.4, 0, 1.4, 1.4, 0, 4.8, WHITE); g.block(s * 4.4, 0, 1.8, 1.8, 0, 0.8, STONE); g.gable(s * 4.4 - 1.2, s * 4.4 + 1.2, -1.2, 1.2, 4.8, 0.8, o.roof, { over: 0.2 }); g.box(s > 0 ? 5.1 : -17, s > 0 ? 17 : -5.1, 0, 1.6, -0.15, 0.15, WHITE); g.rail([[s * 5.1, 0], [s * 17, 0]], 1.6, 0.7, o.gate, { step: 0.5, r: 0.03 }); } g.box(-4.4, 4.4, 4.2, 5.2, -0.4, 0.4, o.gate); g.gable(-4.8, 4.8, -0.9, 0.9, 5.3, 1, o.roof, { over: 0.3 }); front(g, rect(11, 18, -11, -4), 3.4, { wall: 0xf1ede2, gap: 3.4, trim: o.gate }); g.hip(11, 18, -11, -4, 3.6, 2, o.roof, 0.8);
-  const near = r.length ? o.reach : 0, inR = (p: P) => within(r, p[0], p[1]); l.path(range(13).map((i): P => [x + (dir[0] * near * i) / 12, z + (dir[1] * near * i) / 12]).filter((p, i) => !i || inR(p)), 4.6, 0xa9a59a, 0.1); const off: Off = range(Math.round(near / 5)).map((i): [number, number, number] => [x + dir[0] * i * 5, z + dir[1] * i * 5, 4.4]); off.push([x - dir[0] * -7 + dir[1] * -14, z - dir[1] * -7 - dir[0] * -14, 9]);
-  for (const k of [0.3, 0.62, 0.9]) { const c: P = [x + dir[0] * near * k, z + dir[1] * near * k], e = range(17).map((i): P => [c[0] + dir[1] * (i - 8) * 10, c[1] - dir[0] * (i - 8) * 10]).filter(inR); if (e.length > 1) l.path(e, 3, 0xb9b3a6, 0.11); for (const p of e) off.push([p[0], p[1], 5]); }
+  // Mapped water in the grounds: lanes end at it, and nothing stands in it or right at its edge.
+  const pond: P[] = l.m.rings.water ? l.ring('water') : [];
+  const dry = ([a, b]: P, gap = 2.2): boolean => !pond.length || (!within(pond, a, b) && pond.every((p, i) => { const q = pond[(i + 1) % pond.length], [u, v] = [q[0] - p[0], q[1] - p[1]], t = Math.max(0, Math.min(1, ((a - p[0]) * u + (b - p[1]) * v) / (u * u + v * v || 1))); return Math.hypot(a - p[0] - u * t, b - p[1] - v * t) > gap; }));
+  /** A lane through these points, 10 m or so apart, where `keep` allows: in pieces if need be. */
+  const lane = (pts: P[], keep: (p: P, i: number) => boolean, w: number, col: number, y: number): P[] => {
+    const fine = pts.flatMap((p, i): P[] => (i + 1 < pts.length ? range(5).map((k): P => [p[0] + ((pts[i + 1][0] - p[0]) * k) / 5, p[1] + ((pts[i + 1][1] - p[1]) * k) / 5]) : [p])), out: P[] = [];
+    let run: P[] = [];
+    const end = (): void => { if (run.length > 1) { l.path([run[0], run[run.length - 1]], w, col, y); out.push(...run); } run = []; };
+    fine.forEach((p, i) => (keep(p, i) ? void run.push(p) : end()));
+    end();
+    return out;
+  };
+  const near = r.length ? o.reach : 0, inR = (p: P) => within(r, p[0], p[1]) && dry(p); lane(range(13).map((i): P => [x + (dir[0] * near * i) / 12, z + (dir[1] * near * i) / 12]), (p, i) => !i || inR(p), 4.6, 0xa9a59a, 0.1); const off: Off = range(Math.round(near / 5)).map((i): [number, number, number] => [x + dir[0] * i * 5, z + dir[1] * i * 5, 4.4]); off.push([x - dir[0] * -7 + dir[1] * -14, z - dir[1] * -7 - dir[0] * -14, 9]);
+  for (const k of [0.3, 0.62, 0.9]) { const c: P = [x + dir[0] * near * k, z + dir[1] * near * k], e = lane(range(17).map((i): P => [c[0] + dir[1] * (i - 8) * 10, c[1] - dir[0] * (i - 8) * 10]), inR, 3, 0xb9b3a6, 0.11); for (const p of e) off.push([p[0], p[1], 3.2]); }
   const box = near * 0.62, m: P = [x + dir[0] * near * 0.5, z + dir[1] * near * 0.5], plot = rect(m[0] - box, m[0] + box, m[1] - box, m[1] + box); const [xs, zs] = [plot.map((p) => p[0]), plot.map((p) => p[1])]; const spots: P[] = [];
-  for (let b = Math.min(...zs); b < Math.max(...zs); b += 4.2) for (let a = Math.min(...xs); a < Math.max(...xs); a += 2.9) if (inR([a, b]) && inR([a + 1.5, b + 1.5]) && inR([a - 1.5, b - 1.5]) && !off.some(([u, v, q]) => Math.hypot(a - u, b - v) < q) && l.rnd() > 0.14) spots.push([a, b]);
-  // The rows nearest the main lane first: that is where people walk and look.
-  const away = ([a, b]: P): number => Math.abs((a - x) * dir[1] - (b - z) * dir[0]); spots.sort((p, q) => away(p) - away(q)); for (const [a, b] of spots.slice(0, 1700)) { const k = Math.floor(l.rnd() * 6), c = [0x3a3d40, 0x8f918e, 0xd9d6cc, 0x55585a, 0x2f3336, 0xb9b2a4][k]; if (k < 2) l.box(a - 0.6, a + 0.6, 0, 0.34, b - 1.15, b + 1.15, c); else l.tier(a, b, 0.85, 1.4, 0, 0.45, 1, 0.42, k % 2 ? 0x6f9a4a : 0x5f8f45, 'trim'); l.box(a - 0.34, a + 0.34, 0.3, 0.74, b - 1.05, b - 0.85, c, 'trim', true); if (k === 5) { l.box(a - 0.05, a + 0.05, 0.6, 1.5, b - 1, b - 0.92, WHITE, 'trim', true); l.box(a - 0.26, a + 0.26, 1.1, 1.2, b - 1, b - 0.92, WHITE, 'trim', true); } }
+  for (let b = Math.min(...zs); b < Math.max(...zs); b += 3.4) for (let a = Math.min(...xs); a < Math.max(...xs); a += 2.3) if (inR([a, b]) && inR([a + 1.5, b + 1.5]) && inR([a - 1.5, b - 1.5]) && !off.some(([u, v, q]) => Math.hypot(a - u, b - v) < q) && l.rnd() > 0.12) spots.push([a, b]);
+  // The rows nearest the main lane first: that is where people walk and look. All lie the same way; the crosses have a corner of their own.
+  const away = ([a, b]: P): number => (a - x) * dir[1] - (b - z) * dir[0], deep = ([a, b]: P): number => (a - x) * dir[0] + (b - z) * dir[1];
+  spots.sort((p, q) => Math.abs(away(p)) - Math.abs(away(q)));
+  for (const p of spots.slice(0, 2000)) {
+    const u = l.rnd(), key = away(p) > 0 && deep(p) > near * 0.62 ? (u < 0.8 ? 'tombCross' : 'tombOld') : u < 0.44 ? 'tombGrass' : u < 0.6 ? 'tombMarble' : u < 0.78 ? 'tombGranite' : u < 0.89 ? 'tombTile' : 'tombOld';
+    l.prop(key, p[0] + (l.rnd() - 0.5) * 0.16, p[1] + (l.rnd() - 0.5) * 0.2, 0, 0.94 + l.rnd() * 0.08, (l.rnd() - 0.5) * 0.07);
+  }
   let t = 0; for (let i = 0; i < 160 && t < 60; i++) { const p: P = [m[0] + (l.rnd() - 0.5) * 2 * box, m[1] + (l.rnd() - 0.5) * 2 * box]; if (!inR(p) || off.some(([u, v, q]) => Math.hypot(p[0] - u, p[1] - v) < q)) continue; t++; if (i % 4 === 0) bloom(l, p[0], p[1], 0xf4ead6, 3.4); else l.trees([p], i % 3 ? 'treeWide' : 'treeRound', 1.3); }
 }
 export function jerukpurut(l: Land): void { cemetery(l, [90, 74], Math.PI / 2, { gate: 0x3f7a4a, roof: TILE, reach: 150 }); }

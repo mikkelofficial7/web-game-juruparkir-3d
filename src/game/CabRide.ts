@@ -1,7 +1,8 @@
 // The attendant in the back of a taxi or bajaj: the driver takes them to the
 // spot chosen on the map, by the shortest way by car, and pulls up at the kerb.
 // In an angkot or Jeklungko there is no map: it keeps to its line, pulls up at
-// a stop every few hundred metres, and the driver says at which one to get off.
+// a stop every few hundred metres, and the driver says at which one to get off:
+// beside the spot marked on the map, if the line passes it.
 
 import { polylineLength, type P2 } from '../geo/geometry2d';
 import { bezierJoin, lanePolyline } from '../geo/RoadGraph';
@@ -94,6 +95,9 @@ export class CabRide {
   private goal = 1;
   /** Metres to the next stop, and seconds still standing at one. */
   private next = 0;
+  /** Metres from the marked spot at the last stop, and whether the van is pulling up beside it. */
+  private short = Infinity;
+  arrived = false;
   private dwell = 0;
   /** An angkot has pulled up at a stop: the `n`th of the `of` the attendant rides. */
   onStop: (n: number, of: number) => void = () => {};
@@ -155,6 +159,8 @@ export class CabRide {
       const [a, b] = CONFIG.angkot.stops;
       this.goal = a + Math.floor(Math.random() * (b - a + 1));
       this.passed = 0;
+      this.short = Infinity;
+      this.arrived = false;
       this.next = this.gap();
       this.dwell = (v as TrafficVehicle).stop ? 1.5 : 0; // called to the kerb: off after a moment
       refill = false;
@@ -198,8 +204,23 @@ export class CabRide {
     return a + Math.random() * (b - a);
   }
 
-  /** One step of an angkot on its line, with the attendant aboard: on to the next stop, and out at the driver's. */
-  private rideLine(v: TrafficVehicle, dt: number): 'there' | 'nowhere' | null {
+  /** Where on its track an angkot passes the marked spot, when that is just ahead (or right here); null otherwise. */
+  private beside(v: TrafficVehicle, pin: P2): number | null {
+    const { track } = v.route, from = v.s + braking(v) + 2, to = Math.min(track.length - 2.5, from + 40);
+    // Not at once on boarding close by.
+    if (this.metres < CONFIG.angkot.near || to <= from) return null;
+    const s = track.project(pin.x, pin.z, from, to), p = track.at(s);
+    // Still coming nearer at the end of what is ahead: later, unless the street ends there.
+    if (Math.hypot(p.x - pin.x, p.z - pin.z) > CONFIG.angkot.near || (s > to - 1 && to < track.length - 3)) return null;
+    return s;
+  }
+
+  /**
+   * One step of an angkot on its line, with the attendant aboard: on to the next stop, and out at the driver's.
+   * With a spot marked on the map (`pin`) the driver lets them out beside it, and does not put them out before
+   * as long as every stop is nearer to it than the last.
+   */
+  private rideLine(v: TrafficVehicle, dt: number, pin: P2 | null): 'there' | 'nowhere' | null {
     v.fuel = 1; // never short of fuel
     const moved = Math.abs(v.v) * dt;
     this.metres += moved;
@@ -218,6 +239,11 @@ export class CabRide {
     if (v.stop) {
       // Pulling up at a stop; something standing right there: near enough.
       if (v.stop.parked || (this.still > 3 && v.stop.s - v.s < 25)) {
+        const far = pin ? Math.hypot(v.position.x - pin.x, v.position.z - pin.z) : Infinity;
+        if (this.arrived) this.goal = this.passed + 1;
+        else if (far < this.short - 5) this.goal = Math.max(this.goal, this.passed + 2);
+        else if (pin) this.goal = Math.min(this.goal, Math.max(this.passed + 1, CONFIG.angkot.stops[1]));
+        this.short = far;
         this.onStop(++this.passed, this.goal);
         if (this.passed >= this.goal) return this.over(v, 'there');
         this.dwell = CONFIG.angkot.dwell;
@@ -231,7 +257,11 @@ export class CabRide {
     }
     if (v.blockedFor > 25) return this.over(v, 'nowhere');
     this.next -= moved;
-    if (this.next <= 0 && !v.swerving && Math.abs(v.route.track.curvature(v.s)) < 0.03) {
+    const here = pin && !v.swerving ? this.beside(v, pin) : null;
+    if (here !== null) {
+      this.arrived = true;
+      v.stop = { s: here, lat: kerbLat(v, here, this.world), parked: false };
+    } else if (this.next <= 0 && !v.swerving && Math.abs(v.route.track.curvature(v.s)) < 0.03) {
       const s = Math.min(v.route.track.length - 2.5, v.s + braking(v) + 2);
       if (s > v.s + 1) v.stop = { s, lat: kerbLat(v, s, this.world), parked: false };
     }
@@ -270,7 +300,7 @@ export class CabRide {
       this.take(t, r, way, aim, maps);
       return null;
     }
-    if (this.line) return this.rideLine(v, dt);
+    if (this.line) return this.rideLine(v, dt, aim as P2 | null);
     if (!this.refill) this.metres += Math.abs(v.v) * dt;
     v.fuel = Math.max(0, v.fuel - (Math.abs(v.v) * dt) / tankRange(v.def));
     if (this.refill === 'fill' && !this.leaving) {

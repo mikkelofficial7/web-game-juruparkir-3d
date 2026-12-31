@@ -62,9 +62,10 @@ export const CONFIG = {
   /**
    * Angkot and Jeklungko running their lines: `share` of the new traffic that is one of the part of the
    * city it is in; it pulls up every `every` metres (a stop), stands `dwell` s, and lets the attendant
-   * off after as many stops as the driver likes (`stops`); `fare` rupiah each stop. Never short of fuel.
+   * off after as many stops as the driver likes (`stops`), or where the line passes within `near` m of the spot
+   * marked on the map; `fare` rupiah each stop. Never short of fuel.
    */
-  angkot: { share: 0.14, fare: 3500, every: [170, 280] as const, dwell: 3.5, stops: [1, 4] as const },
+  angkot: { share: 0.14, fare: 3500, every: [170, 280] as const, dwell: 3.5, stops: [1, 4] as const, near: 60 },
   cabs: { fare: { taxi: 3000, bajaj: 1000 }, call: 45, wait: 25, reach: 2.5, chance: 0.35, parties: 3, ride: [15, 50] as const, trike: 9, bench: { back: 0.55, high: 0.62, floor: 0.315 } },
   /** Working at a blue P other than the main lot: metres from its bays. */
   posts: { reach: 14 },

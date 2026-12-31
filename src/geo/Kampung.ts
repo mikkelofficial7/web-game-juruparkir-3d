@@ -176,8 +176,9 @@ export function settle(map: MapData, around: MapData, wf: WorldFrame, owns: (mid
     areas.push(...b.areas);
     plots.push(b.plot);
   }
-  if (!plots.length) return map;
-  return { ...map, roads: [...map.roads, ...roads], buildings: [...map.buildings, ...buildings], areas: [...map.areas, ...areas], plots };
+  const town = { roads: [...around.roads, ...roads], buildings: [...around.buildings, ...buildings] };
+  if (!plots.length) return { ...map, town };
+  return { ...map, town, roads: [...map.roads, ...roads], buildings: [...map.buildings, ...buildings], areas: [...map.areas, ...areas], plots };
 }
 
 function block(i: number, j: number, at: P2, wf: WorldFrame, taken: Taken, around: MapData): { roads: Road[]; buildings: Building[]; areas: Area[]; plot: Plot } | null {

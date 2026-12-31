@@ -62,7 +62,10 @@ export const DEEP = 1.3;
 const BANK = 1.7;
 /** Ditches up to this wide (m) are no obstacle on wheels. */
 const DITCH = 2.6;
-interface Wet { ring: P2[] | null; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
+/** The low wall along water in the city: half its thickness (m). */
+const WALL_HW = 0.11;
+interface Wall { a: P2; b: P2; top: number; layer: number; box: [number, number, number, number] }
+interface Wet { ring: P2[] | null; cut?: readonly boolean[]; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
 /** Open land, grass and single bays of asphalt: a hair above zero. */
 const BARE = 0.01;
 
@@ -73,6 +76,8 @@ export class CollisionWorld {
   private allPosts: Post[] = [];
   private wet = new Grid<Wet>(12);
   private allWet: Wet[] = [];
+  private walls = new Grid<Wall>(12);
+  private allWalls: Wall[] = [];
   private seatGrid = new Grid<Seat>(12);
   private allSeats: Seat[] = [];
   private pave = new Grid<{ ring: P2[]; top: number; layer: number; box: [number, number, number, number] }>(12);
@@ -106,6 +111,9 @@ export class CollisionWorld {
     this.bays = this.bays.filter((b) => b.layer !== layer);
     this.wet = new Grid(12);
     for (const w of this.allWet) this.wet.insert(w, ...w.box);
+    this.allWalls = this.allWalls.filter((w) => w.layer !== layer);
+    this.walls = new Grid(12);
+    for (const w of this.allWalls) this.walls.insert(w, ...w.box);
     for (const s of this.allSeats) if (s.layer === layer) s.by = null;
     this.allSeats = this.allSeats.filter((s) => s.layer !== layer);
     this.seatGrid = new Grid<Seat>(12);
@@ -190,11 +198,11 @@ export class CollisionWorld {
     return top;
   }
 
-  /** A pond or pool: whoever steps in gets wet feet. */
-  addWater(ring: P2[], of?: object): void {
+  /** A pond, lake or river: whoever steps in gets wet feet. `cut`: sides that are only where a map tile ends, no bank. */
+  addWater(ring: P2[], of?: object, cut?: readonly boolean[]): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
-    const w = { ring, a: ring[0], b: ring[0], hw: 0, layer: this.layer, of, box: [x0, z0, x1, z1] as [number, number, number, number] };
+    const w = { ring, cut, a: ring[0], b: ring[0], hw: 0, layer: this.layer, of, box: [x0, z0, x1, z1] as [number, number, number, number] };
     this.allWet.push(w);
     this.wet.insert(w, ...w.box);
   }
@@ -205,6 +213,45 @@ export class CollisionWorld {
     const w = { ring: null, a, b, hw, layer: this.layer, of, box };
     this.allWet.push(w);
     this.wet.insert(w, ...box);
+  }
+
+  /** A stretch of the wall along water, from a to b. It holds up the attendant only: who else goes near water keeps off by themselves. */
+  addWall(a: P2, b: P2, top: number): void {
+    const w: Wall = { a, b, top, layer: this.layer, box: [Math.min(a.x, b.x) - WALL_HW, Math.min(a.z, b.z) - WALL_HW, Math.max(a.x, b.x) + WALL_HW, Math.max(a.z, b.z) + WALL_HW] };
+    this.allWalls.push(w);
+    this.walls.insert(w, ...w.box);
+  }
+  /** Something to walk on lies over the wall here: a street, a path, a deck. */
+  private over(x: number, z: number): boolean {
+    return this.surfaceAt(x, z) > 0.06 || this.crossed(x, z);
+  }
+  /** Keep a circle whose feet are at `feet` off the walls along water, unless they are above them. */
+  resolveWalls(p: P2, r: number, feet: number): void {
+    const min = r + WALL_HW;
+    for (let pass = 0; pass < 3; pass++) {
+      let hit = false;
+      for (const w of this.walls.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
+        if (w.top <= feet + 0.06) continue;
+        const h = closestOnSegment(p.x, p.z, w.a.x, w.a.z, w.b.x, w.b.z);
+        if (h.d >= min - 1e-6 || this.over(h.x, h.z)) continue;
+        const l = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
+        const [nx, nz] = h.d > 1e-4 ? [(p.x - h.x) / h.d, (p.z - h.z) / h.d] : [(w.b.z - w.a.z) / l, -(w.b.x - w.a.x) / l];
+        p.x = h.x + nx * min;
+        p.z = h.z + nz * min;
+        hit = true;
+      }
+      if (!hit) return;
+    }
+  }
+  /** The top of a wall along water under a circle, 0 where there is none; only one the feet are already above, if any `feet` are given. */
+  wallTop(x: number, z: number, r: number, feet = Infinity): number {
+    let top = 0;
+    for (const w of this.walls.query(x - r, z - r, x + r, z + r)) {
+      if (w.top <= top || w.top > feet + 0.06) continue;
+      const h = closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z);
+      if (h.d < WALL_HW + r * 0.45 && !this.over(h.x, h.z)) top = w.top;
+    }
+    return top;
   }
 
   /** Standing in water (a pond, or a ditch and its wet edge). */
@@ -223,16 +270,16 @@ export class CollisionWorld {
       if (!w.ring) {
         if (!wide || w.hw * 2 > DITCH) d = Math.max(d, w.hw - closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d);
       } else if (pointInPolygon({ x, z }, w.ring)) {
-        let edge = Infinity;
-        for (let i = 0, n = w.ring.length; i < n; i++) { const p = w.ring[i], q = w.ring[(i + 1) % n]; edge = Math.min(edge, closestOnSegment(x, z, p.x, p.z, q.x, q.z).d); }
+        let edge = 50; // far from any bank
+        for (let i = 0, n = w.ring.length; i < n; i++) { if (w.cut?.[i]) continue; const p = w.ring[i], q = w.ring[(i + 1) % n]; edge = Math.min(edge, closestOnSegment(x, z, p.x, p.z, q.x, q.z).d); }
         d = Math.max(d, edge);
       }
     }
     return d;
   }
-  /** Well inside some other water than its own: no edge here. */
-  inOtherWater(x: number, z: number, own: object): boolean {
-    return this.inWater(x, z, false, own) > 0.4;
+  /** Well inside some other water than its own, or with other water right behind it (`out`: the way there): no edge here. */
+  inOtherWater(x: number, z: number, own?: object, out: P2 = { x: 0, z: 0 }): boolean {
+    return this.inWater(x, z, false, own) > 0.4 || this.inWater(x + out.x * 0.6, z + out.z * 0.6, false, own) > 0;
   }
   /** How deep the water is at a point: 0 on land and on whatever lies over the water (streets, decks, bridges). */
   depthAt(x: number, z: number): number {

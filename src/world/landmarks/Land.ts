@@ -94,8 +94,8 @@ export const range = (n: number): number[] => Array.from({ length: n }, (_, i) =
 /** `n` places spread evenly from a to b, both ends included. */
 export const spread = (a: number, b: number, n: number): number[] => range(n).map((i) => (n < 2 ? (a + b) / 2 : a + ((b - a) * i) / (n - 1)));
 
-/** Told of every level piece of ground laid out, with its height. */
-export type Surface = (ring: Array<{ x: number; z: number }>, top: number, sea?: boolean) => void;
+/** Told of every level piece of ground laid out, with its height; also of sea, and of a wall along water (its two ends). */
+export type Surface = (ring: Array<{ x: number; z: number }>, top: number, as?: 'sea' | 'wall') => void;
 
 export class Land {
   readonly rnd: () => number;
@@ -149,7 +149,13 @@ export class Land {
   /** Sea inside a real place: seen, never entered. */
   sea(ring: P[], y: number, col: number): void {
     this.out('basin').polygon(ring.map(([x, z]) => this.k.spot(x, z)), this.k.y + y, rgb(col), UV.basin ?? 1);
-    this.surface?.(ring.map(([x, z]) => this.k.spot(x, z)), 0, true);
+    this.surface?.(ring.map(([x, z]) => this.k.spot(x, z)), 0, 'sea');
+  }
+  /** The low wall along water in the city (World.embank), from a to b. */
+  wall(a: P, b: P): void {
+    const h = 0.34, l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    this.sub((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(-(b[1] - a[1]), b[0] - a[0])).box(-l / 2 - 0.1, l / 2 + 0.1, 0, h, -0.11, 0.11, 0xa8a498);
+    this.surface?.([a, b].map(([x, z]) => this.k.spot(x, z)), h, 'wall');
   }
   /** Upright walls on an outline, with a flat top. */
   prism(ring: P[], y0: number, y1: number, col: number, key: MaterialKey = 'trim', top: number | null = col, topKey: MaterialKey = key === 'glass' ? 'trim' : key): void {

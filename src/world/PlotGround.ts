@@ -6,6 +6,8 @@ import type { Plot, PlotKind } from '../geo/types';
 
 /** Told to the shader in tens; the units fade from 1 inside to 0 at the rim (SurfaceSkin, 'ground'). */
 export const PLOT_MARK: Record<PlotKind, number> = { dark: 10, light: 20, cement: 30, weeds: 40 };
+/** Bare earth along water, from the waterline up the bank and from there into the water: the units fade in the same way. */
+export const BANK_MARK = { up: 50, down: 60 };
 const Y = 0.003;
 
 export function plotGround(plots: readonly Plot[], out: MeshBatch): void {
