@@ -40,6 +40,8 @@ export interface LiveShift {
   lot?: string;
   x: number;
   z: number;
+  /** Up on a footbridge, ramp or toll road: how high. */
+  y?: number;
   heading: number;
   timeRemaining: number;
   elapsed: number;

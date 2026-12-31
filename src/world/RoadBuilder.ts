@@ -3,6 +3,7 @@
 
 import type { Steps } from '../app/steps';
 import { closestOnSegment, dist, Grid, pointInPolygon, polylineLength, type P2 } from '../geo/geometry2d';
+import { HighIndex } from '../geo/Highways';
 import { offsetPolyline } from '../geo/RoadGraph';
 import type { Building, MapData, Road, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
@@ -28,7 +29,11 @@ export class StreetIndex {
   private segs = new Grid<Seg>(14);
   private blds = new Grid<Building>(14);
 
+  /** Decks, railways and the like (geo/Highways). */
+  readonly high: HighIndex;
+
   constructor(readonly map: MapData) {
+    this.high = new HighIndex(map.highs);
     for (const road of map.roads) {
       for (let i = 1; i < road.pts.length; i++) {
         const [a, b] = [road.pts[i - 1], road.pts[i]];
@@ -55,6 +60,11 @@ export class StreetIndex {
     return best;
   }
 
+  /** Every street within r of a spot. */
+  roadsAt(x: number, z: number, r: number): Set<Road> {
+    return new Set([...this.segs.query(x - r, z - r, x + r, z + r)].map((s) => s.road));
+  }
+
   buildingAt(x: number, z: number, not?: Building): Building | null {
     for (const b of this.blds.query(x, z, x, z)) if (b !== not && pointInPolygon({ x, z }, b.ring)) return b;
     return null;
@@ -70,10 +80,19 @@ export class StreetIndex {
     return false;
   }
 
+  /** A toll road, ramp, busway or railway on the ground here, or too low above it to stand under. */
+  lowAt(x: number, z: number, r: number): boolean {
+    return !!this.high.at(x, z, r, (_, h) => h < 3);
+  }
+  /** A deck above this spot that something `tall` metres high would reach. */
+  roofed(x: number, z: number, r: number, tall: number): boolean {
+    return !!this.high.at(x, z, r, (l, h) => h < tall + (l.kind === 'foot' ? 0.6 : 2.2));
+  }
+
   /** Free of buildings and carriageways within r. */
   isOpen(x: number, z: number, r: number): boolean {
     const road = this.nearestRoad(x, z, r + 0.01);
-    if (road && road.edge < r) return false;
+    if ((road && road.edge < r) || this.lowAt(x, z, r)) return false;
     for (const b of this.blds.query(x - r, z - r, x + r, z + r)) {
       if (pointInPolygon({ x, z }, b.ring)) return false;
       for (let i = 0; i < b.ring.length; i++) {
@@ -298,7 +317,7 @@ function kerbSide(m: RoadMeshes, r: Road, side: 1 | -1, index: StreetIndex, lot:
       for (w = max; w > 0.3; w -= 0.25) {
         const [ox, oz] = [x + nx * w, z + nz * w];
         const road = index.nearestRoad(ox, oz, 0.2, isCarriageway(r));
-        if (!index.buildingAt(ox, oz) && !road) break;
+        if (!index.buildingAt(ox, oz) && !road && !index.lowAt(ox, oz, 0.1)) break;
       }
     }
     if (w < (wide ? 0.5 : 0.3)) flush();

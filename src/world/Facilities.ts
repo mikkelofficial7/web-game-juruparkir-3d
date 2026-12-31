@@ -7,6 +7,7 @@ import type { CollisionWorld } from '../sim/CollisionWorld';
 import { fireStation, government, police, school } from './Civic';
 import { apartments, mall, market, office, parkingBuilding, restaurant } from './Commerce';
 import type { StreetIndex } from './RoadBuilder';
+import { SERVICE } from './Services';
 import { Site } from './Site';
 import type { Batches, Place } from './Walls';
 import { church, mosque, temple } from './Worship';
@@ -21,7 +22,8 @@ export function designOf(b: Building, branded: boolean): Design | null {
   if (b.use === 'mosque') return mosque;
   if (b.facility === 'restaurant' && (branded || (b.tenants?.length ?? 0) > 1)) return null;
   if (b.facility) return DESIGN[b.facility];
-  if (branded) return null;
+  if (branded || b.store || b.boutique) return null;
+  if (b.service) return SERVICE[b.service];
   if (b.use === 'office') return office;
   return b.use === 'apartments' ? apartments : null;
 }

@@ -175,7 +175,7 @@ export class CabStops {
   /** Does somebody a little way up the road want this one? */
   private consider(v: TrafficVehicle): boolean {
     for (const w of this.people().walkers) {
-      if (w.vendor || w.uniform || w.cab || w.shop || w.rest || w.crossing || w.scare || w.dodge || w.startled > 0 || w.cabIn > 0) continue;
+      if (w.vendor || w.uniform || w.cab || w.shop || w.rest || w.crossing || w.scare || w.dodge || w.startled > 0 || w.cabIn > 0 || w.y > 0.6) continue;
       const s = stopBy(v, w, HAIL.side, -1.1);
       if (s === null) continue;
       const key = `${v.id}|${w.serial}`;

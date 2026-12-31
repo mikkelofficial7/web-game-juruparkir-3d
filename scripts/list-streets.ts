@@ -2,7 +2,7 @@
 // borders: which OpenStreetMap nodes follow each other, and how far apart they
 // are. With the small streets round the player and round the destination this
 // gives the real length of a way (src/game/Way.ts).
-// Reads public/city, so run it after `npm run cities`.  npm run streets
+// Reads public/city, so run it after `npm run cities` and `npm run highways`.  npm run streets
 //
 // JSON { ids, steps }: ids are steps from the one before, ascending; steps are
 // [from, to, metres] as numbers of ids, `from` as a step from the one before; the
@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { CITY_DATA } from '../src/geo/CityData';
 import { CITIES, type CityId } from '../src/geo/Cities';
 import { CityPack } from '../src/geo/CityPack';
+import { onGround } from '../src/geo/Highways';
 import { Projection } from '../src/geo/Projection';
 import type { OsmElement } from '../src/geo/types';
 
@@ -19,10 +20,13 @@ const MAIN = /^(trunk|primary|secondary|tertiary)(_link)?$/;
 /** Where nothing joins, a node is still kept after this many metres. */
 const EVERY = 200;
 
-const ways = new Map<number, OsmElement>(), used = new Map<number, number>();
+const ways = new Map<string, OsmElement>(), used = new Map<number, number>();
 for (const id of Object.keys(CITIES) as CityId[]) {
   const pack = await CityPack.read(new Blob(Array.from({ length: CITY_DATA[id].files }, (_, k) => readFileSync(`public/city/${id}.${k}.bin`))));
-  for (const e of await pack.pick((e) => e.type === 'way' && MAIN.test(e.tags?.highway ?? '') && e.nodes?.length === e.geometry?.length)) ways.set(e.id, e);
+  for (const e of await pack.pick((e) => e.type === 'way' && MAIN.test(e.tags?.highway ?? '') && e.nodes?.length === e.geometry?.length)) {
+    // Flyovers are no way for anybody (src/geo/Highways.ts).
+    onGround(e.id, e.nodes!.length).forEach(([a, b], k) => ways.set(`${e.id}.${k}`, { ...e, nodes: e.nodes!.slice(a, b + 1), geometry: e.geometry!.slice(a, b + 1) }));
+  }
 }
 for (const w of ways.values()) w.nodes!.forEach((n, i) => used.set(n, (used.get(n) ?? 0) + (i === 0 || i === w.nodes!.length - 1 ? 2 : 1)));
 

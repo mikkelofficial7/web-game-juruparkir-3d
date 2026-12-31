@@ -10,6 +10,7 @@ import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
 import { outfitPager, type Pager } from './OutfitPager';
 import { exportSave } from './ExportSave';
+import { CheatDialog } from './CheatDialog';
 import { ShopDialog } from './ShopDialog';
 import { type Choice, WardrobeDialog } from './WardrobeDialog';
 import { RideDialog, type RideWay } from './RideDialog';
@@ -498,6 +499,13 @@ export class UIManager {
     this.wardrobe.open(shop, me, has, money, done);
   }
 
+  private cheat = new CheatDialog(() => this.closeModal('modal-cheat'));
+  /** A cheat code to type; `use` tells whether it is a real one, `done` is called once the popup is gone. */
+  openCheat(use: (code: string) => boolean, done: () => void): void {
+    this.openModal('modal-cheat');
+    this.cheat.open(use, done);
+  }
+
   private rideBox = new RideDialog(() => this.closeModal('modal-ride'));
   /** Where a taxi or bajaj should go, on a small map; `done` tells whether to set off. */
   openRide(cab: string, done: (go: boolean) => void): void {
@@ -521,6 +529,7 @@ export class UIManager {
     if (id === 'modal-shop') this.shop.closed();
     if (id === 'modal-wardrobe') this.wardrobe.closed();
     if (id === 'modal-ride') this.rideBox.closed();
+    if (id === 'modal-cheat') this.cheat.closed();
   }
 
   /** The black screen before a shift: resolves when the bar is full, then fades off the street. */

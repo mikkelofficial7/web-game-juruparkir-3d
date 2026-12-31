@@ -7,12 +7,15 @@ import type { TrafficRoute } from '../game/TrafficManager';
 import { GEO } from './GeoConfig';
 import { loadCity, type CityPack } from './CityPack';
 import { parseOsm } from './OsmParser';
-import { Projection } from './Projection';
+import { Projection, RigidFrame } from './Projection';
 import { kerbOffset, lanePolyline, RoadGraph, type DirectedEdge } from './RoadGraph';
 import { findSite, moveToSite, type SiteSize } from './SiteFinder';
-import { dist, polylineLength, seededRandom } from './geometry2d';
+import { closestOnSegment, dist, polylineLength, seededRandom } from './geometry2d';
 import type { GeoLocation, MapData, OsmExtract, Road } from './types';
 import { addBridges } from './Bridges';
+import { clearDecks } from './ClearStreets';
+import { greensNear, loadGreens } from './Greens';
+import { decksOf, HighIndex, highsNear, loadHighways } from './Highways';
 import { addLandmarks } from './Landmarks';
 import { coastOf, settle, START_FILL } from './Kampung';
 import { waterPiece, startLimit, WorldFrame } from './Tiles';
@@ -51,6 +54,34 @@ export function streetRoutes(map: MapData, count: number, rnd: () => number, ski
   return out;
 }
 
+/** Routes along the streets that ramps and flyovers come down to or go up from. */
+export function rampRoutes(map: MapData, owns: (p: { x: number; z: number }) => boolean): TrafficRoute[] {
+  const lines = (map.highs?.lines ?? []).filter((l) => (l.kind === 'toll' || l.kind === 'street') && l.pts.length > 1), out: TrafficRoute[] = [];
+  if (!lines.length) return out;
+  const graph = new RoadGraph(map.roads), used = new Set<unknown>();
+  for (const l of lines) for (const last of [false, true]) {
+    const n = l.pts.length, p = l.pts[last ? n - 1 : 0], q = l.pts[last ? n - 2 : 1];
+    if (l.h[last ? n - 1 : 0] > 0.3 || (last ? l.after : l.before) || !owns(p)) continue;
+    // The way the traffic goes there, up or down.
+    for (const down of l.oneway ? [last] : [true, false]) {
+      const len = dist(p, q) || 1, ux = ((p.x - q.x) / len) * (down ? 1 : -1), uz = ((p.z - q.z) / len) * (down ? 1 : -1);
+      let best: DirectedEdge | null = null, k = 0;
+      for (const edge of graph.edges) for (let i = 1; i < edge.pts.length; i++) {
+        const c = closestOnSegment(p.x, p.z, edge.pts[i - 1].x, edge.pts[i - 1].z, edge.pts[i].x, edge.pts[i].z);
+        if (c.d > 9) continue;
+        const e = dist(edge.pts[i - 1], edge.pts[i]) || 1, on = ((edge.pts[i].x - edge.pts[i - 1].x) * ux + (edge.pts[i].z - edge.pts[i - 1].z) * uz) / e;
+        if ((edge.road.oneway === 1 && on < 0) || (edge.road.oneway === -1 && on > 0) || Math.abs(on) < 0.5) continue;
+        if (Math.abs(on) - c.d / 20 > k) [best, k] = [{ edge, forward: on > 0 }, Math.abs(on) - c.d / 20];
+      }
+      if (!best || used.has(best.edge)) continue;
+      used.add(best.edge);
+      const r = trafficRoute(graph.through(best, 120, 160), 1.4);
+      if (r) out.push(r);
+    }
+  }
+  return out;
+}
+
 export class NoSiteError extends Error {}
 
 /** What the start area is made of: lines are cut 40 m past its rim (`startLimit`). */
@@ -60,12 +91,16 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
   const proj = new Projection(location.lat, location.lon);
   const raw = parseOsm(extract, proj);
   if (raw.buildings.length < GEO.minBuildings) throw new NoSiteError('Gedung di area ini terlalu sedikit buat bikin parkir.');
-  const site = findSite(raw, sizes, location.street, location.beside);
+  const onDeck = new HighIndex(highsNear(new WorldFrame(proj, new RigidFrame(0, 0, 1, 0)), { x: 0, z: 0 }, GEO.radius));
+  const site = findSite(raw, sizes, location.street, location.beside, (p) => !!onDeck.at(p.x, p.z, 0.6, () => true));
   if (!site) throw new NoSiteError('Nggak ada lahan kosong yang cocok di sini.');
   const frame = new WorldFrame(proj, site.frame);
   const out = (p: { x: number; z: number }) => { const q = frame.fromLot(p); return Math.hypot(q.x, q.z); };
-  const placed = moveToSite(raw, site), R = startLimit(), here = { x0: -R, z0: -R, x1: R, z1: R };
+  const highs = highsNear(frame, frame.toLot({ x: 0, z: 0 }), startLimit() + 60);
+  const placed = { ...moveToSite(raw, site), highs }, R = startLimit(), here = { x0: -R, z0: -R, x1: R, z1: R };
   placed.areas = placed.areas.flatMap((a) => (a.kind === 'water' ? waterPiece({ ...a, ring: a.ring.map((p) => frame.fromLot(p)) }, here, frame) : [a]));
+  placed.areas.push(...greensNear(frame, frame.toLot({ x: 0, z: 0 }), R).flatMap((a) => waterPiece(a, here, frame)));
+  placed.buildings = clearDecks(placed.buildings, decksOf(highs));
   const real = addBridges(addLandmarks(placed, frame, (p) => out(p) <= startLimit()), frame, (p) => out(p) <= startLimit());
   const w = site.width / 2 + 6, yard = [{ x: -w, z: -site.depth - 6 }, { x: w, z: -site.depth - 6 }, { x: w, z: site.roadZ }, { x: -w, z: site.roadZ }];
   const map: MapData = { ...settle(real, real, frame, (p) => out(p) <= START_FILL, frame.toLot({ x: 0, z: 0 }), startLimit(), [yard]), coast: coastOf(frame) };
@@ -113,6 +148,6 @@ export function buildWorldData(location: GeoLocation, extract: OsmExtract, sizes
 }
 
 export async function loadWorldData(location: GeoLocation, sizes: SiteSize[], onDownload?: (part: number) => void): Promise<WorldData> {
-  const pack = await loadCity(location.city, onDownload);
+  const [pack] = await Promise.all([loadCity(location.city, onDownload), loadHighways(), loadGreens()]);
   return buildWorldData(location, await startExtract(pack, location), sizes, pack);
 }

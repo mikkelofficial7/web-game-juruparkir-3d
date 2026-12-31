@@ -5,6 +5,8 @@ import { GEO, OVER_STREET, ROAD_WIDTH } from './GeoConfig';
 import { clearStreets } from './ClearStreets';
 import { centroid, closestOnSegment, dist, Grid, minAreaBox, pointInPolygon, polylineLength, seededRandom, signedArea, simplifyRing, type P2 } from './geometry2d';
 import { addTransit, dressCity } from './City';
+import { onGround } from './Highways';
+import { houseServices, serviceHeight, serviceOf } from './Services';
 import type { Projection } from './Projection';
 import { middleLine } from './Rivers';
 import type { Area, AreaKind, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
@@ -69,7 +71,7 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
       // Wide water may reach in here with all its corners further out.
       const reaches = (r: P2[]) => r.some((p) => Math.hypot(p.x, p.z) < limit) || (kind === 'water' && (pointInPolygon({ x: 0, z: 0 }, r) || r.some((p, i) => { const q = r[(i + 1) % r.length]; return closestOnSegment(0, 0, p.x, p.z, q.x, q.z).d < limit; })));
       if (kind && ring.length >= 3 && reaches(ring)) {
-        const area: Area = { id: el.id, kind, ring, ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}), ...(kind === 'water' && middleLine(ring) ? { river: true as const } : {}) };
+        const area: Area = { id: el.id, kind, ring, ...(t.leisure === 'playground' ? { play: true as const } : {}), ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}), ...(kind === 'water' && middleLine(ring) ? { river: true as const } : {}) };
         map.areas.push(area);
       }
     }
@@ -92,6 +94,7 @@ export function parseOsm(extract: OsmExtract, proj: Projection, radius = GEO.rad
   addTransit(map, proj, limit);
   raiseOverStreets(map, above);
   housePois(map);
+  houseServices(map);
   clearStreets(map, whole, leastWidth, (r) => clipLine(r.pts, limit, r.nodeIds)); // last: nothing stands on a street, an alley or a path
   return map;
 }
@@ -141,7 +144,7 @@ export function facilityOf(t: Record<string, string>): Facility | undefined {
   if (t.shop === 'mall' || t.shop === 'department_store' || b === 'mall') return 'mall';
   if (b === 'parking' || (t.parking === 'multi-storey' && b)) return 'parking';
   if (/^(restaurant|fast_food|food_court|cafe)$/.test(a)) return 'restaurant';
-  if (b === 'government' || t.office === 'government' || a === 'townhall' || (b && /^(kantor (ke)?(lurah|camat)|kantor (ke)?(lurahan|camatan)|sekretariat rw|sekertariat rw|dinas |kantor uppr?d|unit pelayanan)/i.test(name))) return 'government';
+  if (/^(government|government_office|community_group_office|village_office|subdistrict_office|townhall|courthouse)$/.test(b) || t.office === 'government' || a === 'townhall' || (b && /^(kantor (ke)?(lurah|camat)|kantor (ke)?(lurahan|camatan)|sekretariat rw|sekertariat rw|dinas |kantor uppr?d|unit pelayanan)/i.test(name))) return 'government';
   return undefined;
 }
 
@@ -249,8 +252,9 @@ function parsePoi(el: OsmElement, t: Record<string, string>, proj: Projection): 
   else if (/^(restaurant|cafe|fast_food|food_court|bar)$/.test(t.amenity ?? '')) kind = 'food';
   else if (t.amenity === 'fuel') kind = 'fuel';
   else if (isMosque(t)) kind = 'mosque';
-  else if (!t.amenity) return null;
-  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}) };
+  else if (!t.amenity && t.highway !== 'bus_stop') return null;
+  const stand = t.highway === 'bus_stop' ? 'bus' : t.amenity === 'charging_station' ? 'charge' : t.amenity === 'atm' ? 'atm' : undefined;
+  return { id: el.id, kind, name: t.name ?? '', at: proj.toLocal(el.lat, el.lon), service: serviceOf(t), ...(stand ? { stand } : {}), mark: markOf(t), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(kind === 'parking' && notPublic(t) ? { closed: true as const } : {}) };
 }
 
 function buildingUse(t: Record<string, string>): BuildingUse {
@@ -286,8 +290,9 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const guess = facilityOf(t) === 'parking' ? 4 : facilityOf(t) === 'fire' ? 2 : defaultLevels(use, Math.abs(area), rnd());
   const levels = Math.max(1, Math.round(taggedLevels ?? (taggedHeight ? taggedHeight / 3.4 : guess)));
   const floor = use === 'house' ? 3.1 : 3.5;
-  const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), ...(markOf(t) === 'clothes' || markOf(t) === 'shoes' ? { boutique: markOf(t) as 'clothes' | 'shoes' } : {}), hospital: hospitalOf(t), facility: facilityOf(t), ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
+  const service = facilityOf(t) || hospitalOf(t) ? undefined : serviceOf(t), own = taggedLevels ? undefined : serviceHeight(service, Math.abs(area));
+  const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? own ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), ...(markOf(t) === 'clothes' || markOf(t) === 'shoes' ? { boutique: markOf(t) as 'clothes' | 'shoes' } : {}), hospital: hospitalOf(t), facility: facilityOf(t), service, ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -321,8 +326,12 @@ function addRoad(out: Road[], el: OsmElement, t: Record<string, string>, pts: P2
     sidewalk: /^(both|left|right|yes)$/.test(t.sidewalk ?? '') || cls === 'primary' || cls === 'secondary' || cls === 'tertiary',
     drivable: cls !== 'path' && t.access !== 'no',
   });
-  for (const run of clipLine(pts, limit, el.nodes)) out.push(road(run));
-  whole?.push(road({ pts, ids: el.nodes ?? [] }));
+  // A flyover and its ramps are no street on the ground (Highways).
+  for (const [a, b] of onGround(el.id, pts.length)) {
+    const [p, ids] = [pts.slice(a, b + 1), (el.nodes ?? []).slice(a, b + 1)];
+    for (const run of clipLine(p, limit, ids)) out.push(road(run));
+    whole?.push(road({ pts: p, ids }));
+  }
 }
 
 /** Split a line into the runs that lie inside the loaded radius. */

@@ -53,16 +53,16 @@ No backend, no API keys, no secrets, no analytics. Refreshing the city maps:
 | `src/audio` | Sound |
 | `src/styles` | CSS for HUD and menus |
 | `public/city` | The map of each city, packed (about 79 MB in all) |
-| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `list-streets.ts` (the network of main streets, for distances), `list-bridges.ts` (small bridges over the rivers), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `draw-avatars.mjs` (pictures of the outfits), `build-sw.mjs` (writes `dist/sw.js`) |
+| `scripts` | `build-cities.py` (city maps from an OSM extract of Java), `build-highways.py` (toll roads, flyovers, railways and power lines), `build-greens.py` (green land the city maps leave out), `draw-citymap.ts` (the board for choosing a city), `list-fuel.ts` (all filling stations, for the maps), `find-minifuel.ts` (spots for roadside pumps), `list-streets.ts` (the network of main streets, for distances), `list-bridges.ts` (small bridges over the rivers), `fetch-kelurahan.mjs` (kelurahan rows from BMKG), `fetch-landmarks.mjs` (position and outlines of the famous places), `fetch-transit.mjs` (outlines of stations, terminals and haltes), `draw-avatars.mjs` (pictures of the outfits), `build-sw.mjs` (writes `dist/sw.js`) |
 
 ---
 
 ## 3. Locations
 
 Defined only in `src/geo/GeoConfig.ts` (`LOCATIONS`). The only other
-coordinates in the code are those of real places, in two files written by
-scripts and never by hand: `src/geo/LandmarkData.ts` (`npm run landmarks`) and
-`src/geo/TransitData.ts` (`npm run transit`). See "City detail" in section 9.
+coordinates in the code are those of real places, in files written by
+scripts and never by hand, such as `src/geo/LandmarkData.ts` (`npm run landmarks`),
+`src/geo/TransitData.ts` (`npm run transit`) and `public/highways.json` (`npm run highways`) and `public/greens.json` (`npm run greens`). See "City detail" in section 9.
 
 **Jakarta is five cities** (`src/geo/Cities.ts`), and choosing where to work is
 choosing one of them. Each has one start place:
@@ -94,7 +94,7 @@ a question or a key.
   distance; on the round map it is on the rim. **The distance is the length of the real way along the streets**
   (`src/game/Way.ts`), as in a map app: on foot the shortest way, at the wheel one that keeps to one-way
   streets. Straight only under 40 m, or where no street leads. The main streets come from
-  `public/streets.json` (`npm run streets`, after `npm run cities`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
+  `public/streets.json` (`npm run streets`, after `npm run cities` and `npm run highways`). A ruler on the big map shows its scale. Pin and north sign lie whole on top of the black ring, never cut off by it. It goes within 10 m of the spot (or at the walls of the building it is on), survives a refresh, and a new shift starts without it.
 - Maps show the borders as dashed orange lines. A refresh keeps the city, the spot and the vehicle.
 - **A shift with a timer stays within 300 m of where it starts** (`CONFIG.roam`, `CityBorder.limit`; straight line from
   the spot the attendant starts at, the same after a refresh). Tanpa batas/bermain santai has no limit; a line of 9 px
@@ -1013,7 +1013,7 @@ else 1; a raid gives 1.
 
 ### People
 - About 19 pedestrians, 15% joggers, natural walk and run cycles, keeping left
-  and giving way.
+  and giving way. Now and then one who walks jogs for a bit, and a jogger walks to catch breath (`gait`).
 - They **keep going forward**. Their route is laid round poles, signs and
   planters beforehand (`around`), at the end of a block they go on to the
   pavement that best continues their way, and nobody walks back over where they
@@ -1119,6 +1119,9 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   `npm run fuel`; run it after `npm run cities`). Nothing points to one by itself: the player chooses.
   Its petrol goes by the game's own names (Pertalait, Pertamex), never the real ones.
 - Electric poles with cables and a lamp stand down one side of every such alley.
+- **Nothing invented is built on green land**: parks, woods, lawns, golf courses, fields, orchards, nurseries and
+  wetlands. What the city maps leave out of those comes from `public/greens.json` (`src/geo/Greens.ts`).
+  They get grass and, but for open fields, trees. Buildings that the map has there stay.
 - Nothing is put on streets, buildings, mapped areas, water, landmark grounds, the
   lot, in front of shops, or where `src/geo/KeepClear.ts` knows of sea, rails,
   runways, golf courses, cemeteries, schools and the like. That file is made by
@@ -1298,7 +1301,7 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
   outlines (`TransitData.ts`, designs in `src/world/city/Transit.ts`), put on the
   map by `addTransit` in `src/geo/City.ts`. Elevated ones are `open`: columns
   keep clear of the carriageway and people and traffic pass below. The tracks
-  between stations are not drawn.
+  between them come from the highways file, see "Toll roads, flyovers and railways".
 - Signs on real places name the kind of place (HALTE BUS, STASIUN, UNIVERSITAS);
   real names appear only on the maps. Photos are for looking only.
 - **Graves** (`src/world/Tombs.ts`) are props, drawn with instancing: turfed mound with a granite
@@ -1314,6 +1317,60 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 - Lettering is painted at startup on one sheet (`src/world/PlaceArt.ts` with
   `SignArt.ts`), wall and dome patterns on another (`PatternArt.ts`). Pictures
   with a light behind them after dark use the material `patternsLit`.
+
+### Toll roads, flyovers and railways
+- Everything that runs above or apart from the ordinary streets comes from
+  `public/highways.json` (`src/geo/Highways.ts`), fetched once with the first city; without
+  it the game runs as if there were none. `npm run highways -- <java.osm.pbf> <cache file>` writes it and
+  `src/geo/LiftedData.ts` from the same OpenStreetMap extract as the cities. **Lines and widths
+  are those of the map; heights are worked out** (layer by layer, with clearance over what
+  is crossed), because OpenStreetMap has none.
+- Order of the scripts: `cities`, `highways`, `greens`, `fuel`, `streets`, `bridges`, `minifuel`.
+- A flyover in `LIFTED` leaves the ground; the streets under it stay. One
+  that is the only way across stays a street on the ground, so nobody is cut off.
+- **On foot everything may be entered**: ramps, toll roads, flyovers and footbridges, by the attendant and
+  by passers-by. **By vehicle only what has four wheels or more and is no angkot or Jeklungko**: cars, vans,
+  pickups, taxis, buses and trucks. Motorbikes, bicycles, bajaj, angkot and Jeklungko are held at the foot
+  of the ramp, with a message. One rule for the player and for traffic: `mayUseHighway` (`Fleet.ts`). The two
+  rules have nothing to do with each other. Railways carry no trains yet.
+- **Heights** (`src/sim/Decks.ts`): every deck knows its height; a mover or person has `y`. Whoever is more than
+  `LEVEL` (2.4 m) above or below is on another level: no collision, no talk, no shop from up there.
+  Anything new that looks for who is near must ask for the level too (`sameLevel`).
+- The attendant can jump over a crash barrier or the low wall of a flyover (and fall), never over the railing of
+  a footbridge. A refresh puts them, or their car, back on the deck once it is built (`backUp` in `GameApp`).
+- **Footbridges** have stairs to the street wherever there is room for them, and hang lower where a flyover
+  passes over (`lowerBridges`, never under 4.6 m). They pass over low shelters. One with fewer than two ways down on
+  the map (`shut`) gets stairs where its pieces meet too. Some still have a way down on one side only.
+- **No row of shops or house stands at the end of a footbridge** (`bridgeFeet`, `givesWay` in `ClearStreets.ts`): 26 m along
+  the street stays open and is paved, with a small bus shelter by the street if no other stop is within 45 m
+  (`underBridges` in `Outdoors.ts`). Haltes, stations, malls, schools and places of worship stay.
+- **Lines for walking** (`HighSite.ways`) run over the footbridges and along the edge of ramps, toll roads and
+  flyovers. About 4 in 10 passers-by who come by a footbridge take it, about 1 in 8 a ramp.
+- **Highway traffic** (`src/game/HighwayTraffic.ts` on the net of `src/sim/HighwayNet.ts`): at most
+  `CONFIG.highway.vehicles`, by lanes, kind of road and hour of the day. It keeps its lane and distance, overtakes on
+  the right, lets others in one by one at a ramp, slows for bends and gates, stops for people and
+  the player's car, and goes on into the street traffic or comes from it. It appears and vanishes unseen.
+  Buses have the elevated busways to themselves.
+- Those cars are drawn by `src/world/HighwayCars.ts`: a simplified copy, one draw for all of a kind; only the
+  nearest few in full. A new vehicle gets its copy by itself.
+- `src/world/Highways.ts` builds decks, piers, ramps, barriers, guardrails, lamps, direction
+  boards, toll gates, busways, tracks with masts and wires, level crossings, footbridges
+  and power lines. A pier or tower never stands on a carriageway.
+- Buildings give way: `clearDecks` (`ClearStreets.ts`) cuts back or drops what a deck or tower goes through. Tall
+  props (trees, poles, billboards) stay out from under decks (`TALL` in `World.ts`). Tunnels are not built.
+- Boards and road signs are on `src/world/RoadArt.ts`. Direction boards name real districts, as maps do.
+- Traffic lights (`src/world/Signals.ts`): one for every way into a mapped junction, on the
+  left kerb before it, facing who comes.
+
+### Everyday services and outdoor places
+- `serviceOf` (`src/geo/Services.ts`) reads the kind from the map: bank, clinic, pharmacy, post
+  office, library, supermarket, car dealer, warehouse, substation, pump house, storage tank, sports hall.
+  Each has a design in `src/world/Services.ts`. A point inside a small plain building
+  makes that building one (`houseServices`). **`service` changes the look only**, never a rule of the game.
+- `src/world/Outdoors.ts`: pitches (the size tells the sport, `sportOf`), playgrounds, bus shelters,
+  chargers for electric cars and cash machines, where the map has them and there is room.
+- Their boards are on `src/world/ServiceArt.ts` and name the kind of place, never a real company.
+- A new kind on the map gets a `Service`, a design and a board; a test goes through all of them.
 
 ### Shop fronts
 

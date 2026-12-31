@@ -31,10 +31,12 @@ export const CONFIG = {
     radius: 0.32,
     speed: 2.3,
     sprintSpeed: 5.4,
+    speedUp: 50 / 3.6, // m/s running, with the cheat code SPEEDUP
     accel: 9,
     decel: 12,
     turnRate: 11,
     jumpSpeed: 4.0, // m/s upward: about 0.6 m, enough to get onto a stool or bench
+    highJump: 50, // m, with the cheat code HIGHJUMP
     gravity: 13, // a little above real, so the hop feels crisp
     interactRange: 3.4, // measured from the vehicle's body, not its centre
     guideRange: 10,
@@ -178,6 +180,9 @@ export const CONFIG = {
     hubShare: 0.45, elsewhere: 0.2, hubReach: 60,
     /** Share of the car bays in a mapped parking area taken by taxis and bajaj at a famous place, and by any public transport elsewhere. */
     hubBays: 0.5, otherBays: 0.15 },
+
+  /** Most vehicles at once on the toll roads and flyovers round the attendant. */
+  highway: { vehicles: 150 },
 
   economy: { targetBonusRatio: 0.2, maxTip: 2000 },
 

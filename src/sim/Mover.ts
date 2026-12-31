@@ -3,6 +3,7 @@
 
 import type { VehicleDef } from '../game/GameConfig';
 import { CONFIG } from '../game/GameConfig';
+import { sameLevel } from './Decks';
 import { bodyAt } from './LotLayout';
 import { circleVsObb, obbOverlap, type OBB, type Pose } from './obb';
 
@@ -10,6 +11,8 @@ export interface Pedestrianish {
   x: number;
   z: number;
   r: number;
+  /** Height of the deck they are on; none on the ground. */
+  y?: number;
   /** Whose it is, where one body has several of these (a cart). */
   by?: object;
 }
@@ -17,12 +20,20 @@ export interface Pedestrianish {
 /** Everything that moves this frame; rebuilt by the owner each tick. */
 export class DynamicWorld {
   movers: Mover[] = [];
+  /** Those up on a flyover, ramp or toll road: street traffic has nothing to do with them. */
+  high: Mover[] = [];
   people: Pedestrianish[] = [];
+  /** Those and the ones up on footbridges and big roads. */
+  crowd: Pedestrianish[] = [];
   /**
    * Whether something at this spot may be removed without the player seeing
    * it go: out of view or far away. Always true without a viewer (tests).
    */
-  canVanish: (x: number, z: number) => boolean = () => true;
+  canVanish: (x: number, z: number, y?: number) => boolean = () => true;
+  /** Everything on wheels at the height of this one. */
+  near(p: { y?: number }): Mover[] {
+    return [...this.movers, ...this.high].filter((m) => sameLevel(m, p));
+  }
   /** What the attendant drives, if anything: let into the line at a pump. */
   guest: Mover | null = null;
   /** The attendant among `people`, on foot or in what they drive. */
@@ -65,6 +76,8 @@ export abstract class Mover {
   /** The line an angkot or Jeklungko runs, painted on its body (AngkotRoutes); null on everything else. */
   code: string | null = null;
   axle: Pose = { x: 0, z: 0, h: 0 };
+  /** Height of the deck it is on (m); 0 on the ground. */
+  y = 0;
   v = 0; // signed speed along the body's forward axis
   steer = 0; // front wheel angle, for rendering
   braking = false;

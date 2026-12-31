@@ -8,6 +8,9 @@ import { GEO } from './GeoConfig';
 import { centroid, clipToRect, polylineLength, type P2 } from './geometry2d';
 import { parseOsm } from './OsmParser';
 import { addBridges } from './Bridges';
+import { clearDecks } from './ClearStreets';
+import { greensNear } from './Greens';
+import { decksOf, highsNear } from './Highways';
 import { addLandmarks } from './Landmarks';
 import { settle, START_FILL } from './Kampung';
 import { Projection, RigidFrame } from './Projection';
@@ -135,7 +138,7 @@ function clipLine(pts: P2[], ids: number[], keep: (p: P2) => boolean, serial: { 
   return runs.filter((r) => r.pts.length >= 2 && polylineLength(r.pts) > 0.5);
 }
 
-/** The part of some water, its outline in the projection frame, inside a rectangle; that part in the lot frame. */
+/** The part of some water or green land, its outline in the projection frame, inside a rectangle; that part in the lot frame. */
 export function waterPiece(a: Area, r: Rect, wf: WorldFrame): Area[] {
   const ring = clipToRect(a.ring, r.x0, r.z0, r.x1, r.z1), e = 1e-3;
   if (ring.length < 3) return [];
@@ -190,10 +193,11 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
   };
   // A building cut in pieces by a street goes by where the whole of it was.
   const middle = (b: { ring: P2[]; origin?: P2 }) => b.origin ?? centroid(b.ring);
-  const buildings = raw.buildings
+  const highs = highsNear(wf, wf.toLot({ x: t.i * TILE.size, z: t.j * TILE.size }), TILE.size * 0.71 + 60), decks = decksOf(highs);
+  const buildings = clearDecks(raw.buildings
     .map((b) => ({ ...b, ring: b.ring.map(move), hole: b.hole?.map(move), origin: b.origin && move(b.origin) }))
     .filter((b) => inRect(middle(b), rect) && !loaded.buildings.has(b.id) && outsideStart(middle(b)))
-    .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole), origin: b.origin && lot([b.origin])[0] }));
+    .map((b) => ({ ...b, ring: lot(b.ring), hole: b.hole && lot(b.hole), origin: b.origin && lot([b.origin])[0] })), decks);
   const all = raw.areas.map((a) => ({ ...a, ring: a.ring.map(move) })).filter((a) => !loaded.areas.has(a.id));
   const areas: Area[] = all.filter((a) => a.kind !== 'water' && own(a.ring)).map((a) => ({ ...a, ring: lot(a.ring) }));
   const pois = raw.pois
@@ -204,16 +208,18 @@ export function buildTileMap(extract: OsmExtract, t: TileKey, wf: WorldFrame, lo
   for (const a of areas) loaded.areas.add(a.id);
   // A river or a lake lies in many tiles: each has its own piece, with the wall round it (World.ground).
   for (const a of all) if (a.kind === 'water') areas.push(...waterPiece(a, rect, wf));
+  const middleOf = wf.toLot({ x: t.i * TILE.size, z: t.j * TILE.size }), greens = greensNear(wf, middleOf, TILE.size * 0.71 + 60);
+  for (const a of greens) areas.push(...waterPiece(a, rect, wf));
   for (const p of pois) loaded.pois.add(p.id);
   const owns = (p: P2) => keep(wf.fromLot(p));
-  const map = addBridges(addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2 }, wf, owns), wf, owns);
+  const map = addBridges(addLandmarks({ roads, buildings, areas, waterways, pois, radius: TILE.size / 2, highs }, wf, owns), wf, owns);
   if (!whole) return map;
   // Judged by all that is known here, over the edges too.
   const put = (l: P2[]) => lot(l.map(move));
   const around = addBridges(addLandmarks({
-    ...raw,
+    ...raw, highs,
     roads: raw.roads.map((r) => ({ ...r, pts: put(r.pts) })), waterways: raw.waterways.map((w) => ({ ...w, pts: put(w.pts) })),
-    buildings: raw.buildings.map((b) => ({ ...b, ring: put(b.ring) })), areas: raw.areas.map((a) => ({ ...a, ring: put(a.ring) })),
+    buildings: clearDecks(raw.buildings.map((b) => ({ ...b, ring: put(b.ring), origin: undefined })), decks), areas: [...raw.areas.map((a) => ({ ...a, ring: put(a.ring) })), ...greens.map((a) => ({ ...a, ring: lot(a.ring) }))],
     pois: raw.pois.map((p) => ({ ...p, at: wf.toLot(move(p.at)) })),
   }, wf, owns), wf, () => true);
   const mine = (p: P2) => { const q = wf.fromLot(p); return inRect(q, rect) && Math.hypot(q.x, q.z) > START_FILL; };

@@ -2,8 +2,9 @@
 // against buildings, props and vehicles, and pose selection.
 
 import * as THREE from 'three';
-import { DEEP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
+import { DEEP, STEP_TOP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
 import type { Mart } from '../sim/Mart';
+import { LEVEL } from '../sim/Decks';
 import type { Mover } from '../sim/Mover';
 import { type Floors, groundFloor, stand } from '../sim/Storeys';
 import { circleVsObb, type OBB } from '../sim/obb';
@@ -435,7 +436,7 @@ export class PlayerController {
   }
 
   /** At the wheel of the car whose middle is at (x, z). */
-  drive(x: number, z: number, heading: number): void {
+  drive(x: number, z: number, heading: number, y = 0): void {
     if (!this.riding) {
       this.stopLeaning();
       if (this.seat) this.standUp();
@@ -445,7 +446,7 @@ export class PlayerController {
       this.climbing = false;
       this.human.air = false;
     }
-    this.position.set(x, 0, z);
+    this.position.set(x, y, z);
     this.heading = heading;
     this.human.group.visible = false;
   }
@@ -475,13 +476,13 @@ export class PlayerController {
   }
 
   /** Off the bike or out of the car, standing at (x, z). */
-  getOff(x: number, z: number): void {
+  getOff(x: number, z: number, y = 0): void {
     this.riding = this.inCab = false;
     this.human.group.visible = true;
     if (this.held) this.held.prop.visible = true;
     this.human.pose = 'stand';
     this.human.group.rotation.set(0, 0, 0);
-    this.place(x, z, this.heading);
+    this.place(x, z, this.heading, y);
   }
 
   /** Leaning against a tree or wall: where, and facing away from it. */
@@ -550,33 +551,52 @@ export class PlayerController {
     return this.y > this.floor + 1e-3 || this.vy > 0;
   }
 
+  /** On a footbridge, ramp, flyover or toll road. */
+  onDeck = false;
+
+  /** The cheat code SPEEDUP is on. */
+  speedUp = false;
+
+  /** The cheat code HIGHJUMP is on. */
+  highJump = false;
+  /** In the air after such a jump, or up on a roof since: what is far below is not in the way. */
+  private high = false;
+
   /** Jump if standing on the ground; false when already in the air. */
-  jump(): boolean {
+  jump(world?: CollisionWorld): boolean {
     this.stopLeaning();
     if (this.seat) {
       this.standUp();
       return false;
     }
     if (this.airborne || this.down || this.depth > 0.5) return false;
-    this.vy = CONFIG.player.jumpSpeed;
+    const c = CONFIG.player;
+    this.vy = c.jumpSpeed;
+    // Not under the ceiling of a shop.
+    if (this.highJump && !this.upstairs && !world?.indoors(this.position.x, this.position.z, this.y)) {
+      this.vy = Math.sqrt(2 * c.gravity * c.highJump);
+      this.high = true;
+    }
     this.human.takeOff();
     return true;
   }
 
-  place(x: number, z: number, heading: number): void {
+  place(x: number, z: number, heading: number, y = 0): void {
     if (this.riding) {
       this.heading = heading;
-      return this.getOff(x, z);
+      return this.getOff(x, z, y);
     }
     this.stopLeaning();
     if (this.down) this.upright();
     if (this.seat) this.seat.by = null;
     this.seat = null;
     this.human.sitAt = null;
-    this.y = this.vy = this.floor = this.depth = 0;
+    this.vy = this.depth = 0;
+    this.y = this.floor = this.ground = y;
+    this.onDeck = y > 0.5;
     this.climbing = false;
     [this.shop, this.floors.storey, this.floors.flight] = [null, 0, null];
-    this.position.set(x, 0, z);
+    this.position.set(x, y, z);
     this.heading = heading;
     this.vel.set(0, 0);
     this.human.group.rotation.y = heading;
@@ -616,9 +636,15 @@ export class PlayerController {
   /** People walked into this frame (to startle). */
   readonly bumped: Array<{ x: number; z: number; r: number }> = [];
 
-  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = [], people: ReadonlyArray<{ x: number; z: number; r: number }> = []): void {
+  update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = [], people: ReadonlyArray<{ x: number; z: number; r: number; y?: number }> = []): void {
     this.bumped.length = 0;
     this.struck = null;
+    // With SPEEDUP one frame can cover more than a thin wall: in short steps nothing is run through.
+    const n = Math.max(1, Math.ceil((this.speed * dt) / 0.3 - 1e-6));
+    for (let i = 0; i < n; i++) this.advance(dt / n, move, forward, right, world, movers, carts, people);
+  }
+
+  private advance(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: ReadonlyArray<{ x: number; z: number; r: number; y?: number }>): void {
     this.running = false;
     const c = CONFIG.player;
     if (this.down) move = { x: 0, y: 0, sprint: false };
@@ -634,24 +660,30 @@ export class PlayerController {
     // Wading is slow going.
     const sprint = move.sprint && this.poseHold <= 0;
     this.running = sprint && Math.hypot(move.x, move.y) > 0.2;
-    const max = (sprint ? c.sprintSpeed : c.speed) * (1 - 0.55 * Math.min(1, this.depth / DEEP));
+    const max = (sprint ? (this.speedUp ? c.speedUp : c.sprintSpeed) : c.speed) * (1 - 0.55 * Math.min(1, this.depth / DEEP));
     const wx = (forward.x * move.y + right.x * move.x) * max;
     const wz = (forward.z * move.y + right.z * move.x) * max;
     // Little steering in the air: the run-up carries the jump.
-    const rate = (Math.hypot(wx, wz) > 0.01 ? c.accel : c.decel) * dt * (this.airborne ? 0.2 : 1);
+    // Up to the speed of SPEEDUP, and back from it, takes no longer than for a normal run.
+    const quick = Math.max(1, (this.speedUp && this.running ? c.speedUp : this.speed) / c.sprintSpeed);
+    const rate = (Math.hypot(wx, wz) > 0.01 ? c.accel : c.decel) * quick * dt * (this.airborne ? 0.2 : 1);
     const dx = wx - this.vel.x;
     const dz = wz - this.vel.y;
     const d = Math.hypot(dx, dz);
     if (d <= rate) this.vel.set(wx, wz);
     else this.vel.set(this.vel.x + (dx / d) * rate, this.vel.y + (dz / d) * rate);
 
+    if (!this.airborne && (this.floor <= STEP_TOP || this.onDeck)) this.high = false;
+    const over = (height: number) => this.high && this.y > height;
+    // A jump carries them over a crash barrier or the low wall of a flyover; the railing of a footbridge is too high.
+    const vault = this.airborne || this.y < this.floor - 0.01 ? 0.38 : 0;
     const before = { x: this.position.x, z: this.position.z };
     const p = { x: before.x + this.vel.x * dt, z: before.z + this.vel.y * dt };
     // The wall along water is jumped onto or over from land, and climbed from the water.
     const wading = this.depth > 0.1 || this.climbing;
     for (let i = 0; i < 2; i++) {
       for (const m of movers) {
-        if (Math.abs(m.axle.x - p.x) > 6 || Math.abs(m.axle.z - p.z) > 6) continue;
+        if (Math.abs(m.axle.x - p.x) > 6 || Math.abs(m.axle.z - p.z) > 6 || Math.abs(m.y - this.y) > LEVEL || over(m.y + m.def.height)) continue;
         const push = circleVsObb(p.x, p.z, c.radius, m.body());
         if (push) {
           // Only what the vehicle does counts: running into a standing one hurts nobody.
@@ -663,6 +695,7 @@ export class PlayerController {
         }
       }
       for (const b of carts) {
+        if (over(2.5) || this.y > LEVEL) break;
         const push = circleVsObb(p.x, p.z, c.radius, b);
         if (push) {
           p.x += push.x;
@@ -671,6 +704,7 @@ export class PlayerController {
       }
       // Nobody is walked through: shoulders meet and the attendant stops.
       for (const o of people) {
+        if (over((o.y ?? 0) + 2) || Math.abs((o.y ?? 0) - this.y) > LEVEL) continue;
         const dx = p.x - o.x, dz = p.z - o.z;
         const d = Math.hypot(dx, dz);
         const min = c.radius + o.r;
@@ -680,12 +714,14 @@ export class PlayerController {
         if (!this.bumped.includes(o)) this.bumped.push(o);
       }
       // What the feet are already above (a stool, a bench) is no obstacle.
-      world.resolve(p, c.radius, this.y);
+      world.resolve(p, c.radius, this.y, this.y + vault);
       if (!wading) world.resolveWalls(p, c.radius, this.y);
     }
-    world.ashore(before, p, c.radius);
+    // Up on a deck the sea below is no matter; a closed city border is.
+    if (!this.onDeck || this.y < 1) world.ashore(before, p, c.radius);
+    else if (world.barred?.(p.x, p.z)) [p.x, p.z] = [before.x, before.z];
     // In a shop of more floors: up and down its stairs, and no stepping into the well or through the floor.
-    const inShop = world.martAt(p.x, p.z);
+    const inShop = world.indoors(p.x, p.z, this.y);
     if (inShop?.storeys && inShop.storeys > 1) this.shop = inShop;
     else if (!this.upstairs) this.shop = null;
     let upY: number | null = null;
@@ -701,12 +737,16 @@ export class PlayerController {
     }
     // Stand on low things: land on top after a jump, drop when walking off.
     // Raised pavements: step up and down the kerb instead of wading through it.
-    this.depth = world.depthAt(p.x, p.z);
+    const deck = this.upstairs ? null : world.decks.heightAt(p.x, p.z, this.y);
+    this.onDeck = deck !== null;
+    this.depth = over(1) || (deck ?? 0) > 0.5 ? 0 : world.depthAt(p.x, p.z);
     const wall = this.upstairs ? 0 : world.wallTop(p.x, p.z, c.radius, wading ? Infinity : this.y);
     this.climbing = wading && wall > this.y + 0.06;
     if (wall && !this.climbing) this.depth = 0; // on top of it
-    this.ground = world.surfaceAt(p.x, p.z) - this.depth;
+    this.ground = Math.max(world.surfaceAt(p.x, p.z) - this.depth, deck ?? -Infinity);
     this.floor = Math.max(wall || -Infinity, this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground));
+    if (this.high) this.floor = Math.max(this.floor, world.roofAt(p.x, p.z, this.y));
+    this.floor = Math.max(this.floor, world.decks.railTop(p.x, p.z, c.radius, this.y + vault));
     if (upY !== null) this.ground = this.floor = upY;
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     // Out of the water onto a street or deck over it: climbing up.

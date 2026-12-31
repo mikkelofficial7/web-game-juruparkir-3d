@@ -76,6 +76,14 @@ export function createMaterials() {
     signs: std({ map: t.signs, roughness: 0.55, emissiveMap: t.signs, emissive: 0xffffff, emissiveIntensity: 0 }),
     // Lettering of filling stations and hospitals (see PlaceArt).
     places: std({ map: t.places, roughness: 0.5, emissiveMap: t.places, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Boards and signs of the big roads (see RoadArt): they throw headlights back after dark.
+    roads: std({ map: t.roads, alphaTest: 0.5, roughness: 0.6, emissiveMap: t.roads, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Name boards of the everyday services (see ServiceArt).
+    services: std({ map: t.services, roughness: 0.6, emissiveMap: t.services, emissive: 0xffffff, emissiveIntensity: 0 }),
+    // Concrete of decks, piers and ramps.
+    cast: std({ map: t.cast, roughness: 0.92 }),
+    // Ballast and sleepers of a railway.
+    track: std({ map: t.track, bumpMap: t.track, bumpScale: 1.6, roughness: 0.96 }),
     // Wall and dome patterns of the public places (see PatternArt).
     patterns: std({ map: t.patterns, roughness: 0.72 }),
     // The same sheet with a light on behind it: shop doors, stained glass, market stalls, parking decks.
@@ -116,6 +124,8 @@ export function lightCity(m: Materials, night: number): void {
   NIGHT.value = night;
   m.signs.emissiveIntensity = 0.62 * night;
   m.places.emissiveIntensity = 0.55 * night;
+  m.roads.emissiveIntensity = 0.4 * night;
+  m.services.emissiveIntensity = 0.55 * night;
   m.patternsLit.emissiveIntensity = 0.75 * night;
   m.shelves.emissiveIntensity = 0.1 + 0.8 * night;
   m.room.emissiveIntensity = 0.16 + 0.34 * night;

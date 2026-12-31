@@ -4,6 +4,10 @@ export interface P2 {
   x: number;
   z: number;
 }
+/** A line people walk; one that leads up onto a footbridge or a big road has the height at each point. */
+export type WalkLine = Array<P2 & { y?: number }> & { /** Along the side of a toll road, ramp or flyover. */ road?: true };
+/** Height of a spot, for whatever has one. */
+export const yOf = (p: P2 & { y?: number }): number => p.y ?? 0;
 
 export const p2 = (x: number, z: number): P2 => ({ x, z });
 export const dist = (a: P2, b: P2): number => Math.hypot(a.x - b.x, a.z - b.z);

@@ -594,6 +594,19 @@
       </div>
     </div>
 
+    <!-- ===================== CHEAT ===================== -->
+    <div id="modal-cheat" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cheat-title">
+      <div class="modal-panel dlg confirm-panel">
+        <div class="dlg-bar"><button type="button" id="btn-cheat-close" class="dlg-x" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <h3 id="cheat-title">Kode cheat</h3>
+        <div class="char-name-row">
+          <input id="cheat-code" type="text" maxlength="30" placeholder="Tulis kodenya..." aria-labelledby="cheat-title" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" />
+          <button type="button" id="btn-cheat-ok" class="btn primary">Masukkan</button>
+        </div>
+        <p id="cheat-error" class="char-name-error" role="alert" hidden>Kodenya salah.</p>
+      </div>
+    </div>
+
     <!-- ===================== CONFIRM ===================== -->
     <div id="modal-confirm" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
       <div class="modal-panel dlg confirm-panel">

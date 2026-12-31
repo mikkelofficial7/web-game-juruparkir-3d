@@ -26,7 +26,7 @@ const SIDEWALK = 1.7;
 const MIN_FRONT_WIDTH = 6.4; // two cars must be able to pass outside the lot
 const CLASS_COST: Partial<Record<Road['cls'], number>> = { tertiary: 0, secondary: 25, residential: 30, primary: 90 };
 
-export function findSite(map: MapData, sizes: SiteSize[], street: string, beside = false): Site | null {
+export function findSite(map: MapData, sizes: SiteSize[], street: string, beside = false, barred: (p: P2) => boolean = () => false): Site | null {
   const graph = new RoadGraph(map.roads);
   const segs = new Grid<{ a: P2; b: P2; r: Road }>(16);
   for (const r of map.roads) {
@@ -44,7 +44,7 @@ export function findSite(map: MapData, sizes: SiteSize[], street: string, beside
       if (!edge.road.name.includes(street) || cost === undefined || edge.road.width < 5) continue;
       for (const forward of [true, false]) {
         if ((edge.road.oneway === 1 && !forward) || (edge.road.oneway === -1 && forward)) continue;
-        const site = scanChain(map, graph, segs, { edge, forward }, size, cost, beside ? 8 : 0.2);
+        const site = scanChain(map, graph, segs, { edge, forward }, size, cost, beside ? 8 : 0.2, barred);
         if (site && (!best || site.score < best.score)) best = site;
       }
     }
@@ -53,7 +53,7 @@ export function findSite(map: MapData, sizes: SiteSize[], street: string, beside
   return null;
 }
 
-function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r: Road }>, d: DirectedEdge, size: SiteSize, classCost: number, pull: number): Site | null {
+function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r: Road }>, d: DirectedEdge, size: SiteSize, classCost: number, pull: number, barred: (p: P2) => boolean): Site | null {
   const chain = graph.through(d, 60, 60);
   const idx = chain.indexOf(d);
   const line: P2[] = [];
@@ -94,6 +94,9 @@ function scanChain(map: MapData, graph: RoadGraph, segs: Grid<{ a: P2; b: P2; r:
     const off = Math.hypot(mx, mz);
     if (off > map.radius * 0.55) continue;
     const narrow = Math.max(0, 6.6 - road.width) * 30;
+    // Nor on a railway, or under a toll road.
+    const spots = [-1, -0.5, 0, 0.5, 1].flatMap((u) => [0, 0.25, 0.5, 0.75, 1].map((v) => ({ x: frame.ox + ux * half * u + uz * size.depth * v, z: frame.oz + uz * half * u - ux * size.depth * v })));
+    if (spots.some(barred)) continue;
     const score = scoreSite(map, segs, frame, size, road, pull > 1) + classCost + narrow + off * pull;
     if (!best || score < best.score) best = { ...size, frame, roadZ: back, road, roadWidth, score };
   }

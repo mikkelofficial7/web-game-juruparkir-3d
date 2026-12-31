@@ -22,7 +22,7 @@ const RANGE: Record<PropKey, [number, number]> = {
   ...(Object.fromEntries(TOMBS.map((k) => [k, TOMB])) as Record<TombKey, [number, number]>),
   treeRound: BIG, treeTall: BIG, treeWide: BIG, palm: BIG, banana: MID, shrub: SMALL, rock: SMALL, weeds: [22, 60], pot: SMALL, pole: BIG, lamp: BIG,
   bin: SMALL, bench: SMALL, cart: MID, stool: SMALL, table: SMALL, cone: MID, bollard: SMALL, signNoPark: MID, signParking: MID,
-  flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, motor: [24, 120], scooter: [24, 120],
+  flag: MID, freezer: SMALL, galon: SMALL, signal: BIG, highLamp: BIG, mast: BIG, crossGate: MID, pylon: [70, 700], pylonPole: [70, 700], motor: [24, 120], scooter: [24, 120],
   spanduk: MID, spanduk2: MID, spanduk3: MID, spanduk4: MID, billboard: BIG, festive: [40, 260],
 };
 /** Too flat or too thin for their shadow to be worth a second drawing. */

@@ -38,7 +38,7 @@ export class CameraController {
     this.wantDistance = this.distance = this.boom = CONFIG.camera.distance;
     this.goal = null;
     this.idle = 0;
-    this.focus.set(p.x, CONFIG.camera.targetHeight, p.z);
+    this.focus.set(p.x, CONFIG.camera.targetHeight + (p.y > 1 ? p.y : 0), p.z);
     this.vectors();
   }
 
@@ -87,15 +87,17 @@ export class CameraController {
 
     this.focus.x = damp(this.focus.x, p.x, c.followLambda, dt);
     this.focus.z = damp(this.focus.z, p.z, c.followLambda, dt);
-    // Up the floors of a shop it follows all the way; a jump only half.
-    const shop = world.martAt(p.x, p.z), floors = shop?.storeys && shop.storeys > 1 && p.y > shop.floor + 0.5;
-    this.focus.y = damp(this.focus.y, c.targetHeight + (floors ? p.y : p.y * 0.5), c.followLambda * (floors ? 2 : 0.6), dt);
+    // Up the floors of a shop it follows all the way; a jump only half, but for what is over a metre.
+    const shop = world.indoors(p.x, p.z, p.y), floors = shop?.storeys && shop.storeys > 1 && p.y > shop.floor + 0.5;
+    // Up on a deck that is the ground.
+    const base = p.y > 0.3 ? world.decks.heightAt(p.x, p.z, p.y) ?? 0 : 0;
+    this.focus.y = damp(this.focus.y, c.targetHeight + (floors ? p.y : p.y - Math.min(p.y - base, 1) * 0.5), c.followLambda * (floors || p.y > 1 ? 2 : 0.6), dt);
 
     // The shoulder offset shrinks as the camera is pushed in close.
     const shoulder = c.shoulder * clamp(this.boom / 3, 0.2, 1);
     const from = { x: this.focus.x, y: this.focus.y, z: this.focus.z };
     let side = shoulder;
-    if (world.blocked(from.x + this.right.x * side, from.z + this.right.z * side, 0.2)) side = 0;
+    if (world.blocked(from.x + this.right.x * side, from.z + this.right.z * side, 0.2, p.y > 1 ? p.y : 0)) side = 0;
     const tx = from.x + this.right.x * side;
     const tz = from.z + this.right.z * side;
     const cp = Math.cos(this.pitch);
@@ -111,7 +113,8 @@ export class CameraController {
       const b = m.body(0.15);
       if (Math.abs(b.x - tx) > L + 4 || Math.abs(b.z - tz) > L + 4) continue;
       for (let d = 0.6; d < free; d += 0.35) {
-        if (from.y + dir.y * d < m.def.height + 0.12 && circleVsObb(tx + dir.x * d, tz + dir.z * d, 0.12, b)) {
+        const y = from.y + dir.y * d - m.y;
+        if (y > 0 && y < m.def.height + 0.12 && circleVsObb(tx + dir.x * d, tz + dir.z * d, 0.12, b)) {
           free = d;
           break;
         }

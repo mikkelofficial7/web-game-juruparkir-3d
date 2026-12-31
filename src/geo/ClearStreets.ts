@@ -176,17 +176,22 @@ function cutThrough(map: MapData, solid: Building[], roads: Road[]): void {
       out.push(b);
       continue;
     }
-    let pieces: P2[][] = [b.ring];
-    for (const s of hit) pieces = pieces.flatMap((p) => (overlaps(p, s) ? minus(p, s) : [p]));
-    pieces = pieces.map((p) => simplifyRing(p, 0.05, 0.005)).filter((p) => p.length >= 3 && sound(p) && !hit.some((s) => overlaps(p, s)));
-    // The biggest piece is the building; the rest are plain parts of it, with no name, shop or sign of their own.
-    pieces.sort((p, q) => Math.abs(signedArea(q)) - Math.abs(signedArea(p)));
-    const origin = b.origin ?? centroid(b.ring);
-    pieces.forEach((ring, i) => out.push(i === 0 ? { ...b, ring, origin } : {
-      ...b, ring, origin, name: '', tenants: undefined, store: undefined, boutique: undefined, mark: undefined, lead: undefined, look: undefined, facility: undefined, hall: undefined,
-    }));
+    out.push(...cutBuilding(b, hit));
   }
   map.buildings = out;
+}
+
+/** What is left of a building beside the strips that cross it. */
+function cutBuilding(b: Building, hit: Strip[]): Building[] {
+  let pieces: P2[][] = [b.ring];
+  for (const s of hit) pieces = pieces.flatMap((p) => (overlaps(p, s) ? minus(p, s) : [p]));
+  pieces = pieces.map((p) => simplifyRing(p, 0.05, 0.005)).filter((p) => p.length >= 3 && sound(p) && !hit.some((s) => overlaps(p, s)));
+  // The biggest piece is the building; the rest are plain parts of it, with no name, shop or sign of their own.
+  pieces.sort((p, q) => Math.abs(signedArea(q)) - Math.abs(signedArea(p)));
+  const origin = b.origin ?? centroid(b.ring);
+  return pieces.map((ring, i) => (i === 0 ? { ...b, ring, origin } : {
+    ...b, ring, origin, name: '', tenants: undefined, store: undefined, boutique: undefined, mark: undefined, lead: undefined, look: undefined, facility: undefined, hall: undefined,
+  }));
 }
 
 /** Big and thick enough to be built. */
@@ -285,6 +290,35 @@ export function half(ring: P2[], nx: number, nz: number, c: number): P2[][] {
     out.push(piece);
   }
   return out;
+}
+
+// --- Decks and railways ----------------------------------------------------------
+
+/** A road or railway beside or above the streets, as far as buildings are concerned. */
+export interface Deck { a: P2; b: P2; hw: number; /** Nothing higher than this may stand below it. */ under: number; /** It goes on past a, past b. */ on?: [boolean, boolean]; /** Only shops and houses give way (a footbridge and the ground at its ends). */ shops?: true }
+
+/** Rows of shops and small houses: none stands at the end of a footbridge. Whatever has a design or a purpose of its own does. */
+export const givesWay = (b: Building): boolean => !b.open && !b.landmark && !b.look && !b.hospital && !b.hotel && !b.hall && !b.mark && (!b.facility || b.facility === 'restaurant') && (!b.service || /^(bank|clinic|pharmacy|post)$/.test(b.service)) && (b.use === 'shophouse' || b.use === 'house' || b.use === 'commercial');
+/** Up to this size such a building goes altogether; of a larger one the part in the way, and pieces of it smaller than `rest` (m²). */
+const SHOP = { whole: 400, rest: 60 };
+
+/** No building stands on a toll road or a railway, nor reaches up into a deck above it: what does is cut like for a street. */
+export function clearDecks(buildings: Building[], decks: readonly Deck[]): Building[] {
+  if (!decks.length) return buildings;
+  const grid = new Grid<Strip & { under: number; shops?: true }>(24);
+  for (const d of decks) {
+    const l = Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z);
+    if (l < 1e-6) continue;
+    const s = { ...strip(d.a, d.b, (d.b.x - d.a.x) / l, (d.b.z - d.a.z) / l, d.hw, d.on?.[0] ? d.hw : END_CAP, d.on?.[1] ? d.hw : END_CAP), under: d.under, shops: d.shops };
+    grid.insert(s, ...s.box);
+  }
+  return buildings.flatMap((b) => {
+    if (b.open || b.landmark || b.look) return [b];
+    const soft = givesWay(b), hit = [...grid.query(...boxOf(b.ring))].filter((s) => (soft || !s.shops) && s.under < b.height && overlaps(b.ring, s));
+    if (!hit.length) return [b];
+    if (!hit.some((s) => s.shops)) return cutBuilding(b, hit);
+    return Math.abs(signedArea(b.ring)) <= SHOP.whole ? [] : cutBuilding(b, hit).filter((p) => Math.abs(signedArea(p.ring)) >= SHOP.rest);
+  });
 }
 
 // --- Helpers -----------------------------------------------------------------

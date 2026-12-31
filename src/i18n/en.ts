@@ -406,6 +406,7 @@ export const EN: Record<string, string> = {
   'Isi bensin: berhenti di samping pompa': 'Fill up: stop beside a pump',
   'Isi bensin…': 'Filling up…',
   'Tangki penuh.': 'The tank is full.',
+  'Kendaraan ini dilarang masuk tol dan jalan layang. Pakai mobil, atau jalan kaki.': 'This vehicle is not allowed on toll roads and flyovers. Take a car, or walk.',
   'Bensin habis! Cari kendaraan lain.': 'Out of petrol! Find another vehicle.',
   'Bensin mau habis. Isi di pom bensin: berhenti di samping pompanya.': 'Almost out of petrol. Fill up at a petrol station: stop beside the pump.',
   'Mesinnya berasap! Tabrak {n} kali lagi, hancur.': 'The engine is smoking! {n} more hits and it is destroyed.',
@@ -764,4 +765,15 @@ export const EN: Record<string, string> = {
   'Makasih ya, Bang.': 'Thanks, bro.',
   'Makasih sudah dijagain, Bang.': 'Thanks for watching it, bro.',
   'Pas ya, Bang, uangnya.': 'That is the exact money, bro.',
+
+  // --- Cheat codes ---
+  'Kode cheat': 'Cheat code',
+  'Tulis kodenya...': 'Type the code...',
+  'Masukkan': 'Apply',
+  'Kodenya salah.': 'Wrong code.',
+  'Cheat masuk: uang jadi {x}.': 'Cheat on: you now have {x}.',
+  'Cheat masuk: lompat setinggi {n} meter.': 'Cheat on: jump {n} metres high.',
+  'Cheat mati: lompat biasa lagi.': 'Cheat off: back to normal jumps.',
+  'Cheat masuk: lari {n} km/jam.': 'Cheat on: run at {n} km/h.',
+  'Cheat mati: lari biasa lagi.': 'Cheat off: back to normal running.',
 };

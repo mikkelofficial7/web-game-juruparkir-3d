@@ -8,6 +8,7 @@
 import { GEO } from './GeoConfig';
 import { Coast } from './Coast';
 import { closestOnSegment, Grid, pointInPolygon, polygonsOverlap, seededRandom, signedArea, type P2 } from './geometry2d';
+import { bridgeFeet } from './Highways';
 import { MINI_FUEL } from './MiniFuel';
 import { CORNER, GROUNDS, LAND, RAILS } from './KeepClear';
 import type { WorldFrame } from './Tiles';
@@ -80,6 +81,11 @@ class Taken {
     for (const r of map.roads) for (let i = 1; i < r.pts.length; i++) this.asphalt.insert({ a: r.pts[i - 1], b: r.pts[i], hw: r.width / 2 }, ...box([r.pts[i - 1], r.pts[i]]));
     this.lots = map.areas.filter((a) => a.kind === 'parking').map((a) => a.ring);
     for (const w of map.waterways) this.line(w.pts, w.width / 2 + 2.5);
+    // Off railways and toll roads, and not under a deck.
+    for (const h of map.highs?.lines ?? []) this.line(h.pts, h.width / 2 + (h.kind === 'foot' ? 1 : 2.5));
+    // Room for the stairs where a footbridge ends high up (world/Highways).
+    for (const f of bridgeFeet(map.highs)) { this.line([f.at, f.at], f.high ? 10 : 6); this.line([f.a, f.b], f.hw + 1); }
+    for (const p of map.highs?.towers ?? []) this.line([p, p], 7);
     // Room for the forecourt of a filling station, or a car park known as a point only.
     for (const p of map.pois) if (p.kind === 'fuel' || p.kind === 'parking') this.line([p.at, p.at], p.kind === 'fuel' ? 34 : 18);
   }

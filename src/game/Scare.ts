@@ -2,8 +2,9 @@
 // the way of whoever sounded it. Used by everyone on foot (PedestrianManager,
 // StallStops, AreaParking); carts and stall sellers have their own way of it.
 
-import { dist, type P2 } from '../geo/geometry2d';
+import { dist, yOf, type P2 } from '../geo/geometry2d';
 import type { CollisionWorld } from '../sim/CollisionWorld';
+import { sameLevel } from '../sim/Decks';
 import type { DynamicWorld, Mover } from '../sim/Mover';
 import { circleVsObb } from '../sim/obb';
 import { CONFIG } from './GameConfig';
@@ -80,7 +81,7 @@ export function inLane(l: Lane, p: P2): { ahead: number; side: number; inWay: bo
 }
 
 /** A step to the side out of the lane, the nearer side first; null where there is no room on either. */
-export function wayOut(l: Lane, p: P2, collision: CollisionWorld, world: DynamicWorld): P2 | null {
+export function wayOut(l: Lane, p: P2 & { y?: number }, collision: CollisionWorld, world: DynamicWorld): P2 | null {
   const { side } = inLane(l, p), first = side >= 0 ? 1 : -1;
   for (const s of [first, -first]) {
     const far = l.half + 0.7 - side * s;
@@ -88,7 +89,7 @@ export function wayOut(l: Lane, p: P2, collision: CollisionWorld, world: Dynamic
     let clear = true;
     for (let k = 0.5; clear && k < far + 0.4; k += 0.5) {
       const q = at(Math.min(k, far));
-      clear = !collision.blocked(q.x, q.z, 0.25) && !world.movers.some((m) => m !== l.by && dist(m.axle, q) < 14 && circleVsObb(q.x, q.z, 0.4, m.body()));
+      clear = !collision.blocked(q.x, q.z, 0.25, p.y) && !world.near(p).some((m) => m !== l.by && dist(m.axle, q) < 14 && circleVsObb(q.x, q.z, 0.4, m.body()));
     }
     if (clear) return at(far);
   }
@@ -96,8 +97,8 @@ export function wayOut(l: Lane, p: P2, collision: CollisionWorld, world: Dynamic
 }
 
 /** Whether someone there hears it as meant for them: no wall in between. */
-export const hears = (l: Lane, p: P2, collision: CollisionWorld): boolean =>
-  inLane(l, p).heard && collision.raycast({ x: l.x, y: 1.4, z: l.z }, { x: p.x, y: 1.4, z: p.z }) >= 1;
+export const hears = (l: Lane, p: P2 & { y?: number }, collision: CollisionWorld): boolean =>
+  sameLevel(l.by, p) && inLane(l, p).heard && collision.raycast({ x: l.x, y: 1.4 + l.by.y, z: l.z }, { x: p.x, y: 1.4 + yOf(p), z: p.z }) >= 1;
 
 /** Someone on foot hears the horn: a start for those beside it, and a run for those in the way. */
 export function scare(p: Person, l: Lane, collision: CollisionWorld, world: DynamicWorld, rnd: () => number): void {
@@ -124,20 +125,21 @@ export function runOff(p: Person, from: P2, dt: number, collision: CollisionWorl
   const ahead = Math.cos(p.h - away) > 0.2 ? p.h * 0.7 + (p.h + Math.atan2(Math.sin(away - p.h), Math.cos(away - p.h))) * 0.3 : away;
   const open = (h: number) => [0.7, 1.5, 2.6].every((d) => {
     const x = p.x + Math.sin(h) * d, z = p.z + Math.cos(h) * d;
-    return !collision.blocked(x, z, 0.32) && !collision.seaAt(x, z) && !collision.depthAt(x, z) && !world.movers.some((m) => dist(m.axle, { x, z }) < 14 && !!circleVsObb(x, z, 0.45, m.body()));
+    return !collision.blocked(x, z, 0.32, p.y) && (p.y > 0.6 ? collision.decks.heightAt(x, z, p.y) !== null : !collision.seaAt(x, z) && !collision.depthAt(x, z)) && !world.near(p).some((m) => dist(m.axle, { x, z }) < 14 && !!circleVsObb(x, z, 0.45, m.body()));
   });
   const turn = TURNS.find((t) => open(ahead + t));
   p.turnTo(ahead + (turn ?? Math.PI), dt, 70);
   p.speed += Math.max(-14 * dt, Math.min(10 * dt, speed - p.speed));
   const q = { x: p.x + Math.sin(p.h) * p.speed * dt, z: p.z + Math.cos(p.h) * p.speed * dt };
-  for (const m of world.movers) {
+  for (const m of world.near(p)) {
     if (dist(m.axle, q) > 14) continue;
     const push = circleVsObb(q.x, q.z, p.r, m.body());
     if (push) [q.x, q.z] = [q.x + push.x, q.z + push.z];
   }
-  collision.resolve(q, p.r - 0.05);
+  collision.resolve(q, p.r - 0.05, p.y);
   p.x = q.x;
   p.z = q.z;
+  p.stand(collision);
 }
 
 /** One step of getting out of the way; false when there is none (any more). */
@@ -179,13 +181,14 @@ export function flee(p: Person, dt: number, collision: CollisionWorld, world: Dy
   p.turnTo(Math.atan2(dx, dz), dt, 60);
   p.speed += s.lane.urgent ? Math.min(26 * dt, 5.4 - p.speed) : Math.min(9 * dt, 3.2 - p.speed);
   const step = Math.min(d, p.speed * dt), q = { x: p.x + (dx / d) * step, z: p.z + (dz / d) * step };
-  for (const m of world.movers) {
+  for (const m of world.near(p)) {
     if (dist(m.axle, q) > 14) continue;
     const push = circleVsObb(q.x, q.z, p.r, m.body());
     if (push) [q.x, q.z] = [q.x + push.x, q.z + push.z];
   }
-  collision.resolve(q, p.r - 0.05);
+  collision.resolve(q, p.r - 0.05, p.y);
   p.x = q.x;
   p.z = q.z;
+  p.stand(collision);
   return true;
 }

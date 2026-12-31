@@ -3,6 +3,8 @@
 
 import type { Coast } from '../geo/Coast';
 import type { Mart } from './Mart';
+import { Decks, type DeckKind } from './Decks';
+import { ceilingOver } from './Storeys';
 import { obbOverlap, type OBB } from './obb';
 import { closestOnSegment, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
 
@@ -66,6 +68,8 @@ const DITCH = 2.6;
 const WALL_HW = 0.11;
 interface Wall { a: P2; b: P2; top: number; layer: number; box: [number, number, number, number] }
 interface Wet { ring: P2[] | null; cut?: readonly boolean[]; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
+/** On a deck higher than this, the poles and trees that stand below are not in the way. */
+const ALOFT = 2.5;
 /** Open land, grass and single bays of asphalt: a hair above zero. */
 const BARE = 0.01;
 
@@ -88,8 +92,29 @@ export class CollisionWorld {
   private surfaces = new Grid<Level>(16);
   private allSurfaces: Level[] = [];
 
+  /** Footbridges, ramps, flyovers and toll roads: walked and driven on at their own height. */
+  readonly decks = new Decks();
+  addDeck(ring: P2[], a: P2, b: P2, ha: number, hb: number, thick: number, kind: DeckKind): void {
+    this.decks.add(ring, a, b, ha, hb, thick, kind, this.layer);
+  }
+  /** A wall or rail from `lo` to `hi` (at a and at b): only for those whose body is at that height. */
+  addRail(a: P2, b: P2, lo: [number, number], hi: [number, number]): void {
+    this.decks.rail(a, b, lo, hi, this.layer);
+  }
+  /** What somebody at height `y` stands on: the deck there, else the ground. */
+  levelAt(x: number, z: number, y: number): number {
+    const d = this.decks.heightAt(x, z, y);
+    return d !== null && y > 1 ? d : Math.max(d ?? 0, this.surfaceAt(x, z));
+  }
+
+  /** On a toll road, a flyover or a ramp to one (or an elevated busway) at height `y`: closed to some vehicles. Where a ramp meets a street, the street counts. */
+  highwayAt(x: number, z: number, y: number): boolean {
+    return this.decks.on(x, z, y, y > 0.6 ? ['toll', 'street', 'bus'] : ['toll', 'street']) && !(y < 0.6 && this.crossed(x, z));
+  }
+
   /** Remove everything added under one layer. */
   drop(layer: number): void {
+    this.decks.drop(layer);
     this.allSolids = this.allSolids.filter((s) => s.layer !== layer);
     this.allPosts = this.allPosts.filter((p) => p.layer !== layer);
     this.solids = new Grid<Solid>(12);
@@ -135,6 +160,11 @@ export class CollisionWorld {
   /** The minimarket whose room this is in. */
   martAt(x: number, z: number): Mart | null {
     return this.marts.find((m) => Math.abs(m.front.x - x) < 25 && Math.abs(m.front.z - z) < 25 && pointInPolygon({ x, z }, m.room)) ?? null;
+  }
+  /** The same, for somebody whose feet are at `feet`: not when they are above its ceiling. */
+  indoors(x: number, z: number, feet: number): Mart | null {
+    const m = this.martAt(x, z);
+    return m && feet < ceilingOver(m, feet) ? m : null;
   }
   /** Standing here would shut people out of (or in) a minimarket. */
   inDoorway(b: OBB): boolean {
@@ -482,8 +512,22 @@ export class CollisionWorld {
     return top;
   }
 
-  /** Push a circle out of everything it touches, except what its feet are above. */
-  resolve(p: P2, r: number, feet = 0): void {
+  /** The highest top under somebody whose feet are at `feet`, however tall: a roof landed on after a very high jump (0: none). */
+  roofAt(x: number, z: number, feet: number): number {
+    const p = { x, z };
+    let top = 0;
+    // A shop's building is solid only round its room (`hollow`), which has a corner of the room in its outline.
+    const corner = this.martAt(x, z)?.room[2];
+    const over = (s: Solid) => pointInPolygon(p, s.ring) || (!!corner && s.ring.some((q) => Math.hypot(q.x - corner.x, q.z - corner.z) < 0.01));
+    const near = corner ?? p;
+    for (const s of this.solids.query(Math.min(x, near.x), Math.min(z, near.z), Math.max(x, near.x), Math.max(z, near.z))) {
+      if (s.height > top && s.height <= feet + 0.06 && over(s)) top = s.height;
+    }
+    return top;
+  }
+
+  /** Push a circle out of everything it touches, except what its feet are above; `reach`: rails lower than this are climbed over. */
+  resolve(p: P2, r: number, feet = 0, reach = feet): void {
     const under = (h: number) => feet > 0 && h <= feet + 0.06;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
@@ -505,7 +549,7 @@ export class CollisionWorld {
         hit = true;
       }
       for (const c of this.posts.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
-        if (under(c.height)) continue;
+        if (under(c.height) || feet > ALOFT) continue;
         const dx = p.x - c.x;
         const dz = p.z - c.z;
         const d = Math.hypot(dx, dz) || 1e-4;
@@ -514,14 +558,16 @@ export class CollisionWorld {
         p.z = c.z + (dz / d) * (r + c.r);
         hit = true;
       }
+      if (this.decks.push(p, r, feet, reach)) hit = true;
       if (!hit) return;
     }
   }
 
   /** Asked thousands of times a second, so it makes no garbage and skips far solids by their box. */
-  blocked(x: number, z: number, r: number): boolean {
+  blocked(x: number, z: number, r: number, feet = 0): boolean {
     const p = { x, z }, r2 = r * r;
-    return this.solids.some(x - r, z - r, x + r, z + r, (s) => {
+    return this.decks.blocked(x, z, r, feet) || this.solids.some(x - r, z - r, x + r, z + r, (s) => {
+      if (feet > 0 && s.height <= feet + 0.06) return false;
       const b = s.box; // a metre wider than the ring
       if (x + r < b[0] + 1 || x - r > b[2] - 1 || z + r < b[1] + 1 || z - r > b[3] - 1) return false;
       if (pointInPolygon(p, s.ring)) return true;
@@ -533,12 +579,12 @@ export class CollisionWorld {
         if (dx * dx + dz * dz < r2) return true;
       }
       return false;
-    }) || this.posts.some(x - r, z - r, x + r, z + r, (c) => r + c.r > 0 && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2);
+    }) || feet <= ALOFT && this.posts.some(x - r, z - r, x + r, z + r, (c) => r + c.r > 0 && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2);
   }
 
   /** Fraction 0..1 of the ray from a to b that is free of taller solids. */
   raycast(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number {
-    let best = 1;
+    let best = this.decks.raycast(a, b);
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     for (const s of this.solids.query(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))) {

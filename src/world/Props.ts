@@ -10,6 +10,7 @@ import { centrepiece, COLORS, dressPole, FESTIVE } from './Festive';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import type { MaterialKey } from './Materials';
 import type { CollisionWorld } from '../sim/CollisionWorld';
+import { roadSignUV } from './RoadArt';
 import { SIGN_COLS, SIGN_ROWS } from './Textures';
 import { tombs, type TombKey } from './Tombs';
 import { parkedBike } from './VehicleFactory';
@@ -17,7 +18,7 @@ import { parkedBike } from './VehicleFactory';
 export type PropKey = TombKey
   | 'treeRound' | 'treeTall' | 'palm' | 'banana' | 'shrub' | 'pot' | 'pole' | 'lamp' | 'bin' | 'bench' | 'cart'
   | 'stool' | 'table' | 'cone' | 'bollard' | 'signNoPark' | 'signParking' | 'flag' | 'freezer' | 'galon' | 'signal'
-  | 'treeWide' | 'weeds' | 'rock' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
+  | 'highLamp' | 'mast' | 'crossGate' | 'pylon' | 'pylonPole' | 'treeWide' | 'weeds' | 'rock' | 'motor' | 'scooter' | 'spanduk' | 'spanduk2' | 'spanduk3' | 'spanduk4' | 'billboard' | 'festive';
 
 type Part = { mat: MaterialKey; geo: THREE.BufferGeometry };
 const DARK = rgb(0x26282b);
@@ -134,9 +135,9 @@ function buildParts(): Record<PropKey, Part[]> {
   };
 
   /** After dark: the pool a lamp throws on the street, and the glare round the lamp itself. */
-  const light = (b: MeshBatch, y: number, z: number, r: number, c: RGB) => {
+  const light = (b: MeshBatch, y: number, z: number, r: number, c: RGB, floor = 0.05) => {
     const k = shade(c, 0.5);
-    b.quad([-r, 0.05, z + r], [r, 0.05, z + r], [r, 0.05, z - r], [-r, 0.05, z - r], k);
+    b.quad([-r, floor, z + r], [r, floor, z + r], [r, floor, z - r], [-r, floor, z - r], k);
     const h = 0.62;
     b.quad([-h, y - h, z], [h, y - h, z], [h, y + h, z], [-h, y + h, z], shade(c, 0.7));
     b.quad([0, y - h, z + h], [0, y - h, z - h], [0, y + h, z - h], [0, y + h, z + h], shade(c, 0.7));
@@ -454,9 +455,88 @@ function buildParts(): Record<PropKey, Part[]> {
   });
   def('signal', (g) => {
     const t = g('trim');
-    t.tube([0, 0, 0], [0, 4.3, 0], 0.08, 0.07, 8, rgb(0x55595c));
-    t.box(0, 3.9, 0.16, 0.34, 0.95, 0.22, DARK);
-    for (const [y, c] of [[4.2, 0x5a1512], [3.9, 0x5c4a10], [3.6, 0x35d06a]]) g('lamp').tube([0, y, 0.27], [0, y, 0.29], 0.11, 0.11, 12, rgb(c), true);
+    const grey = rgb(0x6d7275);
+    t.box(0, 0.12, 0, 0.42, 0.24, 0.42, rgb(0xb5b1a7));
+    t.tube([0, 0.2, 0], [0, 6.1, 0], 0.1, 0.07, 10, grey);
+    // The arm reaches over the lane of whoever comes, with a second light on it.
+    t.tube([0, 5.75, 0], [3.3, 6.05, 0], 0.06, 0.045, 8, grey);
+    t.tube([0, 5.1, 0], [1.1, 5.82, 0], 0.03, 0.03, 6, grey);
+    for (const [x, top] of [[0, 3.75], [3.1, 6.35]]) {
+      t.box(x, top - 0.5, 0.17, 0.62, 1.3, 0.03, rgb(0x101214)); // board behind the lights
+      t.box(x, top - 0.5, 0.26, 0.36, 1.1, 0.2, DARK);
+      [0x5a1512, 0x5c4a10, 0x35d06a].forEach((c, i) => {
+        const y = top - 0.15 - i * 0.35;
+        g('lamp').tube([x, y, 0.36], [x, y, 0.375], 0.125, 0.125, 12, rgb(c), true);
+        t.box(x, y + 0.15, 0.45, 0.28, 0.02, 0.2, DARK);
+      });
+    }
+    // The seconds left, as at most junctions.
+    t.box(0, 2.35, 0.2, 0.5, 0.36, 0.12, DARK);
+    for (const x of [-0.1, 0.1]) { for (const y of [2.26, 2.35, 2.44]) g('lamp').box(x, y, 0.265, 0.1, 0.02, 0.01, rgb(0x35d06a)); for (const s of [-1, 1]) g('lamp').box(x + s * 0.05, 2.35, 0.265, 0.02, 0.19, 0.01, rgb(0x35d06a)); }
+  });
+  // The four things of the big roads and railways (Highways). A tall lamp, its foot in the parapet 0.95 m below.
+  def('highLamp', (g) => {
+    const b = g('galv'), t = g('trim');
+    b.tube([0, -0.95, 0], [0, 8.6, 0], 0.11, 0.06, 10, shade(STEEL, 1.12));
+    for (const [y, z] of [[0, 0], [0.32, 0.7], [0.5, 1.6]].map(([y, z], i, a) => [a[i], a[i + 1]] as const).filter((q) => q[1])) b.tube([0, 8.55 + y[0], y[1]], [0, 8.55 + z[0], z[1]], 0.05, 0.045, 6, shade(STEEL, 1.12));
+    t.box(0, 9.06, 1.95, 0.3, 0.08, 0.8, shade(STEEL, 0.8));
+    g('lamp').box(0, 9.01, 1.95, 0.22, 0.03, 0.6, [1, 0.97, 0.88], 0, { bottom: true });
+    light(g('pool'), 9, 1.95, 8.5, [1, 0.84, 0.6], -0.9);
+  });
+  // Beside an electric railway: post, arm and the insulators the wire hangs from.
+  def('mast', (g) => {
+    const t = g('trim'), c = rgb(0x9ba1a4);
+    for (const x of [-0.11, 0.11]) t.box(x, 3.6, 0, 0.05, 7.2, 0.2, c);
+    if (MeshBatch.lod >= 1) for (let i = 0; i < 12; i++) t.tube([-0.1, 0.4 + i * 0.56, 0], [0.1, 0.96 + i * 0.56, 0], 0.014, 0.014, 4, c);
+    t.tube([0, 6.9, 0], [0, 6.35, 2.7], 0.035, 0.03, 6, c);
+    t.tube([0, 5.5, 0], [0, 6.35, 2.3], 0.035, 0.03, 6, c);
+    t.tube([0, 5.6, 0.4], [0, 5.24, 2.75], 0.02, 0.02, 5, c);
+    for (const [y, z] of [[6.85, 0.28], [5.62, 0.3]]) t.tube([0, y, z - 0.14], [0, y, z + 0.14], 0.07, 0.07, 8, rgb(0x6b3a26), true);
+    t.box(0, 0.15, 0, 0.6, 0.3, 0.6, rgb(0xb5b1a7));
+  });
+  // Railway crossing, seen from the road along +z: crossbuck, red lamps, bell, and the raised arm.
+  def('crossGate', (g) => {
+    const t = g('trim');
+    t.tube([0, 0, 0], [0, 3.6, 0], 0.06, 0.05, 8, rgb(0xf0f0ee));
+    for (let i = 0; i < 4; i++) t.tube([0, 0.3 + i * 0.7, 0], [0, 0.65 + i * 0.7, 0], 0.065, 0.065, 8, rgb(0xc2262c));
+    for (const s of [-1, 1]) g('roads').quad([-0.5, 2.75, 0.08], [0.5, 2.75, 0.08], [0.5, 3.75, 0.08], [-0.5, 3.75, 0.08], [1, 1, 1], roadSignUV(s > 0 ? 'cross' : 'cross'));
+    t.box(0, 2.45, 0.08, 0.9, 0.34, 0.06, DARK);
+    for (const x of [-0.28, 0.28]) g('lamp').tube([x, 2.45, 0.12], [x, 2.45, 0.15], 0.12, 0.12, 12, rgb(0x7a1a16), true);
+    t.box(-0.5, 0.55, 0, 0.42, 1.1, 0.5, rgb(0xe0b02c));
+    for (let i = 0; i < 10; i++) t.tube([-0.5 + i * 0.035, 1 + i * 0.52, 0.32], [-0.465 + i * 0.035, 1.52 + i * 0.52, 0.32], 0.05, 0.048, 6, i % 2 ? rgb(0xf4f4f2) : rgb(0xc2262c));
+    t.box(-0.53, 0.72, 0.32, 0.3, 0.5, 0.12, rgb(0x55595c));
+  });
+  // A high-voltage tower: four lattice legs, three pairs of arms along x.
+  def('pylon', (g) => {
+    const t = g('trim'), c = rgb(0xa3a9ac), wide = (y: number) => (y < 20 ? 3.4 - (y / 20) * 2.3 : 1.1 - ((y - 20) / 20) * 0.75), n = MeshBatch.lod < 1 ? 5 : 10;
+    const ys = Array.from({ length: n + 1 }, (_, i) => 38 * (1 - (1 - i / n) ** 1.25));
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      t.box(sx * 3.4, 0.2, sz * 3.4, 0.9, 0.7, 0.9, rgb(0xb5b1a7));
+      for (let i = 0; i < n; i++) {
+        const [a, b, w, v] = [ys[i], ys[i + 1], wide(ys[i]), wide(ys[i + 1])];
+        t.tube([sx * w, a, sz * w], [sx * v, b, sz * v], 0.1, 0.09, 4, c);
+        // Braces on the side of this leg.
+        const [p, q] = sx * sz > 0 ? [[sx, -sz], [sx, sz]] : [[-sx, sz], [sx, sz]];
+        t.tube([q[0] * w, a, q[1] * w], [p[0] * v, b, p[1] * v], 0.045, 0.045, 3, c);
+        t.tube([p[0] * w, a, p[1] * w], [q[0] * v, b, q[1] * v], 0.045, 0.045, 3, c);
+      }
+    }
+    t.tube([0, 37.5, 0], [0, 40.7, 0], 0.09, 0.05, 5, c);
+    for (const [o, y] of [[6.2, 26], [5.4, 31], [4.6, 36]]) for (const s of [-1, 1]) {
+      const w = wide(y);
+      for (const z of [-w, w]) { t.tube([s * w, y, z], [s * o, y, 0], 0.06, 0.05, 4, c); t.tube([s * w, y + 1.6, z], [s * o, y, 0], 0.045, 0.045, 3, c); }
+      t.tube([s * o, y, 0], [s * o, y - 1.6, 0], 0.09, 0.09, 6, rgb(0x7a4a34));
+    }
+  });
+  // The same line on one steel pole, where a street leaves no room for four legs.
+  def('pylonPole', (g) => {
+    const t = g('trim'), c = rgb(0xaab0b3), seg = MeshBatch.lod < 1 ? 8 : 14;
+    t.tube([0, 0, 0], [0, 0.5, 0], 1, 1, seg, rgb(0xb5b1a7), true);
+    for (const [y0, y1, a, b] of [[0.5, 13, 0.62, 0.5], [13, 26, 0.48, 0.36], [26, 40.7, 0.34, 0.14]]) t.tube([0, y0, 0], [0, y1, 0], a, b, seg, c);
+    for (const [o, y] of [[6.2, 26], [5.4, 31], [4.6, 36]]) for (const s of [-1, 1]) {
+      t.tube([0, y - 0.5, 0], [s * o, y, 0], 0.16, 0.07, 6, c);
+      t.tube([s * o, y, 0], [s * o, y - 1.6, 0], 0.09, 0.09, 6, rgb(0x7a4a34));
+    }
   });
   tombs(def);
   return P;

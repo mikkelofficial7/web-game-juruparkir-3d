@@ -158,6 +158,11 @@ export const isPublic = (d: VehicleDef): boolean => /^(taxi|angkot|jeklungko|baj
 export const isCab = (d: VehicleDef): boolean => d.livery === 'taxi' || d.livery === 'bajaj';
 /** An angkot or Jeklungko: anybody may get in, and the driver keeps to the line and says where to get off. */
 export const isLine = (d: VehicleDef): boolean => d.livery === 'angkot' || d.livery === 'jeklungko';
+/**
+ * May drive on toll roads and flyovers, the attendant's own no less than anybody's: cars, vans, pickups, buses and trucks.
+ * Not motorbikes, bicycles, bajaj, angkot or Jeklungko.
+ */
+export const mayUseHighway = (d: VehicleDef): boolean => d.type === 'car' && !d.trike && !d.pedal && !isLine(d) && d.livery !== 'bajaj';
 /** Takes the attendant or a passer-by along: a taxi, bajaj, angkot or Jeklungko. */
 export const takesFares = (d: VehicleDef): boolean => isCab(d) || isLine(d);
 const add = (key: string, r: Row, type: VehicleType, minRadius: number, more: Partial<VehicleDef> = {}) => {

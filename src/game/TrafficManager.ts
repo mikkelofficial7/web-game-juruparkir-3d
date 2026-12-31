@@ -340,6 +340,22 @@ export class TrafficManager {
     }
   }
 
+  /** Off a ramp or flyover, and on from there with the rest. */
+  takeIn(v: TrafficVehicle): void {
+    this.vehicles.push(v);
+  }
+  /** The route that leads on from the foot of a ramp, and where along it that is. */
+  wayOn(at: Pose): { route: TrafficRoute; s: number } | null {
+    let best: { route: TrafficRoute; s: number } | null = null, bd = 12;
+    for (const route of this.routes) {
+      if (route.pump !== undefined || !this.samples(route).some((p) => Math.hypot(p.x - at.x, p.z - at.z) < 24)) continue;
+      const s = route.track.project(at.x, at.z), q = route.track.at(s), d = Math.hypot(q.x - at.x, q.z - at.z);
+      if (d >= bd || route.track.length - s < 50 || Math.cos(q.h - at.h) < 0.5) continue;
+      [best, bd] = [{ route, s }, d];
+    }
+    return best;
+  }
+
   /** Routes of a map tile that just loaded. */
   addRoutes(routes: TrafficRoute[]): void {
     this.routes.push(...routes);

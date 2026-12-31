@@ -262,13 +262,15 @@
 .timer-btn.selected { border-color: var(--accent); background: rgba(255, 255, 255, 0.12); outline: 1px solid var(--accent); }
 #char-timer-drop { display: none; } /* phones and tablets only, see touch.css */
 #btn-character-start:disabled { opacity: 0.45; cursor: not-allowed; }
-#char-name {
+#char-name, #cheat-code {
   flex: 1; min-width: 0; padding: 11px 13px;
   border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.07); color: var(--text);
   font-family: inherit; font-size: 15px;
 }
-#char-name:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#char-name, #cheat-code):focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#cheat-code { text-transform: uppercase; }
+#cheat-code::placeholder { text-transform: none; }
 .char-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
 .char-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 26px; }
 .char-side { display: flex; flex-direction: column; min-width: 0; }

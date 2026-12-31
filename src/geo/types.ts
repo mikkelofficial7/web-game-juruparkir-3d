@@ -4,6 +4,7 @@ import type { P2 } from './geometry2d';
 import type { Coast } from './Coast';
 import type { CityId } from './Cities';
 import type { Look } from './CityPlaces';
+import type { HighMap } from './Highways';
 import type { LandmarkId, PlacedLandmark } from './Landmarks';
 
 export interface GeoLocation {
@@ -58,6 +59,9 @@ export type BuildingUse = 'house' | 'shophouse' | 'commercial' | 'office' | 'apa
 /** Public places built in a style of their own (see world/Facilities). */
 export type Facility = 'police' | 'fire' | 'church' | 'temple' | 'school' | 'mall' | 'restaurant' | 'market' | 'parking' | 'government';
 
+/** Everyday services with a building style of their own, and nothing else that sets them apart (see geo/Services). */
+export type Service = 'bank' | 'clinic' | 'pharmacy' | 'post' | 'library' | 'supermarket' | 'dealer' | 'warehouse' | 'substation' | 'pump' | 'tank' | 'sports';
+
 /** Places with their own icon on the maps. */
 export type MarkKind = 'school' | 'health' | 'workshop' | 'store' | 'clothes' | 'shoes';
 
@@ -73,6 +77,7 @@ export interface Building {
   /** Part of a hospital: a public one (RSUD) or any other. */
   hospital?: 'public' | 'private';
   facility?: Facility;
+  service?: Service;
   /** A food hall. */
   hall?: true;
   hotel?: true;
@@ -106,6 +111,10 @@ export interface Area {
   ring: P2[];
   /** Not for the public (parking of staff or residents). */
   closed?: true;
+  /** A children's playground. */
+  play?: true;
+  /** Open field or wet land: grass, hardly a tree. */
+  field?: true;
   /** Long, slim water: a river. */
   river?: true;
   /** Sides of the outline that are only where a map tile ends. */
@@ -139,6 +148,9 @@ export interface Poi {
   home?: number;
   hospital?: 'public' | 'private';
   facility?: Facility;
+  service?: Service;
+  /** A bus stop, a charging point for cars or a cash machine out in the open. */
+  stand?: 'bus' | 'charge' | 'atm';
 }
 
 /** What empty land is made of. */
@@ -184,6 +196,8 @@ export interface MapData {
   plots?: Plot[];
   /** The streets and buildings here and a little beyond the edges, whatever is loaded next door: tells city from open country. */
   town?: Pick<MapData, 'roads' | 'buildings'>;
+  /** Toll roads, flyovers, busways, footbridges, railways and power lines here and round about, whole (see Highways). */
+  highs?: HighMap;
   /** Where the land ends; known on the starting area, for the whole city. */
   coast?: Coast;
 }

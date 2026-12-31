@@ -6,10 +6,12 @@ import type { CollisionWorld } from '../sim/CollisionWorld';
 import { bodyAt } from '../sim/LotLayout';
 import type { Mover } from '../sim/Mover';
 import { circleVsObb, wrapAngle, type OBB, type Pose } from '../sim/obb';
+import { LEVEL } from '../sim/Decks';
 import { isWreck, repair, takeHit } from './Damage';
+import { mayUseHighway } from './Fleet';
 import { CONFIG } from './GameConfig';
 
-type Round = { x: number; z: number; r: number };
+type Round = { x: number; z: number; r: number; y?: number };
 
 interface Loan {
   /** Where the owner parked it; null after a page reload, when that place may be taken: the owner then fetches it. */
@@ -40,6 +42,8 @@ export interface SavedLoan {
   hits?: [number, number, number];
   /** Petrol left, 0..1. */
   fuel?: number;
+  /** Height of the deck it is on. */
+  y?: number;
 }
 
 /** What one frame of driving ran into. */
@@ -67,6 +71,10 @@ export class BikeRide {
   crash: Crash | null = null;
   /** How fast it went when it met whoever is in `bumped` (m/s). */
   pace = 0;
+  /** It was kept off a highway this frame: not a vehicle that may go there. */
+  refused = false;
+  /** How fast it is falling, off the edge of a deck (m/s). */
+  private falling = 0;
   private sinceHit = 9;
   /** How far the wheel is turned: -1 all the way left .. 1 right. */
   private wheel = 0;
@@ -88,7 +96,7 @@ export class BikeRide {
   }
 
   mount(m: Mover, restore?: () => void): void {
-    const loan: Loan = this.loans.get(m) ?? { home: { ...m.axle }, restore, idle: 0, settle: null };
+    const loan: Loan = this.loans.get(m) ?? { home: m.y > 0.5 ? null : { ...m.axle }, restore, idle: 0, settle: null };
     loan.idle = 0;
     loan.settle = null;
     this.loans.set(m, loan);
@@ -114,12 +122,12 @@ export class BikeRide {
 
   /** Every vehicle away from its place, to find it again after a reload. */
   save(): SavedLoan[] {
-    return [...this.loans.keys()].map((m) => ({ key: m.key, type: m.def.type, brand: m.def.badge[0], color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ridden: m.ridden, fuel: Math.round(m.fuel * 1000) / 1000, ...(m.hits ? { hits: [m.hits, m.hitEnds.front, m.hitEnds.rear] as [number, number, number] } : {}) }));
+    return [...this.loans.keys()].map((m) => ({ key: m.key, type: m.def.type, brand: m.def.badge[0], color: m.color, plate: m.plate, skin: m.skin, ...m.axle, ...(m.y > 0.5 ? { y: Math.round(m.y * 100) / 100 } : {}), ridden: m.ridden, fuel: Math.round(m.fuel * 1000) / 1000, ...(m.hits ? { hits: [m.hits, m.hitEnds.front, m.hitEnds.rear] as [number, number, number] } : {}) }));
   }
 
   /** A vehicle from before a reload: under the attendant again, or standing where it was left. */
   bringBack(m: Mover, s: SavedLoan, restore?: () => void): void {
-    Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, axle: { x: s.x, z: s.z, h: s.h }, borrowed: true });
+    Object.assign(m, { color: s.color, plate: s.plate, skin: s.skin, axle: { x: s.x, z: s.z, h: s.h }, y: Number.isFinite(s.y) ? s.y : 0, borrowed: true });
     if (Number.isFinite(s.fuel)) m.fuel = Math.max(0, Math.min(1, s.fuel!));
     if (s.hits?.length === 3 && s.hits.every((n) => Number.isInteger(n) && n >= 0)) [m.hits, m.hitEnds.front, m.hitEnds.rear] = s.hits;
     this.loans.set(m, { home: null, restore, idle: 0, settle: null });
@@ -165,7 +173,7 @@ export class BikeRide {
     const first = passenger || m.def.type === 'motorcycle' ? side : -side;
     // A passenger steps well clear, so that the cab can drive off.
     const spots = [...(passenger ? [at(side + 0.5, -0.2)] : []), at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
-    return spots.find((p) => !world.blocked(p.x, p.z, r) && !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z) && !others.some((o) => o !== m && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+    return spots.find((p) => !world.blocked(p.x, p.z, r, m.y) && (m.y > 1 ? world.decks.heightAt(p.x, p.z, m.y) !== null : !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z)) && !others.some((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
   reset(): void {
@@ -189,7 +197,7 @@ export class BikeRide {
       } else {
         l.idle += dt;
         if (l.idle < CONFIG.ride.returnAfter || !canVanish(m.axle.x, m.axle.z) || (l.home && !canVanish(l.home.x, l.home.z))) continue;
-        if (l.home) m.axle = { ...l.home };
+        if (l.home) [m.axle, m.y] = [{ ...l.home }, 0];
         if (isWreck(m)) repair(m);
       }
       m.steer = 0;
@@ -207,6 +215,7 @@ export class BikeRide {
   update(dt: number, throttle: number, turn: number, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[], people: readonly Round[]): void {
     this.bumped.length = 0;
     this.crash = null;
+    this.refused = false;
     const m = this.bike;
     if (!m || dt <= 0) return;
     this.sinceHit += dt;
@@ -255,7 +264,7 @@ export class BikeRide {
     const parts = Array.from({ length: n }, (_, i) => ({ u: 0, d: first + ((last - first) * i) / (n - 1), r }));
     // A car is square at the corners, where the round circles stop short.
     if (car) for (const u of [-r + CORNER, r - CORNER]) for (const d of [CORNER - m.def.rearOverhang, m.frontLen - CORNER]) parts.push({ u, d, r: CORNER });
-    const near = movers.filter((o) => o !== m && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => ({ o, box: o.body() }));
+    const near = movers.filter((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => ({ o, box: o.body() }));
     let solid = false; // a wall, post, cart or vehicle in the way, not just people
     let struck: { o: Mover; box: OBB; x: number; z: number; by: number; nx: number; nz: number } | null = null;
     for (let pass = 0; pass < 3; pass++) {
@@ -263,7 +272,7 @@ export class BikeRide {
       for (const { u, d, r } of parts) {
         const at = { x: p.x + Math.sin(h) * d + Math.cos(h) * u, z: p.z + Math.cos(h) * d - Math.sin(h) * u };
         const q = { ...at };
-        for (const { o, box } of [...near, ...carts.map((box) => ({ o: null, box }))]) {
+        for (const { o, box } of [...near, ...(m.y > LEVEL ? [] : carts.map((box) => ({ o: null, box })))]) {
           const push = circleVsObb(q.x, q.z, r, box);
           if (push) {
             q.x += push.x;
@@ -279,6 +288,7 @@ export class BikeRide {
         }
         // Someone walking into a standing bike does not shove it along.
         if (Math.abs(v) > 0.05) for (const o of people) {
+          if (Math.abs((o.y ?? 0) - m.y) > LEVEL) continue;
           const dx = q.x - o.x, dz = q.z - o.z;
           const gap = Math.hypot(dx, dz), min = r + o.r;
           if (gap >= min || gap < 1e-4) continue;
@@ -287,7 +297,7 @@ export class BikeRide {
           if (!this.bumped.includes(o)) this.bumped.push(o);
         }
         const free = { ...q };
-        world.resolve(q, r);
+        world.resolve(q, r, m.y);
         if (Math.hypot(q.x - free.x, q.z - free.z) > 1e-4) solid = true;
         if (Math.hypot(q.x - at.x, q.z - at.z) < 1e-4) continue;
         p.x += q.x - at.x;
@@ -299,7 +309,7 @@ export class BikeRide {
     // No wheel leaves the shore or crosses a closed city border; one already over the edge (a pier not loaded yet) may come back.
     const w = m.def.width / 2, edge = [-w, 0, w].flatMap((u) => [-m.def.rearOverhang, m.frontLen].map((d) => ({ u, d })));
     const wheel = (q: Pose, { u, d }: { u: number; d: number }) => ({ x: q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, z: q.z + Math.cos(q.h) * d - Math.sin(q.h) * u });
-    const over = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return world.offLimits(w.x, w.z) || world.drowns(w.x, w.z) > 0; }).length;
+    const over = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return m.y > 1 ? !!world.barred?.(w.x, w.z) : world.offLimits(w.x, w.z) || world.drowns(w.x, w.z) > 0; }).length;
     const now = over(p);
     if (now) {
       const was = over(from), deep = (q: Pose) => edge.reduce((s, e) => { const w = wheel(q, e); return s + world.drowns(w.x, w.z); }, 0);
@@ -310,6 +320,22 @@ export class BikeRide {
         const [dx, dz] = [p.x - from.x, p.z - from.z], l = Math.hypot(dx, dz) || 1;
         if (barred.some((w) => world.barred!(w.x + (dx / l) * 7, w.z + (dz / l) * 7))) Object.assign(p, from);
       } else if (now > was || (now === was && far(p) >= far(from))) Object.assign(p, from);
+    }
+    // Not every vehicle may go on a highway: held at the ramp, and only the way back is free to one that is there after all.
+    if (!mayUseHighway(m.def)) {
+      const on = (q: Pose) => edge.filter((e) => { const w = wheel(q, e); return world.highwayAt(w.x, w.z, m.y); }).length;
+      if (on(p) > on(from)) {
+        Object.assign(p, from);
+        this.refused = true;
+      }
+    }
+    // Up and down with the deck; off its edge it falls.
+    const mid0 = bodyAt(p, m.def), deck = world.decks.heightAt(mid0.x, mid0.z, m.y);
+    if (deck !== null && deck >= m.y - 0.6) [m.y, this.falling] = [deck, 0];
+    else if (m.y > 0) {
+      this.falling += CONFIG.player.gravity * dt;
+      m.y = Math.max(deck ?? 0, m.y - this.falling * dt);
+      if (m.y === (deck ?? 0)) this.falling = 0;
     }
     // Whatever stopped it takes the speed too: no engine racing against a wall.
     const real = ((p.x - from.x) * Math.sin(h) + (p.z - from.z) * Math.cos(h)) / dt;

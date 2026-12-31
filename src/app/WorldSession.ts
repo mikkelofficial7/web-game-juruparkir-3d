@@ -1,6 +1,10 @@
 // Everything that belongs to one loaded location: static world, vehicles,
 // people, and their views. Rebuilt when the player picks another place.
 
+import { highsNear } from '../geo/Highways';
+import { HighVehicle, HighwayTraffic } from '../game/HighwayTraffic';
+import { LEVEL, sameLevel } from '../sim/Decks';
+import { HighwayCars } from '../world/HighwayCars';
 import { loadingText, t as tr } from '../i18n';
 import * as THREE from 'three';
 import { GEO } from '../geo/GeoConfig';
@@ -131,7 +135,7 @@ export class WorldSession {
   readonly areas: AreaParking;
   private readonly bayPaint: ParkingPaint;
   /** Height of the ground at a point: whatever moves stands on it. */
-  private readonly under = (x: number, z: number): number => this.world.collision.surfaceAt(x, z);
+  private readonly under = (x: number, z: number, y = 0): number => (y > 0.03 ? this.world.collision.levelAt(x, z, y) : this.world.collision.surfaceAt(x, z));
   /** Cars standing beside the smaller streets, free to drive. */
   readonly streetCars: StreetCars;
   /** The attendant on a borrowed bike. */
@@ -147,6 +151,9 @@ export class WorldSession {
   private effects: CrashEffects;
   private outOf = new Map<Mover, Person>();
   private markers: LotMarkers;
+  /** What drives on the toll roads and flyovers. */
+  readonly highways: HighwayTraffic;
+  private cars: HighwayCars;
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
   private pool: Human[] = [];
@@ -175,6 +182,9 @@ export class WorldSession {
     this.traffic = new TrafficManager([...data.routes, ...this.world.start.routes], this.dynamic);
     this.traffic.areaAt = (p) => { const g = data.frame.geo(p); return cityAt(g.lat, g.lon); };
     this.traffic.hubs = data.map.landmarks ?? [];
+    this.highways = new HighwayTraffic((p, reach) => highsNear(data.frame, p, reach), this.dynamic, this.traffic);
+    this.highways.built = (p) => this.world.isBuiltAt(p);
+    this.cars = new HighwayCars(factory);
     this.stops = new StallStops(this.world.collision, this.dynamic);
     const lot = data.lot;
     const grounds = new WeakMap<Region, StreetGround>();
@@ -207,7 +217,7 @@ export class WorldSession {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
-    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group, this.effects.mesh, this.effects.lids);
+    this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group, this.effects.mesh, this.effects.lids, this.cars.group);
     this.addSellers('start', this.world.stalls);
     this.stops.addStalls('start', this.world.stalls);
     this.loaded = loadedFrom(this.data.map);
@@ -756,6 +766,7 @@ export class WorldSession {
     this.cabs.reset();
     this.areas.reset();
     this.streetCars.reset();
+    this.highways.reset();
     this.traffic.populate();
     this.people.populate();
     this.syncMovers();
@@ -763,10 +774,12 @@ export class WorldSession {
 
   private syncMovers(): void {
     this.dynamic.guest = this.ride.bike ?? this.cabs.cab;
-    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles, ...this.cabs.vehicles];
+    this.dynamic.movers = [...this.vehicles.vehicles, ...this.traffic.vehicles, ...this.areas.vehicles, ...this.streetCars.vehicles, ...this.cabs.vehicles, ...this.highways.vehicles.filter((v) => v.shown && v.low)];
+    this.dynamic.high = this.highways.vehicles.filter((v) => v.shown && !v.low);
     // A borrowed bike outlives the map tile it was parked on, while it can be seen.
     for (const [m, loan] of this.ride.loans) {
       if (this.dynamic.movers.includes(m)) continue;
+      if (m.y > LEVEL) { this.dynamic.high.push(m); continue; } // up on a deck: out of the way of the street
       if (m.ridden || loan.restore || !loan.home || !this.dynamic.canVanish(m.axle.x, m.axle.z)) this.dynamic.movers.push(m);
       else this.ride.loans.delete(m);
     }
@@ -778,12 +791,13 @@ export class WorldSession {
   }
 
   /** The parked bike or car the attendant could take here: its owner away, or left standing by the attendant. */
-  bikeNear(x: number, z: number): { label: string; car: boolean; ride: () => void } | null {
+  bikeNear(x: number, z: number, y = 0): { label: string; car: boolean; ride: () => void } | null {
     // Public transport only while no driver is in or beside it: otherwise that one drives, and takes the attendant along (CabRide.near).
     const free = [...this.vehicles.vehicles.filter((v) => v.status === 'parked'), ...this.areas.unattended, ...this.streetCars.vehicles]
       .filter((v) => !(v instanceof ParkedVehicle && (this.waits(v) || this.streetCars.forHire(v))));
-    const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])]);
+    const m = BikeRide.near(x, z, [...new Set<Mover>([...free, ...this.ride.loans.keys()])].filter((v) => sameLevel(v, { y })));
     if (m) return { label: m.def.label, car: m.def.type !== 'motorcycle', ride: () => this.ride.mount(m) };
+    if (y > LEVEL) return null;
     // The motorbikes standing in front of shops and houses are scenery until someone gets on.
     const spot = this.world.collision.postNear(x, z, 0.8, ['motor', 'scooter']);
     if (!spot) return null;
@@ -810,6 +824,7 @@ export class WorldSession {
       if (!VEHICLE_DEFS[s.key] || ![s.x, s.z, s.h].every(Number.isFinite)) continue;
       const m = new ParkedVehicle(s.key, VEHICLE_DEFS[s.key]);
       m.axle = { x: s.x, z: s.z, h: s.h };
+      if (Number.isFinite(s.y)) m.y = s.y!;
       // Got on but not gone yet: the same motorbike stands here as scenery again.
       const at = m.position;
       const post = this.world.collision.postNear(at.x, at.z, 0.3, ['motor', 'scooter']);
@@ -846,17 +861,19 @@ export class WorldSession {
   }
 
   /** `customers` is off behind the menu, where only street life continues. */
-  update(dt: number, player: { x: number; z: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
+  update(dt: number, player: { x: number; z: number; y?: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
     for (const t of this.shopTalk) t.vendor.shoutLeft -= dt;
     this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
     this.followComplaints(dt);
     this.syncMovers();
     const around = this.people.obstacles(player);
     this.dynamic.self = around[0]; // the attendant comes first
-    this.dynamic.people = [...around, ...(this.dynamic.fallen ? [this.dynamic.fallen] : []), ...this.stops.people, ...this.areas.people, ...this.victims];
+    this.dynamic.crowd = [...around, ...(this.dynamic.fallen ? [this.dynamic.fallen] : []), ...this.stops.people, ...this.areas.people, ...this.victims];
+    this.dynamic.people = this.dynamic.crowd.filter((p) => (p.y ?? 0) < LEVEL);
     if (customers) this.vehicles.update(dt);
     this.syncMovers();
     this.traffic.update(dt);
+    this.highways.update(dt, player);
     this.stops.update(dt, this.traffic.vehicles, player);
     this.cabStops.caller = this.ride.bike || this.cabs.cab ? null : player;
     this.cabStops.update(dt, this.traffic.vehicles);
@@ -1049,10 +1066,14 @@ export class WorldSession {
   cull(sees: (x: number, y: number, z: number, r: number) => boolean): void {
     this.world.cull(sees);
     for (const v of this.views.values()) v.cull(sees);
+    this.cars.draw(sees, this.viewer);
   }
 
+  private viewer = { x: 0, z: 0 };
   private syncViews(dt: number, viewer: { x: number; z: number }): void {
-    const movers = this.dynamic.movers;
+    this.viewer = { x: viewer.x, z: viewer.z };
+    this.cars.sort(this.highways.vehicles, viewer);
+    const movers = [...this.dynamic.movers, ...this.dynamic.high].filter((m) => !(m instanceof HighVehicle) || this.cars.own(m));
     for (const m of movers) {
       let v = this.views.get(m);
       if (!v || v.worn !== wearKey(m)) {
@@ -1130,7 +1151,7 @@ export class WorldSession {
     const col = this.world.collision;
     for (const p of people) {
       if (!p.visible || Math.hypot(p.x - viewer.x, p.z - viewer.z) > SEE) continue;
-      this.footprints.track(p, p.x, p.z, p.h, p.speed, col.depthAt(p.x, p.z) > 0, dt);
+      this.footprints.track(p, p.x, p.z, p.h, p.speed, p.y < 0.6 && col.depthAt(p.x, p.z) > 0, dt);
     }
     this.footprints.update(dt);
     for (const p of people) {
@@ -1163,7 +1184,7 @@ export class WorldSession {
         h.group.matrixWorldAutoUpdate = false;
         continue;
       }
-      h.group.position.set(p.x, 'cab' in p && p.cab === 'in' ? CONFIG.cabs.bench.floor : col.footAt(p.x, p.z), p.z);
+      h.group.position.set(p.x, 'cab' in p && p.cab === 'in' ? CONFIG.cabs.bench.floor : p.y > 0.03 ? p.y : col.footAt(p.x, p.z), p.z);
       h.group.rotation.set(0, p.h, 0);
       if (p.dead) {
         // Flat on the back, and quite still.
@@ -1235,7 +1256,7 @@ export class WorldSession {
     if (s.cart) s.cart.group.matrixWorldAutoUpdate = step > 0 && !p.vendor?.broken;
     if (!step) return;
     const h = s.human;
-    h.group.position.set(p.x, this.under(p.x, p.z), p.z);
+    h.group.position.set(p.x, p.y > 0.03 ? p.y : this.under(p.x, p.z), p.z);
     h.group.rotation.y = p.h;
     if (p.vendor) {
       // Hands on the handles, except to call out while standing still.
@@ -1392,6 +1413,7 @@ export class WorldSession {
     for (const w of this.cartWrecks) this.dropWreck(w);
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();
+    this.cars.dispose();
     for (const h of [...this.humans.values(), ...this.pool]) {
       h.group.removeFromParent();
       h.dispose();

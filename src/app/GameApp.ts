@@ -62,6 +62,7 @@ import { PerfOverlay } from '../ui/PerfOverlay';
 import { ABOUT, GRAPHICS } from '../game/Graphics';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
+import { LEVEL } from '../sim/Decks';
 import { SEE, WorldSession, type Bubble, type Offer } from './WorldSession';
 import { loadCast } from '../world/Cast';
 import { loadOutfit } from '../world/Gear';
@@ -242,9 +243,10 @@ export class GameApp {
       this.audio.torch(this.flashlight.on);
     };
     this.input.onJump = () => {
-      if (this.state === 'playing' && !this.player.riding && this.player.jump()) this.audio.jump();
+      if (this.state === 'playing' && !this.player.riding && this.player.jump(this.session?.world.collision)) this.audio.jump();
     };
     this.input.onHorn = () => this.honk();
+    if (!TOUCH) this.input.onCheat = () => this.openCheat(); // not on a phone or tablet, even with a keyboard
     this.player.onLand = (k) => this.audio.land(k);
     this.input.onPause = () => {
       if (this.ui.closeOpenModal()) return; // Escape leaves the popup first, not the pause
@@ -421,7 +423,8 @@ export class GameApp {
     this.setWeather(null);
     this.warm = 0;
     next.vehicles.onEvent = (type, v) => this.onVehicleEvent(type, v);
-    next.dynamic.canVanish = (x, z) => this.outOfView(x, z);
+    next.dynamic.canVanish = (x, z, y) => this.outOfView(x, z, y);
+    next.highways.unseen = (x, z, y) => this.outOfView(x, z, y, GRAPHICS.view + 15);
     next.cones.onKnock = (x, z, force) => this.state === 'playing' && this.audio.cone(x, z, force * 0.7);
     next.people.onShout = (p) => {
       if (this.state !== 'playing') return;
@@ -492,7 +495,7 @@ export class GameApp {
   private holdBumped(): void {
     const s = this.session!;
     const p = this.player.position;
-    for (const m of s.dynamic.movers) {
+    for (const m of s.dynamic.near(this.player.position)) {
       if (m.parkedLike || m === s.cabs.cab || (m.leaving && Math.abs(m.v) < 0.3) || this.held.has(m)) continue;
       if (Math.abs(m.axle.x - p.x) > 8 || Math.abs(m.axle.z - p.z) > 8) continue;
       if (!circleVsObb(p.x, p.z, CONFIG.player.radius + 0.12, m.body())) continue;
@@ -500,7 +503,7 @@ export class GameApp {
       this.held.set(m, { x: p.x, z: p.z });
     }
     for (const [m, h] of this.held) {
-      const gone = m === s.cabs.cab || !s.dynamic.movers.includes(m);
+      const gone = m === s.cabs.cab || !s.dynamic.movers.includes(m) && !s.dynamic.high.includes(m);
       if (gone || Math.hypot(p.x - h.x, p.z - h.z) > 0.7) {
         m.held = false;
         this.held.delete(m);
@@ -513,12 +516,12 @@ export class GameApp {
   private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; shop: 'clothes' | 'shoes'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
-  private outOfView(x: number, z: number): boolean {
+  private outOfView(x: number, z: number, height = 0, far = SEE + 10): boolean {
     const cam = this.scene.camera;
-    if (Math.hypot(x - cam.position.x, z - cam.position.z) > SEE + 10) return true;
+    if (Math.hypot(x - cam.position.x, z - cam.position.z) > far) return true;
     // A margin, so something half on screen or about to swing in counts as seen.
     for (const y of [0.3, 1.6]) {
-      const v = this.viewPoint.set(x, y, z).project(cam);
+      const v = this.viewPoint.set(x, y + height, z).project(cam);
       if (v.z < 1 && Math.abs(v.x) < 1.25 && Math.abs(v.y) < 1.25) return false;
     }
     return true;
@@ -770,6 +773,9 @@ export class GameApp {
       if (live.pin && Number.isFinite(live.pin.x) && Number.isFinite(live.pin.z) && this.session!.border.room(live.pin) > 0) this.aim(live.pin);
       this.settleIn(isCity(live.city) ? live.city : this.session!.border.at(live));
       this.player.place(live.x, live.z, live.heading);
+      // Up on a deck again once that is built; until then the ground holds.
+      const y = live.y ?? live.loans?.find((l) => l.ridden)?.y;
+      this.aloft = Number.isFinite(y) && y! > 0.5 ? { x: live.x, z: live.z, y: y! } : null;
       this.session!.bringBack(live.loans);
       this.sitOnBike();
       this.cam.snapTo(this.player.position, live.heading + Math.PI);
@@ -786,6 +792,20 @@ export class GameApp {
     window.addEventListener('keydown', wake, { once: true });
   }
 
+  /** Where the attendant stood on a deck when the page was closed, until that deck is there again. */
+  private aloft: { x: number; z: number; y: number } | null = null;
+  private backUp(): void {
+    const a = this.aloft!, s = this.session!, p = this.player.position, bike = s.ride.bike;
+    if (Math.hypot(p.x - a.x, p.z - a.z) > 3) { this.aloft = null; return; }
+    if (!s.world.isBuiltAt(a)) return;
+    this.aloft = null;
+    const y = s.world.collision.decks.heightAt(p.x, p.z, a.y + 0.3);
+    if (y === null || y < 0.5) return;
+    if (bike) bike.y = y;
+    else this.player.place(p.x, p.z, this.player.heading, y);
+    this.cam.snapTo(this.player.position, this.player.heading + Math.PI);
+  }
+
   /** Remember the game in progress (`pas.player.v1`), in case the page is reloaded or opened again. */
   private saveLive(): void {
     const live = this.liveNow();
@@ -798,7 +818,7 @@ export class GameApp {
     const cab = s.cabs.cab ?? this.rideFrom, p = cab ? s.cabs.door(cab) : this.player.position; // a ride is over after a reload: at the kerb
     const g = s.data.frame.geo(p);
     return {
-      location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, heading: this.player.heading,
+      location: s.data.location.id, city: s.border.current, lot: lotKey(s.data.location), x: p.x, z: p.z, ...(this.aloft ? { y: this.aloft.y } : p.y > 0.5 && this.player.onDeck ? { y: Math.round(p.y * 100) / 100 } : {}), heading: this.player.heading,
       lat: Math.round(g.lat * 1e7) / 1e7, lon: Math.round(g.lon * 1e7) / 1e7,
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
@@ -957,7 +977,11 @@ export class GameApp {
     const pl = this.player;
     if (pl.riding || pl.seat || pl.leanSpot || pl.airborne) return null;
     const col = this.session!.world.collision;
-    const { x, z } = pl.position;
+    const { x, z, y } = pl.position;
+    if (y > LEVEL) {
+      const up = this.session!.bikeNear(x, z, y);
+      return up && { kind: 'ride', ride: () => this.getOn(up.ride), label: tr(up.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(up.label) }) };
+    }
     const shop = col.martAt(x, z)?.kind;
     if (shop) return { kind: 'dress', shop, label: tr(shop === 'shoes' ? 'Beli sepatu' : 'Beli baju') };
     const { cabs, border } = this.session!, cab = cabs.near(x, z);
@@ -1199,7 +1223,7 @@ export class GameApp {
     if (!view) return;
     if (bike.def.type === 'motorcycle') return this.player.rideOn((at) => view.saddle(at), bike.axle.h);
     const middle = bike.position;
-    this.player.drive(middle.x, middle.z, bike.axle.h);
+    this.player.drive(middle.x, middle.z, bike.axle.h, bike.y);
   }
 
   /** Driving: W/S to go and brake, A/D to steer, Shift for the horn. */
@@ -1208,7 +1232,8 @@ export class GameApp {
     const s = this.session!;
     const ride = s.ride;
     const move = this.input.getMoveVector();
-    ride.update(dt, Math.sign(move.y), this.input.turn, s.world.collision, s.dynamic.movers, s.people.cartBodies(), people);
+    ride.update(dt, Math.sign(move.y), this.input.turn, s.world.collision, s.dynamic.near(ride.bike!), s.people.cartBodies(), people);
+    this.mindBan(ride.refused, dt);
     for (const o of ride.bumped) {
       if (ride.pace > CONFIG.knock.speed) knockOver(o as Person, ride.bike!);
       s.people.bump(o as Person, this.player.position);
@@ -1221,10 +1246,20 @@ export class GameApp {
       if (this.fuelling && !ride.refuel(dt)) this.fuelling = this.fuelPaid = false;
     }
     if (isWreck(ride.bike!) || !ride.stopping || Math.abs(ride.bike!.v) > 0.15) return;
-    const at = ride.stepOff(ride.bike!, s.world.collision, s.dynamic.movers);
+    const height = ride.bike!.y;
+    const at = ride.stepOff(ride.bike!, s.world.collision, s.dynamic.near(ride.bike!));
     this.fuelling = this.fuelPaid = this.pumpNear = false;
     ride.dismount();
-    this.player.getOff(at.x, at.z);
+    this.player.getOff(at.x, at.z, s.world.collision.decks.heightAt(at.x, at.z, height) ?? 0);
+  }
+
+  /** Said once in a while to whoever tries to take a motorbike, bajaj or angkot up a ramp. */
+  private banSaid = 0;
+  private mindBan(refused: boolean, dt: number): void {
+    this.banSaid = Math.max(0, this.banSaid - dt);
+    if (!refused || this.banSaid > 0) return;
+    this.banSaid = 6;
+    this.hud.notify(tr('Kendaraan ini dilarang masuk tol dan jalan layang. Pakai mobil, atau jalan kaki.'), 'warn');
   }
 
   /** Beside a pump, and petrol going in: started and stopped with E. */
@@ -1394,6 +1429,40 @@ export class GameApp {
       thank();
     });
   }
+
+  /** Ctrl+Shift+C: type a cheat code while the street stands still. */
+  private openCheat(): void {
+    if (this.state !== 'playing' || this.overIn > 0) return;
+    this.state = 'paused';
+    this.input.setEnabled(false);
+    this.audio.freeze(true);
+    let works: (() => void) | undefined;
+    this.ui.openCheat((code) => !!(works = this.cheats[code]), () => {
+      this.resume();
+      works?.();
+    });
+  }
+
+  /** What each cheat code does. */
+  private readonly cheats: Record<string, () => void> = {
+    BIGMONEY: () => {
+      this.economy.revenue = 999_999_999;
+      // Every target is reached at once: only the last one is announced.
+      this.targetStage = Math.max(this.targetStage, this.targets.length - 1);
+      this.audio.coins();
+      this.hud.notify(tr('Cheat masuk: uang jadi {x}.', { x: formatRupiah(this.economy.revenue) }), 'good');
+      this.saveLive();
+    },
+    // Typed again it goes off.
+    HIGHJUMP: () => {
+      const on = (this.player.highJump = !this.player.highJump);
+      this.hud.notify(on ? tr('Cheat masuk: lompat setinggi {n} meter.', { n: CONFIG.player.highJump }) : tr('Cheat mati: lompat biasa lagi.'), 'good');
+    },
+    SPEEDUP: () => {
+      const on = (this.player.speedUp = !this.player.speedUp);
+      this.hud.notify(on ? tr('Cheat masuk: lari {n} km/jam.', { n: Math.round(CONFIG.player.speedUp * 3.6) }) : tr('Cheat mati: lari biasa lagi.'), 'good');
+    },
+  };
 
   /** The outfits and single pieces the attendant has in this game (`cleanClothes`). */
   private clothes: string[] = [];
@@ -1649,6 +1718,7 @@ export class GameApp {
     }
     this.dayLight();
     this.scene.setTime(this.time.clockMinutes);
+    s.highways.hour = (this.time.clockMinutes / 60) % 24;
 
     const look = this.input.consumeLook();
     this.cam.look(look.dx, look.dy);
@@ -1667,26 +1737,29 @@ export class GameApp {
     const riding = !!s.ride.bike || !!s.cabs.cab;
     if (s.ride.bike) this.driveBike(dt, bodies);
     else if (s.cabs.cab) this.rideCab(dt);
-    else this.player.update(dt, this.footwork(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
+    else this.player.update(dt, this.footwork(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.near(this.player.position), s.people.cartBodies(), bodies);
     if (this.stamina.update(dt, !riding && this.player.running)) this.hud.notify(tr('Capek lari terus. Jalan dulu, nanti kuat lari lagi.'), 'warn');
     if (!riding && this.player.struck) this.knocked(this.player.struck);
     s.dynamic.fallen = riding ? null : this.player.lying;
     if (!riding) for (const o of this.player.bumped) s.people.bump(o as Person, p);
     this.holdBumped();
+    if (this.aloft) this.backUp();
     // Out at sea from the start (an old save, a spot asked for in the address): back on land.
-    if (!s.cabs.cab && s.world.collision.seaAt(p.x, p.z) && s.world.isBuiltAt(p)) {
+    if (!s.cabs.cab && p.y < 1 && s.world.collision.seaAt(p.x, p.z) && s.world.isBuiltAt(p)) {
       const land = s.world.collision.landing(p.x, p.z);
       if (land && s.ride.bike) Object.assign(s.ride.bike.axle, land);
       else if (land) this.player.place(land.x, land.z, this.player.heading);
       if (land) this.cam.snapTo(this.player.position, this.player.heading + Math.PI);
     }
     // The attendant leaves wet prints too after stepping through water (not mid-jump).
-    if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, s.world.collision.depthAt(p.x, p.z) > 0, dt);
+    if (!this.player.airborne && !this.player.riding) s.footprints.track(this.player, p.x, p.z, this.player.heading, this.player.speed, p.y < 1 && s.world.collision.depthAt(p.x, p.z) > 0, dt);
 
     // Nobody can be served from a seat; P (sit or stand) is offered when nothing else is.
-    this.target = this.player.seat || this.player.riding || this.player.down ? null : s.interaction.find(p.x, p.z);
+    // Up on a bridge or a big road whatever stands below is out of reach.
+    const above = p.y > LEVEL;
+    this.target = above || this.player.seat || this.player.riding || this.player.down ? null : s.interaction.find(p.x, p.z);
     this.stallTarget = this.askTarget = null;
-    if (!this.target && !this.player.seat && !this.player.riding && !this.player.down) {
+    if (!above && !this.target && !this.player.seat && !this.player.riding && !this.player.down) {
       const range = CONFIG.player.interactRange;
       const visit = s.stops.payable(p.x, p.z, range);
       const car = visit ? null : s.areas.payable(p.x, p.z, range);
@@ -1694,7 +1767,7 @@ export class GameApp {
       else if (car) this.stallTarget = { v: car.v, fee: s.areas.fee(car), where: 'parkiran', pay: () => s.areas.pay(car) };
       else this.askTarget = s.areas.askingNear(p.x, p.z, range);
     }
-    this.food = !this.player.down && !this.player.riding && !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
+    this.food = !above && !this.player.down && !this.player.riding && !this.player.seat && !this.player.leanSpot && this.elapsed - this.boughtAt > 1.5 ? s.foodNear(p.x, p.z) : null;
     this.chore = this.player.down ? null : this.findChore();
     this.guide(dt);
     s.update(dt, p, p, true, this.target?.kind === 'direct' ? this.target.bay : null);
@@ -1705,7 +1778,7 @@ export class GameApp {
     this.dazzle(dt);
     if (!this.player.riding) s.chat(dt, p);
     const on = s.ride.bike ?? s.cabs.cab;
-    this.cam.update(dt, p, this.player.heading, on ? on.v : this.player.speed, s.world.collision, s.cabs.cab ? s.dynamic.movers.filter((m) => m !== s.cabs.cab) : s.dynamic.movers, this.player.riding, on && (this.player.inCab || s.cabs.cab) ? on.def.length - 1.5 : 0);
+    this.cam.update(dt, p, this.player.heading, on ? on.v : this.player.speed, s.world.collision, s.dynamic.near(p).filter((m) => m !== s.cabs.cab), this.player.riding, on && (this.player.inCab || s.cabs.cab) ? on.def.length - 1.5 : 0);
     this.player.human.group.visible = !this.cam.tooClose && !this.player.inCab;
     this.showDrive();
     this.scene.follow(p.x, p.z);
@@ -1723,7 +1796,7 @@ export class GameApp {
       this.asking = null;
     }
     this.hoot(dt);
-    this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, s.dynamic.movers);
+    this.audio.update(dt, { x: p.x, z: p.z, rightX: this.cam.right.x, rightZ: this.cam.right.z }, [...s.dynamic.movers, ...s.dynamic.high]);
 
     if (s.ride.bike) this.hud.showPrompt(tr(s.ride.atHome ? 'Balikin ke tempatnya' : this.player.inCab ? 'Keluar' : 'Turun'), false, false, 'P');
     else if (s.cabs.cab && !s.cabs.line) this.hud.showPrompt(tr('Turun di sini'), false, false, 'P');
@@ -1757,7 +1830,7 @@ export class GameApp {
   private hoot(dt: number): void {
     this.hornCooldown -= dt;
     const p = this.player.position;
-    for (const m of this.session!.dynamic.movers) {
+    for (const m of this.session!.dynamic.near(p)) {
       if (m.blockedFor < CONFIG.hornAfter || this.session!.understands(m)) {
         this.hooted.delete(m);
         m.honks = 0;

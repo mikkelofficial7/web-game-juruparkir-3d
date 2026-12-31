@@ -22,6 +22,8 @@ export class InputManager {
   /** Shift, or the horn button: only heard while driving. */
   onHorn: (() => void) | null = null;
   onCycle: (() => void) | null = null;
+  /** Ctrl+Shift+C: the popup for cheat codes. */
+  onCheat: (() => void) | null = null;
   onPause: (() => void) | null = null;
   onRecenter: (() => void) | null = null;
   onBlur: (() => void) | null = null;
@@ -149,6 +151,12 @@ export class InputManager {
       return;
     }
     if (!this._enabled) return;
+
+    if (e.code === 'KeyC' && e.ctrlKey && e.shiftKey) {
+      e.preventDefault(); // some browsers open their inspector with it
+      if (!e.repeat) this.onCheat?.();
+      return;
+    }
 
     if (this.moveCodes.has(e.code) || e.code === 'Space') e.preventDefault();
 

@@ -94,7 +94,7 @@ export class VehicleView {
   private front = 0;
   private back = 0;
 
-  constructor(readonly mover: Mover, private factory: VehicleFactory, private ground: (x: number, z: number) => number = () => 0) {
+  constructor(readonly mover: Mover, private factory: VehicleFactory, private ground: (x: number, z: number, y: number) => number = () => 0) {
     this.group.rotation.order = 'YXZ'; // tipped along its own length
     const parts = (this.parts = factory.damaged(mover.def, mover));
     const wreck = (this.wrecked = isWreck(mover));
@@ -229,12 +229,14 @@ export class VehicleView {
   private stand(dt: number, b: { x: number; z: number; h: number }): void {
     const { length, width } = this.mover.def, reach = length * 0.32, side = this.mover.def.type === 'motorcycle' ? 0 : width * 0.4;
     const s = Math.sin(b.h), c = Math.cos(b.h);
-    const under = (d: number) => Math.max(...(side ? [-side, side] : [0]).map((w) => this.ground(b.x + s * d + c * w, b.z + c * d - s * w)));
+    const under = (d: number) => Math.max(...(side ? [-side, side] : [0]).map((w) => this.ground(b.x + s * d + c * w, b.z + c * d - s * w, this.mover.y)));
     const [front, back] = [under(reach), under(-reach)], p = this.group.position;
     // Put somewhere else (or new): there at once.
     const k = dt <= 0 || Math.hypot(p.x - b.x, p.z - b.z) > 1.5 ? 1 : 1 - Math.exp(-(6 + Math.abs(this.mover.v) * 6) * dt);
     this.front += (front - this.front) * k;
     this.back += (back - this.back) * k;
+    // Falling, or half over the edge of a deck: where it is itself.
+    if (this.mover.y > 1 && Math.abs((this.front + this.back) / 2 - this.mover.y) > 1.2) this.front = this.back = this.mover.y;
     p.set(b.x, (this.front + this.back) / 2, b.z);
     this.group.rotation.set(-Math.atan2(this.front - this.back, reach * 2), b.h, 0);
   }

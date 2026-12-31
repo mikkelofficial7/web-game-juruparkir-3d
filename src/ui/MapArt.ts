@@ -466,4 +466,12 @@ export function paintGround(g: CanvasRenderingContext2D, mx: number, mz: number,
   for (const r of roads) if (r.cls !== 'path') line(r.pts, size(r) + 2, KERB);
   roads.sort((a, b) => size(a) - size(b));
   for (const r of roads) line(r.pts, size(r), ROAD[r.cls]);
+  // Railways, busways and footbridges, then the big roads over everything, the highest last.
+  const seen = new Set<number>(), highs = maps.flatMap((m) => m.highs?.lines ?? []).filter((l) => !seen.has(l.no) && !!seen.add(l.no) && near(l, l.pts));
+  for (const l of highs) if (l.kind === 'rail') { line(l.pts, 2.6, HIGH.rail); g.setLineDash([5, 5]); line(l.pts, 1.4, '#ffffff'); g.setLineDash([]); }
+  for (const l of highs) if (l.kind === 'bus' || l.kind === 'foot') line(l.pts, l.kind === 'bus' ? l.width : 1.8, HIGH[l.kind]);
+  const big = highs.filter((l) => l.kind === 'toll' || l.kind === 'street').sort((a, b) => Math.max(...a.h) - Math.max(...b.h));
+  for (const l of big) line(l.pts, l.width + 2, l.kind === 'toll' ? '#a8571c' : KERB);
+  for (const l of big) line(l.pts, l.width, HIGH[l.kind]);
 }
+const HIGH = { toll: '#f0a04b', street: '#f3d48a', bus: '#c8736a', foot: '#b9a98f', rail: '#4b4d52' } as const;

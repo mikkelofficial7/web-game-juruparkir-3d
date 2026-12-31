@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "test": "esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/sim.test.mjs --log-level=warning && node --test-reporter=spec node_modules/.tmp/sim.test.mjs",
     "cities": "python3 scripts/build-cities.py",
+    "highways": "python3 scripts/build-highways.py",
+    "greens": "python3 scripts/build-greens.py",
     "landmarks": "node scripts/fetch-landmarks.mjs",
     "transit": "node scripts/fetch-transit.mjs",
     "fuel": "esbuild scripts/list-fuel.ts --bundle --platform=node --format=esm --outfile=node_modules/.tmp/fuel.mjs --log-level=warning && node node_modules/.tmp/fuel.mjs",

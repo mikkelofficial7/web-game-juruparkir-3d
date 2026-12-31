@@ -14,7 +14,7 @@ import { LIGHT } from '../game/Light';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
 import type { Area, Building, MapData, Waterway } from '../geo/types';
 import { islands } from '../geo/ParkingSpots';
-import { streetRoutes, type WorldData } from '../geo/WorldSource';
+import { rampRoutes, streetRoutes, type WorldData } from '../geo/WorldSource';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
@@ -37,6 +37,9 @@ import { LOW, type MaterialKey, type Materials } from './Materials';
 import { MeshBatch, rgb } from './MeshBatch';
 import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
+import { buildHighways } from './Highways';
+import { buildOutdoors } from './Outdoors';
+import { signalSpots } from './Signals';
 import { buildRoads, LIFT, StreetIndex, type RoadMeshes } from './RoadBuilder';
 import { cityAlong } from '../geo/CityEdge';
 import { TOMB_SOLID } from './Tombs';
@@ -141,7 +144,7 @@ export interface Region {
 }
 
 /** Ground layers, and things lying flat on a wall, never cast a shadow worth drawing. */
-const FLAT = new Set<MaterialKey>(['ground', 'plot', 'bank', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'sale', 'patterns', 'patternsLit', 'shelves', 'fronts', 'door', 'shutter', 'warung']);
+const FLAT = new Set<MaterialKey>(['ground', 'plot', 'bank', 'sea', 'grass', 'water', 'basin', 'path', 'asphalt', 'lot', 'lotLow', 'grime', 'paint', 'pool', 'decals', 'glass', 'signs', 'places', 'sale', 'patterns', 'patternsLit', 'shelves', 'fronts', 'door', 'shutter', 'warung', 'roads', 'track', 'services']);
 
 /** Height of the sea against the land (m). */
 const SEA_LEVEL = -0.35;
@@ -151,6 +154,9 @@ const WALL = 0.34;
 const BANK = { up: 2.6, down: 0.7 };
 /** Famous places that show the ponds of the map as they are; the others have a pool with its own rim, or paving, there. */
 const OWN_WATER_SHOWS = new Set<string>(['tanahkusir', 'karetbivak']);
+
+/** What would reach into a low deck: height (m). */
+const TALL: Partial<Record<PropKey, number>> = { pole: 8.6, lamp: 7, treeRound: 6.5, treeTall: 9, treeWide: 9, palm: 8, billboard: 8, banana: 3.5, flag: 5, signal: 5.4, festive: 5 };
 
 type Put = (key: PropKey, x: number, z: number, r: number, o?: Parameters<PropField['add']>[3]) => void;
 
@@ -537,11 +543,21 @@ export class World {
       this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('bank'), get('lot'), get('lotLow')));
       this.within(layer, () => map.bridges?.forEach((b) => footbridge(b, get, this.collision)));
       // Each step runs under this region's layer; what comes between does not.
-      const street = this.streetFurniture(r, roads, props, get('trim'), get('decals'), get);
-      for (let done = false; !done; ) {
-        yield;
-        this.within(layer, () => void (done = !!street.next().done));
-      }
+      const feet: P2[] = [];
+      const steps = (s: Steps) => function* (this: World): Steps {
+        for (let done = false; !done; ) {
+          yield;
+          this.within(layer, () => void (done = !!s.next().done));
+        }
+      }.call(this);
+      if (map.highs) yield* steps(buildHighways({
+        highs: map.highs, high: index.high, index, owns: contains, get, collision: this.collision, feet, ways: r.walkways,
+        put: (key, x, z, radius, o) => {
+          props.add(key, x, z, o);
+          if (radius) { this.collision.addPost(x, z, radius); feet.push({ x, z }); }
+        },
+      }));
+      yield* steps(this.streetFurniture(r, roads, props, get('trim'), get('decals'), get, feet));
       // Food stalls: some are open with their seller, the rest closed for now.
       // Each sells something else, and a place keeps its trade.
       const places = props.placements('cart');
@@ -565,6 +581,7 @@ export class World {
       this.drawn.touch();
       yield;
       if (id !== 'start') r.routes.push(...streetRoutes(map, 4, seededRandom(layer * 7919 + 13)));
+      r.routes.push(...rampRoutes(map, contains));
     }.bind(this));
 
     const cells = new Map<string, Chunk>();
@@ -833,7 +850,7 @@ export class World {
   }
 
   /** Lamps, power poles with sagging cables, trees, bins, signs, greenery. */
-  private *streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch, get: (key: MaterialKey) => MeshBatch): Steps {
+  private *streetFurniture(reg: Region, roads: RoadMeshes, props: PropField, trim: MeshBatch, decals: MeshBatch, get: (key: MaterialKey) => MeshBatch, feet: readonly P2[]): Steps {
     const { lot, road: frontRoad } = this.data;
     const { map, index } = reg;
     const rnd = seededRandom(77 + reg.layer * 131);
@@ -855,7 +872,14 @@ export class World {
       return true;
     };
     const take = (x: number, z: number) => taken.insert({ x, z }, x, z, x, z);
+    for (const p of feet) take(p.x, p.z);
+    /** Too tall for the deck above it, or where a pier stands. */
+    const barred = (key: PropKey, x: number, z: number, s = 1) => {
+      const tall = TALL[key];
+      return (tall !== undefined && index.roofed(x, z, 1, tall * s)) || (feet.length > 0 && feet.some((p) => Math.hypot(p.x - x, p.z - z) < 1.7));
+    };
     const put = (key: Parameters<PropField['add']>[0], x: number, z: number, r: number, o: Parameters<PropField['add']>[3] = {}) => {
+      if (barred(key, x, z, o.scale)) return;
       if (key !== 'pole' && this.collision.depthAt(x, z) > 0) return; // nothing grows or stands in a river; cables go over it
       if (r && key !== 'pole' && key !== 'cart' && this.collision.inDoorway({ x, z, h: 0, hw: r, hl: r })) return;
       props.add(key, x, z, o);
@@ -876,6 +900,7 @@ export class World {
       for (const p of l.props) if (p.key === 'pole') for (const s of [1, -1]) this.houseDrop(trim, p, { nx: -Math.sin(p.yaw) * s, nz: -Math.cos(p.yaw) * s }, index);
       for (const p of l.rocks) put('rock', p.x, p.z, p.r, { yaw: p.yaw, scale: p.r * 2 });
     }
+    yield* buildOutdoors({ map, index, get, collision: this.collision, owns: reg.contains, barred: nearLot, take });
     let graph: RoadGraph | null = null;
     /** Other people's way to the pumps, at most `most` of these lanes. */
     const serve = (at: PumpLane[], most: number, mini = false) => {
@@ -954,11 +979,13 @@ export class World {
             nextBoard = k.s + 130 + rnd() * 90;
           }
         }
-        if (poles && k.s >= nextPole && !index.buildingAt(x, z)) {
+        if (poles && k.s >= nextPole && !index.buildingAt(x, z) && !barred('pole', x, z)) {
           put('pole', x, z, 0.18, { yaw });
-          if (last && k.s - last.s < 45) {
-            this.cables(trim, last, { x, z, yaw });
-            spans.push([last, { x, z }]);
+          const from = last;
+          // Cables never run through a deck.
+          if (from && k.s - from.s < 45 && ![0.2, 0.35, 0.5, 0.65, 0.8].some((t) => index.roofed(from.x + (x - from.x) * t, from.z + (z - from.z) * t, 0.5, 8.4))) {
+            this.cables(trim, from, { x, z, yaw });
+            spans.push([from, { x, z }]);
           }
           posts.push({ at: { x, z }, k, wide });
           this.houseDrop(trim, { x, z, yaw }, k, index);
@@ -1028,11 +1055,10 @@ export class World {
     for (const p of map.pois) {
       if (p.kind === 'tree' && !nearLot(p.at.x, p.at.z) && index.isOpen(p.at.x, p.at.z, 0.2)) put('treeRound', p.at.x, p.at.z, 0.22, { yaw: rnd() * 6, scale: 0.9 + rnd() * 0.5 });
       if (p.kind === 'signals') {
-        const r = index.nearestRoad(p.at.x, p.at.z, 2);
-        if (r) put('signal', p.at.x + r.road.width / 2 + 0.6, p.at.z, 0.12);
+        for (const s of signalSpots(p.at, index)) if (!nearLot(s.x, s.z) && !index.buildingAt(s.x, s.z) && !index.lowAt(s.x, s.z, 0.1) && free(s.x, s.z, 1.2)) put('signal', s.x, s.z, 0.12, { yaw: s.yaw });
       }
     }
-    const parks = map.areas.filter((a) => a.kind === 'park' || a.kind === 'grass');
+    const parks = map.areas.filter((a) => (a.kind === 'park' || a.kind === 'grass') && !a.field);
     const pitches = map.areas.filter((a) => a.kind === 'pitch' || a.kind === 'water' || a.kind === 'parking');
     const tries = Math.round(reg.area * WORLD.greenery);
     for (let i = 0; i < tries; i++) {

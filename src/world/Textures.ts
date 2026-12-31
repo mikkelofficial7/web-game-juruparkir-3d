@@ -1,6 +1,7 @@
 // Every texture is painted on a canvas at startup: no image downloads, one
 // consistent palette, and nothing with third-party licensing.
 
+import { paintCast, paintRoads, paintTrack, ROAD_SHEET } from './RoadArt';
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
 import { BRANDS, DECAL_COLS, DECAL_ROWS, DECALS, paintBadges } from './Brands';
@@ -8,6 +9,7 @@ import { LIGHT } from '../game/Light';
 import { paintPatterns, PATTERN_SIZE } from './PatternArt';
 import { paintPlaces, PLACE_SHEET } from './PlaceArt';
 import { paintSale, SALE_SHEET } from './SaleArt';
+import { paintServices, SERVICE_SHEET } from './ServiceArt';
 import { paintTombs, TOMB_SHEET } from './TombArt';
 import { FRONT_SHEET, paintFronts, paintShelves, type FrontKind } from './ShopArt';
 
@@ -288,6 +290,10 @@ export function createTextures() {
   const places = make(PLACE_SHEET[0], PLACE_SHEET[1], 21, paintPlaces, { repeat: false });
   const sale = make(SALE_SHEET[0], SALE_SHEET[1], 23, paintSale, { repeat: false });
   const tombs = make(TOMB_SHEET.cols * TOMB_SHEET.cell, TOMB_SHEET.rows * TOMB_SHEET.cell, 24, paintTombs, { repeat: false });
+  const roads = make(ROAD_SHEET[0], ROAD_SHEET[1], 25, paintRoads, { repeat: false });
+  const services = make(SERVICE_SHEET[0], SERVICE_SHEET[1], 28, paintServices, { repeat: false });
+  const track = make(256, 256, 26, paintTrack);
+  const cast = make(512, 512, 27, paintCast);
   const signs = make(4096, 2048, 20, (c, w, h) => {
     const cw = w / SIGN_COLS, ch = h / SIGN_ROWS;
     BRANDS.forEach((b, i) => {
@@ -897,7 +903,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns, sale, tombs };
+  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns, sale, tombs, roads, track, cast, services };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

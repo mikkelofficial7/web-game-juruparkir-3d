@@ -54,6 +54,11 @@ import { buildTileMap, TILE, waterPiece, WorldFrame } from '../src/geo/Tiles';
 import { cityAlong } from '../src/geo/CityEdge';
 import { advance } from '../src/app/steps';
 import { designOf } from '../src/world/Facilities';
+import { serviceHeight, serviceOf } from '../src/geo/Services';
+import { SERVICE } from '../src/world/Services';
+import { SERVICE_BOARDS, SERVICE_SHEET } from '../src/world/ServiceArt';
+import { buildOutdoors, sportOf } from '../src/world/Outdoors';
+import { Site } from '../src/world/Site';
 import { PLACE_SHEET, SIGNS } from '../src/world/PlaceArt';
 import { buildWorldData, startExtract } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
@@ -90,13 +95,22 @@ import { buildBuilding } from '../src/world/BuildingBuilder';
 import { addSolid, drawMart, hollow, martOf, planRoom } from '../src/world/Mart';
 import { openShop, planShop, shopOf } from '../src/world/Shop';
 import { groundFloor, stand } from '../src/sim/Storeys';
-import { BAG, MartVisit } from '../src/sim/Mart';
+import { BAG, type Mart, MartVisit } from '../src/sim/Mart';
 import { BIG_MARK, marksOf } from '../src/ui/MapArt';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
 import { MeshBatch } from '../src/world/MeshBatch';
 import { paintArea } from '../src/world/ParkingPaint';
 import { pickFront, type FrontKind } from '../src/world/ShopArt';
 import { frontOf, SIGNS as SHOP_SIGNS } from '../src/world/Textures';
+import { givesWay } from '../src/geo/ClearStreets';
+import { bridgeFeet, HighIndex, highsNear, liftedOf, onGround, setHighways, type HighFile } from '../src/geo/Highways';
+import { greensNear, setGreens, type GreenRow } from '../src/geo/Greens';
+import { mayUseHighway } from '../src/game/Fleet';
+import { HighwayTraffic, type HighVehicle } from '../src/game/HighwayTraffic';
+import { buildNet, spotOn, wayAt } from '../src/sim/HighwayNet';
+import type { WalkLine } from '../src/geo/geometry2d';
+import { buildHighways, stops } from '../src/world/Highways';
+import { signalSpots } from '../src/world/Signals';
 import { BRANDS } from '../src/world/Brands';
 import { validateParking } from '../src/sim/ParkingValidator';
 
@@ -110,6 +124,7 @@ const SPOTS: GeoLocation[] = [
   { id: 'cengkareng', city: 'jakbar', label: '', address: '', street: 'Masjid Nurul Amal', lat: -6.148, lon: 106.7322 },
   { id: 'kelapagading', city: 'jakut', label: '', address: '', street: 'Boulevard Raya', lat: -6.1715618, lon: 106.8982915 },
 ];
+setHighways(JSON.parse(readFileSync('public/highways.json', 'utf8')) as HighFile);
 const cityFile = (id: CityId) => new Blob(Array.from({ length: CITY_DATA[id].files }, (_, k) => readFileSync(`public/city/${id}.${k}.bin`)));
 const packs = Object.fromEntries(await Promise.all((Object.keys(CITIES) as CityId[]).map(async (id) => [id, await CityPack.read(cityFile(id))]))) as Record<CityId, CityPack>;
 const starts = new Map(await Promise.all(SPOTS.map(async (l) => [l.id, await startExtract(packs[l.city], l)] as const)));
@@ -2717,6 +2732,21 @@ test('the wall along water stops the attendant, but can be jumped, stood on and 
   assert.equal(at(0.2, 0), 0.2);
 });
 
+test('after a very high jump a roof is stood on, also over the room of a shop, and nothing is entered through it', () => {
+  const world = new CollisionWorld();
+  world.addRect(-5, -5, 5, 5, 8);
+  assert.equal(world.roofAt(0, 0, 0), 0, 'from the ground');
+  assert.equal(world.roofAt(0, 0, 20), 8);
+  assert.equal(world.roofAt(0, 0, 8), 8, 'standing on it');
+  assert.equal(world.roofAt(6, 0, 20), 0, 'beside it');
+  // Solid only round its room: open from the front to the back wall.
+  const room = [{ x: 22, z: 0 }, { x: 28, z: 0 }, { x: 28, z: 8 }, { x: 22, z: 8 }];
+  world.addPolygon([{ x: 20, z: 0 }, room[0], room[3], room[2], room[1], { x: 30, z: 0 }, { x: 30, z: 10 }, { x: 20, z: 10 }], 4.4);
+  world.addMart({ room, floor: 0.12, roof: 3, front: { x: 25, z: -1 } } as Mart);
+  assert.equal(world.roofAt(25, 4, 20), 4.4);
+  assert.ok(world.indoors(25, 4, 0.12) && !world.indoors(25, 4, 4.4) && !world.indoors(25, -2, 0));
+});
+
 test('no grave, tree or lane of a cemetery is in its pond; all its graves lie one way', () => {
   for (const id of ['tanahkusir', 'karetbivak', 'jerukpurut'] as const) {
     const ring = (measured(id).rings as Record<string, number[]>).water ?? [], pond = Array.from({ length: ring.length / 2 }, (_, i) => ({ x: ring[i * 2], z: ring[i * 2 + 1] }));
@@ -2769,4 +2799,310 @@ test('an angkot that passes the marked destination lets the attendant out beside
   }
   ride({ x: 500, z: 2000 }, 2);
   assert.ok(!cabs.arrived);
+});
+
+/** Tiles of the real map with a toll road, a flyover, a viaduct, a busway, a level crossing and a power line. */
+const HIGH_SPOTS = [[-6.2035, 106.8009], [-6.2010, 106.8156], [-6.2061, 106.8289], [-6.1998, 106.8232], [-6.2160, 106.8102], [-6.1988, 106.8111], [-6.2012, 106.8185]] as const;
+const highTiles = await Promise.all(HIGH_SPOTS.map(async ([lat, lon]) => {
+  const t = { i: 3, j: 0 };
+  // Tile 0,0 lies in the starting circle: look from three tiles further west.
+  const away = new WorldFrame(new Projection(lat, lon - (3 * TILE.size) / 110690), new RigidFrame(0, 0, 1, 0)), box = away.box(t);
+  const parts = (await Promise.all(Object.values(packs).map((p) => p.tile(box)))).filter((x) => x), ids = new Set<string>();
+  const elements = parts.flatMap((p) => p!.extract.elements).filter((e) => { const k = `${e.type}${e.id}`; return !ids.has(k) && !!ids.add(k); });
+  return { at: away.toLot({ x: t.i * TILE.size, z: 0 }), map: buildTileMap({ elements } as never, t, away, { buildings: new Set(), areas: new Set(), pois: new Set() }) };
+}));
+
+test('toll roads, flyovers and railways: the file is sound, its decks no higher than any in Jakarta', () => {
+  const file = JSON.parse(readFileSync('public/highways.json', 'utf8')) as HighFile;
+  assert.ok(readFileSync('public/highways.json').length < 800e3, 'light enough for a slow connection');
+  const kinds = [0, 0, 0, 0, 0];
+  for (const [kind, id, , lanes, name, dest, pts, h] of file.lines) {
+    kinds[kind]++;
+    assert.ok(pts.length >= 4 && pts.length % 2 === 0 && (!h || h.length === pts.length / 2), `way ${id}`);
+    assert.ok(lanes >= 1 && lanes <= 12 && file.names[name] !== undefined && file.names[dest] !== undefined, `way ${id}`);
+    let y = 0, x = 0;
+    for (let i = 0; i < pts.length; i += 2) {
+      y += pts[i]; x += pts[i + 1];
+      assert.ok(y > -6.45e6 && y < -6.0e6 && x > 106.6e6 && x < 107.05e6, `way ${id} is in Jakarta`);
+      const top = (h?.[i / 2] ?? 0) / 10;
+      assert.ok(top >= 0 && top <= 31, `way ${id}: ${top} m`);
+    }
+  }
+  for (const [i, least] of [1000, 200, 80, 700, 700].entries()) assert.ok(kinds[i] >= least, `kind ${i}: ${kinds[i]}`);
+  assert.ok(file.gates.length > 150 && file.crossings.length > 300 && file.towers.length > 900);
+});
+
+test('a flyover is taken off the ground, the rest of its street stays', () => {
+  assert.deepEqual(onGround(1, 5), [[0, 4]], 'any other street stays whole');
+  const { map } = highTiles[highTiles.length - 1], deck = map.highs!.lines.filter((l) => l.kind === 'street' && liftedOf(l.id) && l.h.some((h) => h > 5));
+  assert.ok(deck.length, 'and stands there as a deck');
+  // None of its high part is left as a street on the ground: no street of that number runs below it.
+  for (const l of deck) l.pts.forEach((p, i) => { if (l.h[i] > 3) assert.ok(!map.roads.some((r) => r.id === l.id && r.pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.5)), `way ${l.id}`); });
+});
+
+test('no building stands on a toll road or railway or reaches into a deck, and no street furniture may either', () => {
+  for (const [n, { map }] of highTiles.entries()) {
+    const high = new HighIndex(map.highs), index = new StreetIndex(map);
+    assert.ok(map.highs!.lines.length > 0, `tile ${n}`);
+    for (const b of map.buildings) {
+      if (b.open || b.landmark || b.look) continue;
+      const c = centroid(b.ring);
+      if (!pointInPolygon(c, b.ring)) continue;
+      const hit = high.at(c.x, c.z, 0, (l, h) => l.kind !== 'foot' && (h < 4.4 || h - 2.2 < b.height));
+      assert.ok(!hit, `tile ${n}: building ${b.id} under or on ${hit?.line.name || hit?.line.kind} at ${hit?.h.toFixed(1)} m`);
+    }
+    for (const l of map.highs!.lines) l.pts.forEach((p, i) => { if (l.h[i] < 1 && l.kind !== 'foot') assert.ok(!index.isOpen(p.x, p.z, 0.2), 'nothing is put on it'); });
+  }
+});
+
+test('decks, piers, rails and towers are built whole, and no pier or barrier stands on a street', () => {
+  const seen = new Set<string>();
+  for (const [n, { map, at }] of highTiles.entries()) {
+    const index = new StreetIndex(map), collision = new CollisionWorld(), mats = new Map<string, MeshBatch>(), feet: P2[] = [];
+    const get = (k: string) => { let b = mats.get(k); if (!b) mats.set(k, (b = new MeshBatch())); return b; };
+    const owns = (p: P2) => Math.abs(p.x - at.x) < 200 && Math.abs(p.z - at.z) < 200;
+    for (const _ of buildHighways({ highs: map.highs!, high: index.high, index, owns, get, collision, feet, ways: [], put: (key, x, z) => { seen.add(key); assert.ok(Number.isFinite(x + z)); } })) void _;
+    let tris = 0;
+    for (const [k, b] of mats) if (!b.empty) {
+      const g = b.build(), pos = g.getAttribute('position').array;
+      seen.add(k);
+      tris += g.index!.count / 3;
+      assert.ok(pos.every(Number.isFinite), `tile ${n}: ${k}`);
+    }
+    assert.ok(tris > 500 && tris < 260e3, `tile ${n}: ${tris} triangles`);
+    // The middle of every street stays free.
+    let shut = 0, all = 0;
+    for (const r of map.roads) if (r.drivable) for (let i = 1; i < r.pts.length; i++) {
+      const m = { x: (r.pts[i].x + r.pts[i - 1].x) / 2, z: (r.pts[i].z + r.pts[i - 1].z) / 2 };
+      if (!owns(m)) continue;
+      all++;
+      if (collision.blocked(m.x, m.z, 0.9)) shut++;
+    }
+    assert.ok(shut <= all * 0.02, `tile ${n}: ${shut} of ${all} pieces of street are blocked`);
+  }
+  for (const k of ['asphalt', 'paint', 'cast', 'track', 'highLamp', 'mast', 'roads']) assert.ok(seen.has(k), k);
+});
+
+test('a big road is one smooth line: its steps follow the map and never double back', () => {
+  for (const { map } of highTiles) for (const l of map.highs!.lines) {
+    const st = stops(l);
+    if (l.pts.length < 2 || !st.length) continue;
+    for (let i = 1; i < st.length; i++) assert.ok(st[i].s > st[i - 1].s && st[i].hw > 0.5 && Math.abs(Math.hypot(st[i].ux, st[i].uz) - 1) < 1e-6, `way ${l.id}`);
+    for (const p of l.pts) assert.ok(st.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.1), `way ${l.id} passes every point of the map`);
+  }
+});
+
+test('traffic lights stand beside the street, before the junction, facing who comes', () => {
+  const road = (id: number, pts: P2[], oneway: 0 | 1 | -1 = 0) => ({ id, name: `J${id}`, cls: 'primary', width: 10, oneway, drivable: true, sidewalk: true, pts, nodeIds: pts.map((_, i) => id * 10 + i) });
+  const map = { radius: 100, buildings: [], areas: [], waterways: [], pois: [], roads: [road(1, [{ x: -80, z: 0 }, { x: 0, z: 0 }, { x: 80, z: 0 }]), road(2, [{ x: 0, z: -80 }, { x: 0, z: 0 }, { x: 0, z: 80 }], 1)] } as never as MapData;
+  const index = new StreetIndex(map), at = signalSpots({ x: 0, z: 0 }, index);
+  assert.equal(at.length, 3, 'one for every way in');
+  for (const s of at) {
+    assert.ok(!index.nearestRoad(s.x, s.z, 0.3), 'off the carriageway');
+    // Someone 20 m before it, on the street, sees its face.
+    const p = { x: s.x + Math.sin(s.yaw) * 20, z: s.z + Math.cos(s.yaw) * 20 };
+    assert.ok(Math.hypot(p.x, p.z) > Math.hypot(s.x, s.z), 'looks away from the junction');
+  }
+  // On the left of whoever comes from the west (going +x, left is -z).
+  assert.ok(at.some((s) => s.x < 0 && s.z < 0 && Math.abs(Math.sin(s.yaw) + 1) < 1e-6));
+});
+
+test('every everyday service on the map has a building of its own: complete, inside its height, with a board that fits the sheet', () => {
+  const tags: Array<[Record<string, string>, string]> = [
+    [{ amenity: 'bank' }, 'bank'], [{ amenity: 'clinic' }, 'clinic'], [{ amenity: 'pharmacy' }, 'pharmacy'], [{ amenity: 'post_office' }, 'post'],
+    [{ amenity: 'library' }, 'library'], [{ shop: 'supermarket' }, 'supermarket'], [{ shop: 'car' }, 'dealer'], [{ building: 'warehouse' }, 'warehouse'],
+    [{ building: 'yes', power: 'substation' }, 'substation'], [{ building: 'pumping_station' }, 'pump'], [{ building: 'storage_tank' }, 'tank'], [{ building: 'sports_centre' }, 'sports'],
+  ];
+  for (const [t, want] of tags) assert.equal(serviceOf(t), want);
+  assert.deepEqual(new Set(tags.map(([, k]) => k)), new Set(Object.keys(SERVICE)));
+  assert.equal(serviceOf({ building: 'house' }), undefined);
+  const street = { id: 1, name: 'Uji', cls: 'residential', width: 6, oneway: 0, drivable: true, sidewalk: false, pts: [{ x: -80, z: 0 }, { x: 80, z: 0 }], nodeIds: [1, 2] };
+  for (const [k, design] of Object.entries(SERVICE)) for (const [w, d, levels] of [[7, 9, 1], [18, 14, 2], [46, 30, 1]]) {
+    const ring = [{ x: -w / 2, z: 8 }, { x: w / 2, z: 8 }, { x: w / 2, z: 8 + d }, { x: -w / 2, z: 8 + d }];
+    const b = { id: 7, ring, use: 'commercial', levels, height: serviceHeight(k as keyof typeof SERVICE, w * d) ?? levels * 3.4, service: k } as never as MapData['buildings'][0];
+    const mats = new Map<string, MeshBatch>(), get = (m: string) => { let x = mats.get(m); if (!x) mats.set(m, (x = new MeshBatch())); return x; };
+    const index = new StreetIndex({ roads: [street], buildings: [b] } as never as MapData);
+    design(new Site(b, index, get as never, new CollisionWorld()));
+    let tris = 0, top = 0;
+    for (const m of mats.values()) if (!m.empty) {
+      const g = m.build(), pos = g.getAttribute('position').array;
+      tris += g.index!.count / 3;
+      assert.ok(pos.every(Number.isFinite), k);
+      for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]);
+    }
+    assert.ok(tris > 40 && tris < 9000, `${k} ${w}x${d}: ${tris} triangles`);
+    assert.ok(top > b.height * 0.8 && top < b.height + 12, `${k} ${w}x${d}: ${top} m high for ${b.height}`);
+  }
+  const at = Object.entries(SERVICE_BOARDS);
+  for (const [k, [x, y, w, h]] of at) {
+    assert.ok(x >= 0 && x + w <= SERVICE_SHEET[0] && y + h <= SERVICE_SHEET[1], k);
+    for (const [o, [x2, y2, w2, h2]] of at) assert.ok(o === k || x + w <= x2 || x2 + w2 <= x || y + h <= y2 || y2 + h2 <= y, `${k} and ${o}`);
+  }
+});
+
+test('pitches get the game their size is for, playgrounds their toys; none of it on a street', () => {
+  assert.deepEqual([[100, 64], [44, 25], [24, 11], [32, 16], [38, 20], [14, 6.5], [8, 5]].map(([l, w]) => sportOf(l, w, 1)), ['football', 'futsal', 'basketball', 'tennis', 'futsal', 'badminton', null]);
+  let built = 0;
+  for (const { map, at } of highTiles) {
+    const index = new StreetIndex(map), mats = new Map<string, MeshBatch>(), get = (m: string) => { let x = mats.get(m); if (!x) mats.set(m, (x = new MeshBatch())); return x; };
+    const taken: P2[] = [];
+    for (const _ of buildOutdoors({ map, index, get: get as never, collision: new CollisionWorld(), owns: (p) => Math.hypot(p.x - at.x, p.z - at.z) < 300, barred: () => false, take: (x, z) => taken.push({ x, z }) })) void _;
+    for (const [k, m] of mats) if (!m.empty) { built++; assert.ok(m.build().getAttribute('position').array.every(Number.isFinite), k); }
+    for (const p of taken) assert.ok(!index.nearestRoad(p.x, p.z, 0), 'not on a carriageway');
+  }
+  assert.ok(built > 0);
+});
+
+test('nothing invented is built on green land, and no building of the map is lost there', async () => {
+  const rows = JSON.parse(readFileSync('public/greens.json', 'utf8')) as GreenRow[];
+  assert.ok(rows.length > 2000 && readFileSync('public/greens.json').length < 500e3);
+  setGreens(rows);
+  let looked = 0, freed = 0;
+  try {
+    // A tile in the middle of each of a number of large greens.
+    for (let n = 0; n < rows.length && looked < 24; n += 61) {
+      const p = rows[n][2], ring: P2[] = [];
+      for (let k = 0, y = 0, x = 0; k < p.length; k += 2) ring.push({ z: (y += p[k]), x: (x += p[k + 1]) });
+      const c = centroid(ring), lat = c.z / 1e5, lon = c.x / 1e5, city = cityAt(lat, lon);
+      if (!city) continue;
+      const t = { i: 3, j: 0 }, wf = new WorldFrame(new Projection(lat, lon - (3 * TILE.size) / 110690), new RigidFrame(0, 0, 1, 0)), got = await packs[city].tile(wf.box(t));
+      if (!got) continue;
+      const make = () => buildTileMap(got.extract, t, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }), at = wf.toLot({ x: t.i * TILE.size, z: 0 });
+      setGreens(null);
+      const before = make();
+      setGreens(rows);
+      const map = make(), greens = greensNear(wf, at, 260).map((g) => g.ring.map((q) => wf.toLot(q)));
+      const made = (m: MapData) => m.buildings.filter((b) => b.id >= 4e12), real = (m: MapData) => m.buildings.filter((b) => b.id < 4e12).map((b) => b.id).sort();
+      assert.deepEqual(real(map), real(before));
+      for (const b of made(map)) for (const g of greens) assert.ok(!pointInPolygon(centroid(b.ring), g) && !b.ring.some((q) => pointInPolygon(q, g)), `house ${b.id} on a green at ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+      freed += made(before).filter((b) => greens.some((g) => pointInPolygon(centroid(b.ring), g))).length;
+      looked++;
+    }
+  } finally { setGreens(null); }
+  assert.ok(looked >= 10, `${looked}`);
+  assert.ok(freed > 0, 'houses stood there before');
+});
+
+test('cars, vans, pickups, buses and trucks may use a highway; motorbikes, bicycles, bajaj, angkot and Jeklungko may not', () => {
+  let may = 0;
+  for (const [key, d] of Object.entries(VEHICLE_DEFS)) {
+    const banned = d.type === 'motorcycle' || !!d.pedal || !!d.trike || /^(angkot|jeklungko|bajaj)$/.test(d.livery ?? '');
+    assert.equal(mayUseHighway(d), !banned, key);
+    if (!banned) may++;
+  }
+  for (const key of ['mpv', 'busHino', 'truck', 'granmax']) assert.ok(mayUseHighway(VEHICLE_DEFS[key]), key);
+  for (const key of ['vario125', 'angkot', 'bajaj', 'jeklungko', 'cascade']) assert.ok(!mayUseHighway(VEHICLE_DEFS[key]), key);
+  assert.ok(may > 20);
+});
+
+test('traffic on the toll roads is steady and dense, keeps apart, and holds nothing that is banned there', () => {
+  const rnd = seededRandom(5);
+  for (const [lat, lon] of [[-6.2197, 106.8147], [-6.239, 106.83]] as const) {
+    const wf = new WorldFrame(new Projection(lat, lon), new RigidFrame(0, 0, 1, 0)), world = new DynamicWorld();
+    const t = new HighwayTraffic((p, r) => highsNear(wf, p, r), world, { vehicles: [], takeIn() {}, wayOn: () => null } as never, rnd);
+    t.hour = 17;
+    let speed = 0, n = 0, slow = 0, overlaps = 0;
+    const changed = new Set<HighVehicle>(), lanes = new Map<HighVehicle, number>(), styles = new Set<string>();
+    for (let i = 0; i < 30 * 60; i++) {
+      t.update(1 / 30, { x: 0, z: 0, y: 0 });
+      if (i < 300 || i % 30) continue;
+      const seen = t.vehicles;
+      for (const [k, v] of seen.entries()) {
+        assert.ok(mayUseHighway(v.def), v.key);
+        styles.add(v.key);
+        speed += v.v; n++;
+        if (v.v < 0.5) slow++;
+        if (lanes.has(v) && lanes.get(v) !== v.lane) changed.add(v);
+        lanes.set(v, v.lane);
+        for (const o of seen.slice(k + 1)) if (Math.abs(o.y - v.y) < 1.5 && Math.hypot(o.axle.x - v.axle.x, o.axle.z - v.axle.z) < 16 && obbOverlap(o.body(), v.body())) overlaps++;
+      }
+    }
+    assert.ok(t.vehicles.length > 90, `${t.vehicles.length} vehicles`);
+    assert.ok((speed / n) * 3.6 > 35, `${((speed / n) * 3.6).toFixed(0)} km/h`);
+    assert.ok(slow / n < 0.08, `${slow} of ${n} stand still`);
+    assert.ok(overlaps < n * 0.004, `${overlaps} overlaps in ${n}`);
+    assert.ok(changed.size > 5 && styles.size > 12, `${changed.size} changed lanes, ${styles.size} kinds`);
+  }
+});
+
+/** The toll ramp at Rawamangun (up to 6.6 m), built with its street. */
+const rampTile = await (async () => {
+  const t = { i: 0, j: 3 }, wf = new WorldFrame(new Projection(-6.2111 + 0.0108, 106.8738), new RigidFrame(0, 0, 1, 0)), got = (await packs.jaktim.tile(wf.box(t)))!;
+  const map = buildTileMap(got.extract, t, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }), index = new StreetIndex(map), collision = new CollisionWorld(), mats = new Map<string, MeshBatch>(), ways: WalkLine[] = [];
+  const get = (k: string) => { let b = mats.get(k); if (!b) mats.set(k, (b = new MeshBatch())); return b; };
+  for (const _ of buildHighways({ highs: map.highs!, high: index.high, index, owns: () => true, get, collision, feet: [], ways, put: () => undefined })) void _;
+  const at = wf.toLot(wf.proj.toLocal(-6.2111, 106.8738));
+  const way = [...buildNet(map.highs!).values()].filter((w) => w.begins && w.link && w.kind === 'toll').sort((a, b) => Math.hypot(a.st[0].x - at.x, a.st[0].z - at.z) - Math.hypot(b.st[0].x - at.x, b.st[0].z - at.z))[0];
+  return { collision, ways, way };
+})();
+
+test('the attendant and passers-by walk up a ramp to the elevated toll road', () => {
+  const { collision, ways, way } = rampTile, hw = way.st.map((p) => p.hw);
+  let y = 0, top = 0;
+  for (let s = 1; s < Math.min(way.length, 170); s += 0.5) {
+    const q = spotOn(way, s, -(wayAt(way, s, hw) - 0.85)), h = collision.levelAt(q.x, q.z, y + 0.3);
+    assert.ok(Math.abs(h - q.h) < 0.35 && Math.abs(h - y) < 0.5, `${s} m: at ${h.toFixed(2)}, deck ${q.h.toFixed(2)}, was ${y.toFixed(2)}`);
+    assert.ok(!collision.blocked(q.x, q.z, 0.27, h), `blocked after ${s} m`);
+    y = h;
+    top = Math.max(top, y);
+  }
+  assert.ok(top > 5, `${top.toFixed(1)} m`);
+  const up = ways.filter((w) => w.road && w.some((p) => (p.y ?? 0) > 3));
+  assert.ok(up.length > 0, 'a line for passers-by');
+});
+
+test('a car drives up the ramp; a motorbike, angkot, bajaj, Jeklungko and bicycle are held at its foot', () => {
+  const { collision, way } = rampTile;
+  for (const key of ['mpv', 'busHino', 'vario125', 'angkot', 'bajaj', 'jeklungko', 'cascade']) {
+    const def = VEHICLE_DEFS[key], m = new ParkedVehicle(key, def), ride = new BikeRide(), st = way.st[0];
+    m.axle = { x: st.x - st.ux * 9, z: st.z - st.uz * 9, h: Math.atan2(st.ux, st.uz) };
+    ride.mount(m);
+    let refused = false, top = 0;
+    for (let i = 0; i < 30 * 40 && top < 5; i++) {
+      const on = Math.max(2, (m.axle.x - st.x) * st.ux + (m.axle.z - st.z) * st.uz + 9), q = spotOn(way, Math.min(on, way.length - 1), way.offsets[0]);
+      const d = Math.atan2(q.x - m.axle.x, q.z - m.axle.z) - m.axle.h;
+      ride.update(1 / 30, Math.abs(m.v) > 9 ? 0 : 1, Math.max(-1, Math.min(1, -Math.atan2(Math.sin(d), Math.cos(d)) * 4)), collision, [], [], []);
+      refused ||= ride.refused;
+      top = Math.max(top, m.y);
+    }
+    if (mayUseHighway(def)) assert.ok(!refused && top >= 5, `${key} came to ${top.toFixed(1)} m`);
+    else assert.ok(refused && top < 1.2, `${key} came to ${top.toFixed(1)} m`);
+  }
+});
+
+test('footbridges can be climbed: their lines run from the street up and over, free all the way', () => {
+  let bridges = 0, free = 0;
+  for (const { map } of highTiles) {
+    const index = new StreetIndex(map), collision = new CollisionWorld(), mats = new Map<string, MeshBatch>(), ways: WalkLine[] = [];
+    const get = (k: string) => { let b = mats.get(k); if (!b) mats.set(k, (b = new MeshBatch())); return b; };
+    for (const _ of buildHighways({ highs: map.highs!, high: index.high, index, owns: () => true, get, collision, feet: [], ways, put: () => undefined })) void _;
+    for (const w of ways) {
+      if (w.road || Math.min(w[0].y ?? 0, w[w.length - 1].y ?? 0) > 0.6 || !w.some((p) => (p.y ?? 0) > 4)) continue;
+      bridges++;
+      let ok = true;
+      for (let i = 1; i < w.length; i++) for (let k = 0; k <= 1; k += 0.1) {
+        const a = w[i - 1], b = w[i], x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * k, h = collision.levelAt(x, z, y + 0.3);
+        if (Math.abs(h - y) > 0.6 || collision.blocked(x, z, 0.27, h)) ok = false;
+      }
+      if (ok) free++;
+    }
+  }
+  assert.ok(bridges >= 3, `${bridges} footbridges`);
+  assert.ok(free >= bridges * 0.7, `${free} of ${bridges} free`);
+});
+
+test('no row of shops or house stands at the end of a footbridge, and its stairs reach the pavement', () => {
+  let ends = 0;
+  for (const { map } of highTiles) for (const f of bridgeFeet(map.highs)) {
+    ends++;
+    const l = Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z);
+    for (let t = 0.5; t < l; t++) for (let o = 0.3 - f.hw; o < f.hw; o += 0.8) {
+      const p = { x: f.a.x + ((f.b.x - f.a.x) * t) / l + f.ux * o, z: f.a.z + ((f.b.z - f.a.z) * t) / l + f.uz * o };
+      assert.ok(!map.buildings.some((b) => givesWay(b) && pointInPolygon(p, b.ring)), `shop at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    }
+    const line = map.highs!.lines.find((q) => q.kind === 'foot' && q.pts.includes(f.at))!, h = line.h[line.pts.indexOf(f.at)];
+    // On the ground, high enough for stairs of its own, or against another bridge.
+    assert.ok(h < 0.3 || h > 2 || map.highs!.lines.some((q) => q !== line && q.kind === 'foot' && q.pts.some((p) => Math.hypot(p.x - f.at.x, p.z - f.at.z) < 1.5)), `ends ${h} m up`);
+  }
+  assert.ok(ends >= 6, `${ends}`);
 });
