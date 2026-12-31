@@ -7,12 +7,13 @@ import type { Mart } from '../sim/Mart';
 import type { Mover } from '../sim/Mover';
 import { type Floors, groundFloor, stand } from '../sim/Storeys';
 import { circleVsObb, type OBB } from '../sim/obb';
-import { castModel, loadModel, restModel } from '../world/Cast';
+import { restModel } from '../world/Cast';
 import type { DecalSide } from '../world/Decal';
+import { gear, loadOutfit, outfitReady } from '../world/Gear';
 import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
 import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
-import { outfitById, type OutfitAttribute } from './Character';
+import { outfitById } from './Character';
 import { CONFIG } from './GameConfig';
 import { floorStage } from './Scare';
 
@@ -22,9 +23,8 @@ export interface MoveInput {
   sprint: boolean;
 }
 
-/** The hand flag of the special costumes, in metres: about as long as the lightstick. */
+/** How far the cloth of the hand flag (public/gear/flag.glb) reaches from its pole. */
 const FLAG_W = 0.2;
-const FLAG_H = 0.135;
 const HELD_TILT = new THREE.Quaternion();
 const HELD_E = new THREE.Euler();
 /** The line through a closed fist, in the forearm's frame: little finger to thumb. */
@@ -124,20 +124,19 @@ export class PlayerController {
   private scene: THREE.Scene;
   private material: THREE.Material;
 
-  constructor(scene: THREE.Scene, material: THREE.Material, outfitId?: string, name = '') {
+  constructor(scene: THREE.Scene, material: THREE.Material, outfit = outfitById(''), name = '') {
     this.scene = scene;
     this.material = material;
-    const outfit = outfitById(outfitId ?? '');
-    this.human = this.buildHuman(outfit.look, outfit.tag, outfit.attribute, name);
+    this.human = this.buildHuman(outfit.look, outfit.tag, name);
     scene.add(this.human.group);
-    this.setLook(outfit.look, outfit.tag, outfit.attribute, name);
+    this.setLook(outfit.look, outfit.tag, name);
   }
 
-  private buildHuman(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): Human {
+  private buildHuman(look: HumanLook, tag: string, name: string): Human {
     const human = new Human(look, this.material);
     if (human.modelled) {
       this.dress(human, look, tag, name);
-      this.equip(attribute, human);
+      this.equip(human);
       return human;
     }
     const print = (x: number, y: number, w: number, h: number, front: boolean, tape: boolean, text = tag): THREE.Mesh => {
@@ -171,7 +170,7 @@ export class PlayerController {
         human.upperArm(-1).add(patch(sleevePatch(look, -1), 'satpum'));
       }
     }
-    this.equip(attribute, human);
+    this.equip(human);
     return human;
   }
 
@@ -227,7 +226,7 @@ export class PlayerController {
   }
 
   /** What the right hand holds, how far it tips (radians), and the flag's cloth and how long it has been blowing. */
-  private held: { prop: THREE.Group; forward: number; side: number; cloth: THREE.Mesh | null; t: number } | null = null;
+  private held: { prop: THREE.Object3D; forward: number; side: number; cloth: THREE.Mesh | null; t: number } | null = null;
   /** Seconds the tool stays in the hand after a whistle; otherwise it hangs at the right thigh. */
   private drawn = 0;
 
@@ -280,38 +279,16 @@ export class PlayerController {
     f.cloth.geometry.computeVertexNormals();
   }
 
-  /** A pole with a cloth split along the diagonal, red above and orange below. */
-  private buildFlag(grip: THREE.Vector3): THREE.Group {
-    const g = new THREE.Group();
-    g.position.copy(grip);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0085, 0.41, 10), new THREE.MeshStandardMaterial({ color: 0xb98d55, roughness: 0.75 }));
-    pole.position.y = 0.165;
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe3ac34, roughness: 0.35, metalness: 0.6 }));
-    knob.position.y = 0.375;
-    const map = labelTexture(192, 128, (c, w, h) => {
-      c.fillStyle = '#cf1f1b';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = '#f57c14';
-      c.beginPath();
-      c.moveTo(0, h);
-      c.lineTo(w, 0);
-      c.lineTo(w, h);
-      c.closePath();
-      c.fill();
-    });
-    const geo = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 14, 6).translate(-FLAG_W / 2, 0, 0);
-    const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }));
-    cloth.position.set(-0.006, 0.362 - FLAG_H / 2, 0);
-    cloth.frustumCulled = false; // its shape changes every frame
-    for (const m of [pole, cloth]) m.castShadow = true;
-    g.add(pole, knob, cloth);
-    this.held = { prop: g, forward: 0.35, side: 0.2, cloth, t: 0 };
-    return g;
-  }
-
-  /** At the right thigh, and in the right hand for a whistle: a glowing parking lightstick, a metal detector or a flag. */
-  private equip(attribute: OutfitAttribute, human: Human): void {
-    this.buildProp(attribute, human).removeFromParent();
+  /** The hat, and the tools (Gear.ts): one at the right thigh, in the right hand for a whistle; officers have a baton at the left thigh. */
+  private equip(human: Human): void {
+    const { hat, tools = [] } = human.look, [tool, baton] = tools.map(gear), on = human.modelled ? gear(hat) : null;
+    if (on) human.head.add(on); // the drawn figure has one of its own
+    if (baton) human.thigh(1).add(this.buildThighBaton(baton, human.modelled));
+    this.held = null;
+    if (!tool) return;
+    const cloth = (tool.getObjectByName('cloth') as THREE.Mesh | undefined) ?? null;
+    if (cloth) cloth.frustumCulled = false; // its shape changes every frame
+    this.held = { prop: tool, forward: cloth ? 0.35 : 0.4, side: cloth ? 0.2 : 0.1, cloth, t: 0 };
     human.thigh(-1).add(this.buildLoop(human.modelled));
     this.stow(human, this.drawn <= 0);
   }
@@ -330,116 +307,18 @@ export class PlayerController {
     return g;
   }
 
-  private buildProp(attribute: OutfitAttribute, human: Human): THREE.Group {
-    // Security officers scan with a detector; their baton hangs at the left thigh.
-    if (attribute === 'baton') human.thigh(1).add(this.buildThighBaton(human.modelled));
-    const grip = human.grip(-1, new THREE.Vector3());
-    if (attribute === 'flag') return this.buildFlag(grip);
+  /** The baton in its belt loop on the left thigh: handle end up, the side grip forward, the long shaft down the outside of the leg. */
+  private buildThighBaton(baton: THREE.Object3D, modelled: boolean): THREE.Group {
     const g = new THREE.Group();
-    g.position.copy(grip);
-    this.held = { prop: g, forward: 0.4, side: 0.1, cloth: null, t: 0 };
-    const tube = (r: number, h: number, y: number, mat: THREE.Material) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), mat);
-      m.position.y = y - 0.045; // the fist closes round the middle of the grip
-      g.add(m);
-    };
-    if (attribute === 'lightstick') {
-      const grip = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.7 });
-      const glow = new THREE.MeshStandardMaterial({ color: 0xff5a2a, emissive: 0xff3b14, emissiveIntensity: 1.5, roughness: 0.3 });
-      const tip = new THREE.MeshStandardMaterial({ color: 0xffe2b8, emissive: 0xffc978, emissiveIntensity: 1.1, roughness: 0.4 });
-      tube(0.016, 0.09, 0.045, grip);
-      tube(0.019, 0.26, 0.22, glow);
-      tube(0.021, 0.02, 0.36, tip);
-    } else this.buildDetector(g);
-    return g;
-  }
-
-  /** A hand-held metal detector: ribbed round grip with its cord, then the flat black paddle. */
-  private buildDetector(g: THREE.Group): void {
-    const body = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.55 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.85 });
-    const add = (geometry: THREE.BufferGeometry, mat: THREE.Material, y: number, z = 0): THREE.Mesh => {
-      const m = new THREE.Mesh(geometry, mat);
-      m.position.set(0, y, z);
-      m.castShadow = true;
-      g.add(m);
-      return m;
-    };
-    add(new THREE.CylinderGeometry(0.017, 0.016, 0.13, 12), rubber, 0);
-    for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.0185, 0.0185, 0.008, 12), rubber, -0.045 + i * 0.022);
-    add(new THREE.CylinderGeometry(0.019, 0.017, 0.012, 12), body, -0.07);
-    const cord = add(new THREE.TorusGeometry(0.022, 0.0022, 6, 20), rubber, -0.105);
-    cord.scale.y = 1.7;
-    add(new THREE.BoxGeometry(0.05, 0.07, 0.032), body, 0.1); // the works, with the switch
-    add(new THREE.BoxGeometry(0.008, 0.028, 0.01), rubber, 0.11).position.x = 0.029;
-    add(new THREE.BoxGeometry(0.066, 0.24, 0.022), body, 0.255); // the paddle
-
-    const yellow = '#f4e65a';
-    const name = labelTexture(384, 104, (c, w, h) => {
-      c.fillStyle = '#141517';
-      c.fillRect(0, 0, w, h);
-      c.strokeStyle = yellow;
-      c.lineWidth = 6;
-      c.strokeRect(6, 6, w - 12, h - 12);
-      c.fillStyle = yellow;
-      c.font = '900 66px "Arial Black", Arial, sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('GARRET', w / 2, h / 2 + 3, w - 36);
-    });
-    const plate = labelTexture(128, 160, (c, w, h) => {
-      c.fillStyle = '#141517';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = yellow;
-      c.textAlign = 'center';
-      c.font = '900 27px Arial, sans-serif';
-      c.fillText('SUPER', w / 2, 40, w - 8);
-      c.fillText('SCANNER', w / 2, 72, w - 8);
-      c.fillText('GARRET', w / 2, 112, w - 8);
-      c.font = '700 14px Arial, sans-serif';
-      c.fillText('METAL DETECTOR', w / 2, 138, w - 8);
-    });
-    for (const side of [1, -1]) {
-      // Both faces, the name reading from the grip to the tip.
-      const long = add(new THREE.PlaneGeometry(0.222, 0.06), new THREE.MeshStandardMaterial({ map: name, roughness: 0.6 }), 0.257, side * 0.0115);
-      long.rotation.set(0, side > 0 ? 0 : Math.PI, Math.PI / 2);
-      const label = add(new THREE.PlaneGeometry(0.044, 0.058), new THREE.MeshStandardMaterial({ map: plate, roughness: 0.6 }), 0.1, side * 0.0165);
-      label.rotation.y = side > 0 ? 0 : Math.PI;
-    }
-  }
-
-  /**
-   * A side-handle security baton in its belt loop on the left thigh: handle end
-   * up, the side grip forward, the long shaft down the outside of the leg.
-   */
-  private buildThighBaton(modelled: boolean): THREE.Group {
-    const g = new THREE.Group();
-    const black = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.45, metalness: 0.15 });
     const leather = new THREE.MeshStandardMaterial({ color: 0x0f0f11, roughness: 0.9 });
-    const add = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
-      const m = new THREE.Mesh(geometry, mat);
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      g.add(m);
-      return m;
-    };
-    const rod = (r: number, h: number, y: number): THREE.Mesh => add(new THREE.CylinderGeometry(r, r, h, 12), black, 0, y, 0);
-    // y is measured down from the belt end of the baton.
-    rod(0.015, 0.37, -0.315);
-    add(new THREE.SphereGeometry(0.015, 12, 8), black, 0, -0.5, 0);
-    rod(0.02, 0.035, -0.125); // the collar the side grip grows from
-    rod(0.013, 0.1, -0.065);
-    for (let i = 0; i < 6; i++) rod(0.0185, 0.008, -0.098 + i * 0.0145);
-    rod(0.02, 0.022, -0.008);
-    const side = (r: number, h: number, z: number): void => {
-      add(new THREE.CylinderGeometry(r, r, h, 12), black, 0, -0.125, z).rotation.x = Math.PI / 2;
-    };
-    side(0.012, 0.1, 0.066);
-    for (let i = 0; i < 5; i++) side(0.0155, 0.008, 0.045 + i * 0.015);
-    side(0.019, 0.016, 0.12);
     // Loop from the belt that the collar rests in.
-    add(new THREE.BoxGeometry(0.012, 0.17, 0.045), leather, -0.02, -0.07, 0);
-    add(new THREE.TorusGeometry(0.022, 0.006, 8, 18), leather, 0, -0.15, 0).rotation.x = Math.PI / 2;
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.17, 0.045), leather);
+    strap.position.set(-0.02, -0.07, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 18), leather.clone());
+    ring.position.set(0, -0.15, 0);
+    ring.rotation.x = Math.PI / 2;
+    strap.castShadow = ring.castShadow = true;
+    g.add(baton, strap, ring);
     // Against the outside of the thigh, narrowing toward the knee as the leg does.
     g.position.set(modelled ? 0.152 : 0.125, 0.03, 0);
     g.rotation.z = -0.085;
@@ -457,25 +336,26 @@ export class PlayerController {
     human.pieces.forEach(disposeMesh);
     human.chest.traverse(disposeMesh);
     human.rightHand.traverse(disposeMesh);
+    human.head.getObjectByName(human.look.hat ?? '')?.traverse(disposeMesh);
     for (const side of [1, -1] as const) human.thigh(side).traverse(disposeMesh);
   }
 
   private asked = 0;
 
-  /** Change into an outfit; until its model has arrived, the attendant stays as they are. */
-  setLook(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): void {
+  /** Change into an outfit; until all of it has arrived, the attendant stays as they are. */
+  setLook(look: HumanLook, tag: string, name: string): void {
     const ask = ++this.asked;
     const swap = (): void => {
-      if (ask === this.asked) this.wear(look, tag, attribute, name);
+      if (ask === this.asked) this.wear(look, tag, name);
     };
-    if (!look.model || castModel(look.model)) swap();
-    else void loadModel(look.model).then(swap);
+    if (outfitReady(look)) swap();
+    else void loadOutfit(look).then(swap);
   }
 
   /** Swaps the attendant's uniform without disturbing its placement in the world. */
-  private wear(look: HumanLook, tag: string, attribute: OutfitAttribute, name: string): void {
+  private wear(look: HumanLook, tag: string, name: string): void {
     const prev = this.human;
-    const next = this.buildHuman(look, tag, attribute, name);
+    const next = this.buildHuman(look, tag, name);
     next.group.position.copy(prev.group.position);
     next.group.rotation.copy(prev.group.rotation);
     next.group.visible = prev.group.visible;

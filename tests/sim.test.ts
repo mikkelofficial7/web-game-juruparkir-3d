@@ -38,7 +38,7 @@ import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
-import { cleanCharacter, cleanClothes, OUTFITS, shopOutfits, VESTS } from '../src/game/Character';
+import { cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, PARTS, pictureOf, PIECES, setOf, shopOutfits, VESTS, wearing, worn } from '../src/game/Character';
 import { openSave, sealSave } from '../src/game/SaveFile';
 import { cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
@@ -2499,15 +2499,51 @@ test('vests are chosen on the start screen, a clothes shop sells every outfit bu
   for (const o of OUTFITS) assert.deepEqual(shopOutfits(o.id), OUTFITS.filter((x) => x !== o));
   assert.equal(cleanCharacter({}).outfit, 'rompi-oranye');
   // The clothes of a saved game: an older save has none, a broken one something unknown.
-  assert.deepEqual(cleanClothes(undefined, 'fdr'), ['fdr']);
-  assert.deepEqual(cleanClothes(['fdr', 'nope', 7, 'fdr', 'rompi-biru'], 'satpol-pp'), ['satpol-pp', 'fdr', 'rompi-biru']);
+  assert.deepEqual(cleanClothes(undefined, { outfit: 'fdr' }), ['fdr']);
+  assert.deepEqual(cleanClothes(['fdr', 'nope', 7, 'fdr', 'rompi-biru'], { outfit: 'satpol-pp' }), ['satpol-pp', 'fdr', 'rompi-biru']);
   assert.equal(new Set(OUTFITS.map((o) => o.id)).size, 10);
-  const [models, pictures] = [readdirSync('public/cast'), readdirSync('public/avatars')];
+  const [models, pictures, gear] = [readdirSync('public/cast'), readdirSync('public/avatars'), readdirSync('public/gear')];
   for (const o of OUTFITS) {
     assert.ok(models.includes(`${o.look.model}.glb`), `model of ${o.id}`);
+    for (const g of [o.look.hat, ...o.look.tools!]) assert.ok(gear.includes(`${g}.glb`), `${g} of ${o.id}`);
     assert.ok(pictures.includes(`${o.id}.webp`), `picture of ${o.id}`);
     assert.equal(cleanCharacter({ name: 'Budi', outfit: o.id, minutes: 5 }).outfit, o.id);
   }
+  // A vest goes with its hat or without one; the other outfits keep theirs.
+  for (const o of OUTFITS) for (const hat of [true, false]) {
+    const c = cleanCharacter({ name: 'Budi', outfit: o.id, hat, minutes: 5 }), on = hat || !VESTS.includes(o);
+    assert.deepEqual([c.hat, worn(c).look.hat, worn(c).look.model], [on, on ? `hat-${o.id}` : undefined, `mc-${o.id}`]);
+    assert.ok(pictures.includes(`${pictureOf(o.id, hat)}.webp`), `picture of ${o.id}, hat ${hat}`);
+  }
+  assert.ok(cleanCharacter({ outfit: 'rompi-biru' }).hat, 'an older save has none of this');
+});
+
+test('clothes can be put together from pieces of every outfit, bought one by one', () => {
+  const gear = readdirSync('public/gear'), pictures = readdirSync('public/avatars');
+  for (const p of PARTS) for (const x of PIECES[p]) {
+    assert.ok(EN[x.label] || x.label === 'Lightstick' || OUTFITS.some((o) => o.label === x.label), `English for ${x.label}`);
+    if (x.id) assert.ok(pictures.includes(`part-${p}-${x.id}.webp`), `picture of ${p} ${x.id}`);
+  }
+  for (const o of OUTFITS) {
+    const set = setOf(o.id), sum = PARTS.reduce((n, p) => n + PIECES[p].find((x) => x.id === set[p])!.price, 0);
+    assert.ok(sum >= o.price, `${o.id} in pieces is no cheaper than the set`);
+    assert.deepEqual(dressed(set), { outfit: o.id, hat: true, mix: null }, 'all of one outfit is that outfit');
+    assert.ok(PARTS.every((p) => hasPiece([o.id], p, set[p])));
+  }
+  assert.deepEqual(dressed(setOf('rompi-biru', false)), { outfit: 'rompi-biru', hat: false, mix: null });
+  const mix: Mix = { hat: 'fdr', top: 'rompi-biru', bottom: 'dishub-formal', shoes: 'satpol-pp', tool: 'satpol-pp' };
+  const c = cleanCharacter(JSON.parse(JSON.stringify({ name: 'Budi', outfit: 'fdr', mix, minutes: 5 })));
+  assert.deepEqual([c.outfit, c.mix, wearing(c)], ['rompi-biru', mix, mix]);
+  const { look, tag, attribute } = worn(c);
+  assert.deepEqual([look.model, look.hat, tag, attribute], ['mc-rompi-biru+mc-dishub-formal+mc-satpol-pp', 'hat-fdr', 'PARKIR', 'baton']);
+  for (const g of [look.hat, ...look.tools!]) assert.ok(gear.includes(`${g}.glb`));
+  assert.equal(worn({ ...c, mix: { ...mix, hat: '' } }).look.hat, undefined);
+  for (const bad of [7, {}, { ...mix, top: 'x' }, { ...mix, shoes: 'dishub-formal' }]) assert.equal(cleanCharacter({ outfit: 'fdr', mix: bad as Mix }).mix, null);
+  // What is worn is theirs; the last missing piece makes a set whole.
+  const has = cleanClothes(['rompi-oranye', 'hat:nope', 'top:fdr'], c);
+  assert.deepEqual(has, ['rompi-oranye', 'hat:fdr', 'top:rompi-biru', 'top:fdr', 'bottom:dishub-formal', 'shoes:satpol-pp', 'tool:satpol-pp']);
+  assert.deepEqual(cleanClothes(has, c), has);
+  assert.deepEqual(cleanClothes([...has, 'hat:rompi-biru'], c).slice(0, 2), ['rompi-oranye', 'rompi-biru']);
 });
 
 test('an exported saved game is read back whole, and any other file is refused', () => {
@@ -2517,7 +2553,7 @@ test('an exported saved game is read back whole, and any other file is refused',
     reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, smokes: { sticks: 11, puffs: 2 }, clothes: ['fdr', 'rompi-biru'], spot: '', pin: { x: 5, z: -6 },
     loans: [{ key: 'scooter', color: 0xff0000, plate: 'B 1234 XYZ', skin: 1, x: 3, z: 4, h: 0.5, ridden: true, hits: [1, 1, 0], fuel: 0.4 }],
   };
-  const player = { name: 'Budi', outfit: 'fdr', minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };
+  const player = { name: 'Budi', outfit: 'fdr', hat: true, mix: null, minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };
   const file = (p: unknown, more = {}) => JSON.stringify({ game: 'dua-ribu-bang', version: 1, player: p, ...more });
   assert.deepEqual(readExport(file(player)), player);
   for (const bad of ['', 'nope', 'null', '[]', '{}', file(null), file(player, { game: 'other' }), file(player, { version: 2 }), file({ ...player, shift: null }),

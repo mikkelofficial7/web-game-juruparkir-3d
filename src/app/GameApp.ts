@@ -20,7 +20,7 @@ import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
 import { canSeal, openSave } from '../game/SaveFile';
-import { cleanClothes, outfitById, type CharacterData } from '../game/Character';
+import { cleanClothes, type CharacterData, worn } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
@@ -62,7 +62,8 @@ import { ABOUT, GRAPHICS } from '../game/Graphics';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { SEE, WorldSession, type Bubble, type Offer } from './WorldSession';
-import { loadCast, loadModel } from '../world/Cast';
+import { loadCast } from '../world/Cast';
+import { loadOutfit } from '../world/Gear';
 import type { Seat, Spot } from '../sim/CollisionWorld';
 import type { Person } from '../game/PedestrianManager';
 import { Mover } from '../sim/Mover';
@@ -168,7 +169,7 @@ export class GameApp {
     this.mats = createMaterials();
     this.factory = new VehicleFactory(this.mats);
     const character = SaveManager.loadCharacter();
-    this.player = new PlayerController(this.scene.scene, this.mats.skinned, character.outfit, character.name);
+    this.player = new PlayerController(this.scene.scene, this.mats.skinned, worn(character), character.name);
     this.flashlight = new Flashlight(this.scene.scene);
     this.hud.setName(character.name);
     this.cam = new CameraController(this.scene.camera);
@@ -285,8 +286,8 @@ export class GameApp {
   }
 
   private applyCharacter(c: CharacterData): void {
-    const outfit = outfitById(c.outfit);
-    this.player.setLook(outfit.look, outfit.tag, outfit.attribute, c.name);
+    const outfit = worn(c);
+    this.player.setLook(outfit.look, outfit.tag, c.name);
     this.hud.setName(c.name);
   }
 
@@ -321,7 +322,7 @@ export class GameApp {
     let used = loc;
     let notice = '';
     const build = async (l: GeoLocation) => {
-      const cast = Promise.all([loadCast(), loadModel(this.player.human.look.model!)]);
+      const cast = Promise.all([loadCast(), loadOutfit(this.player.human.look)]);
       // Downloading the map is the first 60%, building the streets the rest, or all of it with a saved map.
       let before = 0;
       const got = (part: number) => progress(part * (before = 0.6));
@@ -604,7 +605,7 @@ export class GameApp {
     this.overIn = 0;
     this.blood = CONFIG.knock.lives;
     this.smokes.reset();
-    this.clothes = cleanClothes(null, SaveManager.loadCharacter().outfit);
+    this.clothes = cleanClothes(null, SaveManager.loadCharacter());
     this.placePlayer();
     this.updateDuty(true);
     this.input.clear();
@@ -666,7 +667,7 @@ export class GameApp {
     this.flashlight.on = !!live.flashlight;
     if (Number.isFinite(live.blood)) this.blood = clamp(Math.floor(live.blood!), 1, CONFIG.knock.lives);
     this.smokes.reset(live.smokes?.sticks, live.smokes?.puffs);
-    this.clothes = cleanClothes(live.clothes, SaveManager.loadCharacter().outfit);
+    this.clothes = cleanClothes(live.clothes, SaveManager.loadCharacter());
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
@@ -1277,27 +1278,25 @@ export class GameApp {
     });
   }
 
-  /** Ids of the outfits the attendant has in this game. */
+  /** The outfits and single pieces the attendant has in this game (`cleanClothes`). */
   private clothes: string[] = [];
 
-  /** In a clothes shop (P): buy another outfit while the street stands still, and put it on; one they have is only put on. */
+  /** In a clothes shop (P): buy another outfit, or pieces of several, while the street stands still, and put it on; what they have is only put on. */
   private buyClothes(): void {
     this.state = 'paused';
     this.input.setEnabled(false);
     this.audio.freeze(true);
     const me = SaveManager.loadCharacter();
-    this.ui.openWardrobe(me.outfit, this.clothes, this.economy.revenue, (outfit) => {
+    this.ui.openWardrobe(me, this.clothes, this.economy.revenue, (choice) => {
       this.resume();
-      if (!outfit) return;
-      const had = this.clothes.includes(outfit.id);
-      if (!had && !this.pay(outfit.price)) return;
-      const c = { ...me, outfit: outfit.id };
+      if (!choice || (choice.price && !this.pay(choice.price))) return;
+      const c = { ...me, ...choice.wear };
       SaveManager.saveCharacter(c);
       this.applyCharacter(c);
-      this.clothes = cleanClothes(this.clothes, outfit.id);
+      this.clothes = cleanClothes(this.clothes, c);
       this.saveLive(); // the money goes with the clothes, whatever happens next
-      if (had) return void this.hud.notify(tr('Sekarang pakai {x}.', { x: tr(outfit.label) }), 'good');
-      this.hud.notify(tr('Beli {x}: -{p}', { x: tr(outfit.label), p: formatRupiah(outfit.price) }), 'warn');
+      if (!choice.price) return void this.hud.notify(tr('Sekarang pakai {x}.', { x: choice.name }), 'good');
+      this.hud.notify(tr('Beli {x}: -{p}', { x: choice.name, p: formatRupiah(choice.price) }), 'warn');
       const p = this.player.position, tills = this.session!.world.collision.martAt(p.x, p.z)?.tills ?? [];
       const far = (o: (typeof tills)[number]) => Math.hypot(o.at.x - p.x, o.at.z - p.z);
       const till = [...tills].sort((a, b) => far(a) - far(b))[0];

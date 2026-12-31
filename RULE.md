@@ -234,6 +234,9 @@ When a location is removed, remove the kelurahan only it used.
    sneakers (`CASUAL`). Each outfit is its own model (`public/cast/mc-<outfit
    id>.glb`); the choice on this form decides which one is worn. Passers-by
    have their own builds.
+   **A vest is worn with its own hat or without one:** two small arrows beside the head of the attendant in the middle take the hat
+   off and put it on (`OutfitPager.offerHats`). Only that one changes; each vest keeps what was chosen with it, the hat on to begin with. Saved as `hat`
+   (true or false) and worn through `worn()` in `Character.ts`. The clothes shops have no such arrows: there an outfit comes with its hat.
    **The outfit is chosen like an avatar** (`src/ui/OutfitPager.ts`): a pager on the
    left with one picture to a page and the neighbours looking in from both sides. The
    page in the middle is the choice; swipe, drag with the mouse, press an arrow (on
@@ -836,14 +839,22 @@ of the two without one (a test goes through all of them in the five cities).
   Neither has the other's goods. Shoppers go round as in a minimarket (`MartVisit`) and pay at whichever till is free;
   there is nothing to eat, so **P** opens no shelf.
 - **P anywhere in a clothes shop, on any floor, is "Beli baju"** (`buyClothes` in `GameApp`, `src/ui/WardrobeDialog.ts`),
-  before anything else P could do there: a popup with every outfit but the one worn (`shopOutfits`), in the same pager as on the
-  start screen, with the money there is and the price (`price` in `src/game/Character.ts`): the uniforms (Satpol BB, Satpum, Dinas
-  Berhubungan, Tantara; detector and baton) **Rp 250.000** each, the costumes (Pemudi Oranye, FDR, GRID JAYA; flag)
-  **Rp 300.000** each, the vests (lightstick) **Rp 100.000** each, marked **Diskon 50%**. The street stands still meanwhile.
+  before anything else P could do there: a popup with the money there is, the price and two tabs. The street stands still meanwhile.
   **Beli** (or Enter) pays from the money collected and puts it on at once; without enough money it is off and the popup says how much is short.
-  What is worn is saved as the character's outfit, and the clothes they have as a list in the saved game (`clothes`): the outfit
-  the game began in and all bought since. One of those shows **Sudah punya** instead of a price and **Pakai** instead of Beli: putting it
-  on again is free. A new game begins with only the vest chosen for it.
+  What they have already shows **Sudah punya** instead of a price and **Pakai** instead of Beli: putting it on again is free.
+  - **Fulset** (opened first): every whole outfit but the one worn (`shopOutfits`), in the same pager as on the
+    start screen (`price` in `src/game/Character.ts`): the uniforms (Satpol BB, Satpum, Dinas
+    Berhubungan, Tantara; detector and baton) **Rp 250.000** each, the costumes (Pemudi Oranye, FDR, GRID JAYA; flag)
+    **Rp 300.000** each, the vests (lightstick) **Rp 100.000** each, marked **Diskon 50%**.
+  - **Batangan** (`src/ui/MixPicker.ts`): Topi (or none), Baju, Celana, Sepatu and Senjata chosen one by one from all outfits, beginning
+    with what is worn; arrows on both sides of each, arrow keys too. `PIECES` has them with their prices, each once: what looks the same in
+    several outfits is listed under the first (`SAME`). In the order Topi / Baju / Celana / Sepatu / Senjata: of a vest 15 / 40 / 20 / 15 / 10 thousand,
+    of a uniform 40 / 100 / 50 / 35 / 25, of a costume 50 / 130 / 60 / 40 / 30; an outfit in pieces never costs less than the set. Only the pieces they do not have
+    are paid for. The figure in the popup is a pile of pictures, `public/avatars/part-<part>-<id>.webp`, drawn by `npm run avatars`.
+  - On the street such a figure is put together from the models of the outfits (`src/world/Mix.ts`): the head and arms come with the shirt, and so do its
+    lettering and badges; bare legs come with the shorts. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
+  - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as a list in the saved game
+    (`clothes`): ids of outfits, and `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it.
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -1292,7 +1303,7 @@ and corner posts.
 ### How people look
 - **Everyone is a modelled character** (`public/cast/*.glb`, loaded by
   `src/world/Cast.ts`): 20 people of 210-285 KB with a 1024 px texture, and the
-  attendant, one file of 250-345 KB per outfit with a 2048 px texture. Each has
+  attendant, one file of 260-340 KB per outfit with a 2048 px texture, **bareheaded and empty-handed**. Each has
   about 13,000 triangles close by and 2,400 beyond 17 m. Body, clothes, hair and shoes are separate parts of one skinned mesh with the driver's 15
   bones plus 10 half-turn helper bones (`*_h`). All movement still comes from
   `Human.ts`; a file that does not load falls back to the figure built in code.
@@ -1302,10 +1313,17 @@ and corner posts.
 - Adding or changing a person: work from a front, side and back reference, look
   at the result from the front, side, back and three-quarter, then in every pose
   (walk, run, sit, ride, push, lean) and on the street before calling it done.
-- Only the attendant's chosen outfit is fetched, when it is picked; they keep
+- **The attendant's hats and tools are files of their own** in `public/gear` (`src/world/Gear.ts`): `hat-<outfit id>.glb`,
+  `lightstick.glb`, `detector.glb` (the Garret), `baton.glb` and `flag.glb`. They are plain glTF that any 3D program
+  opens, in the same scale as the person (metres, times `unit` 0.8738 in the game). A hat has its origin at the joint of the head and a tool in the middle of
+  the closed fist, pointing up; the baton's is at its belt end, pointing down. To change one, replace its file and keep the name and origin; the
+  flag's cloth must stay a mesh named `cloth`, which waves. Which ones an outfit has is in
+  `look.hat` and `look.tools` in `Character.ts` (first the right hand, then the left thigh). A file that does not load is left off.
+  Under every hat there is a full head of hair: a new hat must be wide and high enough to cover it. The belt loops are drawn in code.
+- Only the attendant's chosen outfit is fetched, with its hat and tools, when it is picked; they keep
   what they wear until it has arrived. **A new outfit** needs a row in
-  `Character.ts`, a model `mc-<id>.glb` (without the file it is drawn in code), and
-  `npm run avatars` for its picture; so does any change to how an outfit looks.
+  `Character.ts`, a model `mc-<id>.glb` without hat or tools (without the file it is drawn in code), its `hat-<id>.glb`, and
+  `npm run avatars` for its picture (of a vest also one without the hat, `<vest>--none.webp`, and one of each single piece); so does any change to how an outfit looks.
 - Tags, name tapes, badges, prints and sleeve patches are not in the model:
   `dress()` in `PlayerController.ts` lays them on the cloth (`Decal.ts`), where
   they bend with the body. Keep them clear of pockets and silver strips.
@@ -1792,7 +1810,7 @@ an older save would be misread: then raise its number, and the old one is cleare
 
 | Field | Holds |
 |---|---|
-| `name`, `outfit`, `minutes` | Name, outfit id, shift length last chosen (0 = Tanpa batas) |
+| `name`, `outfit`, `hat`, `mix`, `minutes` | Name, outfit id, whether its hat is on (only a vest can go without), the pieces when they are of several outfits (else null), shift length last chosen (0 = Tanpa batas) |
 | `summary` | The player's results: `bestRevenue` (most money of a timed shift, target bonus included) with its `category` ("5 min", "10 min", "15 min" or "30 min"), `lastRevenue`, `lastRating`, `totalSessions`, `reputation`. All 0, no category and reputation 50 until a shift is finished. The menu shows "Rekor Diri Sendiri: Rp 1.250.000 (5 menit)" with a gold medal before it, hidden at 0. Casual play never sets the best. It outlives the game: a new game and Hapus data tersimpan keep it, an uploaded file replaces it. Older versions kept it in `pas.summary.v1`: moved here once at the start (`moveSummary`), then that key is removed; a best from there has no category |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |

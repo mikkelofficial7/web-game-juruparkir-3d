@@ -446,8 +446,15 @@
     <div id="modal-wardrobe" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wardrobe-title">
       <div class="modal-panel dlg wardrobe-panel">
         <div class="dlg-bar"><button type="button" id="btn-wardrobe-close" class="dlg-x" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-        <h3 id="wardrobe-title">Beli baju</h3>
-        <div id="wardrobe-outfits" class="char-outfits"></div>
+        <div class="wardrobe-head">
+          <h3 id="wardrobe-title">Beli baju</h3>
+          <div class="wardrobe-tabs" role="tablist" aria-labelledby="wardrobe-title">
+            <button type="button" id="wardrobe-tab-set" role="tab" aria-selected="true" aria-controls="wardrobe-outfits">Fulset</button>
+            <button type="button" id="wardrobe-tab-mix" role="tab" aria-selected="false" aria-controls="wardrobe-mix">Batangan</button>
+          </div>
+        </div>
+        <div id="wardrobe-outfits" class="char-outfits" role="tabpanel" aria-labelledby="wardrobe-tab-set"></div>
+        <div id="wardrobe-mix" class="mix" role="tabpanel" aria-labelledby="wardrobe-tab-mix" hidden></div>
         <div class="shop-foot">
           <p>Uang kamu<b id="wardrobe-money"></b></p>
           <p>Harga <em id="wardrobe-sale" class="sale" hidden>Diskon 50%</em><b id="wardrobe-price"></b></p>

@@ -1,9 +1,9 @@
 // The attendant's outfit, chosen like an avatar: one picture to a page, swiped,
 // dragged, or stepped through with the arrows. The page in the middle is the choice.
 
-import { ATTRIBUTE_LABELS, type Outfit } from '../game/Character';
+import { ATTRIBUTE_LABELS, type Outfit, pictureOf, worn } from '../game/Character';
 import { label, onLanguage, t } from '../i18n';
-import { loadModel } from '../world/Cast';
+import { loadOutfit } from '../world/Gear';
 
 /** This long without movement (ms), the pager has come to rest. */
 const REST = 140;
@@ -23,8 +23,8 @@ export class OutfitPager {
   private pages: HTMLElement[] = [];
   private dots: HTMLElement[] = [];
   private dotRow = make('div', 'outfit-dots');
-  private prev = this.arrow('prev', 'Kostum sebelumnya', -1);
-  private next = this.arrow('next', 'Kostum berikutnya', 1);
+  private prev = this.arrow('prev', 'Kostum sebelumnya', () => this.go(this.at - 1));
+  private next = this.arrow('next', 'Kostum berikutnya', () => this.go(this.at + 1));
   private at = -1;
   /** On the way to a page that was asked for: the ones passed by are not chosen. */
   private going = false;
@@ -32,7 +32,11 @@ export class OutfitPager {
   private width = 0;
   private rest = 0;
 
-  constructor(private box: HTMLElement, private onPick: (id: string) => void) {
+  private stage = make('div', 'outfit-stage');
+  /** The outfits, by id, worn without their hat. */
+  private bare = new Set<string>();
+
+  constructor(private box: HTMLElement, private onPick: (id: string, hat: boolean) => void) {
     this.track.tabIndex = 0;
     this.track.setAttribute('role', 'listbox');
     this.track.setAttribute('aria-orientation', 'horizontal');
@@ -41,7 +45,7 @@ export class OutfitPager {
       this.nameAll();
     });
 
-    const stage = make('div', 'outfit-stage');
+    const { stage } = this;
     stage.append(this.track, this.prev, this.next);
     const info = make('div', 'outfit-info');
     info.append(this.name, this.attribute);
@@ -63,8 +67,28 @@ export class OutfitPager {
     this.pages.forEach((p, i) => ((p.firstChild as HTMLImageElement).alt = t(this.outfits[i].label)));
   }
 
-  /** To choose from these, lined up at `outfit`, or at the first when it is not among them. */
-  show(outfits: readonly Outfit[], outfit = ''): void {
+  /** For the vests: two small arrows beside the head take the hat off and put it on again, only of the one in the middle. */
+  offerHats(): this {
+    const turn = (): void => {
+      const o = this.outfits[this.at];
+      if (!this.bare.delete(o.id)) this.bare.add(o.id);
+      (this.pages[this.at].firstChild as HTMLImageElement).src = this.picture(o);
+      this.onPick(o.id, !this.bare.has(o.id));
+      this.settleSoon();
+    };
+    const arrows = (['prev', 'next'] as const).map((side) => this.arrow(side, 'Pakai atau lepas topi', turn));
+    arrows.forEach((b) => b.classList.add('hat'));
+    this.stage.append(...arrows);
+    return this;
+  }
+
+  private picture(o: Outfit): string {
+    return `./avatars/${pictureOf(o.id, !this.bare.has(o.id))}.webp`;
+  }
+
+  /** To choose from these, lined up at `outfit` with or without its `hat`, or at the first when it is not among them. */
+  show(outfits: readonly Outfit[], outfit = '', hat = true): void {
+    this.bare = new Set(hat ? [] : [outfit]);
     this.outfits = outfits;
     this.pages = outfits.map((o, i) => {
       const page = make('div', 'outfit-page');
@@ -74,7 +98,7 @@ export class OutfitPager {
       img.loading = 'lazy'; // nothing is fetched before the popup is opened
       img.decoding = 'async';
       img.draggable = false;
-      img.src = `./avatars/${o.id}.webp`;
+      img.src = this.picture(o);
       page.append(img);
       page.addEventListener('click', () => !this.dragged && this.go(i));
       return page;
@@ -93,12 +117,12 @@ export class OutfitPager {
     this.track.focus({ preventScroll: true });
   }
 
-  private arrow(side: 'prev' | 'next', title: string, step: number): HTMLButtonElement {
+  private arrow(side: 'prev' | 'next', title: string, press: () => void): HTMLButtonElement {
     const b = make('button', `outfit-step ${side}`);
     b.type = 'button';
     b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ARROW[side]}"/></svg>`;
     onLanguage(() => b.setAttribute('aria-label', t(title)));
-    b.addEventListener('click', () => this.go(this.at + step));
+    b.addEventListener('click', press);
     return b;
   }
 
@@ -139,7 +163,7 @@ export class OutfitPager {
     label(this.attribute, () => t(ATTRIBUTE_LABELS[o.attribute]));
     this.prev.disabled = i === 0;
     this.next.disabled = i === this.outfits.length - 1;
-    this.onPick(o.id);
+    this.onPick(o.id, !this.bare.has(o.id));
   }
 
   private settleSoon(): void {
@@ -150,7 +174,8 @@ export class OutfitPager {
   /** At rest: only now fetch the model, not those of all the outfits passed by. */
   private settle(): void {
     this.going = false;
-    void loadModel(this.outfits[this.at].look.model!); // ready by the time the shift starts
+    const { id } = this.outfits[this.at];
+    void loadOutfit(worn({ outfit: id, hat: !this.bare.has(id) }).look); // ready by the time the shift starts
   }
 
   private onKey(e: KeyboardEvent): void {

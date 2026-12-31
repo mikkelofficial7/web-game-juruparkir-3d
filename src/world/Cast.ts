@@ -1,14 +1,16 @@
 // The people of the street as finished models (public/cast/*.glb): one skinned
 // mesh and one texture each, on the skeleton that Human.ts moves. The attendant
-// has one model per outfit (mc-*.glb), fetched when that outfit is chosen.
+// has one model per outfit (mc-*.glb), bareheaded and empty-handed, fetched when that
+// outfit is chosen; hats and tools are in Gear.ts.
 
 import * as THREE from 'three';
+import { mix } from './Mix';
 import { CAST } from './People';
 
 export interface CastModel {
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry; // the same vertices with far fewer triangles
-  material: THREE.Material;
+  material: THREE.Material | THREE.Material[]; // of a mixed one: shirt, trousers, shoes
   bones: Array<{ name: string; parent: number; at: THREE.Vector3 }>;
   inverses: THREE.Matrix4[];
   unit: number; // metres per unit of the driver, whose legs are always 0.91 long
@@ -23,7 +25,8 @@ const fetched = new Map<string, Promise<void>>();
 
 export const castModel = (name: string | undefined): CastModel | null => (name && models.get(name)) || null;
 
-const tools = () => (parts ??= Promise.all([
+/** Shared with Gear.ts. */
+export const modelLoader = () => (parts ??= Promise.all([
   import('three/examples/jsm/loaders/GLTFLoader.js'),
   import('three/examples/jsm/libs/meshopt_decoder.module.js'),
 ]).then(([{ GLTFLoader }, { MeshoptDecoder }]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)));
@@ -31,7 +34,7 @@ let parts: Promise<import('three/examples/jsm/loaders/GLTFLoader.js').GLTFLoader
 
 async function load(name: string): Promise<void> {
   try {
-    const g = await (await tools()).loadAsync(`./cast/${name}.glb`);
+    const g = await (await modelLoader()).loadAsync(`./cast/${name}.glb`);
     const mesh = (n: string): THREE.SkinnedMesh => g.scene.getObjectByName(n) as THREE.SkinnedMesh;
     const near = mesh('near'), far = mesh('far');
     const list = near.skeleton.bones;
@@ -61,7 +64,7 @@ export function dyed(m: CastModel, [first, second]: readonly [number, number]): 
   let mat = (m.dyes ??= new Map()).get(key);
   if (mat) return mat;
   const a = { value: new THREE.Color(first) }, b = { value: new THREE.Color(second) };
-  mat = m.material.clone();
+  mat = (m.material as THREE.Material).clone();
   mat.onBeforeCompile = (sh: { uniforms: object; fragmentShader: string }) => {
     Object.assign(sh.uniforms, { uFirst: a, uSecond: b });
     sh.fragmentShader = sh.fragmentShader
@@ -76,10 +79,21 @@ export function dyed(m: CastModel, [first, second]: readonly [number, number]): 
   return mat;
 }
 
+/** The name of a figure in the shirt, trousers and shoes of these models; just the model's when they are all of one. */
+export const mixName = (top: string, bottom: string, shoes: string): string => (top === bottom && top === shoes ? top : `${top}+${bottom}+${shoes}`);
+
+async function loadMix(name: string): Promise<void> {
+  const parts = name.split('+');
+  await Promise.all(parts.map(loadModel));
+  const [top, bottom, shoes] = parts.map(castModel);
+  if (top && bottom && shoes) models.set(name, mix(top, bottom, shoes));
+  else fetched.delete(name);
+}
+
 /** Fetch one model, once. Never fails: without it the drawn figure is used. */
 export function loadModel(name: string): Promise<void> {
   let p = fetched.get(name);
-  if (!p) fetched.set(name, (p = load(name)));
+  if (!p) fetched.set(name, (p = name.includes('+') ? loadMix(name) : load(name)));
   return p;
 }
 
@@ -92,5 +106,8 @@ export function restModel(name: string | undefined): void {
   if (!m) return;
   m.near.dispose();
   m.far.dispose();
-  (m.material as THREE.MeshStandardMaterial).map?.dispose();
+  for (const mat of [m.material].flat()) (mat as THREE.MeshStandardMaterial).map?.dispose();
+  if (!name!.includes('+')) return;
+  models.delete(name!); // put together again when it is next worn
+  fetched.delete(name!);
 }

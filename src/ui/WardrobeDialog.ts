@@ -1,62 +1,121 @@
-// Buying clothes in a clothes shop: every outfit but the one worn, chosen like the vests on the start screen.
+// Buying clothes in a clothes shop: "Fulset", every outfit but the one worn, chosen like the vests on the
+// start screen, or "Batangan", hat, shirt, trousers, shoes and what is carried put together from all of them.
 
 import { TOUCH } from '../app/device';
-import { type Outfit, outfitById, shopOutfits, VESTS } from '../game/Character';
+import { type Dressed, dressed, hasPiece, type Mix, type Outfit, outfitById, pieceById, PARTS, shopOutfits, VESTS, wearing } from '../game/Character';
 import { formatRupiah } from '../game/utils';
 import { t } from '../i18n';
+import { MixPicker } from './MixPicker';
 import { OutfitPager } from './OutfitPager';
+
+/** What to put on, what it costs (0: they have it all) and what to call it. */
+export interface Choice {
+  wear: Required<Dressed>;
+  price: number;
+  name: string;
+}
+
+const TABS = ['set', 'mix'] as const;
+type Tab = (typeof TABS)[number];
 
 export class WardrobeDialog {
   private $ = (id: string) => document.getElementById(id)!;
   private pager: OutfitPager | null = null;
-  private chosen: Outfit | null = null;
+  private picker: MixPicker | null = null;
+  private tab: Tab = 'set';
+  private outfit: Outfit | null = null;
+  private mix: Mix | null = null;
+  private me: Dressed | null = null;
   private has: readonly string[] = [];
   private money = 0;
-  private done: ((outfit: Outfit | null) => void) | null = null;
+  private done: ((choice: Choice | null) => void) | null = null;
 
   /** `shut` hides the popup, after which `closed` is called. */
   constructor(private shut: () => void) {
     this.$('btn-wardrobe-buy').addEventListener('click', () => this.buy());
     this.$('btn-wardrobe-close').addEventListener('click', this.shut);
-    this.$('wardrobe-outfits').addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return;
-      e.preventDefault();
-      this.buy();
-    });
+    for (const id of ['wardrobe-outfits', 'wardrobe-mix']) {
+      this.$(id).addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        this.buy();
+      });
+    }
+    for (const tab of TABS) {
+      this.$(`wardrobe-tab-${tab}`).addEventListener('click', () => this.turnTo(tab));
+      this.$(`wardrobe-tab-${tab}`).addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const other = tab === 'set' ? 'mix' : 'set';
+        this.turnTo(other);
+        this.$(`wardrobe-tab-${other}`).focus();
+      });
+    }
   }
 
-  /** `done` gets the outfit to put on, paid for unless they have it already, or null. */
-  open(worn: string, has: readonly string[], money: number, done: (outfit: Outfit | null) => void): void {
+  /** `done` gets what to put on, with what is to be paid for it, or null. */
+  open(me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
     this.done = done;
+    this.me = me;
     this.has = has;
     this.money = money;
     this.$('wardrobe-money').textContent = formatRupiah(money);
-    this.pager ??= new OutfitPager(this.$('wardrobe-outfits'), (id) => this.show(outfitById(id)));
-    this.pager.show(shopOutfits(worn));
+    this.pager ??= new OutfitPager(this.$('wardrobe-outfits'), (id) => {
+      this.outfit = outfitById(id);
+      this.show();
+    });
+    this.picker ??= new MixPicker(this.$('wardrobe-mix'), (m) => {
+      this.mix = m;
+      this.show();
+    });
+    this.picker.show(wearing(me), has);
+    this.pager.show(shopOutfits(me.mix ? '' : me.outfit));
+    this.turnTo('set');
     if (!TOUCH) this.pager.focus();
   }
 
-  private show(o: Outfit): void {
-    this.chosen = o;
-    const own = this.has.includes(o.id), short = this.short(o);
-    this.$('wardrobe-price').textContent = own ? t('Sudah punya') : formatRupiah(o.price);
-    this.$('wardrobe-sale').hidden = own || !VESTS.includes(o);
-    this.$('btn-wardrobe-buy').textContent = t(own ? 'Pakai' : 'Beli');
-    this.$('wardrobe-note').textContent = short > 0 ? t('Uangnya kurang {x}.', { x: formatRupiah(short) }) : '';
-    (this.$('btn-wardrobe-buy') as HTMLButtonElement).disabled = short > 0;
+  private turnTo(tab: Tab): void {
+    this.tab = tab;
+    for (const x of TABS) {
+      const b = this.$(`wardrobe-tab-${x}`);
+      b.setAttribute('aria-selected', String(x === tab));
+      b.tabIndex = x === tab ? 0 : -1;
+    }
+    this.$('wardrobe-outfits').hidden = tab !== 'set';
+    this.$('wardrobe-mix').hidden = tab !== 'mix';
+    this.show();
   }
 
-  /** How much money is missing for it; what they have costs nothing. */
-  private short(o: Outfit): number {
-    return this.has.includes(o.id) ? 0 : o.price - this.money;
+  /** What is chosen in the open tab; null when it is what they have on. */
+  private choice(): Choice | null {
+    if (this.tab === 'set') {
+      const o = this.outfit!;
+      return { wear: { outfit: o.id, hat: true, mix: null }, price: this.has.includes(o.id) ? 0 : o.price, name: t(o.label) };
+    }
+    const m = this.mix!, on = wearing(this.me!), wear = dressed(m);
+    if (PARTS.every((p) => m[p] === on[p])) return null;
+    const bought = PARTS.filter((p) => !hasPiece(this.has, p, m[p])).map((p) => pieceById(p, m[p]));
+    const name = bought.length > 2 ? t('{n} barang', { n: bought.length }) : bought.length ? bought.map((x) => t(x.label)).join(' + ')
+      : wear.mix ? t('setelan campuran') : t(outfitById(wear.outfit).label);
+    return { wear, price: bought.reduce((sum, x) => sum + x.price, 0), name };
+  }
+
+  private show(): void {
+    if (!this.outfit || !this.mix) return;
+    const c = this.choice(), short = (c?.price ?? 0) - this.money;
+    this.$('wardrobe-price').textContent = !c ? t('Sedang dipakai') : c.price ? formatRupiah(c.price) : t('Sudah punya');
+    this.$('wardrobe-sale').hidden = this.tab !== 'set' || !c?.price || !VESTS.includes(this.outfit);
+    this.$('btn-wardrobe-buy').textContent = t(c?.price ? 'Beli' : 'Pakai');
+    this.$('wardrobe-note').textContent = c?.price && short > 0 ? t('Uangnya kurang {x}.', { x: formatRupiah(short) }) : '';
+    (this.$('btn-wardrobe-buy') as HTMLButtonElement).disabled = !c || (c.price > 0 && short > 0);
   }
 
   private buy(): void {
-    if (!this.chosen || this.short(this.chosen) > 0) return;
+    const c = this.choice();
+    if (!c || c.price > Math.max(0, this.money)) return;
     const f = this.done;
     this.done = null;
     this.shut();
-    f?.(this.chosen);
+    f?.(c);
   }
 
   /** The popup has been closed, in whichever way. */

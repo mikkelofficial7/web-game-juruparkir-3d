@@ -50,7 +50,7 @@ export interface LiveShift {
   /** What is left of the ten hits by vehicles, and of the cigarettes. */
   blood?: number;
   smokes?: { sticks: number; puffs: number };
-  /** Outfit ids of the clothes they have: what the game began in, and everything bought since. */
+  /** The clothes they have: what the game began in, and everything bought since. Ids of outfits, and `<part>:<id>` of single pieces. */
   clothes?: string[];
   /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
   spot?: string;
@@ -158,7 +158,7 @@ export function readExport(text: string): PlayerSave | null {
       })),
       reputation: num(s.reputation, 50, 100), risk: num(s.risk, 0, 100), incidents: Math.floor(num(s.incidents)), flashlight: s.flashlight === true,
       blood: any(s.blood), smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
-      clothes: cleanClothes(s.clothes, cleanCharacter(p).outfit), spot: str(s.spot),
+      clothes: cleanClothes(s.clothes, cleanCharacter(p)), spot: str(s.spot),
       pin: s.pin && Number.isFinite(s.pin.x) && Number.isFinite(s.pin.z) ? { x: s.pin.x, z: s.pin.z } : null,
       loans: list(s.loans).filter((o) => typeof o.key === 'string' && typeof o.plate === 'string').map((o) => ({
         key: o.key, color: num(o.color), plate: o.plate.slice(0, 20), skin: num(o.skin), x: o.x, z: o.z, h: o.h, ridden: o.ridden === true,

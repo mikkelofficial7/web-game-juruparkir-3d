@@ -301,6 +301,11 @@
 .outfit-step.prev { left: 8px; }
 .outfit-step.next { right: 8px; }
 .outfit-step:disabled { opacity: 0.25; cursor: default; }
+/* On the start screen: smaller ones beside the head, for the hat. */
+.outfit-step.hat { top: 13%; width: 32px; height: 32px; margin-top: -10px; }
+.outfit-step.hat svg { width: 17px; height: 17px; }
+.outfit-step.hat.prev { left: calc(50% - 74px); }
+.outfit-step.hat.next { right: calc(50% - 74px); }
 .outfit-info { margin-top: 8px; text-align: center; }
 .outfit-label { display: block; font-size: 18px; font-weight: 800; line-height: 1.25; }
 .outfit-attr { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -377,8 +382,30 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 #ride-note.short { color: #ff8a7a; font-weight: 700; }
 
 /* Buying clothes in a clothes shop: the pager of the start screen, and the foot of a shop. */
-.wardrobe-panel { max-width: 560px; }
-.wardrobe-panel h3 { margin-bottom: 14px; }
+.wardrobe-panel { max-width: 640px; }
+.wardrobe-panel { --stage: clamp(190px, calc(100vh - 390px), 380px); }
+.modal .wardrobe-panel .outfit-track { height: var(--stage); }
+.wardrobe-panel h3 { margin-bottom: 10px; }
+.wardrobe-tabs { display: flex; gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.wardrobe-tabs button { flex: 1; padding: 9px 16px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.wardrobe-tabs button[aria-selected='true'] { background: var(--accent); color: #1a1203; }
+.wardrobe-tabs button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.wardrobe-panel [role='tabpanel'][hidden] { display: none; }
+
+/* Batangan: the figure on the left, a pile of pictures of its pieces; a row for each piece on the right. As high as Fulset. */
+.mix { display: grid; grid-template-columns: 5fr 6fr; gap: 14px; height: calc(var(--stage) + 65px); }
+.mix-stage img { position: absolute; z-index: 1; left: 53%; top: 50%; height: 96%; aspect-ratio: 27 / 40; transform: translate(-50%, -50%); }
+.mix-stage img[hidden] { display: none; }
+.mix-stage .mix-top { z-index: 3; }
+.mix-stage :is(.mix-hat, .mix-tool) { z-index: 4; }
+.mix-rows { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mix-row { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+.mix-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.mix-row .outfit-step { position: static; flex: none; width: 34px; height: 34px; margin: 0; }
+.mix-row .outfit-step svg { width: 18px; height: 18px; }
+.mix-text { flex: 1; min-width: 0; text-align: center; line-height: 1.25; }
+.mix-text small { display: block; font-size: 11.5px; color: var(--muted); }
+.mix-text strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sale { margin-left: 4px; padding: 2px 6px; border-radius: 5px; background: #d92b2b; color: #fff; font-size: 11px; font-style: normal; font-weight: 800; }
 .sale[hidden] { display: none; }
 

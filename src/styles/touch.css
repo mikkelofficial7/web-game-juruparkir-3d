@@ -223,6 +223,9 @@
   .touch .outfit-page { padding: 4px 0; }
   .touch .outfit-info { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin-top: 4px; }
   .touch .outfit-label { font-size: 15px; }
+  .touch .outfit-step.hat { margin-top: -12px; }
+  .touch .outfit-step.hat.prev { left: calc(50% - 64px); }
+  .touch .outfit-step.hat.next { right: calc(50% - 64px); }
   .touch .outfit-attr { font-size: 10px; }
   .touch .outfit-dots { margin-top: 4px; }
   .touch .credits-text { font-size: 13.5px; line-height: 1.55; margin-bottom: 10px; }
@@ -237,8 +240,18 @@
   .touch .ride-foot { margin-top: 8px; }
   .touch #ride-note { font-size: 12.5px; }
   .touch .wardrobe-panel { padding: 10px 14px; }
-  .touch .wardrobe-panel h3 { margin-bottom: 8px; font-size: 16px; }
-  .touch .wardrobe-panel .outfit-track { height: max(110px, calc(100vh - 186px)); }
+  .touch .wardrobe-panel { --stage: max(110px, calc(100vh - 190px)); }
+  .touch .wardrobe-head { display: flex; align-items: center; gap: 16px; margin: 0 44px 8px 0; }
+  .touch .wardrobe-panel h3 { margin: 0; font-size: 16px; }
+  .touch .wardrobe-tabs { flex: 1; margin: 0; padding: 3px; }
+  .touch .wardrobe-tabs button { padding: 7px 10px; font-size: 13px; }
+  .touch .mix { gap: 10px; height: calc(var(--stage) + 34px); }
+  .touch .mix-rows { gap: 4px; }
+  .touch .mix-row { gap: 6px; padding: 0 5px; }
+  .touch .mix-row .outfit-step { width: 40px; height: 100%; max-height: 34px; border-radius: 10px; }
+  .touch .mix-text { line-height: 1.15; }
+  .touch .mix-text small { font-size: 10px; }
+  .touch .mix-text strong { font-size: 12.5px; }
   .touch .shop-panel { padding: 10px 14px; }
   .touch .shop-panel h3 { margin-bottom: 8px; font-size: 16px; }
   .touch .shop-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }

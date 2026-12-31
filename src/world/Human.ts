@@ -34,6 +34,8 @@ export interface HumanLook {
   uniform?: 'dushub' | 'satpum'; // buttoned service shirt: open collar, flap pockets, shoulder straps
   print?: 'fdr' | 'grid'; // club T-shirt with a big print on the back
   flag?: boolean; // red-and-white patch on the right sleeve
+  hat?: string; // on a finished model: its file in public/gear
+  tools?: string[]; // at the thighs and in the hand: their files in public/gear
   /** One of the fixed cast (People.ts): no random belt, buttons or hair. */
   plain?: boolean;
   child?: boolean; // a larger head on a small body

@@ -1,13 +1,15 @@
 // Development only: the picture of each outfit for the popup "Pilih persona",
 // taken of the real attendant with everything they wear and hold. `npm run avatars`
-// opens this page and saves what it sends as public/avatars/<outfit id>.webp.
+// opens this page and saves what it sends as public/avatars/<outfit id>.webp, and,
+// of a vest without its hat, <vest id>--none.webp;
+// and of each single piece for the clothes shop, part-<part>-<id>.webp.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { OUTFITS } from '../game/Character';
+import { type Mix, type Outfit, OUTFITS, type Part, PARTS, pictureOf, PIECES, setOf, VESTS, worn } from '../game/Character';
 import { PlayerController } from '../game/PlayerController';
 import { CollisionWorld } from '../sim/CollisionWorld';
-import { castModel, loadModel } from './Cast';
+import { loadOutfit, outfitReady } from './Gear';
 import { createMaterials } from './Materials';
 
 const [W, H] = [540, 800];
@@ -36,17 +38,68 @@ cam.lookAt(-0.03, 0.915, 0);
 const skin = createMaterials().skinned;
 const still = { x: 0, y: 0, sprint: false };
 const [ahead, aside] = [new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)];
-for (const o of OUTFITS) {
-  await loadModel(o.look.model!);
-  if (!castModel(o.look.model)) throw new Error(`no model: ${o.look.model}`);
-  const man = new PlayerController(scene, skin, o.id);
+/** The attendant in it, always in the very same pose: the small movements of somebody standing begin anywhere, and the pieces have to fit on each other. */
+function stand(o: Outfit): PlayerController {
+  const man = new PlayerController(scene, skin, o);
+  Object.assign(man.human, { phase: 0.3, clock: 2 });
+  Object.assign((man.human as unknown as { manner: object }).manner, { seed: 4, stride: 1, sway: 1, arms: 1, tempo: 1, posture: 0 });
+  Object.assign(man, { drawn: 60 }); // the tool in the hand, not at the thigh
   const world = new CollisionWorld();
   for (let i = 0; i < 40; i++) man.update(1 / 60, still, ahead, aside, world, []);
   man.human.group.rotation.y = -0.3; // turned a little, so the figure has depth
   man.human.group.updateMatrixWorld(true);
-  gl.render(scene, cam);
+  return man;
+}
+async function save(name: string): Promise<void> {
   const picture = await new Promise<Blob | null>((done) => gl.domElement.toBlob(done, 'image/webp', 0.86));
-  await fetch(`/save-avatar/${o.id}`, { method: 'PUT', body: picture });
+  await fetch(`/save-avatar/${name}`, { method: 'PUT', body: picture });
+}
+
+const sets = OUTFITS.flatMap((o) => (VESTS.includes(o) ? [true, false] : [true]).map((hat) => ({ outfit: o.id, hat })));
+for (const c of sets) {
+  const o = worn(c), name = pictureOf(c.outfit, c.hat);
+  await loadOutfit(o.look);
+  if (!outfitReady(o.look)) throw new Error(`files missing: ${name}`);
+  const man = stand(o);
+  gl.render(scene, cam);
+  await save(name);
+  man.human.group.removeFromParent();
+}
+
+// The pieces for "Batangan", each by itself on the same spot, so that they can be piled up. What is in front of
+// a piece in every outfit (the fingers round a tool, the head in a hat, the leg in a boot) is left out of it.
+const [SHORTS, LONG] = PIECES.bottom.map((x) => x.id);
+for (const part of PARTS) for (const { id } of PIECES[part]) {
+  if (!id) continue;
+  const mix: Mix = { ...setOf(SHORTS), [part]: id };
+  // A low shoe under long trousers brings its ankle along; a boot is cut out by the leg in it.
+  const low = part === 'shoes' && id === PIECES.shoes[0].id;
+  if (low) mix.bottom = LONG;
+  const o = worn({ outfit: mix.top, mix }), all = [mix.top, mix.bottom, mix.shoes].map((x) => `mc-${x}`);
+  o.look.model = all.join('+'); // in three materials, also when all of one outfit
+  await loadOutfit(o.look);
+  if (!outfitReady(o.look)) throw new Error(`files missing: ${part} ${id}`);
+  const man = stand(o), shirt: THREE.Object3D[] = [...man.human.pieces];
+  let mesh!: THREE.SkinnedMesh;
+  man.human.group.traverse((x) => { if (x instanceof THREE.SkinnedMesh && Array.isArray(x.material)) mesh = x; });
+  const mats = (mesh.material = (mesh.material as THREE.Material[]).map((m) => m.clone()));
+  const things: Record<string, THREE.Object3D[]> = { hat: [], tool: [] };
+  const hat = o.look.hat ? man.human.group.getObjectByName(o.look.hat) : undefined;
+  hat?.traverse((x) => { if (x instanceof THREE.Mesh) things.hat.push(x); });
+  // All else goes with the tool, the loops on the belt too.
+  man.human.group.traverse((x) => { if (x instanceof THREE.Mesh && x !== mesh && !shirt.includes(x) && !things.hat.includes(x)) things.tool.push(x); });
+  const only = (parts: Part[], colour: boolean): void => {
+    mats.forEach((m, i) => { m.visible = parts.includes((['top', 'bottom', 'shoes'] as const)[i]); m.colorWrite = colour; });
+    shirt.forEach((x) => (x.visible = parts.includes('top')));
+    for (const p of ['hat', 'tool'] as const) things[p].forEach((x) => (x.visible = parts.includes(p)));
+  };
+  gl.autoClear = false;
+  gl.clear();
+  only({ hat: ['top'], tool: ['top', 'bottom'], shoes: low ? [] : ['bottom'], top: [], bottom: [] }[part] as Part[], false);
+  gl.render(scene, cam);
+  only([part], true);
+  gl.render(scene, cam);
+  await save(`part-${part}-${id}`);
   man.human.group.removeFromParent();
 }
 await fetch('/save-avatar/done', { method: 'PUT' });
