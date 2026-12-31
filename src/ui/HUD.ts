@@ -236,8 +236,13 @@ export class HUD {
     if (this.last.blood !== blood) {
       this.last.blood = blood;
       this.$('blood-fill').style.width = blood;
-      this.$('blood-val').textContent = blood;
       this.$('hud-blood').setAttribute('aria-label', `${t('Darah')} ${blood}`);
+    }
+    const stamina = `${(s.stamina * 100).toFixed(1)}%`; // in steps too small to see
+    if (this.last.stamina !== stamina) {
+      this.last.stamina = stamina;
+      this.$('stamina-fill').style.width = stamina;
+      this.$('hud-stamina').setAttribute('aria-label', `${t('Stamina')} ${Math.round(s.stamina * 100)}%`);
     }
     if (this.last.smokes !== s.smokes) {
       this.last.smokes = s.smokes;

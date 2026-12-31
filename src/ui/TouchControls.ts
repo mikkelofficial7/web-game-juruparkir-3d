@@ -31,7 +31,7 @@ export class TouchControls {
     top.className = 'touch-top';
     const map = document.createElement('div');
     map.className = 'touch-map';
-    map.append(this.$('minimap'), this.$('hud-blood')); // how much blood is left, right below the map
+    map.append(this.$('minimap'), this.$('hud-blood'), this.$('hud-stamina')); // how much blood and breath is left, right below the map
     top.append(map, document.querySelector('.capacity-card')!);
     const clock = document.querySelector('.clock-card')!;
     document.querySelector('.hud-tr')!.prepend(clock); // left of the money and target

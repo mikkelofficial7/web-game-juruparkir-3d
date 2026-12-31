@@ -62,6 +62,8 @@ export interface SessionState {
   /** Hits by vehicles still to be survived, of how many. */
   blood: number;
   bloodMost: number;
+  /** Breath left for running, 0..1. */
+  stamina: number;
   /** Cigarettes in the pocket. */
   smokes: number;
   timeRemaining: number;

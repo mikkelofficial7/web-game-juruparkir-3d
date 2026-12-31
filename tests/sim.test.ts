@@ -38,11 +38,12 @@ import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
-import { cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, PARTS, pictureOf, PIECES, setOf, shopOutfits, VESTS, wearing, worn } from '../src/game/Character';
+import { cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, PARTS, pictureOf, PIECES, setOf, shopOutfits, shopShoes, VESTS, wearing, worn } from '../src/game/Character';
 import { openSave, sealSave } from '../src/game/SaveFile';
 import { cleanPage, cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
 import { Smokes } from '../src/game/Smoking';
+import { Stamina } from '../src/game/Stamina';
 import { holidayOn, parseHolidays } from '../src/geo/HolidayClient';
 import { GEO, KELURAHAN, LOCATIONS } from '../src/geo/GeoConfig';
 import { closestOnSegment, Grid, polygonsOverlap, polylineLength, seededRandom, type P2, pointInPolygon, signedArea } from '../src/geo/geometry2d';
@@ -2564,11 +2565,44 @@ test('clothes can be put together from pieces of every outfit, bought one by one
   assert.deepEqual(cleanClothes([...has, 'hat:rompi-biru'], c).slice(0, 2), ['rompi-oranye', 'rompi-biru']);
 });
 
+test('stamina is gone after five minutes of running and back after five of rest', () => {
+  const s = new Stamina(), go = (seconds: number, running: boolean) => { let out = 0; for (let i = 0; i < seconds * 60; i++) if (s.update(1 / 60, running)) out++; return out; };
+  assert.equal(go(150, true), 0);
+  assert.ok(Math.abs(s.left - 0.5) < 1e-3 && !s.spent, 'evenly');
+  assert.equal(go(151, true), 1, 'said once');
+  assert.ok(s.left === 0 && s.spent);
+  go(29, false);
+  assert.ok(s.spent, 'not enough back yet');
+  go(2, false);
+  assert.ok(!s.spent);
+  go(270, false);
+  assert.equal(s.left, 1);
+  for (const bad of [undefined, NaN, 'x']) { s.reset(bad); assert.deepEqual([s.left, s.spent], [1, false]); }
+  s.reset(0.05, true);
+  assert.ok(s.spent);
+});
+
+test('a shoe shop sells every pair but the one worn, put on with the clothes they wear', () => {
+  const pictures = readdirSync('public/avatars');
+  for (const x of PIECES.shoes) assert.ok(pictures.includes(`shoes-${x.id}.webp`), `picture of ${x.id}`);
+  for (const o of OUTFITS) for (const hat of [true, false]) {
+    const me = cleanCharacter({ name: 'Budi', outfit: o.id, hat }), on = wearing(me), offer = shopShoes(me);
+    assert.deepEqual(offer, PIECES.shoes.filter((x) => x.id !== on.shoes));
+    for (const x of offer) {
+      const c = cleanCharacter({ ...me, ...dressed({ ...on, shoes: x.id }) });
+      assert.deepEqual(wearing(c), { ...on, shoes: x.id }, 'nothing else changes');
+      const has = cleanClothes(cleanClothes(null, me), c);
+      assert.ok(hasPiece(has, 'shoes', x.id) && hasPiece(has, 'shoes', on.shoes), 'the old pair is still theirs');
+      assert.ok(!shopShoes(c).includes(x) && shopShoes(c).some((y) => y.id === on.shoes));
+    }
+  }
+});
+
 test('an exported saved game is read back whole, and any other file is refused', () => {
   const shift: Required<LiveShift> = {
     location: LOCATIONS[1].id, lat: -6.2, lon: 106.8, city: 'jakpus', lot: '-6.2,106.8', x: 12.5, z: -40, heading: 1.2, timeRemaining: -1, elapsed: 900, revenue: 432_000,
     transactions: [{ id: 't1', vehicleId: 'v1', vehicleType: 'motorcycle', bayId: 'B2', amount: 2000, tip: 500, startedAt: 3, paidAt: 9, status: 'paid' }],
-    reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, smokes: { sticks: 11, puffs: 2 }, clothes: ['fdr', 'rompi-biru'], spot: '', pin: { x: 5, z: -6 },
+    reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, stamina: 0.35, spent: false, smokes: { sticks: 11, puffs: 2 }, clothes: ['fdr', 'rompi-biru'], spot: '', pin: { x: 5, z: -6 },
     loans: [{ key: 'scooter', color: 0xff0000, plate: 'B 1234 XYZ', skin: 1, x: 3, z: 4, h: 0.5, ridden: true, hits: [1, 1, 0], fuel: 0.4 }],
   };
   const player = { name: 'Budi', outfit: 'fdr', hat: true, mix: null, minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };

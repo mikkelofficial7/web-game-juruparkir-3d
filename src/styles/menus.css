@@ -381,7 +381,7 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 #ride-note { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; color: var(--text); }
 #ride-note.short { color: #ff8a7a; font-weight: 700; }
 
-/* Buying clothes in a clothes shop: the pager of the start screen, and the foot of a shop. */
+/* Buying clothes in a clothes shop, or shoes in a shoe shop: the pager of the start screen, and the foot of a shop. */
 .wardrobe-panel { max-width: 640px; }
 .wardrobe-panel { --stage: clamp(190px, calc(100vh - 390px), 380px); }
 .modal .wardrobe-panel .outfit-track { height: var(--stage); }
@@ -390,7 +390,10 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 .wardrobe-tabs button { flex: 1; padding: 9px 16px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .wardrobe-tabs button[aria-selected='true'] { background: var(--accent); color: #1a1203; }
 .wardrobe-tabs button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.wardrobe-panel [role='tabpanel'][hidden] { display: none; }
+.wardrobe-panel :is([role='tabpanel'], [role='tablist'])[hidden] { display: none; }
+/* Shoes on the feet, from close by: the leg fades out at the top. */
+body:not(.touch) #wardrobe-shoes .outfit-track { --page: 52%; }
+#wardrobe-shoes .outfit-page img { aspect-ratio: 1; -webkit-mask-image: linear-gradient(transparent, #000 38%); mask-image: linear-gradient(transparent, #000 38%); }
 
 /* Batangan: the figure on the left, a pile of pictures of its pieces; a row for each piece on the right. As high as Fulset. */
 .mix { display: grid; grid-template-columns: 5fr 6fr; gap: 14px; height: calc(var(--stage) + 65px); }

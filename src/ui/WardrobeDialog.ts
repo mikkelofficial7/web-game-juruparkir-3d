@@ -1,12 +1,14 @@
 // Buying clothes in a clothes shop: "Fulset", every outfit but the one worn, chosen like the vests on the
 // start screen, or "Batangan", hat, shirt, trousers, shoes and what is carried put together from all of them.
+// In a shoe shop there are only shoes, every pair but the one worn, chosen like Fulset and put on with the clothes they wear.
 
 import { TOUCH } from '../app/device';
-import { type Dressed, dressed, hasPiece, type Mix, type Outfit, outfitById, pieceById, PARTS, shopOutfits, VESTS, wearing } from '../game/Character';
+import { type Dressed, dressed, hasPiece, type Mix, type Outfit, outfitById, type Piece, pieceById, PARTS, shopOutfits, shopShoes, VESTS, wearing, worn } from '../game/Character';
 import { formatRupiah } from '../game/utils';
-import { t } from '../i18n';
+import { label, t } from '../i18n';
+import { loadOutfit } from '../world/Gear';
 import { MixPicker } from './MixPicker';
-import { OutfitPager } from './OutfitPager';
+import { outfitPager, Pager } from './OutfitPager';
 
 /** What to put on, what it costs (0: they have it all) and what to call it. */
 export interface Choice {
@@ -20,11 +22,13 @@ type Tab = (typeof TABS)[number];
 
 export class WardrobeDialog {
   private $ = (id: string) => document.getElementById(id)!;
-  private pager: OutfitPager | null = null;
+  private pager: Pager<Outfit> | null = null;
+  private shoePager: Pager<Piece> | null = null;
   private picker: MixPicker | null = null;
-  private tab: Tab = 'set';
+  private tab: Tab | 'shoes' = 'set';
   private outfit: Outfit | null = null;
   private mix: Mix | null = null;
+  private shoes: Piece | null = null;
   private me: Dressed | null = null;
   private has: readonly string[] = [];
   private money = 0;
@@ -34,7 +38,7 @@ export class WardrobeDialog {
   constructor(private shut: () => void) {
     this.$('btn-wardrobe-buy').addEventListener('click', () => this.buy());
     this.$('btn-wardrobe-close').addEventListener('click', this.shut);
-    for (const id of ['wardrobe-outfits', 'wardrobe-mix']) {
+    for (const id of ['wardrobe-outfits', 'wardrobe-mix', 'wardrobe-shoes']) {
       this.$(id).addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
@@ -53,13 +57,16 @@ export class WardrobeDialog {
   }
 
   /** `done` gets what to put on, with what is to be paid for it, or null. */
-  open(me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
+  open(shop: 'clothes' | 'shoes', me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
     this.done = done;
     this.me = me;
     this.has = has;
     this.money = money;
     this.$('wardrobe-money').textContent = formatRupiah(money);
-    this.pager ??= new OutfitPager(this.$('wardrobe-outfits'), (id) => {
+    label(this.$('wardrobe-title'), () => t(shop === 'shoes' ? 'Beli sepatu' : 'Beli baju'));
+    this.$('wardrobe-tabs').hidden = shop === 'shoes';
+    if (shop === 'shoes') return this.openShoes(me);
+    this.pager ??= outfitPager(this.$('wardrobe-outfits'), (id) => {
       this.outfit = outfitById(id);
       this.show();
     });
@@ -73,7 +80,26 @@ export class WardrobeDialog {
     if (!TOUCH) this.pager.focus();
   }
 
-  private turnTo(tab: Tab): void {
+  private openShoes(me: Dressed): void {
+    this.shoePager ??= new Pager<Piece>(this.$('wardrobe-shoes'), {
+      title: 'Sepatu', prev: 'Sepatu sebelumnya', next: 'Sepatu berikutnya',
+      picture: (x) => `shoes-${x.id}`,
+      ready: (x) => void loadOutfit(worn(this.inShoes(x)).look),
+    }, (id) => {
+      this.shoes = pieceById('shoes', id);
+      this.show();
+    });
+    this.turnTo('shoes');
+    this.shoePager.show(shopShoes(me));
+    if (!TOUCH) this.shoePager.focus();
+  }
+
+  /** What they have on, with these shoes. */
+  private inShoes(x: Piece): Required<Dressed> {
+    return dressed({ ...wearing(this.me!), shoes: x.id });
+  }
+
+  private turnTo(tab: Tab | 'shoes'): void {
     this.tab = tab;
     for (const x of TABS) {
       const b = this.$(`wardrobe-tab-${x}`);
@@ -82,6 +108,7 @@ export class WardrobeDialog {
     }
     this.$('wardrobe-outfits').hidden = tab !== 'set';
     this.$('wardrobe-mix').hidden = tab !== 'mix';
+    this.$('wardrobe-shoes').hidden = tab !== 'shoes';
     this.show();
   }
 
@@ -90,6 +117,10 @@ export class WardrobeDialog {
     if (this.tab === 'set') {
       const o = this.outfit!;
       return { wear: { outfit: o.id, hat: true, mix: null }, price: this.has.includes(o.id) ? 0 : o.price, name: t(o.label) };
+    }
+    if (this.tab === 'shoes') {
+      const x = this.shoes!;
+      return { wear: this.inShoes(x), price: hasPiece(this.has, 'shoes', x.id) ? 0 : x.price, name: t(x.label) };
     }
     const m = this.mix!, on = wearing(this.me!), wear = dressed(m);
     if (PARTS.every((p) => m[p] === on[p])) return null;
@@ -100,10 +131,10 @@ export class WardrobeDialog {
   }
 
   private show(): void {
-    if (!this.outfit || !this.mix) return;
+    if (this.tab === 'shoes' ? !this.shoes : !this.outfit || !this.mix) return;
     const c = this.choice(), short = (c?.price ?? 0) - this.money;
     this.$('wardrobe-price').textContent = !c ? t('Sedang dipakai') : c.price ? formatRupiah(c.price) : t('Sudah punya');
-    this.$('wardrobe-sale').hidden = this.tab !== 'set' || !c?.price || !VESTS.includes(this.outfit);
+    this.$('wardrobe-sale').hidden = this.tab !== 'set' || !c?.price || !VESTS.includes(this.outfit!);
     this.$('btn-wardrobe-buy').textContent = t(c?.price ? 'Beli' : 'Pakai');
     this.$('wardrobe-note').textContent = c?.price && short > 0 ? t('Uangnya kurang {x}.', { x: formatRupiah(short) }) : '';
     (this.$('btn-wardrobe-buy') as HTMLButtonElement).disabled = !c || (c.price > 0 && short > 0);

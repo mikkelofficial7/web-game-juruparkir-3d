@@ -350,7 +350,7 @@ or control is added or changed, do all of this in the same change:
 | Key | Action |
 |---|---|
 | W A S D / arrows | Walk |
-| Shift | Run |
+| Shift | Run (while there is stamina, section 5) |
 | Space | Jump (climbs onto short things: stools, benches, low walls, shrubs) |
 | Mouse | Look (pointer lock) |
 | Wheel | Zoom |
@@ -516,7 +516,11 @@ Rules:
 - **Blood** (`CONFIG.knock.lives`): every time a vehicle runs into the attendant, on foot or in what they
   drive, takes 10%. **The tenth is the end: game over.** Crashes the attendant causes do not count.
   It does not come back during a shift, is kept through a page reload and is full again in a new shift. Shown as a
-  plain red bar (slightly rounded, with a shadow) with the percentage beside it and nothing else: below the clock card, on phones below the round map.
+  plain bar (slightly rounded, with a shadow) in two colours, red for what is left and dark red for what is gone, **without a percentage**: below the clock card, on phones below the round map.
+- **Stamina** (`CONFIG.stamina`, `src/game/Stamina.ts`): 5 minutes of running without a stop take it evenly from full to nothing, 5 minutes of
+  anything else (walking, standing, sitting, riding) bring it back as evenly. At nothing the attendant only walks, with a message, until 10%
+  is back (30 seconds). Only real running counts, not Shift while standing; Jeda stops it. Kept through a page reload, full in a new shift.
+  Shown in the same way right below the blood bar, thinner and as wide: amber, and dark amber for what is gone.
 - Damage is kept through a page reload. No fine, no change in reputation.
   Damaged models are the normal ones bent (`src/world/VehicleDamage.ts`), made when first
   needed; all smoke and fire is one draw call (`src/world/CrashEffects.ts`).
@@ -843,7 +847,7 @@ of the two without one (a test goes through all of them in the five cities).
   the rest caps. Shoe shop: the same shelves and tables with shoes in pairs, side on, toes toward
   the door.
   Neither has the other's goods. Shoppers go round as in a minimarket (`MartVisit`) and pay at whichever till is free;
-  there is nothing to eat, so **P** opens no shelf.
+  there is nothing to eat, so **P** opens no shelf of food.
 - **P anywhere in a clothes shop, on any floor, is "Beli baju"** (`buyClothes` in `GameApp`, `src/ui/WardrobeDialog.ts`),
   before anything else P could do there: a popup with the money there is, the price and two tabs. The street stands still meanwhile.
   **Beli** (or Enter) pays from the money collected and puts it on at once; without enough money it is off and the popup says how much is short.
@@ -862,6 +866,10 @@ of the two without one (a test goes through all of them in the five cities).
     lettering and badges; bare legs come with the shorts. What is hidden is drawn in: the leg inside a high shoe, a high shoe inside long trousers. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
   - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as a list in the saved game
     (`clothes`): ids of outfits, and `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it, and its hat only when that is on.
+- **P anywhere in a shoe shop, on any floor, is "Beli sepatu"**: the same popup, paid, worn, saved and free again in the same way, but
+  without tabs. It has every pair of `PIECES.shoes` but the one worn (`shopShoes`), at the prices of Batangan, in the pager of Fulset
+  (`Pager` in `src/ui/OutfitPager.ts`); all else they wear stays on, except that a uniform is then pieces, with only the detector. The
+  pictures are of the shoes on the feet from close by, `public/avatars/shoes-<id>.webp` (`npm run avatars`). Shoes stay for sale in Batangan too.
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -1330,7 +1338,7 @@ and corner posts.
 - Only the attendant's chosen outfit is fetched, with its hat and tools, when it is picked; they keep
   what they wear until it has arrived. **A new outfit** needs a row in
   `Character.ts`, a model `mc-<id>.glb` without hat or tools (without the file it is drawn in code), its `hat-<id>.glb`, and
-  `npm run avatars` for its picture (of a vest also one without the hat, `<vest>--none.webp`, and one of each single piece); so does any change to how an outfit looks.
+  `npm run avatars` for its picture (of a vest also one without the hat, `<vest>--none.webp`, one of each single piece, and one of each pair of shoes from close by); so does any change to how an outfit looks.
 - **Trousers or shoes of no outfit** are a model with nothing else in it, `mc-<id>.glb` (shorts with their bare legs), on the same skeleton and
   in the same place as those of an outfit; they need a row in `PIECES` and one in `EXTRA`, and `npm run avatars`. The Convirse have a patch of our own, never the
   star or name of a real make.
@@ -1824,7 +1832,7 @@ an older save would be misread: then raise its number, and the old one is cleare
 | `summary` | The player's results: `bestRevenue` (most money of a timed shift, target bonus included) with its `category` ("5 min", "10 min", "15 min" or "30 min"), `lastRevenue`, `lastRating`, `totalSessions`, `reputation`. All 0, no category and reputation 50 until a shift is finished. The menu shows "Rekor Diri Sendiri: Rp 1.250.000 (5 menit)" with a gold medal before it, hidden at 0. Casual play never sets the best. It outlives the game: a new game and Hapus data tersimpan keep it, an uploaded file replaces it. Older versions kept it in `pas.summary.v1`: moved here once at the start (`moveSummary`), then that key is removed; a best from there has no category |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |
-| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `smokes`, `flashlight`, `clothes`: outfit ids they have), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
+| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `stamina` 0..1 with `spent` while out of breath, `smokes`, `flashlight`, `clothes`: outfit ids they have), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
 
 Everything read back is checked (unknown ids, wrong types and missing numbers fall back to the
 default), so an old or broken save never breaks the game.

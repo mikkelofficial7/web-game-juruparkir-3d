@@ -208,6 +208,9 @@ export function worn(c: Dressed): Outfit {
 /** Its picture in public/avatars, without the extension: drawn by `npm run avatars`, a vest with and without the hat. */
 export const pictureOf = (outfit: string, hat = true): string => (hatOn(outfit, hat) ? outfit : `${outfit}--none`);
 
+/** The shoes a shoe shop has for somebody: all but the pair they have on. */
+export const shopShoes = (c: Dressed): Piece[] => PIECES.shoes.filter((x) => x.id !== wearing(c).shoes);
+
 /** Whether a piece is among these clothes, by itself or in an outfit. No hat is always there. */
 export const hasPiece = (clothes: readonly string[], p: Part, id: string): boolean =>
   !id || clothes.includes(`${p}:${id}`) || OUTFITS.some((o) => clothes.includes(o.id) && piecesOf(o).includes(`${p}:${id}`));

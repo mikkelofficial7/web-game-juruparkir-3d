@@ -2,7 +2,8 @@
 // taken of the real attendant with everything they wear and hold. `npm run avatars`
 // opens this page and saves what it sends as public/avatars/<outfit id>.webp, and,
 // of a vest without its hat, <vest id>--none.webp;
-// and of each single piece for the clothes shop, part-<part>-<id>.webp.
+// and of each single piece for the clothes shop, part-<part>-<id>.webp;
+// and of each pair of shoes from close by for the shoe shop, shoes-<id>.webp.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -34,6 +35,11 @@ scene.add(key, rim, new THREE.HemisphereLight(0xdfe8ff, 0x8a6a50, 0.7));
 const cam = new THREE.PerspectiveCamera(14.6, W / H, 0.1, 30);
 cam.position.set(0, 1.15, 7.4);
 cam.lookAt(-0.03, 0.915, 0);
+/** Close to the feet, for the shoe shop. */
+const [CLOSE_W, CLOSE_H] = [540, 540];
+const close = new THREE.PerspectiveCamera(14.6, CLOSE_W / CLOSE_H, 0.1, 30);
+close.position.set(0.25, 0.75, 1.75);
+close.lookAt(-0.045, 0.135, 0.03);
 
 const skin = createMaterials().skinned;
 const still = { x: 0, y: 0, sprint: false };
@@ -100,6 +106,22 @@ for (const part of PARTS) for (const { id } of PIECES[part]) {
   only([part], true);
   gl.render(scene, cam);
   await save(`part-${part}-${id}`);
+  man.human.group.removeFromParent();
+}
+
+// The shoes for the shoe shop, on the feet: they have no inside. Those of the uniforms and costumes end under
+// long trousers, navy ones to set them off; the others go with a bare leg.
+gl.autoClear = true;
+gl.setSize(CLOSE_W, CLOSE_H, false);
+for (const { id } of PIECES.shoes) {
+  const long = id !== SHORTS && OUTFITS.some((o) => o.id === id);
+  const mix: Mix = { ...setOf(SHORTS), bottom: long ? 'dinas-perhubungan' : SHORTS, shoes: id };
+  const o = worn({ outfit: mix.top, mix });
+  await loadOutfit(o.look);
+  if (!outfitReady(o.look)) throw new Error(`files missing: shoes ${id}`);
+  const man = stand(o);
+  gl.render(scene, close);
+  await save(`shoes-${id}`);
   man.human.group.removeFromParent();
 }
 await fetch('/save-avatar/done', { method: 'PUT' });

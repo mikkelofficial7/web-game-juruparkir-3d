@@ -84,8 +84,8 @@
 .touch .hud-br, .touch .hud-bl { display: none; }
 .touch-top { display: flex; align-items: flex-start; gap: 10px; }
 .touch-map { display: flex; flex-direction: column; gap: 6px; flex: none; }
-.touch #hud-blood { width: clamp(96px, 27vh, 190px); gap: 5px; font-size: 11px; }
-.touch .blood-bar { flex: 1; width: auto; height: 9px; border-radius: 3px; }
+.touch .body-bar { width: clamp(96px, 27vh, 190px); height: 9px; border-radius: 3px; }
+.touch #hud-stamina { height: 6px; margin-top: -1px; }
 .touch #minimap { --round: clamp(96px, 27vh, 190px); flex: none; }
 .touch .hud-card { padding: 7px 11px; border-radius: 10px; }
 .touch .clock-time { font-size: 20px; }

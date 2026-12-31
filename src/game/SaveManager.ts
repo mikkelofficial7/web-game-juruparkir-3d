@@ -51,6 +51,9 @@ export interface LiveShift {
   flashlight?: boolean;
   /** What is left of the ten hits by vehicles, and of the cigarettes. */
   blood?: number;
+  /** Breath left for running, 0..1, and whether they are still out of it (`Stamina`). */
+  stamina?: number;
+  spent?: boolean;
   smokes?: { sticks: number; puffs: number };
   /** The clothes they have: what the game began in, and everything bought since. Ids of outfits, and `<part>:<id>` of single pieces. */
   clothes?: string[];
@@ -180,7 +183,7 @@ export function readExport(text: string): PlayerSave | null {
         amount: num(t.amount), tip: num(t.tip), startedAt: num(t.startedAt), paidAt: num(t.paidAt), status: t.status === 'cancelled' || t.status === 'refunded' ? t.status : 'paid',
       })),
       reputation: num(s.reputation, 50, 100), risk: num(s.risk, 0, 100), incidents: Math.floor(num(s.incidents)), flashlight: s.flashlight === true,
-      blood: any(s.blood), smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
+      blood: any(s.blood), stamina: num(s.stamina, 1, 1), spent: s.spent === true, smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
       clothes: cleanClothes(s.clothes, cleanCharacter(p)), spot: str(s.spot),
       pin: s.pin && Number.isFinite(s.pin.x) && Number.isFinite(s.pin.z) ? { x: s.pin.x, z: s.pin.z } : null,
       loans: list(s.loans).filter((o) => typeof o.key === 'string' && typeof o.plate === 'string').map((o) => ({

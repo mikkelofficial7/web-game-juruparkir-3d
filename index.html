@@ -82,7 +82,8 @@
           <p id="hud-objective" class="objective-text"></p>
           <p class="objective-text free-text">Parkir gratis, nggak ada juru parkir. Balik ke lahan parkir buat jaga lagi.</p>
         </div>
-        <div id="hud-blood" role="img"><div class="blood-bar"><div id="blood-fill"></div></div><b id="blood-val">100%</b></div>
+        <div id="hud-blood" class="body-bar" role="img"><div id="blood-fill"></div></div>
+        <div id="hud-stamina" class="body-bar" role="img"><div id="stamina-fill"></div></div>
         <div id="hud-smokes" class="hud-card smoke-card for-keys" hidden><span class="prompt-key">I</span><span>Ngerokok</span><b id="smoke-val"></b></div>
       </div>
 
@@ -441,19 +442,20 @@
       </div>
     </div>
 
-    <!-- ===================== CLOTHES ===================== -->
+    <!-- ===================== CLOTHES, SHOES ===================== -->
     <div id="modal-wardrobe" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wardrobe-title">
       <div class="modal-panel dlg wardrobe-panel">
         <div class="dlg-bar"><button type="button" id="btn-wardrobe-close" class="dlg-x" aria-label="Tutup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div class="wardrobe-head">
           <h3 id="wardrobe-title">Beli baju</h3>
-          <div class="wardrobe-tabs" role="tablist" aria-labelledby="wardrobe-title">
+          <div id="wardrobe-tabs" class="wardrobe-tabs" role="tablist" aria-labelledby="wardrobe-title">
             <button type="button" id="wardrobe-tab-set" role="tab" aria-selected="true" aria-controls="wardrobe-outfits">Fulset</button>
             <button type="button" id="wardrobe-tab-mix" role="tab" aria-selected="false" aria-controls="wardrobe-mix">Batangan</button>
           </div>
         </div>
         <div id="wardrobe-outfits" class="char-outfits" role="tabpanel" aria-labelledby="wardrobe-tab-set"></div>
         <div id="wardrobe-mix" class="mix" role="tabpanel" aria-labelledby="wardrobe-tab-mix" hidden></div>
+        <div id="wardrobe-shoes" class="char-outfits" role="tabpanel" aria-labelledby="wardrobe-title" hidden></div>
         <div class="shop-foot">
           <p>Uang kamu<b id="wardrobe-money"></b></p>
           <p>Harga <em id="wardrobe-sale" class="sale" hidden>Diskon 50%</em><b id="wardrobe-price"></b></p>
@@ -495,7 +497,7 @@
               <div class="key-row"><dt><kbd>E</kbd></dt><dd>Isi bensin: berhenti di samping pompa</dd></div>
               <div class="key-row"><dt><kbd>E</kbd><i>tahan</i></dt><dd>Pandu pengemudi masuk</dd></div>
               <div class="key-row"><dt><kbd>Q</kbd></dt><dd>Ganti tempat</dd></div>
-              <div class="key-row"><dt><kbd>P</kbd></dt><dd>Naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+              <div class="key-row"><dt><kbd>P</kbd></dt><dd>Naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, beli sepatu di toko sepatu, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
               <div class="key-row"><dt><kbd>O</kbd></dt><dd>Senter nyala / mati</dd></div>
               <div class="key-row"><dt><kbd>I</kbd></dt><dd>Ngerokok (kalau punya rokok): 4 kali tekan, habis sebatang</dd></div>
               <div class="key-row"><dt><kbd class="wide">Shift</kbd></dt><dd>Saat berkendara: klakson atau bel. W atau ↑ gas, S atau ↓ rem dan mundur, A/D atau ←/→ belok</dd></div>
@@ -508,7 +510,7 @@
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-run"/></svg></b></dt><dd>Lari: tekan sekali, lari terus. Panah kiri/kanan buat belok. Berhenti kalau ditekan lagi, tekan panah bawah, atau pakai tombol aksi</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-jump"/></svg></b></dt><dd>Lompat</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act"/></svg></b></dt><dd>Aksi parkir: tunjuk tempat, tagih (juga di warung &amp; parkiran lain), suruh rapikan. Tahan buat pandu pengemudi masuk</dd></div>
-          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
+          <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-act2"/></svg></b></dt><dd>Aksi 2: naik/turun motor, sepeda &amp; mobil yang diparkir, setop &amp; naik taksi/bajaj, beli makanan, beli baju di toko baju, beli sepatu di toko sepatu, duduk, bersandar di pohon/tembok, tendang tong sampah atau kerucut parkir</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-light"/></svg></b></dt><dd>Senter: tekan sekali nyala, tekan lagi mati</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-smoke"/></svg></b></dt><dd>Ngerokok (kalau punya rokok): 4 kali tekan, habis sebatang</dd></div>
           <div class="key-row"><dt><b class="tc"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cam"/></svg></b></dt><dd>Kamera balik ke belakang</dd></div>

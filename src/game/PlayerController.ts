@@ -387,6 +387,9 @@ export class PlayerController {
     return this.vel.length();
   }
 
+  /** Running on their own feet in this frame, not only holding Shift. */
+  running = false;
+
   /** The seat the attendant is sitting on, if any. */
   seat: Seat | null = null;
   private sitFrom = { x: 0, z: 0, heading: 0, t: 0 };
@@ -610,6 +613,7 @@ export class PlayerController {
   update(dt: number, move: MoveInput, forward: THREE.Vector3, right: THREE.Vector3, world: CollisionWorld, movers: readonly Mover[], carts: readonly OBB[] = [], people: ReadonlyArray<{ x: number; z: number; r: number }> = []): void {
     this.bumped.length = 0;
     this.struck = null;
+    this.running = false;
     const c = CONFIG.player;
     if (this.down) move = { x: 0, y: 0, sprint: false };
     if (this.seat) {
@@ -622,7 +626,9 @@ export class PlayerController {
       else return this.updateLeaning(dt);
     }
     // Wading is slow going.
-    const max = (move.sprint && this.poseHold <= 0 ? c.sprintSpeed : c.speed) * (1 - 0.55 * Math.min(1, this.depth / DEEP));
+    const sprint = move.sprint && this.poseHold <= 0;
+    this.running = sprint && Math.hypot(move.x, move.y) > 0.2;
+    const max = (sprint ? c.sprintSpeed : c.speed) * (1 - 0.55 * Math.min(1, this.depth / DEEP));
     const wx = (forward.x * move.y + right.x * move.x) * max;
     const wz = (forward.z * move.y + right.z * move.x) * max;
     // Little steering in the air: the run-up carries the jump.

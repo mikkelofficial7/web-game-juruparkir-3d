@@ -30,7 +30,7 @@ import { isLine } from '../game/Fleet';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../game/ShopGoods';
 import { InputManager } from '../game/InputManager';
 import type { InteractionTarget } from '../game/InteractionManager';
-import { PlayerController } from '../game/PlayerController';
+import { type MoveInput, PlayerController } from '../game/PlayerController';
 import { knockOver } from '../game/Scare';
 import { pruneMaps } from '../geo/MapStore';
 import { CITIES, isCity, type CityId } from '../geo/Cities';
@@ -53,6 +53,7 @@ import { HUD } from '../ui/HUD';
 import { Dazzle } from '../game/Dazzle';
 import { Flashlight } from '../game/Flashlight';
 import { Cigarette, Smokes } from '../game/Smoking';
+import { Stamina } from '../game/Stamina';
 import { BigMap } from '../ui/BigMap';
 import type { Blip, MapState } from '../ui/MapArt';
 import { MiniMap } from '../ui/MiniMap';
@@ -509,7 +510,7 @@ export class GameApp {
 
   private viewPoint = new THREE.Vector3();
   /** What P would do here, apart from parking work: sit, kick a bin or cone, or lean on something. */
-  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
+  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; shop: 'clothes' | 'shoes'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
   private outOfView(x: number, z: number): boolean {
@@ -683,6 +684,7 @@ export class GameApp {
     this.flashlight.on = false;
     this.overIn = 0;
     this.blood = CONFIG.knock.lives;
+    this.stamina.reset();
     this.smokes.reset();
     this.clothes = cleanClothes(null, SaveManager.loadCharacter());
     this.placePlayer();
@@ -751,6 +753,7 @@ export class GameApp {
     this.incidents = live.incidents;
     this.flashlight.on = !!live.flashlight;
     if (Number.isFinite(live.blood)) this.blood = clamp(Math.floor(live.blood!), 1, CONFIG.knock.lives);
+    this.stamina.reset(live.stamina, live.spent);
     this.smokes.reset(live.smokes?.sticks, live.smokes?.puffs);
     this.clothes = cleanClothes(live.clothes, SaveManager.loadCharacter());
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
@@ -800,7 +803,7 @@ export class GameApp {
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
-      blood: this.blood, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, clothes: this.clothes,
+      blood: this.blood, stamina: this.stamina.left, spent: this.stamina.spent, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, clothes: this.clothes,
       spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
     };
   }
@@ -866,6 +869,12 @@ export class GameApp {
   /** Hits by vehicles still to be survived. */
   private blood: number = CONFIG.knock.lives;
   private smokes = new Smokes();
+  private stamina = new Stamina();
+  /** Where the feet are asked to go; out of breath they only walk. */
+  private footwork(): MoveInput {
+    const move = this.input.getMoveVector();
+    return { ...move, sprint: move.sprint && !this.stamina.spent };
+  }
   private cigarette = new Cigarette();
 
   /** Destroyed with the attendant still in it: the shift is lost, start again or leave. */
@@ -943,13 +952,14 @@ export class GameApp {
   /** Every kind of pole: power and phone poles, street lamps, traffic lights, sign posts. */
   private static readonly POLES = ['pole', 'lamp', 'signal', 'signNoPark', 'signParking', 'billboard'];
 
-  /** The nearest thing to do with P: buy clothes in their shop, a free seat, a bin or cone to kick, a tree or wall to lean on. */
+  /** The nearest thing to do with P: buy clothes or shoes in their shop, a free seat, a bin or cone to kick, a tree or wall to lean on. */
   private findChore(): typeof this.chore {
     const pl = this.player;
     if (pl.riding || pl.seat || pl.leanSpot || pl.airborne) return null;
     const col = this.session!.world.collision;
     const { x, z } = pl.position;
-    if (col.martAt(x, z)?.kind === 'clothes') return { kind: 'dress', label: tr('Beli baju') };
+    const shop = col.martAt(x, z)?.kind;
+    if (shop) return { kind: 'dress', shop, label: tr(shop === 'shoes' ? 'Beli sepatu' : 'Beli baju') };
     const { cabs, border } = this.session!, cab = cabs.near(x, z);
     // An angkot goes where it likes: not in a shift that has to stay near its start.
     const takes = (v: Mover) => !border.zone || !isLine(v.def);
@@ -998,7 +1008,7 @@ export class GameApp {
     else if (c.kind === 'sit') pl.sit(c.seat);
     else if (c.kind === 'lean') pl.leanOn(c.spot);
     else if (c.kind === 'cone') this.kickCone();
-    else if (c.kind === 'dress') this.buyClothes();
+    else if (c.kind === 'dress') this.buyClothes(c.shop);
     else {
       pl.kick(c.spot);
       // The thump lands as the foot does.
@@ -1381,13 +1391,13 @@ export class GameApp {
   /** The outfits and single pieces the attendant has in this game (`cleanClothes`). */
   private clothes: string[] = [];
 
-  /** In a clothes shop (P): buy another outfit, or pieces of several, while the street stands still, and put it on; what they have is only put on. */
-  private buyClothes(): void {
+  /** In a clothes shop (P): buy another outfit, or pieces of several, in a shoe shop other shoes, while the street stands still, and put it on; what they have is only put on. */
+  private buyClothes(shop: 'clothes' | 'shoes'): void {
     this.state = 'paused';
     this.input.setEnabled(false);
     this.audio.freeze(true);
     const me = SaveManager.loadCharacter();
-    this.ui.openWardrobe(me, this.clothes, this.economy.revenue, (choice) => {
+    this.ui.openWardrobe(shop, me, this.clothes, this.economy.revenue, (choice) => {
       this.resume();
       if (!choice || (choice.price && !this.pay(choice.price))) return;
       const c = { ...me, ...choice.wear };
@@ -1650,7 +1660,8 @@ export class GameApp {
     const riding = !!s.ride.bike || !!s.cabs.cab;
     if (s.ride.bike) this.driveBike(dt, bodies);
     else if (s.cabs.cab) this.rideCab(dt);
-    else this.player.update(dt, this.input.getMoveVector(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
+    else this.player.update(dt, this.footwork(), this.cam.forward, this.cam.right, s.world.collision, s.dynamic.movers, s.people.cartBodies(), bodies);
+    if (this.stamina.update(dt, !riding && this.player.running)) this.hud.notify(tr('Capek lari terus. Jalan dulu, nanti kuat lari lagi.'), 'warn');
     if (!riding && this.player.struck) this.knocked(this.player.struck);
     s.dynamic.fallen = riding ? null : this.player.lying;
     if (!riding) for (const o of this.player.bumped) s.people.bump(o as Person, p);
@@ -1894,6 +1905,7 @@ export class GameApp {
       risk: this.risk,
       blood: this.blood,
       bloodMost: CONFIG.knock.lives,
+      stamina: this.stamina.left,
       smokes: this.smokes.sticks,
       timeRemaining: this.time.timeRemaining,
       clockMinutes: this.time.clockMinutes,

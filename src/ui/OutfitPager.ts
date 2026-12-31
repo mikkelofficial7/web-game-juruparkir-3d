@@ -1,5 +1,6 @@
 // The attendant's outfit, chosen like an avatar: one picture to a page, swiped,
 // dragged, or stepped through with the arrows. The page in the middle is the choice.
+// A shoe shop shows its shoes in the same way.
 
 import { ATTRIBUTE_LABELS, type Outfit, pictureOf, worn } from '../game/Character';
 import { label, onLanguage, t } from '../i18n';
@@ -15,16 +16,38 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string):
   return el;
 }
 
-export class OutfitPager {
+/** What the pager shows of its goods. */
+export interface Goods<T> {
+  title: string;
+  prev: string;
+  next: string;
+  picture(o: T, hat: boolean): string;
+  /** Under the name. */
+  note?(o: T): string;
+  /** At rest on one: time to fetch its model. */
+  ready(o: T, hat: boolean): void;
+}
+
+const CLOTHES: Goods<Outfit> = {
+  title: 'Kostum', prev: 'Kostum sebelumnya', next: 'Kostum berikutnya',
+  picture: (o, hat) => pictureOf(o.id, hat),
+  note: (o) => ATTRIBUTE_LABELS[o.attribute],
+  ready: (o, hat) => void loadOutfit(worn({ outfit: o.id, hat }).look), // there by the time the shift starts
+};
+
+/** The pager of the outfits. */
+export const outfitPager = (box: HTMLElement, onPick: (id: string, hat: boolean) => void): Pager<Outfit> => new Pager(box, CLOTHES, onPick);
+
+export class Pager<T extends { id: string; label: string }> {
   private track = make('div', 'outfit-track');
   private name = make('strong', 'outfit-label');
   private attribute = make('small', 'outfit-attr');
-  private outfits: readonly Outfit[] = [];
+  private outfits: readonly T[] = [];
   private pages: HTMLElement[] = [];
   private dots: HTMLElement[] = [];
   private dotRow = make('div', 'outfit-dots');
-  private prev = this.arrow('prev', 'Kostum sebelumnya', () => this.go(this.at - 1));
-  private next = this.arrow('next', 'Kostum berikutnya', () => this.go(this.at + 1));
+  private prev: HTMLButtonElement;
+  private next: HTMLButtonElement;
   private at = -1;
   /** On the way to a page that was asked for: the ones passed by are not chosen. */
   private going = false;
@@ -36,12 +59,14 @@ export class OutfitPager {
   /** The outfits, by id, worn without their hat. */
   private bare = new Set<string>();
 
-  constructor(private box: HTMLElement, private onPick: (id: string, hat: boolean) => void) {
+  constructor(private box: HTMLElement, private goods: Goods<T>, private onPick: (id: string, hat: boolean) => void) {
+    this.prev = this.arrow('prev', goods.prev, () => this.go(this.at - 1));
+    this.next = this.arrow('next', goods.next, () => this.go(this.at + 1));
     this.track.tabIndex = 0;
     this.track.setAttribute('role', 'listbox');
     this.track.setAttribute('aria-orientation', 'horizontal');
     onLanguage(() => {
-      this.track.setAttribute('aria-label', t('Kostum'));
+      this.track.setAttribute('aria-label', t(goods.title));
       this.nameAll();
     });
 
@@ -82,12 +107,12 @@ export class OutfitPager {
     return this;
   }
 
-  private picture(o: Outfit): string {
-    return `./avatars/${pictureOf(o.id, !this.bare.has(o.id))}.webp`;
+  private picture(o: T): string {
+    return `./avatars/${this.goods.picture(o, !this.bare.has(o.id))}.webp`;
   }
 
   /** To choose from these, lined up at `outfit` with or without its `hat`, or at the first when it is not among them. */
-  show(outfits: readonly Outfit[], outfit = '', hat = true): void {
+  show(outfits: readonly T[], outfit = '', hat = true): void {
     this.bare = new Set(hat ? [] : [outfit]);
     this.outfits = outfits;
     this.pages = outfits.map((o, i) => {
@@ -160,7 +185,7 @@ export class OutfitPager {
     this.dots.forEach((d, n) => d.classList.toggle('on', n === i));
     this.track.setAttribute('aria-activedescendant', this.pages[i].id);
     label(this.name, () => t(o.label));
-    label(this.attribute, () => t(ATTRIBUTE_LABELS[o.attribute]));
+    label(this.attribute, () => t(this.goods.note?.(o) ?? ''));
     this.prev.disabled = i === 0;
     this.next.disabled = i === this.outfits.length - 1;
     this.onPick(o.id, !this.bare.has(o.id));
@@ -174,8 +199,8 @@ export class OutfitPager {
   /** At rest: only now fetch the model, not those of all the outfits passed by. */
   private settle(): void {
     this.going = false;
-    const { id } = this.outfits[this.at];
-    void loadOutfit(worn({ outfit: id, hat: !this.bare.has(id) }).look); // ready by the time the shift starts
+    const o = this.outfits[this.at];
+    this.goods.ready(o, !this.bare.has(o.id));
   }
 
   private onKey(e: KeyboardEvent): void {

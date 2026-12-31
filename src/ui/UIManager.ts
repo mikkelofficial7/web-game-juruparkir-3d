@@ -8,7 +8,7 @@ import { label, language, loadingText, onLanguage, setLanguage, t, type Lang } f
 import { LOCATIONS } from '../geo/GeoConfig';
 import { CITIES } from '../geo/Cities';
 import { cityMap } from './CityMap';
-import { OutfitPager } from './OutfitPager';
+import { outfitPager, type Pager } from './OutfitPager';
 import { exportSave } from './ExportSave';
 import { ShopDialog } from './ShopDialog';
 import { type Choice, WardrobeDialog } from './WardrobeDialog';
@@ -18,7 +18,7 @@ import type { P2 } from '../geo/geometry2d';
 import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
 import type { GeoLocation } from '../geo/types';
-import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, type Dressed, VESTS } from '../game/Character';
+import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, type Dressed, type Outfit, VESTS } from '../game/Character';
 import { SaveManager, type StoredSummary } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
@@ -319,7 +319,7 @@ export class UIManager {
     this.$('btn-location-close').addEventListener('click', () => this.closeModal('modal-location'));
   }
 
-  private outfits!: OutfitPager;
+  private outfits!: Pager<Outfit>;
   /** Fill in the start form for somebody else: the player of an uploaded game. */
   setCharacter!: (c: CharacterData) => void;
 
@@ -384,7 +384,7 @@ export class UIManager {
     }));
     pickTimer(this.character.minutes);
 
-    this.outfits = new OutfitPager(this.$('char-outfits'), (outfit, hat) => {
+    this.outfits = outfitPager(this.$('char-outfits'), (outfit, hat) => {
       this.character = { ...this.character, outfit, hat };
     }).offerHats();
     this.outfits.show(VESTS, this.character.outfit, this.character.hat);
@@ -492,10 +492,10 @@ export class UIManager {
   }
 
   private wardrobe = new WardrobeDialog(() => this.closeModal('modal-wardrobe'));
-  /** Other clothes to buy and put on, or to put on again when among those they have; `done` gets what was chosen, or null. */
-  openWardrobe(me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
+  /** Other clothes, or in a shoe shop shoes, to buy and put on, or to put on again when among those they have; `done` gets what was chosen, or null. */
+  openWardrobe(shop: 'clothes' | 'shoes', me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
     this.openModal('modal-wardrobe');
-    this.wardrobe.open(me, has, money, done);
+    this.wardrobe.open(shop, me, has, money, done);
   }
 
   private rideBox = new RideDialog(() => this.closeModal('modal-ride'));

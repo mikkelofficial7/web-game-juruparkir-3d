@@ -131,6 +131,9 @@ export const CONFIG = {
   /** Cigarettes: how many in a pack, presses to finish one, and seconds a puff takes. */
   smoke: { sticks: 16, puffs: 4, seconds: 1.7 },
 
+  /** Seconds of running without a stop until out of breath, of rest or walking until it is all back, and the share that has to be back to run again. */
+  stamina: { run: 300, rest: 300, again: 0.1 },
+
   /** The attendant on foot, run into by a vehicle. */
   knock: {
     speed: 2.5, // a vehicle going this fast (m/s) towards them knocks them over
