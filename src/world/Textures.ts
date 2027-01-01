@@ -1,6 +1,7 @@
 // Every texture is painted on a canvas at startup: no image downloads, one
 // consistent palette, and nothing with third-party licensing.
 
+import type { Boutique } from '../geo/types';
 import { paintCast, paintRoads, paintTrack, ROAD_SHEET } from './RoadArt';
 import * as THREE from 'three';
 import { seededRandom } from '../geo/geometry2d';
@@ -87,7 +88,7 @@ export const SIGNS = [
   ['AGEN GALON & GAS', 'Antar Gratis', '#0277bd', '#ffffff'],
 ];
 /** Over the clothes and shoe shops people walk into (world/Shop), in the colours of their map marks; never picked at random. */
-const SHOP_SIGNS = [['BUTIK & FASHION', 'Pakaian Pria • Wanita • Anak', '#590404', '#ffffff'], ['TOKO SEPATU', 'Sepatu • Sandal • Tas', '#696407', '#ffffff']];
+const SHOP_SIGNS = [['BUTIK & FASHION', 'Pakaian Pria • Wanita • Anak', '#590404', '#ffffff'], ['TOKO SEPATU', 'Sepatu • Sandal • Tas', '#696407', '#ffffff'], ['BARBERSHOP', 'Potong Rambut Pria', '#17181b', '#ffffff']];
 /** The room behind each of those names; any other is a general store. */
 const ROOMS: Array<[RegExp, FrontKind]> = [[/warung|bakso|ayam|padang|sate/i, 'resto'], [/kue|kopi/i, 'coffee'], [/sembako/i, 'mart']];
 /** What stands behind the glass under sign `n`; none for a bank. */
@@ -102,8 +103,8 @@ export const SIGN_COLS = 4;
 export const SIGN_ROWS = 13;
 /** Signs picked by number: the shop signs after them are not among these. */
 export const SIGN_COUNT = BRANDS.length + SIGNS.length;
-/** The cell of the sign over a clothes or shoe shop. */
-export const shopSign = (kind: 'clothes' | 'shoes'): number => SIGN_COUNT + (kind === 'shoes' ? 1 : 0);
+/** The cell of the sign over a clothes or shoe shop or a barber's. */
+export const shopSign = (kind: Boutique): number => SIGN_COUNT + ['clothes', 'shoes', 'barber'].indexOf(kind);
 
 const PACKS = [
   ['Indomia', '#e8262a', '#ffe000'], ['Teh Botul', '#b3121d', '#ffffff'], ['Chitoto', '#f6a800', '#7a1010'], ['Aque', '#dff0fb', '#0b4fa0'],

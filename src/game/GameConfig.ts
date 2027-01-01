@@ -31,12 +31,12 @@ export const CONFIG = {
     radius: 0.32,
     speed: 2.3,
     sprintSpeed: 5.4,
-    speedUp: 50 / 3.6, // m/s running, with the cheat code SPEEDUP
+    speedUp: 140 / 3.6, // m/s running, with the cheat code SPEEDUP
     accel: 9,
     decel: 12,
     turnRate: 11,
     jumpSpeed: 4.0, // m/s upward: about 0.6 m, enough to get onto a stool or bench
-    highJump: 50, // m, with the cheat code HIGHJUMP
+    highJump: 35, // m, with the cheat code HIGHJUMP
     gravity: 13, // a little above real, so the hop feels crisp
     interactRange: 3.4, // measured from the vehicle's body, not its centre
     guideRange: 10,
@@ -179,10 +179,17 @@ export const CONFIG = {
     /** Share of taxis, bajaj and angkot in the traffic where a street passes a famous place (within `hubReach` m), and elsewhere. */
     hubShare: 0.45, elsewhere: 0.2, hubReach: 60,
     /** Share of the car bays in a mapped parking area taken by taxis and bajaj at a famous place, and by any public transport elsewhere. */
-    hubBays: 0.5, otherBays: 0.15 },
+    hubBays: 0.5, otherBays: 0.15,
+    /** The protocol roads (geo/Protocol), on top of that: vehicles for each kilometre of lane, the most at once, and how many of them are motorbikes. */
+    protocol: { perKm: 34, most: 72, bikeShare: 0.35 } },
+
+  /** Stray cats, in alleys only: at most so many at once, this near the attendant and this far from each other (m). */
+  cats: { most: 4, range: 60, apart: 12 },
 
   /** Most vehicles at once on the toll roads and flyovers round the attendant. */
-  highway: { vehicles: 150 },
+  highway: { vehicles: 150,
+    /** Whether passers-by and joggers go up ramps and along toll roads and flyovers by themselves. Footbridges are always open to them. */
+    walkers: false },
 
   economy: { targetBonusRatio: 0.2, maxTip: 2000 },
 

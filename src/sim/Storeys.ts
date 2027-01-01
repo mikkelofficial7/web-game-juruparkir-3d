@@ -55,6 +55,9 @@ export function stand(m: Mart, p: P2, f: Floors): { y: number; ok: boolean } {
 /** The floor a height is on, for the ceiling over it. */
 export const storeyAt = (m: Mart, y: number): number => Math.max(0, Math.min((m.storeys ?? 1) - 1, Math.floor((y - m.floor + 0.3) / (m.rise ?? 3))));
 
+/** What is sold where somebody at height `y` stands in a shop. */
+export const kindAt = (m: Mart, y: number): Mart['kind'] => (m.upper && storeyAt(m, y) > 0 ? m.upper : m.kind);
+
 /** The ceiling over somebody standing at height `y` in a shop: of their floor, or of the one above when they are already near it on the stairs. */
 export function ceilingOver(m: Mart, y: number): number {
   const rise = m.rise ?? 3, clear = m.roof - m.floor, top = (m.storeys ?? 1) - 1;

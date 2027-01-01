@@ -18,7 +18,7 @@ import type { Spots } from './BigMap';
 import type { P2 } from '../geo/geometry2d';
 import type { Basket } from '../game/ShopGoods';
 import { megabytes, savedCities } from '../geo/CityPack';
-import type { GeoLocation } from '../geo/types';
+import type { Boutique, GeoLocation } from '../geo/types';
 import { MAX_NAME_LENGTH, MIN_NAME_LENGTH, SHIFT_MINUTES, type CharacterData, type Dressed, type Outfit, VESTS } from '../game/Character';
 import { SaveManager, type StoredSummary } from '../game/SaveManager';
 import { ABOUT, GRAPHICS, recommend } from '../game/Graphics';
@@ -407,6 +407,7 @@ export class UIManager {
         outfit: this.character.outfit,
         hat: this.character.hat,
         mix: null,
+        hairStyle: SaveManager.loadCharacter().hairStyle, // it may have been cut since this screen was filled in
         minutes: this.character.minutes,
       };
       SaveManager.saveCharacter(c);
@@ -493,8 +494,8 @@ export class UIManager {
   }
 
   private wardrobe = new WardrobeDialog(() => this.closeModal('modal-wardrobe'));
-  /** Other clothes, or in a shoe shop shoes, to buy and put on, or to put on again when among those they have; `done` gets what was chosen, or null. */
-  openWardrobe(shop: 'clothes' | 'shoes', me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
+  /** Other clothes, or in a shoe shop shoes, at a barber's a haircut, to buy and put on, or to put on again when among those they have; `done` gets what was chosen, or null. */
+  openWardrobe(shop: Boutique, me: Dressed, has: readonly string[], money: number, done: (choice: Choice | null) => void): void {
     this.openModal('modal-wardrobe');
     this.wardrobe.open(shop, me, has, money, done);
   }

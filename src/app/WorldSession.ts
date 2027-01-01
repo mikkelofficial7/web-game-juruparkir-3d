@@ -1,6 +1,7 @@
 // Everything that belongs to one loaded location: static world, vehicles,
 // people, and their views. Rebuilt when the player picks another place.
 
+import { storeyAt } from '../sim/Storeys';
 import { highsNear } from '../geo/Highways';
 import { HighVehicle, HighwayTraffic } from '../game/HighwayTraffic';
 import { LEVEL, sameLevel } from '../sim/Decks';
@@ -33,6 +34,10 @@ import { chatFor, voiceOfModel, younger, type Voice } from '../audio/Voices';
 import { CART_BROKEN } from '../game/Remarks';
 import { CART, PedestrianManager, Person, type Walker } from '../game/PedestrianManager';
 import { TrafficManager, TrafficVehicle } from '../game/TrafficManager';
+import { alleysOf, type Cat, StrayCats } from '../game/StrayCats';
+import { CatView } from '../world/Cat';
+import { doorFor, type DoorState, moveDoor, type ShopDoor } from '../sim/Door';
+import { ShopDoors } from '../world/ShopDoors';
 import { StallStops } from '../game/StallStops';
 import { CabStops } from '../game/CabStops';
 import { CabRide } from '../game/CabRide';
@@ -89,7 +94,7 @@ export interface Bubble {
 }
 
 /** Something said out loud by somebody who stays put, for a speech bubble. */
-type Talk = { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } };
+type Talk = { x: number; z: number; y?: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } };
 
 const CHAT_REACH = 3.6; // metres
 const CHAT_REST = 90; // seconds before the same person talks again
@@ -112,7 +117,7 @@ interface Keeper {
   sold: number;
   serving: boolean;
   guest: boolean;
-  talk: { x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } } | null;
+  talk: Talk | null;
 }
 /** Of somebody on foot: startled, choosing from a shelf, paying, or nothing special. */
 /** Run over: how far down or up again they are (Human.floor). */
@@ -153,6 +158,9 @@ export class WorldSession {
   private markers: LotMarkers;
   /** What drives on the toll roads and flyovers. */
   readonly highways: HighwayTraffic;
+  /** The stray cats of the alleys. */
+  readonly cats: StrayCats;
+  private catViews = new Map<Cat, CatView>();
   private cars: HighwayCars;
   private views = new Map<Mover, VehicleView>();
   private humans = new Map<Person, Human>();
@@ -199,6 +207,9 @@ export class WorldSession {
       (p) => this.traffic.hubs.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < h.reach + 60),
       { spots: () => this.lots(), ground: groundAt, room: (g, b, inArea) => this.streetCars.room(g, b, inArea) });
     this.areas.addAreas('start', data.map.areas);
+    this.doors = new ShopDoors(this.scene);
+    this.cats = new StrayCats(this.world.collision, this.dynamic);
+    this.cats.addRegion('start', alleysOf(data.map, this.world.start.index));
     this.streetCars = new StreetCars(this.world.collision, this.dynamic, groundAt, (p) => Math.abs(p.x) < lot.width / 2 + 10 && p.z > -lot.depth - 6 && p.z < lot.roadZ + 12, Math.random, () => this.famousSpots(), (b) => this.areas.reserved(b));
     this.cabStops = new CabStops(this.dynamic, () => this.people);
     this.cabs = new CabRide(this.dynamic, this.traffic, this.streetCars, this.areas, this.cabStops);
@@ -292,10 +303,12 @@ export class WorldSession {
   private cashierSays(m: Mart, k: Keeper, lines: readonly string[]): void {
     this.shopTalk = this.shopTalk.filter((t) => t !== k.talk);
     void m;
-    k.talk = { x: k.at.x, z: k.at.z, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
+    k.talk = { x: k.at.x, z: k.at.z, y: k.human.group.position.y, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
     this.shopTalk.push(k.talk);
     this.onSpeak?.(k.at, voiceOfModel(k.human.look.model), k.talk.vendor);
   }
+  /** How high up the attendant is (m). */
+  private viewerY = 0;
   private syncKeepers(dt: number, viewer: P2): void {
     const marts = this.world.collision.marts, far = (at: P2) => Math.hypot(at.x - viewer.x, at.z - viewer.z);
     for (const [key, k] of this.keepers) {
@@ -304,11 +317,11 @@ export class WorldSession {
       k.human.dispose();
       this.keepers.delete(key);
     }
-    const guestIn = this.world.collision.martAt(viewer.x, viewer.z);
+    const guestIn = this.world.collision.martAt(viewer.x, viewer.z), on = guestIn?.upper ? storeyAt(guestIn, this.viewerY) : 0;
     for (const m of marts) {
-      // A minimarket has one cashier; a clothes or shoe shop two, a man and a woman in the same clothes every day.
-      const posts: Array<{ key: object; at: P2 & { h: number }; till: Till; woman: boolean | null }> = m.cashiers
-        ? m.cashiers.map((c) => ({ key: c, at: c, till: c.till, woman: c.woman }))
+      // A minimarket has one cashier; a clothes or shoe shop two, a man and a woman in the same clothes every day; a barber's has one and the barber, also above another shop.
+      const posts: Array<{ key: object; at: P2 & { h: number }; till: Till; woman: boolean | null; storey?: number }> = m.cashiers
+        ? m.cashiers.map((c) => ({ key: c, at: c, till: c.till, woman: c.woman, storey: c.storey }))
         : [{ key: m, at: m.keeper, till: m.till, woman: null }];
       for (const post of posts) {
         const d = far(post.at);
@@ -316,9 +329,9 @@ export class WorldSession {
         if (!k) {
           if (d > 55) continue;
           const woman = post.woman ?? Math.random() < 0.5;
-          const look = post.woman === null ? cashierLook(m.colours, Math.random, woman) : cashierLook(woman ? SHOP_CASHIERS.woman : SHOP_CASHIERS.man, Math.random, woman);
+          const look = post.woman === null ? cashierLook(m.colours, Math.random, woman) : cashierLook(woman ? SHOP_CASHIERS.woman : post.storey ? SHOP_CASHIERS.barber : m.colours, Math.random, woman);
           const human = new Human(look, this.mats.skinned).hideBones();
-          human.group.position.set(post.at.x, m.floor, post.at.z);
+          human.group.position.set(post.at.x, m.floor + (post.storey ?? 0) * (m.rise ?? 0), post.at.z);
           human.group.rotation.y = post.at.h;
           this.scene.add(human.group);
           this.keepers.set(post.key, (k = { mart: m, at: post.at, till: post.till, human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: post.till.sold, serving: false, guest: false, talk: null }));
@@ -332,8 +345,9 @@ export class WorldSession {
         }
         // Greets the attendant at the door; serves and thanks whoever pays, out loud when the attendant is near enough.
         // In a shop of two tills, only the nearer cashier greets.
-        const guest = guestIn === m && (posts.length < 2 || posts.every((o) => far(o.at) >= d - 1e-6)), serving = (till.serving -= dt) > 0;
-        const near = guest || d < 7;
+        const here = !m.upper || guestIn !== m || (post.storey ?? 0) === on;
+        const guest = guestIn === m && here && posts.every((o) => o.storey !== post.storey || far(o.at) >= d - 1e-6), serving = (till.serving -= dt) > 0;
+        const near = guest || (d < 7 && here && (guestIn === m || !post.storey));
         if (guest && !k.guest) {
           k.thanks = 1.6;
           this.cashierSays(m, k, TILL.welcome);
@@ -409,7 +423,7 @@ export class WorldSession {
   private shopTalk: Talk[] = [];
 
   /** Stall sellers saying thanks just now, for speech bubbles. */
-  get sellerBubbles(): Array<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } }> {
+  get sellerBubbles(): Talk[] {
     return [...this.sellers.filter((s) => s.human && s.bubble.shoutLeft > 0).map((s) => ({ x: s.x, z: s.z, vendor: s.bubble })), ...this.shopTalk, ...this.complaints];
   }
 
@@ -703,6 +717,7 @@ export class WorldSession {
     this.addSellers(r.id, r.stalls);
     this.stops.addStalls(r.id, r.stalls);
     this.areas.addAreas(r.id, r.map.areas);
+    this.cats.addRegion(r.id, alleysOf(r.map, r.index));
   }
 
   /** Built tiles still too far off for people and traffic. */
@@ -718,6 +733,7 @@ export class WorldSession {
     this.traffic.removeRoutes(r.routes);
     this.stops.dropRegion(id);
     this.areas.dropRegion(id);
+    this.cats.dropRegion(id);
     for (const s of this.sellers) if (s.region === id) this.dropSeller(s);
     for (const w of this.cartWrecks) if (w.region === id) this.dropWreck(w);
     this.sellers = this.sellers.filter((s) => s.region !== id);
@@ -767,6 +783,7 @@ export class WorldSession {
     this.areas.reset();
     this.streetCars.reset();
     this.highways.reset();
+    this.cats.reset();
     this.traffic.populate();
     this.people.populate();
     this.syncMovers();
@@ -862,6 +879,7 @@ export class WorldSession {
 
   /** `customers` is off behind the menu, where only street life continues. */
   update(dt: number, player: { x: number; z: number; y?: number }, viewer: { x: number; z: number }, customers: boolean, offer: ParkingBay | null): void {
+    this.viewerY = player.y ?? 0;
     for (const t of this.shopTalk) t.vendor.shoutLeft -= dt;
     this.shopTalk = this.shopTalk.filter((t) => t.vendor.shoutLeft > 0);
     this.followComplaints(dt);
@@ -888,6 +906,8 @@ export class WorldSession {
     this.traffic.focus = player;
     this.people.update(dt, player);
     this.people.updateCustomers(this.vehicles.vehicles, dt, player);
+    this.cats.update(dt, player);
+    this.syncCats(dt);
     this.world.update(dt, viewer);
     this.cones.update(
       dt,
@@ -898,6 +918,37 @@ export class WorldSession {
     this.stream(dt, player);
     this.markers.update(dt, offer, this.vehicles.vehicles);
     this.syncViews(dt, viewer);
+  }
+
+  private doors: ShopDoors;
+  private syncDoors(dt: number, viewer: P2): void {
+    const { marts } = this.world.collision, { self, people } = this.dynamic;
+    for (const m of marts) {
+      if (!m.door || Math.abs(m.front.x - viewer.x) > 70 || Math.abs(m.front.z - viewer.z) > 70) continue;
+      moveDoor(m.door, dt, people.filter((p) => p !== self && Math.abs(p.x - m.front.x) < 4 && Math.abs(p.z - m.front.z) < 4), this.ride.bike ? null : self);
+    }
+    this.doors.sync(marts, viewer);
+  }
+  /** The shop door the attendant stands at, if any, and how they find it. */
+  doorNear(x: number, z: number): { door: ShopDoor; mart: Mart; state: DoorState } | null {
+    for (const mart of this.world.collision.marts) {
+      if (!mart.door || Math.abs(mart.front.x - x) > 5 || Math.abs(mart.front.z - z) > 5) continue;
+      const state = doorFor(mart.door, { x, z }, [...this.dynamic.movers.map((m) => m.body()), ...this.people.cartBodies()]);
+      if (state) return { door: mart.door, mart, state };
+    }
+    return null;
+  }
+
+  private syncCats(dt: number): void {
+    for (const c of this.cats.cats) {
+      let v = this.catViews.get(c);
+      if (!v) {
+        this.catViews.set(c, (v = new CatView(c)));
+        this.scene.add(v.mesh);
+      }
+      v.update(dt);
+    }
+    for (const [c, v] of this.catViews) if (!this.cats.cats.includes(c)) { v.dispose(); this.catViews.delete(c); }
   }
 
   parkingResult(bay: ParkingBay, good: boolean): void {
@@ -1077,8 +1128,9 @@ export class WorldSession {
   private viewer = { x: 0, z: 0 };
   private syncViews(dt: number, viewer: { x: number; z: number }): void {
     this.viewer = { x: viewer.x, z: viewer.z };
-    this.cars.sort(this.highways.vehicles, viewer);
-    const movers = [...this.dynamic.movers, ...this.dynamic.high].filter((m) => !(m instanceof HighVehicle) || this.cars.own(m));
+    const light = this.traffic.vehicles.filter((v) => v.light);
+    this.cars.sort(light.length ? [...this.highways.vehicles, ...light] : this.highways.vehicles, viewer);
+    const movers = [...this.dynamic.movers, ...this.dynamic.high].filter((m) => !(m instanceof HighVehicle || (m instanceof TrafficVehicle && m.light)) || this.cars.own(m));
     for (const m of movers) {
       let v = this.views.get(m);
       if (!v || v.worn !== wearKey(m)) {
@@ -1144,6 +1196,7 @@ export class WorldSession {
     }
 
     this.syncKeepers(dt, viewer);
+    this.syncDoors(dt, viewer);
     this.syncOwners(dt, viewer);
     const people = new Set<Person>(this.people.walkers);
     for (const c of this.people.customers.values()) {
@@ -1419,6 +1472,8 @@ export class WorldSession {
     for (const [p, s] of this.special) this.dropSpecial(p, s);
     for (const v of this.views.values()) v.dispose();
     this.cars.dispose();
+    for (const v of this.catViews.values()) v.dispose();
+    this.doors.dispose();
     for (const h of [...this.humans.values(), ...this.pool]) {
       h.group.removeFromParent();
       h.dispose();

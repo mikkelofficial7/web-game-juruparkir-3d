@@ -1,5 +1,5 @@
 // Draws public/avatars/<outfit id>.webp, the pictures in the popup "Pilih persona":
-// `npm run avatars`, after adding or changing an outfit. Opens avatars.html in Chrome
+// `npm run avatars`, after adding or changing an outfit; `npm run avatars hair` (or shoes, outfits) for only those. Opens avatars.html in Chrome
 // without a window. Chrome elsewhere: CHROME=/path/to/chrome npm run avatars
 
 import { spawn } from 'node:child_process';
@@ -39,7 +39,7 @@ const server = await createServer({
 });
 await server.listen();
 const profile = mkdtempSync(join(tmpdir(), 'avatars-'));
-const browser = spawn(chrome, ['--headless=new', '--no-first-run', `--user-data-dir=${profile}`, `${server.resolvedUrls.local[0]}avatars.html`], { stdio: 'ignore' });
+const browser = spawn(chrome, ['--headless=new', '--no-first-run', `--user-data-dir=${profile}`, `${server.resolvedUrls.local[0]}avatars.html${process.argv[2] ? `?only=${process.argv[2]}` : ''}`], { stdio: 'ignore' });
 const closed = new Promise((ok) => browser.on('exit', ok));
 browser.on('error', (e) => {
   console.error(`Chrome did not start: ${e.message}`);

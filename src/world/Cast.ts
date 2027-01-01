@@ -4,6 +4,7 @@
 // outfit is chosen; hats and tools are in Gear.ts.
 
 import * as THREE from 'three';
+import { shave } from './Hair';
 import { mix } from './Mix';
 import { CAST } from './People';
 
@@ -82,6 +83,17 @@ export function dyed(m: CastModel, [first, second]: readonly [number, number]): 
 /** The name of a figure in the shirt, trousers and shoes of these models; just the model's when they are all of one. */
 export const mixName = (top: string, bottom: string, shoes: string): string => (top === bottom && top === shoes ? top : `${top}+${bottom}+${shoes}`);
 
+/** The name of a figure with a haircut (HAIRCUTS in Character.ts): the model's hair is shaved for it. */
+export const shavedName = (name: string, cut: string): string => `${name}@${cut}`;
+
+async function loadShaved(name: string): Promise<void> {
+  const [of, cut] = name.split('@');
+  await loadModel(of);
+  const m = castModel(of);
+  if (m) models.set(name, shave(m, cut));
+  else fetched.delete(name);
+}
+
 async function loadMix(name: string): Promise<void> {
   const parts = name.split('+');
   await Promise.all(parts.map(loadModel));
@@ -93,7 +105,7 @@ async function loadMix(name: string): Promise<void> {
 /** Fetch one model, once. Never fails: without it the drawn figure is used. */
 export function loadModel(name: string): Promise<void> {
   let p = fetched.get(name);
-  if (!p) fetched.set(name, (p = name.includes('+') ? loadMix(name) : load(name)));
+  if (!p) fetched.set(name, (p = name.includes('@') ? loadShaved(name) : name.includes('+') ? loadMix(name) : load(name)));
   return p;
 }
 
@@ -107,7 +119,8 @@ export function restModel(name: string | undefined): void {
   m.near.dispose();
   m.far.dispose();
   for (const mat of [m.material].flat()) (mat as THREE.MeshStandardMaterial).map?.dispose();
-  if (!name!.includes('+')) return;
+  if (name!.includes('@')) restModel(name!.split('@')[0]);
+  if (!/[+@]/.test(name!)) return;
   models.delete(name!); // put together again when it is next worn
   fetched.delete(name!);
 }

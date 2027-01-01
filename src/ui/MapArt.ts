@@ -5,6 +5,7 @@ import { walkInMarts } from '../geo/ParkingSpots';
 import { walkInShops } from '../world/ShopList';
 import { LANDMARKS, type LandmarkId } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
+import { isBoutique } from '../geo/Boutiques';
 import type { MapData, MarkKind, RoadClass } from '../geo/types';
 import type { LotLayout } from '../sim/LotLayout';
 
@@ -303,17 +304,21 @@ export interface Mark extends P2 {
 }
 /** So much larger is such a minimarket. */
 export const BIG_MARK = 1.5;
-/** Clothes and shoe shops: drawn as big as a filling station. */
-export const asFuel = (kind: MarkKind): boolean => kind === 'clothes' || kind === 'shoes';
+/** Clothes and shoe shops and barbers: drawn as big as a filling station. */
+export const asFuel = (kind: MarkKind): boolean => isBoutique(kind);
 const marks = new WeakMap<MapData, Mark[]>();
 /** Every school, hospital or clinic, workshop, convenience store, clothes and shoe shop on a map; the same kind within 30 m counts once. */
 export function marksOf(m: MapData): readonly Mark[] {
   let l = marks.get(m);
   if (!l) {
     l = [...walkInMarts(m)].map((b): Mark => ({ ...centroid(b.ring), mark: 'store', big: true }));
-    // Clothes and shoe shops only where people can walk in.
-    for (const b of walkInShops(m)) l.push({ ...centroid(b.ring), mark: b.boutique! });
-    const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois].filter((o) => o.mark !== 'clothes' && o.mark !== 'shoes');
+    // Clothes and shoe shops and barbers only where people can walk in.
+    for (const b of walkInShops(m)) {
+      if (!b.upstairs) l.push({ ...centroid(b.ring), mark: b.boutique! });
+      // Two shops in one building: each where it is mapped.
+      else for (const mark of [b.boutique!, b.upstairs]) l.push({ ...(m.pois.find((p) => p.home === b.id && p.mark === mark)?.at ?? centroid(b.ring)), mark });
+    }
+    const all = [...m.buildings.map((b) => ({ mark: b.mark, at: b.mark && centroid(b.ring) })), ...m.pois].filter((o) => !isBoutique(o.mark));
     for (const { mark, at } of all) {
       if (mark && at && !l.some((o) => o.mark === mark && Math.hypot(o.x - at.x, o.z - at.z) < 30)) l.push({ x: at.x, z: at.z, mark });
     }
@@ -332,6 +337,8 @@ const MARKS: Record<MarkKind, { disc: string; ink: string; /** the border, where
   workshop: { disc: '#000000', ink: '#ffffff', turn: Math.PI / 4, path: 'M-1.500-.4V6.200a1.500 1.500 0 0 0 3 0V-.4A3.900 3.900 0 0 0 1.600-7.400V-4L0-2.900-1.600-4V-7.400A3.900 3.900 0 0 0-1.500-.4Z' },
   store: { disc: '#00d5e0', ink: '#000000', rim: '#ffffff', turn: 0, path: 'M-5.600-6H5.600L7-1.700a1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0 1.750 1.600 0 0 1-3.500 0ZM-5.500 1H5.500V6H-5.500ZM1 2.200H3.900V6H1ZM-4 2.200H-.6V4.500H-4Z' },
   clothes: { disc: '#590404', ink: '#ffffff', turn: 0, path: 'M-2.04-5.44L-5.78-3.74-6.97-.51-4.59.51-3.91-1.02V5.44H3.91V-1.02L4.59.51 6.97-.51 5.78-3.74 2.04-5.44A2.04 1.7 0 0 1-2.04-5.44Z' },
+  // A safety razor on grey, lying aslant.
+  barber: { disc: '#a3a8ad', ink: '#000000', turn: Math.PI / 4, path: 'M-5.1-7.4H5.1Q5.9-7.4 5.9-6.6V-4.7H-5.9V-6.6Q-5.9-7.4-5.1-7.4ZM-4.9-3.9H4.9V-2.9H1.1V-1.7H-1.1V-2.9H-4.9ZM-1.5-1.1H1.5V6.5Q1.5 7.6 0 7.6Q-1.5 7.6-1.5 6.5Z' },
   shoes: { disc: '#696407', ink: '#ffffff', turn: 0, path: 'M-6.4-4.2H-2.8L.4-1.5 4-.3C6.1.2 6.8.9 6.8 2.1H-6.5ZM-6.7 2.8H6.8V3.5Q6.8 4.3 6 4.3H-5.9Q-6.7 4.3-6.7 3.5ZM-3.1-2.1a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0ZM-1.7-1.1a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0Z' },
 };
 const markPaths = new Map<MarkKind, Path2D>();

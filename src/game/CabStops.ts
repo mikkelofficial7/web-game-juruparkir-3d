@@ -59,7 +59,7 @@ export function latFor(v: TrafficVehicle, s: number, p: P2, world: DynamicWorld,
 }
 
 /** On its way along the street with room for somebody. */
-export const isFree = (v: TrafficVehicle): boolean => takesFares(v.def) && !v.fare && !v.hired && !v.stop && !v.borrowed && !v.held && !v.swerving && v.route.pump === undefined && !v.done;
+export const isFree = (v: TrafficVehicle): boolean => takesFares(v.def) && !v.midway && !v.fare && !v.hired && !v.stop && !v.borrowed && !v.held && !v.swerving && v.route.pump === undefined && !v.done;
 
 /** From the bumper to whoever called (m): a little more than a driver keeps from people, so it does get there. */
 export const SHORT = 1.6;

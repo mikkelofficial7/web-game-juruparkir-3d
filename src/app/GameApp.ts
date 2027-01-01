@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { LOCATIONS } from '../geo/GeoConfig';
 import { LANDMARKS, measured, placeLandmark, toMap, type LandmarkId } from '../geo/Landmarks';
-import type { GeoLocation } from '../geo/types';
+import { BOUTIQUES } from '../geo/Boutiques';
+import type { Boutique, GeoLocation } from '../geo/types';
 import { closestOnSegment, pointInPolygon, yOf, type P2 } from '../geo/geometry2d';
 import { placeMini } from '../geo/Kampung';
 import { Way } from '../game/Way';
@@ -20,7 +21,7 @@ import { fetchWeather, type Weather } from '../geo/WeatherClient';
 import { loadWorldData, NoSiteError } from '../geo/WorldSource';
 import { CameraController } from '../game/CameraController';
 import { canSeal, openSave } from '../game/SaveFile';
-import { cleanClothes, type CharacterData, worn } from '../game/Character';
+import { cleanClothes, type CharacterData, packClothes, unpackClothes, wearing, worn } from '../game/Character';
 import { EconomyManager } from '../game/EconomyManager';
 import type { Crash } from '../game/BikeRide';
 import { isWreck, lasts } from '../game/Damage';
@@ -63,6 +64,8 @@ import { ABOUT, GRAPHICS } from '../game/Graphics';
 import { createMaterials, lightCity, type Materials } from '../world/Materials';
 import { VehicleFactory } from '../world/VehicleFactory';
 import { LEVEL } from '../sim/Decks';
+import { kindAt, storeyAt } from '../sim/Storeys';
+import { type DoorState, openDoor, type ShopDoor } from '../sim/Door';
 import { SEE, WorldSession, type Bubble, type Offer } from './WorldSession';
 import { loadCast } from '../world/Cast';
 import { loadOutfit } from '../world/Gear';
@@ -513,7 +516,7 @@ export class GameApp {
 
   private viewPoint = new THREE.Vector3();
   /** What P would do here, apart from parking work: sit, kick a bin or cone, or lean on something. */
-  private chore: { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; shop: 'clothes' | 'shoes'; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
+  private chore: { kind: 'door'; door: ShopDoor; state: DoorState; label: string } | { kind: 'ride'; ride: () => void; label: string } | { kind: 'hail'; v: TrafficVehicle; s: number; label: string } | { kind: 'sit'; seat: Seat; label: string } | { kind: 'cone'; label: string } | { kind: 'dress'; shop: Boutique; label: string } | { kind: 'kick' | 'lean'; spot: Spot; label: string } | null = null;
 
   /** Out of the camera's sight (behind it, off screen or beyond drawing range). */
   private outOfView(x: number, z: number, height = 0, far = SEE + 10): boolean {
@@ -665,7 +668,10 @@ export class GameApp {
   /** A new shift, not one taken up again. A new casual game wipes the whole saved player first. */
   private newGame(): void {
     const c = SaveManager.loadCharacter();
-    if (c.minutes === 0 && this.session) SaveManager.resetPlayer(c, this.session.data.location);
+    if (c.minutes === 0 && this.session) {
+      SaveManager.resetPlayer(c, this.session.data.location);
+      this.applyCharacter(SaveManager.loadCharacter()); // with the hair they came with
+    }
     this.startSession();
   }
 
@@ -758,7 +764,7 @@ export class GameApp {
     if (Number.isFinite(live.blood)) this.blood = clamp(Math.floor(live.blood!), 1, CONFIG.knock.lives);
     this.stamina.reset(live.stamina, live.spent);
     this.smokes.reset(live.smokes?.sticks, live.smokes?.puffs);
-    this.clothes = cleanClothes(live.clothes, SaveManager.loadCharacter());
+    this.clothes = unpackClothes(live, SaveManager.loadCharacter());
     // Another spot asked for in the address since then: stay there, where startSession put the attendant.
     // After an update that moved the lot, saved positions mean nothing: start at the lot.
     const here = this.session!.data.location, moved = live.lot ? live.lot !== lotKey(here) : !!here.beside;
@@ -823,7 +829,7 @@ export class GameApp {
       timeRemaining: this.time.timed ? this.time.timeRemaining : -1, elapsed: this.elapsed,
       revenue: this.economy.revenue, transactions: this.economy.transactions,
       reputation: this.reputation, risk: this.risk, incidents: this.incidents, flashlight: this.flashlight.on,
-      blood: this.blood, stamina: this.stamina.left, spent: this.stamina.spent, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, clothes: this.clothes,
+      blood: this.blood, stamina: this.stamina.left, spent: this.stamina.spent, smokes: { sticks: this.smokes.sticks, puffs: this.smokes.puffs }, ...packClothes(this.clothes),
       spot: this.askedSpot, pin: this.pin, loans: s.ride.save(),
     };
   }
@@ -978,12 +984,15 @@ export class GameApp {
     if (pl.riding || pl.seat || pl.leanSpot || pl.airborne) return null;
     const col = this.session!.world.collision;
     const { x, z, y } = pl.position;
-    if (y > LEVEL) {
+    const room = col.indoors(x, z, y), shop = room && kindAt(room, y);
+    if (y > LEVEL && !room) {
       const up = this.session!.bikeNear(x, z, y);
       return up && { kind: 'ride', ride: () => this.getOn(up.ride), label: tr(up.car ? 'Kemudikan {x}' : 'Naik {x}', { x: tr(up.label) }) };
     }
-    const shop = col.martAt(x, z)?.kind;
-    if (shop) return { kind: 'dress', shop, label: tr(shop === 'shoes' ? 'Beli sepatu' : 'Beli baju') };
+    // At the door of a shop, before anything else there is to do on the pavement.
+    const way = y > LEVEL ? null : this.session!.doorNear(x, z);
+    if (way && way.state !== 'open') return { kind: 'door', door: way.door, state: way.state, label: way.state === 'locked' ? tr('Pintunya terkunci') : way.state === 'blocked' ? tr('Pintunya terhalang') : tr('Masuk {x}', { x: [way.mart.kind, way.mart.upper].filter((k, i) => k || !i).map((k) => tr(k ? BOUTIQUES[k].door : 'minimarket')).join(' & ') }) };
+    if (shop) return { kind: 'dress', shop, label: tr(BOUTIQUES[shop].buy) };
     const { cabs, border } = this.session!, cab = cabs.near(x, z);
     // An angkot goes where it likes: not in a shift that has to stay near its start.
     const takes = (v: Mover) => !border.zone || !isLine(v.def);
@@ -1024,6 +1033,7 @@ export class GameApp {
     }
     if (pl.seat) return pl.standUp();
     if (pl.leanSpot) return pl.stopLeaning();
+    if (this.chore?.kind === 'door') return this.enter(this.chore);
     if (this.food) return this.food.shelf ? this.shop(this.food.shelf, this.food.thank) : this.buy(this.food);
     const c = this.chore;
     if (!c) return;
@@ -1038,6 +1048,13 @@ export class GameApp {
       // The thump lands as the foot does.
       window.setTimeout(() => this.state === 'playing' && this.audio.bang(), 300);
     }
+  }
+
+  /** Open the door of a shop, when it lets itself be opened. */
+  private enter({ door, state }: { door: ShopDoor; state: DoorState }): void {
+    if (state === 'blocked') return void this.hud.notify(tr('Pintunya terhalang kendaraan. Tunggu sampai kosong.'), 'info');
+    if (!openDoor(door)) return void this.hud.notify(tr('Pintunya terkunci. Tokonya tidak buka.'), 'info');
+    this.player.gesture('interact', 0.5, { x: (door.a.x + door.b.x) / 2, z: (door.a.z + door.b.z) / 2 });
   }
 
   /** The cone flies off as the foot lands, further when running up to it. */
@@ -1467,8 +1484,8 @@ export class GameApp {
   /** The outfits and single pieces the attendant has in this game (`cleanClothes`). */
   private clothes: string[] = [];
 
-  /** In a clothes shop (P): buy another outfit, or pieces of several, in a shoe shop other shoes, while the street stands still, and put it on; what they have is only put on. */
-  private buyClothes(shop: 'clothes' | 'shoes'): void {
+  /** In a clothes shop (P): buy another outfit, or pieces of several, in a shoe shop other shoes, at a barber's a haircut, while the street stands still, and put it on; what they have is only put on. */
+  private buyClothes(shop: Boutique): void {
     this.state = 'paused';
     this.input.setEnabled(false);
     this.audio.freeze(true);
@@ -1482,8 +1499,10 @@ export class GameApp {
       this.clothes = cleanClothes(this.clothes, c);
       this.saveLive(); // the money goes with the clothes, whatever happens next
       if (!choice.price) return void this.hud.notify(tr('Sekarang pakai {x}.', { x: choice.name }), 'good');
-      this.hud.notify(tr('Beli {x}: -{p}', { x: choice.name, p: formatRupiah(choice.price) }), 'warn');
-      const p = this.player.position, tills = this.session!.world.collision.martAt(p.x, p.z)?.tills ?? [];
+      this.hud.notify(tr(shop === 'barber' ? 'Potong rambut {x}: -{p}' : 'Beli {x}: -{p}', { x: choice.name, p: formatRupiah(choice.price) }), 'warn');
+      if (shop === 'barber' && wearing(me).hat) this.hud.notify(tr('Topinya dilepas dulu, biar kelihatan.'), 'good');
+      const p = this.player.position, m = this.session!.world.collision.martAt(p.x, p.z);
+      const tills = (m?.cashiers ?? []).filter((c) => (c.storey ?? 0) === (m!.upper ? storeyAt(m!, p.y) : 0)).map((c) => c.till);
       const far = (o: (typeof tills)[number]) => Math.hypot(o.at.x - p.x, o.at.z - p.z);
       const till = [...tills].sort((a, b) => far(a) - far(b))[0];
       if (till) till.sold++; // the cashier there says thanks
@@ -1806,6 +1825,7 @@ export class GameApp {
     else if (this.askTarget) this.hud.showPrompt(tr('Suruh {x} parkir', { x: tr(this.askTarget.v.def.label) }), false, false);
     else if (this.stallTarget) this.hud.showPrompt(tr('Tagih {x}', { x: formatRupiah(this.stallTarget.fee) }), false, false);
     else if (this.player.seat || this.player.leanSpot) this.hud.showPrompt(tr(this.player.seat ? 'Berdiri' : 'Berhenti bersandar'), false, false, 'P');
+    else if (this.chore?.kind === 'door') this.hud.showPrompt(this.chore.label, false, false, 'P');
     else if (this.food?.shelf) this.hud.showPrompt(tr('Belanja di {x}', { x: tr(this.food.shelf) }), false, false, 'P');
     else if (this.food) this.hud.showPrompt(tr('Beli {x} seharga {p}', { x: tr(this.food.name), p: formatRupiah(this.food.price) }), false, false, 'P');
     else if (this.chore) this.hud.showPrompt(this.chore.label, false, false, 'P');

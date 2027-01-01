@@ -5,6 +5,7 @@
 // middle lies in it, from the same line, so neighbours meet without a gap.
 
 import type { Steps } from '../app/steps';
+import { CONFIG } from '../game/GameConfig';
 import { DECK_AT, type HighIndex, type HighLine, type HighMap, type TollGate } from '../geo/Highways';
 import { closestOnSegment, dist, type P2, type WalkLine } from '../geo/geometry2d';
 import { along, stops, type Stop } from '../geo/HighPath';
@@ -166,7 +167,7 @@ export function* buildHighways(w: HighSite): Steps {
     const st = stops(l), total = st[st.length - 1].s, asphalt = get('asphalt'), paint = get('paint'), trim = get('trim');
     const thick = l.width > 9 ? 2 : 1.5, bus = l.kind === 'bus';
     // On foot along the edge, the hard shoulder where there is one: left of the traffic, on both sides of a road with traffic both ways.
-    const edges = (bus ? [] : l.oneway ? [-1] : [-1, 1]).map((s) => ({ s, line: [] as WalkLine }));
+    const edges = (bus || !CONFIG.highway.walkers ? [] : l.oneway ? [-1] : [-1, 1]).map((s) => ({ s, line: [] as WalkLine }));
     const cut = () => { for (const e of edges) { if (e.line.length > 1) ways.push(Object.assign(e.line, { road: true as const })); e.line = []; } };
     for (let i = 1; i < st.length; i++) {
       const [p, q] = [st[i - 1], st[i]], m = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, h = (p.h + q.h) / 2;

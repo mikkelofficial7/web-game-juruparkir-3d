@@ -10,6 +10,7 @@ import { Mover, type DynamicWorld } from '../sim/Mover';
 import { bodyAt } from '../sim/LotLayout';
 import { obbOverlap, type Pose } from '../sim/obb';
 import { PathTrack } from '../sim/PathTrack';
+import { bezierJoin } from '../geo/RoadGraph';
 
 export interface TrafficRoute {
   track: PathTrack;
@@ -20,6 +21,8 @@ export interface TrafficRoute {
   leave?: number;
   /** A roadside pump: mostly motorbikes. */
   mini?: true;
+  /** A lane of a protocol road (1 = by the kerb), which has traffic of its own. */
+  protocol?: number;
   /** What a hired cab drives at most, `s` metres along. */
   limit?: (s: number) => number;
 }
@@ -48,6 +51,16 @@ export class TrafficVehicle extends Mover {
 
   /** A taxi or bajaj with somebody in it, or called by somebody: not to be had by anyone else. */
   fare: object | null = null;
+  /** One of the steady stream on a protocol road: drawn light from further off (HighwayCars). */
+  get light(): boolean {
+    return !!this.route.protocol && this.def.type !== 'motorcycle' && !this.hired && !this.kept && !this.fare && !this.stop;
+  }
+  /** In a middle lane of a protocol road: does not pull over for anybody. */
+  get midway(): boolean {
+    return (this.route.protocol ?? 1) > 1;
+  }
+  readonly rise = 0;
+  readonly shown = true;
   /** Taking the attendant somewhere: keeps to its own route, and stays however far it gets. */
   hired = false;
   /** An angkot with the attendant in it, on its own line: not let go out of sight. */
@@ -130,6 +143,10 @@ export class TrafficVehicle extends Mover {
     if (this.hired || this.asked || t.length - this.s > 14 || this.stop) return;
     this.asked = true;
     const p = t.at(this.s);
+    if (this.route.protocol) {
+      if (!this.joinOn(routes, p)) this.asked = t.length - this.s < 6; // perhaps the map goes on in a moment
+      return;
+    }
     // An angkot runs its line back and forth: round at the end into the other lane, where there is one.
     if (this.code && this.turnBack(routes, p)) return;
     for (const r of routes) {
@@ -141,6 +158,32 @@ export class TrafficVehicle extends Mover {
       this.asked = false;
       return;
     }
+    // In the middle of a protocol road: in with its traffic.
+    const lanes = routes.filter((r) => r.protocol);
+    if (lanes.length) this.joinOn(lanes, p);
+  }
+
+  /** From the end of a stretch of protocol road on into the nearest lane that leads on, of one if there is any. */
+  private joinOn(routes: readonly TrafficRoute[], p: Pose): boolean {
+    let best: { r: TrafficRoute; s: number } | null = null, bd = Infinity;
+    for (const r of routes) {
+      if (r === this.route || r.pump !== undefined) continue;
+      const s = r.track.project(p.x, p.z), q = r.track.at(s), d = Math.hypot(q.x - p.x, q.z - p.z), k = d + (r.protocol ? 0 : 6);
+      if (d > 7 || k >= bd || r.track.length - s < 40 || Math.cos(q.h - p.h) < 0.9) continue;
+      [best, bd] = [{ r, s }, k];
+    }
+    if (!best) return false;
+    const { r, s } = best, d = Math.hypot(r.track.at(s).x - p.x, r.track.at(s).z - p.z);
+    this.asked = false;
+    if (d < 0.7) { this.route = r; this.s = s; return true; }
+    // Over to it by a gentle curve.
+    const rest: P2[] = [], from = { x: p.x - Math.sin(p.h), z: p.z - Math.cos(p.h) };
+    for (let k = s + 8 + d * 4; k < r.track.length; k += 2) rest.push(r.track.at(k));
+    if (rest.length < 3) return false;
+    const { stop, lat } = this;
+    this.follow({ track: PathTrack.fromPolyline([p, ...bezierJoin([from, p], rest), ...rest], 0.5), weight: 0, speed: r.speed, protocol: r.protocol });
+    [this.stop, this.lat] = [stop, lat];
+    return true;
   }
 
   /** Round into the lane the other way, a few metres across, by a wide U-turn; false when there is none. */
@@ -293,6 +336,7 @@ export class TrafficManager {
     // Filling at the start of a shift, before anything is seen: anywhere goes.
     this.filling = true;
     for (let i = 0; i < CONFIG.traffic.vehicles * 3 && this.vehicles.length < CONFIG.traffic.vehicles; i++) this.spawn(this.rnd());
+    this.stream(CONFIG.traffic.protocol.most * 4);
     this.filling = false;
     this.fillPumps(this.routes);
   }
@@ -356,6 +400,25 @@ export class TrafficManager {
     return best;
   }
 
+  /** Lanes of protocol roads near the player, and how many vehicles belong on them. */
+  private lanes: TrafficRoute[] = [];
+  private most = 0;
+  /** Keep the protocol roads round the player in steady traffic: up to `tries` more, unseen. */
+  private stream(tries: number): void {
+    const f = this.focus, { perKm, most } = CONFIG.traffic.protocol;
+    let reach = 0;
+    this.lanes = this.routes.filter((r) => {
+      if (!r.protocol) return false;
+      const n = f ? this.samples(r).filter((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260).length : this.samples(r).length;
+      reach += n * 20;
+      return n > 0;
+    });
+    this.most = Math.min(most, Math.round((reach * perKm) / 1000));
+    let now = this.vehicles.reduce((n, v) => n + (v.route.protocol ? 1 : 0), 0);
+    for (; tries > 0 && now < this.most; tries--) if (this.spawn(this.rnd(), undefined, true)) now++;
+  }
+  private streamIn = 0;
+
   /** Routes of a map tile that just loaded. */
   addRoutes(routes: TrafficRoute[]): void {
     this.routes.push(...routes);
@@ -408,9 +471,9 @@ export class TrafficManager {
     }
   }
 
-  private spawn(at: number, forced?: string): TrafficVehicle | null {
+  private spawn(at: number, forced?: string, stream = false): TrafficVehicle | null {
     const f = this.focus;
-    const pool = f ? this.routes.filter((r) => r.pump === undefined && this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes.filter((r) => r.pump === undefined);
+    const pool = stream ? this.lanes : f ? this.routes.filter((r) => r.pump === undefined && !r.protocol && this.samples(r).some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 260)) : this.routes.filter((r) => r.pump === undefined && !r.protocol);
     if (!pool.length) return null;
     // Taxis, bajaj and angkot go where the passengers are.
     const { hubShare, elsewhere, hubReach } = CONFIG.traffic;
@@ -418,14 +481,16 @@ export class TrafficManager {
     const past = forced || !near.length ? [] : pool.filter((x) => this.samples(x).some((p) => near.some((h) => Math.hypot(p.x - h.x, p.z - h.z) < h.reach + hubReach)));
     const service = !forced && this.rnd() < (past.length ? hubShare : elsewhere);
     const from = service && past.length ? past : pool;
-    let r = this.rnd() * from.reduce((s, x) => s + x.weight, 0);
-    const route = from.find((x) => (r -= x.weight) <= 0) ?? from[0];
     // Jakarta traffic: more motorbikes than anything else.
-    const bike = this.rnd() < CONFIG.traffic.bikeShare;
+    const bike = this.rnd() < (stream ? CONFIG.traffic.protocol.bikeShare : CONFIG.traffic.bikeShare);
+    // On a protocol road, by the kerb: who stops for passengers, and most motorbikes.
+    const kerb = stream && (service || (bike && this.rnd() < 0.6)) ? from.filter((x) => x.protocol === 1) : [], open = kerb.length ? kerb : from;
+    let r = this.rnd() * open.reduce((s, x) => s + x.weight, 0);
+    const route = open.find((x) => (r -= x.weight) <= 0) ?? open[0];
     // Angkot and Jeklungko of the lines of this part of the city, back and forth along its streets.
     const area = this.areaAt(route.track.at(route.track.length / 2));
-    const line = !forced && this.rnd() < CONFIG.angkot.share ? (this.rnd() < 0.5 ? 'jeklungko' : 'angkot') : null;
-    const key = forced ?? line ?? pickVehicleKey((d) => (service ? isPublic(d) : !isPublic(d) && (d.type === 'motorcycle') === bike) && route.speed >= (d.minRoad ?? 0), this.rnd());
+    const line = !forced && (route.protocol ?? 1) === 1 && this.rnd() < CONFIG.angkot.share ? (this.rnd() < 0.5 ? 'jeklungko' : 'angkot') : null;
+    const key = forced ?? line ?? pickVehicleKey((d) => !(stream && d.pedal) && (service ? isPublic(d) : !isPublic(d) && (d.type === 'motorcycle') === bike) && route.speed >= (d.minRoad ?? 0), this.rnd());
     const v = new TrafficVehicle(key, VEHICLE_DEFS[key], route, this.rnd);
     if (isLine(v.def)) {
       const jak = v.def.livery === 'jeklungko', here = linesIn(area, jak);
@@ -452,7 +517,11 @@ export class TrafficManager {
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = CONFIG.traffic.spawnGap * (0.6 + this.rnd());
-      if (this.vehicles.filter((v) => !v.def.patrol && v.route.pump === undefined).length < CONFIG.traffic.vehicles) this.spawn(0);
+      if (this.vehicles.filter((v) => !v.def.patrol && v.route.pump === undefined && !v.route.protocol).length < CONFIG.traffic.vehicles) this.spawn(0);
+    }
+    if ((this.streamIn -= dt) <= 0) {
+      this.streamIn = 0.4;
+      this.stream(3);
     }
     this.pumpIn -= dt;
     if (this.pumpIn <= 0) {

@@ -4,9 +4,12 @@
 import type { Coast } from '../geo/Coast';
 import type { Mart } from './Mart';
 import { Decks, type DeckKind } from './Decks';
+import { isShut } from './Door';
+import { crosses, Shells } from './Shells';
 import { ceilingOver } from './Storeys';
 import { obbOverlap, type OBB } from './obb';
 import { closestOnSegment, Grid, pointInPolygon, type P2 } from '../geo/geometry2d';
+import { DITCH } from '../geo/Rivers';
 
 interface Solid {
   ring: P2[];
@@ -62,12 +65,14 @@ interface Level {
 export const DEEP = 1.3;
 /** The bed falls away this steeply from the edge. */
 const BANK = 1.7;
-/** Ditches up to this wide (m) are no obstacle on wheels. */
-const DITCH = 2.6;
+/** Rivers and canals are this deep (m), from half a metre off their sides on. */
+export const RIVER_DEEP = 100;
+/** Out of their depth, the attendant floats with the feet this far down (m): head and shoulders out. */
+export const AFLOAT = 1.42;
 /** The low wall along water in the city: half its thickness (m). */
 const WALL_HW = 0.11;
-interface Wall { a: P2; b: P2; top: number; layer: number; box: [number, number, number, number] }
-interface Wet { ring: P2[] | null; cut?: readonly boolean[]; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
+interface Wall { a: P2; b: P2; hw: number; dam: boolean; top: number; layer: number; box: [number, number, number, number] }
+interface Wet { deep: boolean; ring: P2[] | null; cut?: readonly boolean[]; a: P2; b: P2; hw: number; layer: number; of?: object; box: [number, number, number, number] }
 /** On a deck higher than this, the poles and trees that stand below are not in the way. */
 const ALOFT = 2.5;
 /** Open land, grass and single bays of asphalt: a hair above zero. */
@@ -92,6 +97,9 @@ export class CollisionWorld {
   private surfaces = new Grid<Level>(16);
   private allSurfaces: Level[] = [];
 
+  /** Walls, columns and roofs as drawn, where the outlines of buildings do not have them. */
+  readonly shells = new Shells();
+
   /** Footbridges, ramps, flyovers and toll roads: walked and driven on at their own height. */
   readonly decks = new Decks();
   addDeck(ring: P2[], a: P2, b: P2, ha: number, hb: number, thick: number, kind: DeckKind): void {
@@ -115,6 +123,7 @@ export class CollisionWorld {
   /** Remove everything added under one layer. */
   drop(layer: number): void {
     this.decks.drop(layer);
+    this.shells.drop(layer);
     this.allSolids = this.allSolids.filter((s) => s.layer !== layer);
     this.allPosts = this.allPosts.filter((p) => p.layer !== layer);
     this.solids = new Grid<Solid>(12);
@@ -229,25 +238,29 @@ export class CollisionWorld {
   }
 
   /** A pond, lake or river: whoever steps in gets wet feet. `cut`: sides that are only where a map tile ends, no bank. */
-  addWater(ring: P2[], of?: object, cut?: readonly boolean[]): void {
+  addWater(ring: P2[], of?: object, cut?: readonly boolean[], deep = false): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const p of ring) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
-    const w = { ring, cut, a: ring[0], b: ring[0], hw: 0, layer: this.layer, of, box: [x0, z0, x1, z1] as [number, number, number, number] };
+    const w = { deep, ring, cut, a: ring[0], b: ring[0], hw: 0, layer: this.layer, of, box: [x0, z0, x1, z1] as [number, number, number, number] };
     this.allWet.push(w);
     this.wet.insert(w, ...w.box);
   }
 
   /** A stretch of ditch, stream or canal, `hw` either side of a to b. */
-  addWaterLine(a: P2, b: P2, hw: number, of?: object): void {
+  addWaterLine(a: P2, b: P2, hw: number, of?: object, deep = false): void {
     const box: [number, number, number, number] = [Math.min(a.x, b.x) - hw, Math.min(a.z, b.z) - hw, Math.max(a.x, b.x) + hw, Math.max(a.z, b.z) + hw];
-    const w = { ring: null, a, b, hw, layer: this.layer, of, box };
+    const w = { deep, ring: null, a, b, hw, layer: this.layer, of, box };
     this.allWet.push(w);
     this.wet.insert(w, ...box);
   }
 
-  /** A stretch of the wall along water, from a to b. It holds up the attendant only: who else goes near water keeps off by themselves. */
-  addWall(a: P2, b: P2, top: number): void {
-    const w: Wall = { a, b, top, layer: this.layer, box: [Math.min(a.x, b.x) - WALL_HW, Math.min(a.z, b.z) - WALL_HW, Math.max(a.x, b.x) + WALL_HW, Math.max(a.z, b.z) + WALL_HW] };
+  /**
+   * A stretch of the wall along water, from a to b. It holds up the attendant only: who else goes near water keeps off by themselves.
+   * `dam`: half the thickness of a dam along a river, which stops what the attendant drives too.
+   */
+  addWall(a: P2, b: P2, top: number, dam = 0): void {
+    const hw = dam || WALL_HW;
+    const w: Wall = { a, b, hw, dam: dam > 0, top, layer: this.layer, box: [Math.min(a.x, b.x) - hw, Math.min(a.z, b.z) - hw, Math.max(a.x, b.x) + hw, Math.max(a.z, b.z) + hw] };
     this.allWalls.push(w);
     this.walls.insert(w, ...w.box);
   }
@@ -257,12 +270,11 @@ export class CollisionWorld {
   }
   /** Keep a circle whose feet are at `feet` off the walls along water, unless they are above them. */
   resolveWalls(p: P2, r: number, feet: number): void {
-    const min = r + WALL_HW;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
       for (const w of this.walls.query(p.x - r, p.z - r, p.x + r, p.z + r)) {
         if (w.top <= feet + 0.06) continue;
-        const h = closestOnSegment(p.x, p.z, w.a.x, w.a.z, w.b.x, w.b.z);
+        const h = closestOnSegment(p.x, p.z, w.a.x, w.a.z, w.b.x, w.b.z), min = r + w.hw;
         if (h.d >= min - 1e-6 || this.over(h.x, h.z)) continue;
         const l = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
         const [nx, nz] = h.d > 1e-4 ? [(p.x - h.x) / h.d, (p.z - h.z) / h.d] : [(w.b.z - w.a.z) / l, -(w.b.x - w.a.x) / l];
@@ -279,7 +291,7 @@ export class CollisionWorld {
     for (const w of this.walls.query(x - r, z - r, x + r, z + r)) {
       if (w.top <= top || w.top > feet + 0.06) continue;
       const h = closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z);
-      if (h.d < WALL_HW + r * 0.45 && !this.over(h.x, h.z)) top = w.top;
+      if (h.d < w.hw + r * 0.45 && !this.over(h.x, h.z)) top = w.top;
     }
     return top;
   }
@@ -293,10 +305,10 @@ export class CollisionWorld {
   }
 
   /** How far inside the edge of the water a point is (m), 0 on dry land; `wide` leaves ditches out, `not` one water. */
-  private inWater(x: number, z: number, wide = false, not?: object): number {
+  private inWater(x: number, z: number, wide = false, not?: object, deep = false): number {
     let d = 0;
     for (const w of this.wet.query(x, z, x, z)) {
-      if (not && w.of === not) continue;
+      if ((not && w.of === not) || (deep && !w.deep)) continue;
       if (!w.ring) {
         if (!wide || w.hw * 2 > DITCH) d = Math.max(d, w.hw - closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z).d);
       } else if (pointInPolygon({ x, z }, w.ring)) {
@@ -314,15 +326,22 @@ export class CollisionWorld {
   /** How deep the water is at a point: 0 on land and on whatever lies over the water (streets, decks, bridges). */
   depthAt(x: number, z: number): number {
     const d = this.inWater(x, z);
-    return d > 0 && this.surfaceAt(x, z) <= BARE ? Math.min(DEEP, d * BANK) : 0;
+    if (d <= 0 || this.surfaceAt(x, z) > BARE) return 0;
+    // The side of a river drops off: shallow for half a step, then to the bottom within half a metre.
+    const river = this.inWater(x, z, false, undefined, true) - 0.5;
+    return river > 0 ? Math.min(RIVER_DEEP, DEEP + river * 200) : Math.min(DEEP, d * BANK);
   }
-  /** Where feet stand: on the ground, or on the bed of the water. */
+  /** Where feet stand: on the ground, or on the bed of the water; over a river they float. */
   footAt(x: number, z: number): number {
-    return this.surfaceAt(x, z) - this.depthAt(x, z);
+    return this.surfaceAt(x, z) - Math.min(AFLOAT, this.depthAt(x, z));
   }
-  /** Water too wide and deep for anything on wheels: how far in from its edge (m). */
+  /** Water too wide and deep for anything on wheels, or the dam before it: how far in from the edge (m). */
   drowns(x: number, z: number): number {
     const d = this.inWater(x, z, true);
+    if (d <= 0.25) for (const w of this.walls.query(x, z, x, z)) {
+      const h = w.dam ? closestOnSegment(x, z, w.a.x, w.a.z, w.b.x, w.b.z) : null;
+      if (h && h.d < w.hw && !this.over(h.x, h.z)) return 0.01 + w.hw - h.d;
+    }
     return d > 0.25 && this.surfaceAt(x, z) <= BARE ? d : 0;
   }
 
@@ -526,8 +545,48 @@ export class CollisionWorld {
     return top;
   }
 
-  /** Push a circle out of everything it touches, except what its feet are above; `reach`: rails lower than this are climbed over. */
-  resolve(p: P2, r: number, feet = 0, reach = feet): void {
+  /**
+   * Push a circle out of everything it touches, except what its feet are above; `reach`: rails lower than this are climbed over.
+   * `from`: where it was: however hard it is pushed, it never ends up inside a building or behind a wall.
+   */
+  resolve(p: P2, r: number, feet = 0, reach = feet, from?: P2): void {
+    this.pushOut(p, r, feet, reach);
+    if (!from || (p.x === from.x && p.z === from.z)) return;
+    if (!this.entered(from, p, feet) && (!this.squeezed(p, r, feet) || this.squeezed(from, r, feet))) return;
+    p.x = from.x;
+    p.z = from.z;
+  }
+  /** Jammed between walls closer than a body is wide. */
+  private squeezed(p: P2, r: number, feet: number): boolean {
+    return this.blocked(p.x, p.z, r * 0.7, feet);
+  }
+  /** Whether the way from a to b leads into something solid, or through it and out on the other side. Out of it is free. */
+  entered(a: P2, b: P2, feet = 0): boolean {
+    const x0 = Math.min(a.x, b.x), z0 = Math.min(a.z, b.z), x1 = Math.max(a.x, b.x), z1 = Math.max(a.z, b.z);
+    return this.shells.between(a, b, feet) || this.solids.some(x0, z0, x1, z1, (s) => {
+      if (feet > 0 && s.height <= feet + 0.06) return false;
+      if (x1 < s.box[0] || x0 > s.box[2] || z1 < s.box[1] || z0 > s.box[3] || pointInPolygon(a, s.ring)) return false;
+      for (let i = 0, n = s.ring.length; i < n; i++) if (crosses(a, b, s.ring[i], s.ring[i + 1 === n ? 0 : i + 1])) return true;
+      return pointInPolygon(b, s.ring);
+    });
+  }
+  /** Keep a circle out of shop doors that are shut; `never`: a vehicle, for which none is open. */
+  resolveDoors(p: P2, r: number, from: P2, never = false): boolean {
+    let hit = false;
+    for (const { door: d, front } of this.marts) {
+      if (!d || Math.abs(front.x - p.x) > 8 || Math.abs(front.z - p.z) > 8 || (!never && !isShut(d))) continue;
+      const h = closestOnSegment(p.x, p.z, d.a.x, d.a.z, d.b.x, d.b.z);
+      if (h.d >= r && !crosses(from, p, d.a, d.b)) continue;
+      // Back to the side they were on.
+      const side = (from.x - d.a.x) * d.nx + (from.z - d.a.z) * d.nz >= 0 ? 1 : -1;
+      p.x = h.x + d.nx * side * r;
+      p.z = h.z + d.nz * side * r;
+      hit = true;
+    }
+    return hit;
+  }
+
+  private pushOut(p: P2, r: number, feet: number, reach: number): void {
     const under = (h: number) => feet > 0 && h <= feet + 0.06;
     for (let pass = 0; pass < 3; pass++) {
       let hit = false;
@@ -558,6 +617,7 @@ export class CollisionWorld {
         p.z = c.z + (dz / d) * (r + c.r);
         hit = true;
       }
+      if (this.shells.push(p, r, feet)) hit = true;
       if (this.decks.push(p, r, feet, reach)) hit = true;
       if (!hit) return;
     }
@@ -566,7 +626,7 @@ export class CollisionWorld {
   /** Asked thousands of times a second, so it makes no garbage and skips far solids by their box. */
   blocked(x: number, z: number, r: number, feet = 0): boolean {
     const p = { x, z }, r2 = r * r;
-    return this.decks.blocked(x, z, r, feet) || this.solids.some(x - r, z - r, x + r, z + r, (s) => {
+    return this.decks.blocked(x, z, r, feet) || this.shells.blocked(x, z, r, feet) || this.solids.some(x - r, z - r, x + r, z + r, (s) => {
       if (feet > 0 && s.height <= feet + 0.06) return false;
       const b = s.box; // a metre wider than the ring
       if (x + r < b[0] + 1 || x - r > b[2] - 1 || z + r < b[1] + 1 || z - r > b[3] - 1) return false;

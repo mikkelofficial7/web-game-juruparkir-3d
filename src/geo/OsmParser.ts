@@ -9,7 +9,8 @@ import { onGround } from './Highways';
 import { houseServices, serviceHeight, serviceOf } from './Services';
 import type { Projection } from './Projection';
 import { middleLine } from './Rivers';
-import type { Area, AreaKind, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
+import { isBarber, isBoutique } from './Boutiques';
+import type { Area, AreaKind, Boutique, Building, BuildingUse, Facility, MapData, MarkKind, OsmElement, OsmExtract, Poi, PoiKind, Road, RoadClass, Waterway } from './types';
 
 const ROAD_CLASS: Record<string, RoadClass> = {
   trunk: 'primary', trunk_link: 'secondary', primary: 'primary', primary_link: 'secondary',
@@ -117,6 +118,7 @@ function markOf(t: Record<string, string>): MarkKind | undefined {
   if (s === 'convenience' || (s === 'supermarket' && /alfa ?(mart|midi|express)|indomaret|family ?mart|lawson|circle ?k\b/i.test(t.name ?? ''))) return 'store';
   if (s === 'clothes') return 'clothes';
   if (s === 'shoes') return 'shoes';
+  if (isBarber(t)) return 'barber';
   return undefined;
 }
 
@@ -292,7 +294,7 @@ function addBuilding(out: Building[], id: number, raw: P2[], t: Record<string, s
   const floor = use === 'house' ? 3.1 : 3.5;
   const service = facilityOf(t) || hospitalOf(t) ? undefined : serviceOf(t), own = taggedLevels ? undefined : serviceHeight(service, Math.abs(area));
   const height = Math.min(use === 'house' ? 24 : 230, taggedHeight ?? own ?? levels * floor + (use === 'house' ? 0.2 : 0.7) + (rnd() - 0.5) * 0.5);
-  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), ...(markOf(t) === 'clothes' || markOf(t) === 'shoes' ? { boutique: markOf(t) as 'clothes' | 'shoes' } : {}), hospital: hospitalOf(t), facility: facilityOf(t), service, ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
+  out.push({ id, ring, use, name: t.name ?? '', levels, height, heightTagged: !!(taggedHeight || taggedLevels), mark: markOf(t), ...(markOf(t) === 'store' ? { store: true as const } : {}), ...(isBoutique(markOf(t)) ? { boutique: markOf(t) as Boutique } : {}), hospital: hospitalOf(t), facility: facilityOf(t), service, ...(t.amenity === 'food_court' ? { hall: true as const } : {}), ...(t.building === 'hotel' || /^(hotel|motel)$/.test(t.tourism ?? '') ? { hotel: true as const } : {}), colour: colourOf(t['building:colour']), roofColour: colourOf(t['roof:colour']) });
 }
 
 function defaultLevels(use: BuildingUse, area: number, r: number): number {
@@ -416,7 +418,7 @@ function applyPoiUses(map: MapData): void {
 function housePois(map: MapData): void {
   const grid = buildingGrid(map.buildings);
   for (const poi of map.pois) {
-    const boutique = poi.mark === 'clothes' || poi.mark === 'shoes' ? poi.mark : undefined; // people walk in: a building even without a name
+    const boutique = isBoutique(poi.mark) ? poi.mark : undefined; // people walk in: a building even without a name
     if ((!poi.name && !boutique) || poi.kind === 'crossing' || poi.kind === 'signals' || poi.kind === 'tree') continue;
     const { x, z } = poi.at;
     let home: Building | null = null;
@@ -432,7 +434,16 @@ function housePois(map: MapData): void {
     if (home) {
       if (poi.name) (home.tenants ??= []).push(poi.name);
       if (poi.mark === 'store') home.store = true;
-      if (boutique) [home.boutique, poi.home] = [home.boutique ?? boutique, home.id];
+      if (boutique) {
+        // Clothes or shoes and a barber's in one building: the barber is on the floor above.
+        const had = home.boutique;
+        if (had && had !== boutique && (had === 'barber' || boutique === 'barber')) {
+          home.upstairs = 'barber';
+          home.boutique = had === 'barber' ? boutique : had;
+          if (home.levels < 2 && !home.heightTagged) [home.levels, home.height] = [2, 2 * 3.5 + 0.7];
+        } else home.boutique = had ?? boutique;
+        poi.home = home.id;
+      }
       continue;
     }
     if (poi.kind === 'fuel' || poi.hospital) continue; // a canopy and pumps instead; a hospital is no corner shop

@@ -9,7 +9,7 @@ import { formatRupiah } from '../game/utils';
 /** The kinds of building to go straight to, in the order and with the names of the map legend. */
 const KINDS: ReadonlyArray<[SpotKind, string]> = [
   ['famous', 'Tempat terkenal'], ['S', 'Stasiun'], ['T', 'Terminal bus'], ['H', 'Halte bus'], ['health', 'Rumah sakit / klinik'],
-  ['school', 'Sekolah'], ['mosque', 'Masjid'], ['fuel', 'Pom bensin'], ['store', 'Minimarket'], ['clothes', 'Toko baju'], ['shoes', 'Toko sepatu'], ['workshop', 'Bengkel'],
+  ['school', 'Sekolah'], ['mosque', 'Masjid'], ['fuel', 'Pom bensin'], ['store', 'Minimarket'], ['clothes', 'Toko baju'], ['shoes', 'Toko sepatu'], ['barber', 'Barbershop'], ['workshop', 'Bengkel'],
 ];
 
 /** The way to the pin: metres by car, null when no street leads there, undefined while it is looked for. */

@@ -1,10 +1,16 @@
 // Long water is a river: told by the shape of its outline.
 
+import type { Area, Waterway } from './types';
 import { polylineLength, signedArea, type P2 } from './geometry2d';
 
 /** From this length on (m), if it is also this many times longer than wide. */
 export const LONG = 250;
 const SLIM = 5;
+/** Ditches up to this wide (m) are no river, and no obstacle on wheels. */
+export const DITCH = 2.6;
+
+/** A river or canal, long by nature: very deep, with a dam along both sides. Ponds, lakes and ditches are not. */
+export const isRiver = (w: Area | Waterway): boolean => ('kind' in w ? !!w.river : w.width > DITCH);
 
 /** The line down the middle of a long, slim outline, end to end; null for a pond or lake. */
 export function middleLine(ring: readonly P2[]): P2[] | null {

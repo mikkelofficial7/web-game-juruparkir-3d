@@ -5,6 +5,7 @@
 import { closestOnSegment, pointInPolygon, type P2 } from '../geo/geometry2d';
 import type { Building } from '../geo/types';
 import type { CollisionWorld } from '../sim/CollisionWorld';
+import { shopDoor } from '../sim/Door';
 import type { Mart, MartSpot } from '../sim/Mart';
 import { BRANDS, brandFor } from './Brands';
 import { rgb, type RGB } from './MeshBatch';
@@ -98,6 +99,7 @@ export function openMart(id: number, r: MartRoom, world: CollisionWorld, colours
   const mid = (door[0] + door[1]) / 2, front = at(mid, -1), way = at(mid, -1.2);
   const mart: Mart = {
     id, layer: world.layer, room, floor: r.floor, roof: r.roof, front,
+    door: shopDoor(at(door[0], 0), at(door[1], 0), w, r.floor, r.roof - 0.12),
     doorway: { ...way, h: pen.yaw, hw: 0.95, hl: 1.2 },
     colours,
     keeper: { ...at((till.u0 + till.u1) / 2, 0.5), h: Math.atan2(-w.nx, -w.nz) },

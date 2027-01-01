@@ -973,7 +973,7 @@ export class PedestrianManager {
       const want = Math.min(w.pace0, d * 1.6) * Math.max(0.3, Math.cos(Math.min(left, 1.5)));
       w.speed += Math.max(-2.8 * dt, Math.min(1.7 * dt, want - w.speed));
       const p = { x: w.x + Math.sin(w.h) * w.speed * dt, z: w.z + Math.cos(w.h) * w.speed * dt };
-      this.collision.resolve(p, w.r - 0.05, w.y);
+      this.collision.resolve(p, w.r - 0.05, w.y, w.y, w);
       w.x = p.x;
       w.z = p.z;
       return true;
@@ -995,7 +995,7 @@ export class PedestrianManager {
     if (!w.shop) {
       if (w.vendor || w.crossing || w.y > 0.6 || (w.shopIn -= dt) > 0) return false;
       w.shopIn = 2;
-      const mart = this.collision.marts.find((m) => dist(m.front, w) < 16);
+      const mart = this.collision.marts.find((m) => m.spots.length && dist(m.front, w) < 16);
       if (!mart || this.rnd() > 0.3) return false;
       w.shopIn = 6;
       if (!this.open(w, mart.front)) return false;
@@ -1043,7 +1043,7 @@ export class PedestrianManager {
         p.z += push.z - side * push.x * 0.3;
       }
     }
-    this.collision.resolve(p, w.r - 0.05, w.y);
+    this.collision.resolve(p, w.r - 0.05, w.y, w.y, w);
     w.x = p.x;
     w.z = p.z;
     return dist(f, w);
@@ -1065,7 +1065,7 @@ export class PedestrianManager {
       if (f) w.turnTo(Math.atan2(f.x - w.x, f.z - w.z), dt, 30);
       const n = Math.hypot(d.x, d.z) || 1;
       const p = { x: w.x + (d.x / n) * 1.9 * dt, z: w.z + (d.z / n) * 1.9 * dt };
-      this.collision.resolve(p, w.r - 0.05, w.y);
+      this.collision.resolve(p, w.r - 0.05, w.y, w.y, w);
       w.speed = 1.9;
       w.x = p.x;
       w.z = p.z;
@@ -1165,7 +1165,7 @@ export class PedestrianManager {
         p.z += push.z;
       }
     }
-    this.collision.resolve(p, w.r - 0.05, w.y);
+    this.collision.resolve(p, w.r - 0.05, w.y, w.y, w);
     const moved = Math.hypot(p.x - w.x, p.z - w.z);
     w.stuck = moved < 0.2 * dt && !danger && !resting ? w.stuck + dt : 0;
     w.speed = Math.min(w.speed, dt > 0 ? moved / dt + 0.15 : 0);

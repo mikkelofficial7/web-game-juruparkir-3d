@@ -86,14 +86,14 @@ export class HUD {
   private bubbleEls = new Map<object, HTMLDivElement>();
 
   /** Speech bubbles over vendors who are calling out, sized by distance. */
-  bubbles(list: ReadonlyArray<{ x: number; z: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } | null }>, camera: THREE.Camera, viewer: { x: number; z: number }): void {
+  bubbles(list: ReadonlyArray<{ x: number; z: number; y?: number; vendor: { shout: string; shoutLeft: number; type: { label: string } } | null }>, camera: THREE.Camera, viewer: { x: number; z: number }): void {
     const seen = new Set<object>();
     for (const p of list) {
       const v = p.vendor;
       if (!v || v.shoutLeft <= 0) continue;
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
       if (d > 40) continue;
-      this.v.set(p.x, 2.15, p.z).project(camera);
+      this.v.set(p.x, 2.15 + (p.y ?? 0), p.z).project(camera);
       if (this.v.z > 1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) continue;
       seen.add(v);
       let el = this.bubbleEls.get(v);

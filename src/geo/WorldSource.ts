@@ -17,6 +17,7 @@ import { clearDecks } from './ClearStreets';
 import { greensNear, loadGreens } from './Greens';
 import { decksOf, HighIndex, highsNear, loadHighways } from './Highways';
 import { addLandmarks } from './Landmarks';
+import { clearOf } from './Protocol';
 import { coastOf, settle, START_FILL } from './Kampung';
 import { waterPiece, startLimit, WorldFrame } from './Tiles';
 
@@ -48,8 +49,8 @@ export function streetRoutes(map: MapData, count: number, rnd: () => number, ski
   for (let i = 0; i < count && pool.length; i++) {
     const edge = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
     const c = graph.through({ edge, forward: edge.road.oneway !== -1 }, 90, 120);
-    const r = trafficRoute(c, edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7);
-    if (r) out.push(r);
+    const r = trafficRoute(c, edge.road.cls === 'primary' || edge.road.cls === 'secondary' ? 1.6 : 0.7), track = r && clearOf(r.track, map.buildings ?? []);
+    if (r && track) out.push({ ...r, track });
   }
   return out;
 }

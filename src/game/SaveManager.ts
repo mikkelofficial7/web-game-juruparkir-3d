@@ -7,7 +7,7 @@ import { LOCATIONS } from '../geo/GeoConfig';
 import type { HolidayDate } from '../geo/HolidayClient';
 import type { GeoLocation } from '../geo/types';
 import type { CityId } from '../geo/Cities';
-import { cleanCharacter, cleanClothes, DEFAULT_CHARACTER, SHIFT_MINUTES, type CharacterData } from './Character';
+import { cleanCharacter, DEFAULT_CHARACTER, NO_STYLE, packClothes, type SavedClothes, SHIFT_MINUTES, type CharacterData, unpackClothes } from './Character';
 import { CONFIG } from './GameConfig';
 import type { SavedLoan } from './BikeRide';
 import type { ParkingTransaction, Settings, SummaryData } from './types';
@@ -29,7 +29,7 @@ const EXPORT = { game: 'dua-ribu-bang', version: 1 };
  * waits on the main menu, behind Muat Game. A timed shift only survives a refresh of the page; on a fresh visit it is
  * dropped. A refresh in the middle of either goes straight back into it (`LastPage`).
  */
-export interface LiveShift {
+export interface LiveShift extends SavedClothes {
   location: string;
   /** Where the attendant stood on the globe: still right after an update moves the lot. */
   lat?: number;
@@ -57,7 +57,10 @@ export interface LiveShift {
   stamina?: number;
   spent?: boolean;
   smokes?: { sticks: number; puffs: number };
-  /** The clothes they have: what the game began in, and everything bought since. Ids of outfits, and `<part>:<id>` of single pieces. */
+  /** The clothes they have: the whole outfits (the one the game began in, and bought since) by id, and the pieces bought one by one as `<part>:<id>`. */
+  fullAttire?: string[];
+  separateOutfit?: string[];
+  /** Both in one list, in a game saved before. */
   clothes?: string[];
   /** The spot asked for in the address (?landmark=, ?at=) when this was saved. */
   spot?: string;
@@ -123,6 +126,8 @@ export function cleanSummary(r: Partial<StoredSummary> | null | undefined): Stor
 export interface PlayerSave {
   name: string;
   outfit: string;
+  /** Their haircut; `none` until they have been to a barber. */
+  hairStyle: string;
   /** Shift length last chosen; 0 = casual, no timer. */
   minutes: number;
   /** Their results so far. */
@@ -186,7 +191,7 @@ export function readExport(text: string): PlayerSave | null {
       })),
       reputation: num(s.reputation, 50, 100), risk: num(s.risk, 0, 100), incidents: Math.floor(num(s.incidents)), flashlight: s.flashlight === true,
       blood: any(s.blood), stamina: num(s.stamina, 1, 1), spent: s.spent === true, smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
-      clothes: cleanClothes(s.clothes, cleanCharacter(p)), spot: str(s.spot),
+      ...packClothes(unpackClothes(s, cleanCharacter(p))), spot: str(s.spot),
       pin: s.pin && Number.isFinite(s.pin.x) && Number.isFinite(s.pin.z) ? { x: s.pin.x, z: s.pin.z } : null,
       loans: list(s.loans).filter((o) => typeof o.key === 'string' && typeof o.plate === 'string').map((o) => ({
         key: o.key, color: num(o.color), plate: o.plate.slice(0, 20), skin: num(o.skin), x: o.x, z: o.z, h: o.h, ridden: o.ridden === true,
@@ -377,7 +382,7 @@ export const SaveManager = {
     } catch {
       /* storage unavailable */
     }
-    writePlayer({ ...cleanCharacter(c), summary, location: at.id, shift: null });
+    writePlayer({ ...cleanCharacter(c), hairStyle: NO_STYLE, summary, location: at.id, shift: null });
   },
 
   /** The game in progress is over (lost, finished or replaced). */

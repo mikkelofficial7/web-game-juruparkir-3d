@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 export type RGB = [number, number, number];
 
 const tmp = new THREE.Color();
@@ -40,6 +40,10 @@ export class MeshBatch {
 
   get empty(): boolean {
     return this.idx.length === 0;
+  }
+  /** Corners and triangles as they are so far, for whoever works out shapes from them. */
+  get faces(): { readonly pos: readonly number[]; readonly idx: readonly number[] } {
+    return { pos: this.pos, idx: this.idx };
   }
   get vertexCount(): number {
     return this.pos.length / 3;

@@ -1,7 +1,9 @@
 // A minimarket people can walk into: its room, its door, and going shopping in it: choosing from the shelves and paying at the till.
 // Where the room lies in a building and what it looks like is in world/Mart.ts.
 
+import type { Boutique } from '../geo/types';
 import type { P2 } from '../geo/geometry2d';
+import type { ShopDoor } from './Door';
 import type { OBB } from './obb';
 
 /** Stands for the building of the minimarket at the main lot. */
@@ -32,6 +34,8 @@ export interface Mart {
   roof: number;
   /** In front of the door, outside. */
   front: P2;
+  /** Shut until somebody opens it (sim/Door). */
+  door?: ShopDoor;
   /** The way in, to be kept free. */
   doorway: OBB;
   keeper: P2 & { h: number };
@@ -40,12 +44,14 @@ export interface Mart {
   spots: MartSpot[];
   /** Where one pays: who is there, seconds the cashier is still busy with them, and how many have paid. */
   till: Till;
-  /** A clothes or shoe shop (world/Shop) rather than a minimarket: nothing to eat in it. */
-  kind?: 'clothes' | 'shoes';
+  /** A clothes or shoe shop or a barber's (world/Shop) rather than a minimarket: nothing to eat in it. */
+  kind?: Boutique;
+  /** What is on the floor above it, when something else (a barber's over a clothes shop). */
+  upper?: Boutique;
   /** All its tills, when there is more than one (the first is `till`). */
   tills?: Till[];
-  /** Its cashiers, each at a till, when not the one `keeper`. */
-  cashiers?: Array<P2 & { h: number; woman: boolean; till: Till }>;
+  /** Its cashiers, each at a till (`storey`: upstairs, whose till is not among `tills`), when not the one `keeper`. */
+  cashiers?: Array<P2 & { h: number; woman: boolean; till: Till; storey?: number }>;
   /** Floors one above the other (1: the ground floor only), `rise` m apart, joined by flights of stairs all in one well. */
   storeys?: number;
   rise?: number;

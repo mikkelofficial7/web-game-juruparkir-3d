@@ -10,7 +10,7 @@ import { CONFIG, fuelPrice, lineFare, VEHICLE_DEFS } from '../src/game/GameConfi
 import { LINES, linesIn } from '../src/game/AngkotRoutes';
 import { EconomyManager } from '../src/game/EconomyManager';
 import { ParkingManager } from '../src/game/ParkingManager';
-import { TrafficManager, TrafficVehicle } from '../src/game/TrafficManager';
+import { TrafficManager, type TrafficRoute, TrafficVehicle } from '../src/game/TrafficManager';
 import { isWreck, wearOf } from '../src/game/Damage';
 import { bajajModel } from '../src/world/BajajModel';
 import { carModel } from '../src/world/CarModel';
@@ -33,12 +33,14 @@ import { FramePace, Relief } from '../src/game/Smooth';
 import { readNet, Way } from '../src/game/Way';
 import { addBridges } from '../src/geo/Bridges';
 import { BRIDGE_LIST } from '../src/geo/BridgeList';
-import { middleLine } from '../src/geo/Rivers';
+import { isRiver, middleLine } from '../src/geo/Rivers';
+import { isProtocol, protocolRoutes } from '../src/geo/Protocol';
+import { alleysOf, StrayCats } from '../src/game/StrayCats';
 import { AGAIN, FIRST } from '../src/game/Dazzle';
 import { CART_BROKEN, FED_UP, FREE_LEAVING, FREE_PARKED } from '../src/game/Remarks';
 import { BY_MODEL, VOICES, voiceLines, voiceOfModel } from '../src/audio/Voices';
 import { CAST } from '../src/world/People';
-import { cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, PARTS, pictureOf, PIECES, setOf, shopOutfits, shopShoes, VESTS, wearing, worn } from '../src/game/Character';
+import { shopHaircuts, HAIRCUTS, cleanCharacter, cleanClothes, dressed, hasPiece, type Mix, OUTFITS, outfitById, outfitPrice, PARTS, pictureOf, PIECES, setOf, shopOutfits, shopShoes, VESTS, wearing, worn } from '../src/game/Character';
 import { openSave, sealSave } from '../src/game/SaveFile';
 import { cleanPage, cleanSummary, readExport, shiftCategory, type LiveShift } from '../src/game/SaveManager';
 import { basketCount, basketPacks, basketTotal, SHOP_GOODS } from '../src/game/ShopGoods';
@@ -52,7 +54,7 @@ import { facilityOf, hospitalOf, parseOsm } from '../src/geo/OsmParser';
 import { findSite, moveToSite } from '../src/geo/SiteFinder';
 import { buildTileMap, TILE, waterPiece, WorldFrame } from '../src/geo/Tiles';
 import { cityAlong } from '../src/geo/CityEdge';
-import { advance } from '../src/app/steps';
+import { advance, finish } from '../src/app/steps';
 import { designOf } from '../src/world/Facilities';
 import { serviceHeight, serviceOf } from '../src/geo/Services';
 import { SERVICE } from '../src/world/Services';
@@ -60,12 +62,12 @@ import { SERVICE_BOARDS, SERVICE_SHEET } from '../src/world/ServiceArt';
 import { buildOutdoors, sportOf } from '../src/world/Outdoors';
 import { Site } from '../src/world/Site';
 import { PLACE_SHEET, SIGNS } from '../src/world/PlaceArt';
-import { buildWorldData, startExtract } from '../src/geo/WorldSource';
+import { buildWorldData, startExtract, streetRoutes } from '../src/geo/WorldSource';
 import { bodyAt, layoutProblems, planManoeuvre, roomFor } from '../src/sim/LotLayout';
 import { cartLines, cartPlan, pointAt, STEP } from '../src/sim/CartRoute';
 import { STALL_TYPES, stallTrades, VENDOR_TYPES } from '../src/game/VendorTypes';
 import { PathTrack } from '../src/sim/PathTrack';
-import { CollisionWorld } from '../src/sim/CollisionWorld';
+import { AFLOAT, CollisionWorld, RIVER_DEEP } from '../src/sim/CollisionWorld';
 import { PedestrianManager, Person } from '../src/game/PedestrianManager';
 import { DynamicWorld, type Mover } from '../src/sim/Mover';
 import { circleVsObb, corners, obbOverlap, type OBB } from '../src/sim/obb';
@@ -94,10 +96,15 @@ import { RoadGraph } from '../src/geo/RoadGraph';
 import { buildBuilding } from '../src/world/BuildingBuilder';
 import { addSolid, drawMart, hollow, martOf, planRoom } from '../src/world/Mart';
 import { openShop, planShop, shopOf } from '../src/world/Shop';
-import { groundFloor, stand } from '../src/sim/Storeys';
+import { groundFloor, stand, kindAt } from '../src/sim/Storeys';
 import { BAG, type Mart, MartVisit } from '../src/sim/Mart';
 import { BIG_MARK, marksOf } from '../src/ui/MapArt';
 import { buildLandmarkNow, MODELS } from '../src/world/landmarks';
+import { WallPen } from '../src/world/Walls';
+import { hairShape } from '../src/world/Hair';
+import { shell } from '../src/world/Shell';
+import { isBarber, isBoutique } from '../src/geo/Boutiques';
+import { doorFor, moveDoor, openDoor, shopDoor } from '../src/sim/Door';
 import { MeshBatch } from '../src/world/MeshBatch';
 import { paintArea } from '../src/world/ParkingPaint';
 import { pickFront, type FrontKind } from '../src/world/ShopArt';
@@ -1056,14 +1063,15 @@ test('holidays: Natal and Imlek last 5 days, Kemerdekaan 2, Idul Fitri 14, from 
   assert.throws(() => parseHolidays({ success: false }));
 });
 
-test('convenience stores have a mark on the maps, supermarkets only when one of the chains; clothes and shoe shops too', () => {
+test('convenience stores have a mark on the maps, supermarkets only when one of the chains; clothes and shoe shops and barbers too, beauty salons not', () => {
   const shop = (id: number, tags: Record<string, string>) => ({ type: 'node' as const, id, lat: -6.2 + id * 0.0005, lon: 106.8, tags });
   const map = parseOsm({ elements: [
     shop(1, { shop: 'convenience', name: 'Indomaret' }), shop(2, { shop: 'supermarket', name: 'Alfamidi' }),
     shop(3, { shop: 'supermarket', name: 'Super Indo' }), shop(4, { shop: 'clothes', name: 'Toko Baju' }),
     shop(5, { shop: 'shoes', name: 'Toko Sepatu' }), shop(6, { shop: 'bakery', name: 'Toko Roti' }),
+    shop(7, { shop: 'hairdresser', name: 'Kodam Barbershop' }), shop(8, { shop: 'hairdresser' }), shop(9, { shop: 'hairdresser', name: 'Iwan Salon' }), shop(10, { shop: 'beauty', name: 'Blink' }),
   ] }, new Projection(-6.2, 106.8));
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map((id) => map.pois.find((p) => p.id === id)?.mark), ['store', 'store', undefined, 'clothes', 'shoes', undefined]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((id) => map.pois.find((p) => p.id === id)?.mark), ['store', 'store', undefined, 'clothes', 'shoes', undefined, 'barber', 'barber', undefined, undefined]);
 });
 
 test('a basket holds several goods, and the total is the sum of them', () => {
@@ -1243,6 +1251,21 @@ test('a borrowed car never enters walls or other vehicles, and its driver door i
   car.axle = { x: 0, z: 0, h: 0 };
   // Heading +z, the right-hand side is -x.
   assert.ok(ride.stepOff(car, world, [car]).x < 0);
+  // At full speed and with long frames not through a fence either, nor into a shop by its open door.
+  world.addRect(-20, -40.1, 20, -40, 1.5);
+  world.addMart({ door: { ...shopDoor({ x: 41, z: 0 }, { x: 39, z: 0 }, { nx: 0, nz: -1 }, 0, 3), open: 1 }, front: { x: 40, z: -1 }, room: [{ x: 36, z: 0 }, { x: 44, z: 0 }, { x: 44, z: 8 }, { x: 36, z: 8 }] } as Mart);
+  for (const dt of [1 / 60, 0.1, 0.25]) for (const [x, z, h, end] of [[0, -20, Math.PI, -40], [40, -14, 0, 0]]) {
+    car.axle = { x, z, h };
+    car.v = 18;
+    ride.update(dt, 1, 0, world, [car], [], []);
+    for (let t = 0; t < 4; t += dt) { ride.update(dt, 1, 0, world, [car], [], []); for (const c of corners(car.body(-0.2))) assert.ok(h ? c.z > end : c.z < end, `${c.z} past ${end} with frames of ${dt} s`); }
+  }
+  // Hemmed in on both sides it is got out of where there is room, never through the wall.
+  world.addRect(69, -5, 69.1, 5, 3);
+  world.addRect(71, -5, 71.1, 5, 3);
+  car.axle = { x: 70, z: 0, h: 0 };
+  const out = ride.stepOff(car, world, [car]);
+  assert.ok(!world.blocked(out.x, out.z, 0.3) && !world.entered(car.body(), out));
 });
 
 test('every line on the street is recorded in the voices that say it', () => {
@@ -2215,7 +2238,7 @@ test('people walk into clothes and shoe shops: two tills, a man and a woman at t
   assert.ok(!shallow.stair, 'no room for a flight');
   let all = 0, open = 0, up = 0;
   for (const { l, map } of wide) {
-    const shops = walkInShops(map), marts = walkInMarts(map), index = new StreetIndex(map), col = new CollisionWorld();
+    const shops = [...walkInShops(map)].filter((b) => b.boutique !== 'barber'), marts = walkInMarts(map), index = new StreetIndex(map), col = new CollisionWorld();
     for (const b of shops) assert.ok(!marts.has(b) && (b.boutique === 'clothes' || b.boutique === 'shoes'));
     for (const b of shops) {
       all++;
@@ -2262,10 +2285,10 @@ test('people walk into clothes and shoe shops: two tills, a man and a woman at t
   assert.ok(open >= 4 && open === all && up > 0, `${open} of ${all}, ${up} with stairs`);
 });
 
-test('every clothes and shoe shop on the map can be walked into, one in a mall or without a building in a building near by', async () => {
-  let all = 0, moved = 0;
+test('every clothes and shoe shop and barber on the map can be walked into, one in a mall or without a building in a building near by', async () => {
+  let all = 0, moved = 0, barbers = 0;
   for (const id of Object.keys(CITIES) as CityId[]) {
-    const tagged = await packs[id].pick((e) => /^(clothes|shoes)$/.test(e.tags?.shop ?? ''));
+    const tagged = await packs[id].pick((e) => /^(clothes|shoes)$/.test(e.tags?.shop ?? '') || isBarber(e.tags ?? {}));
     for (const e of tagged) {
       const g = (e.type === 'node' ? e : e.geometry?.[0]) as { lat: number; lon: number } | undefined;
       if (!g) continue;
@@ -2273,21 +2296,60 @@ test('every clothes and shoe shop on the map can be walked into, one in a mall o
       const map = addLandmarks(parseOsm(await packs[id].around(g, 350), proj, 350), wf, (p) => Math.hypot(p.x, p.z) < 330);
       const index = new StreetIndex(map), shops = [...walkInShops(map, index)];
       for (const b of shops) assert.ok(shopOf(b, index)?.shop, `${b.id}: a mark without a door`);
-      const marks = marksOf(map).filter((m) => m.mark === 'clothes' || m.mark === 'shoes');
-      assert.equal(marks.length, shops.length, 'a mark for each, and none for a shop without a door');
-      const d = Math.min(...shops.filter((b) => b.boutique === e.tags!.shop).map((b) => Math.hypot(centroid(b.ring).x, centroid(b.ring).z)));
+      const marks = marksOf(map).filter((m) => isBoutique(m.mark));
+      assert.equal(marks.length, shops.length + shops.filter((b) => b.upstairs).length, 'a mark for each, and none for a shop without a door');
+      const d = Math.min(...shops.filter((b) => [b.boutique, b.upstairs].includes(isBarber(e.tags!) ? 'barber' : e.tags!.shop as 'clothes')).map((b) => Math.hypot(centroid(b.ring).x, centroid(b.ring).z)));
       assert.ok(d < 200, `${id} ${e.tags!.name}: nearest ${d.toFixed(0)} m`);
       all++;
+      if (isBarber(e.tags!)) barbers++;
       if (d > 60) moved++;
     }
   }
-  console.log(`  ${all} clothes and shoe shops mapped, all with a door; ${moved} of them in a building near by`);
-  assert.ok(all > 60);
+  console.log(`  ${all} clothes and shoe shops and barbers (${barbers}) mapped, all with a door; ${moved} of them in a building near by`);
+  assert.ok(all > 60 && barbers > 40);
 });
 
-test('two shoppers pay at the two tills of a clothes shop at once', () => {
-  const { map } = wide.find(({ map }) => walkInShops(map).size)!, index = new StreetIndex(map), col = new CollisionWorld();
-  const b = [...walkInShops(map)].find((o) => shopOf(o, index)?.shop)!, s = shopOf(b, index)!;
+test('a barber and a clothes shop mapped in one building: clothes on the ground floor, the barber above, both marks where they are mapped', async () => {
+  for (const [id, lat, lon, home] of [['jaksel', -6.226943, 106.854763, 482377710], ['jaksel', -6.20138, 106.782544, 505708822]] as const) {
+    const proj = new Projection(lat, lon), wf = new WorldFrame(proj, new RigidFrame(0, 0, 1, 0));
+    const map = addLandmarks(parseOsm(await packs[id].around({ lat, lon }, 350), proj, 350), wf, (p) => Math.hypot(p.x, p.z) < 330);
+    const index = new StreetIndex(map), b = [...walkInShops(map, index)].find((o) => o.id === home)!, s = shopOf(b, index)!;
+    assert.deepEqual([b.boutique, b.upstairs, s.shop!.storeys, !!s.shop!.upper], ['clothes', 'barber', 2, true]);
+    const own = map.pois.filter((p) => p.home === home && isBoutique(p.mark)), marks = marksOf(map);
+    for (const p of own) assert.ok(marks.some((m) => m.mark === p.mark && Math.hypot(m.x - p.at.x, m.z - p.at.z) < 0.01), `${p.mark}: where it is mapped`);
+    const col = new CollisionWorld();
+    col.addPolygon(hollow(b.ring, s.edge, s.room), b.height);
+    const mart = openShop(b.id, s.shop!, col);
+    drawn('two shops', (out) => buildBuilding(b, index, out as never, new CollisionWorld(), -1, () => {}, s));
+    const y = mart.floor + mart.rise!;
+    assert.deepEqual([kindAt(mart, mart.floor), kindAt(mart, y)], ['clothes', 'barber']);
+    assert.deepEqual([mart.tills!.length, mart.cashiers!.map((c) => c.storey ?? 0)], [2, [0, 0, 1, 1]], 'shoppers pay downstairs only');
+    // Up the stairs, off them at the back, and round to the barber and to the till at the front.
+    const { a, b: head } = mart.stair!, L = Math.hypot(head.x - a.x, head.z - a.z), f = groundFloor(), pay = mart.cashiers![2].till.at, barber = mart.cashiers![3].till.at;
+    const ux = (head.x - a.x) / L, uz = (head.z - a.z) / L, off = { x: head.x + ux * 0.6, z: head.z + uz * 0.6 }, side = (barber.x - head.x) * uz - (barber.z - head.z) * ux;
+    const turn = { x: off.x + uz * side, z: off.z - ux * side };
+    let at = { x: a.x - ux * 0.5, z: a.z - uz * 0.5 }, high = mart.floor;
+    for (const to of [a, head, off, turn, barber, pay]) {
+      const n = Math.ceil(Math.hypot(to.x - at.x, to.z - at.z) / 0.1), from = at;
+      for (let k = 1; k <= n; k++) {
+        at = { x: from.x + ((to.x - from.x) * k) / n, z: from.z + ((to.z - from.z) * k) / n };
+        const st = stand(mart, at, f);
+        assert.ok(st.ok && !col.blocked(at.x, at.z, 0.3, st.y), `${home}: free at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}, ${st.y.toFixed(1)} m up`);
+        high = st.y;
+      }
+    }
+    assert.ok(f.storey === 1 && Math.abs(high - y) < 1e-9);
+    // The chairs are solid upstairs and not below, the tables of clothes below and not upstairs.
+    const P = s.shop!, pen = new WallPen(P.wall), mid = (r: { u0: number; u1: number; v0: number; v1: number }) => pen.at(P.u0 + (r.u0 + r.u1) / 2, 0, -(r.v0 + r.v1) / 2);
+    for (const c of P.upper!.islands) { const q = mid(c); assert.ok(col.blocked(q[0], q[2], 0.32, y)); }
+    for (const c of P.plan.islands) { const q = mid(c); assert.ok(col.blocked(q[0], q[2], 0.32, mart.floor)); }
+  }
+});
+
+test('two shoppers pay at the two tills of a clothes shop at once', (ctx) => {
+  ctx.mock.method(Math, 'random', () => 0); // always the same shelves, so they are done at about the same time
+  const { map } = wide.find(({ map }) => [...walkInShops(map)].some((o) => o.boutique === 'clothes'))!, index = new StreetIndex(map), col = new CollisionWorld();
+  const b = [...walkInShops(map)].find((o) => o.boutique === 'clothes' && shopOf(o, index)?.shop)!, s = shopOf(b, index)!;
   col.addPolygon(hollow(b.ring, s.edge, s.room), b.height);
   const mart = openShop(b.id, s.shop!, col);
   const people = [0, 1].map(() => ({ p: Object.assign(new Person(), mart.front), v: new MartVisit(mart), at: 'going' }));
@@ -2584,6 +2646,29 @@ test('clothes can be put together from pieces of every outfit, bought one by one
   assert.deepEqual(cleanClothes([...has, 'hat:rompi-biru'], c).slice(0, 2), ['rompi-oranye', 'rompi-biru']);
 });
 
+test('a whole outfit costs less with pieces of it bought before', () => {
+  const price = (id: string, ...has: string[]) => outfitPrice(cleanClothes(has, { outfit: 'rompi-oranye' }), outfitById(id));
+  for (const o of OUTFITS) {
+    assert.equal(price(o.id), o.id === 'rompi-oranye' ? 0 : o.price, 'what came with another outfit takes nothing off');
+    const set = setOf(o.id);
+    for (const p of PARTS) {
+      const x = PIECES[p].find((y) => y.id === set[p])!;
+      assert.equal(outfitPrice([`${p}:${x.id}`], o), o.price - x.price + 15_000);
+      assert.ok(outfitPrice([`${p}:${x.id}`], o) < o.price);
+    }
+  }
+  assert.equal(price('dishub-putih', 'hat:dishub-putih'), 255_000);
+  assert.equal(price('dishub-putih', 'hat:dishub-putih', 'shoes:satpol-pp'), 210_000, 'also a piece listed under another outfit');
+  assert.equal(price('dishub-putih', 'hat:fdr', 'shoes:boot-black'), 300_000, 'not of this outfit');
+  assert.equal(price('satpol-pp', 'tool:detector', 'tool:baton'), 195_000);
+  assert.equal(price('dishub-putih', 'hat:dishub-putih', 'top:dishub-putih', 'bottom:dishub-putih', 'shoes:satpol-pp'), 15_000, 'never below that');
+  assert.equal(price('dishub-putih', 'dishub-putih'), 0);
+  // Begun in a vest without its hat: as with the hat, for the other vests.
+  const bare = cleanClothes(null, { outfit: 'rompi-biru', hat: false });
+  assert.deepEqual(VESTS.map((o) => outfitPrice(bare, o)), [100_000, 15_000, 100_000]);
+  assert.equal(outfitPrice([...bare, 'hat:rompi-oranye'], VESTS[0]), 90_000);
+});
+
 test('stamina is gone after five minutes of running and back after five of rest', () => {
   const s = new Stamina(), go = (seconds: number, running: boolean) => { let out = 0; for (let i = 0; i < seconds * 60; i++) if (s.update(1 / 60, running)) out++; return out; };
   assert.equal(go(150, true), 0);
@@ -2617,14 +2702,77 @@ test('a shoe shop sells every pair but the one worn, put on with the clothes the
   }
 });
 
+test('a barber has eleven haircuts, all but the one they have on offer, each for its price', () => {
+  assert.deepEqual(HAIRCUTS.map((x) => x.label), ['Buzz Cut', 'Low Taper Fade', 'Two Block', 'Comma Hair', 'Mohawk', 'Modern Mullet', 'Pompadour', 'Dreadlocks', 'Man Bun', 'Afro Cut', 'Bald']);
+  for (const x of HAIRCUTS) assert.equal(x.price, /Afro|Dread|Pompa|Bun|Mullet/.test(x.label) ? 40_000 : 35_000, x.label);
+  const pictures = readdirSync('public/avatars'), me = cleanCharacter({ name: 'Budi', outfit: 'satpol-pp' });
+  assert.ok(me.hairStyle === 'none' && shopHaircuts(me).length === 11 && !worn(me).look.haircut);
+  for (const x of HAIRCUTS) {
+    assert.ok(pictures.includes(`hair-${x.id}.webp`), `picture of ${x.id}`);
+    const c = cleanCharacter({ ...me, hairStyle: x.id });
+    assert.ok(!shopHaircuts(c).includes(x) && shopHaircuts(c).length === 10);
+    assert.deepEqual([worn(c).look.haircut, worn(c).look.model], [x.id, `mc-satpol-pp@${x.id}`]);
+    // Other clothes later do not change it, and it is on in clothes of several outfits too.
+    const mixed = cleanCharacter({ ...c, ...dressed({ ...wearing(c), top: 'fdr', hat: '' }) });
+    assert.ok(mixed.hairStyle === x.id && worn(mixed).look.model!.endsWith(`@${x.id}`));
+  }
+  assert.equal(cleanCharacter({ name: 'Budi', hairStyle: 'nope' }).hairStyle, 'none');
+});
+
+test('a haircut sits on the skull, leaves the eyes free, and fits under a hat', () => {
+  const size = (id: string, hat = false) => {
+    const g = hairShape(id, hat);
+    if (!g) return null;
+    const p = g.attributes.position, out = { tris: g.index!.count / 3, high: -Infinity, low: Infinity, eyes: 0 };
+    for (const i of new Set(g.index!.array)) {
+      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+      assert.ok([x, y, z].every(Number.isFinite) && Math.hypot(x, y - 0.235, z - 0.075) < 0.34, `${id}: ${x}, ${y}, ${z}`);
+      out.high = Math.max(out.high, y);
+      out.low = Math.min(out.low, y);
+      if (Math.abs(x) < 0.05 && y > 0.17 && y < 0.225 && z > 0.12) out.eyes++;
+    }
+    return out;
+  };
+  const all = Object.fromEntries(HAIRCUTS.map((x) => [x.id, size(x.id)]));
+  assert.ok(all.bald === null && all['buzz-cut'] === null, 'only stubble, or not even that');
+  for (const { id } of HAIRCUTS) {
+    const s = all[id], hat = size(id, true);
+    if (!s || !hat) continue;
+    assert.ok(s.tris > 3000 && s.tris < 20_000, `${id}: ${s.tris} triangles`);
+    assert.ok(s.eyes === 0, `${id}: ${s.eyes} points over the eyes`);
+    assert.ok(hat.high < 0.358, `${id}: ${hat.high} under a hat`);
+  }
+  assert.ok(all.mohawk!.high > 0.4 && all.pompadour!.high > 0.39 && all['afro-cut']!.high > 0.41);
+  assert.ok(all['modern-mullet']!.low < 0.07 && all.dreadlocks!.low < 0.08 && all['two-block']!.low > 0.15);
+});
+
+test('a barber has chairs at mirrors, one till and the barber, no shoppers, and room to walk round', () => {
+  for (const [W, D] of [[4.3, 4], [6, 8], [12, 11], [18, 9]]) {
+    const p = planShop(W, D, 'barber', 3.2, 3)!, col = new CollisionWorld();
+    assert.ok(p.islands.length >= 2 && !p.stair && !p.spots.length);
+    for (const b of [...p.racks, ...p.islands]) assert.ok(b.u0 >= 0 && b.u1 <= W && b.v1 <= D, 'inside the room');
+    for (const b of [...p.racks, ...p.islands, ...p.tills]) col.addRect(b.u0, b.v0, b.u1, b.v1, b.high);
+    // From the door one gets beside every chair.
+    const G = 0.1, seen = new Set<string>(), todo: Array<[number, number]> = [[Math.round(W / 2 / G), 3]];
+    while (todo.length) {
+      const [i, k] = todo.pop()!, key = `${i},${k}`;
+      if (seen.has(key) || i * G < 0.3 || i * G > W - 0.3 || k * G < 0.2 || k * G > D - 0.3 || col.blocked(i * G, k * G, 0.3)) continue;
+      seen.add(key);
+      todo.push([i + 1, k], [i - 1, k], [i, k + 1], [i, k - 1]);
+    }
+    const free = [...seen].map((x) => x.split(',').map((y) => +y * G));
+    for (const c of p.islands) assert.ok(free.some(([u, v]) => Math.hypot(u - (c.u0 + c.u1) / 2, v - (c.v0 + c.v1) / 2) < 0.85), `${W} x ${D}: to the chair at ${c.u0}, ${c.v0}`);
+  }
+});
+
 test('an exported saved game is read back whole, and any other file is refused', () => {
-  const shift: Required<LiveShift> = {
+  const shift: Omit<Required<LiveShift>, 'clothes' | 'y'> = {
     location: LOCATIONS[1].id, lat: -6.2, lon: 106.8, city: 'jakpus', lot: '-6.2,106.8', x: 12.5, z: -40, heading: 1.2, timeRemaining: -1, elapsed: 900, revenue: 432_000,
     transactions: [{ id: 't1', vehicleId: 'v1', vehicleType: 'motorcycle', bayId: 'B2', amount: 2000, tip: 500, startedAt: 3, paidAt: 9, status: 'paid' }],
-    reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, stamina: 0.35, spent: false, smokes: { sticks: 11, puffs: 2 }, clothes: ['fdr', 'rompi-biru'], spot: '', pin: { x: 5, z: -6 },
+    reputation: 71, risk: 12, incidents: 2, flashlight: true, blood: 7, stamina: 0.35, spent: false, smokes: { sticks: 11, puffs: 2 }, fullAttire: ['fdr', 'rompi-biru'], separateOutfit: ['shoes:boot-black'], spot: '', pin: { x: 5, z: -6 },
     loans: [{ key: 'scooter', color: 0xff0000, plate: 'B 1234 XYZ', skin: 1, x: 3, z: 4, h: 0.5, ridden: true, hits: [1, 1, 0], fuel: 0.4 }],
   };
-  const player = { name: 'Budi', outfit: 'fdr', hat: true, mix: null, minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };
+  const player = { name: 'Budi', outfit: 'fdr', hat: true, mix: null, hairStyle: 'two-block', minutes: 0, summary: { bestRevenue: 1_250_000, category: '5 min', lastRevenue: 90_000, lastRating: 3, totalSessions: 4, reputation: 62 }, location: shift.location, savedAt: 5, shift };
   const file = (p: unknown, more = {}) => JSON.stringify({ game: 'dua-ribu-bang', version: 1, player: p, ...more });
   assert.deepEqual(readExport(file(player)), player);
   for (const bad of ['', 'nope', 'null', '[]', '{}', file(null), file(player, { game: 'other' }), file(player, { version: 2 }), file({ ...player, shift: null }),
@@ -2636,9 +2784,12 @@ test('an exported saved game is read back whole, and any other file is refused',
   for (const m of [5, 10, 15, 30]) assert.equal(cleanSummary({ category: shiftCategory(m) }).category, `${m} min`);
   assert.deepEqual(readExport(file({ ...player, summary: undefined }))!.summary, none, 'a file without results');
   // Damaged in places: those fall back, the rest stays.
-  const odd = readExport(file({ ...player, outfit: 'x', shift: { ...shift, revenue: '<b>', transactions: [null, { amount: 'a' }], loans: [7, {}], smokes: null, pin: 3, clothes: 'fdr', risk: -4 } }))!;
+  const odd = readExport(file({ ...player, outfit: 'x', hairStyle: 'x', shift: { ...shift, revenue: '<b>', transactions: [null, { amount: 'a' }], loans: [7, {}], smokes: null, pin: 3, fullAttire: 'fdr', separateOutfit: undefined, risk: -4 } }))!;
   assert.deepEqual([odd.outfit, odd.shift!.revenue, odd.shift!.transactions.length, odd.shift!.transactions[0].amount, odd.shift!.loans, odd.shift!.pin, odd.shift!.risk], ['rompi-oranye', 0, 1, 0, [], null, 0]);
-  assert.deepEqual([odd.shift!.smokes, odd.shift!.clothes, odd.shift!.elapsed], [{ sticks: 0, puffs: 0 }, ['rompi-oranye'], 900]);
+  assert.deepEqual([odd.shift!.smokes, odd.shift!.fullAttire, odd.shift!.separateOutfit, odd.shift!.elapsed, odd.hairStyle], [{ sticks: 0, puffs: 0 }, ['rompi-oranye'], [], 900, 'none']);
+  // Saved before haircuts, and with the clothes in one list: nothing bought is lost.
+  const { fullAttire, separateOutfit, ...rest } = shift, before = readExport(file({ ...player, hairStyle: undefined, shift: { ...rest, clothes: [...separateOutfit, ...fullAttire] } }))!;
+  assert.deepEqual([before.hairStyle, before.shift!.fullAttire, before.shift!.separateOutfit], ['none', fullAttire, separateOutfit]);
 });
 
 test('an exported file is encrypted, different every time, and refused when a single byte was changed', async () => {
@@ -2713,6 +2864,77 @@ test('a waterside is walled in the city and earth in the country, without short 
   assert.ok(round(0, 0.01) && round(3, 0.99));
   const corner = cityAlong(ring, true, (p) => p.x + p.z < 30);
   assert.ok(corner(0, 0.01) && corner(3, 0.99) && !corner(1, 0.5));
+});
+
+test('a river is 100 m deep: the attendant floats, and the dam along it holds up people and vehicles', () => {
+  const world = new CollisionWorld(), ring = [{ x: -200, z: 0 }, { x: 200, z: 0 }, { x: 200, z: 20 }, { x: -200, z: 20 }];
+  assert.ok(isRiver({ id: 1, kind: 'water', ring, river: true }) && !isRiver({ id: 2, kind: 'water', ring }));
+  assert.ok(isRiver({ id: 3, pts: [], width: 6 }) && !isRiver({ id: 4, pts: [], width: 1.6 }), 'a canal, not a ditch');
+  world.addWater(ring, undefined, undefined, true);
+  world.addWall(ring[0], ring[1], 1.2, 0.26);
+  assert.equal(world.depthAt(0, 10), RIVER_DEEP);
+  assert.equal(RIVER_DEEP, 100);
+  assert.ok(Math.abs(world.footAt(0, 10) + AFLOAT) < 0.02, 'head above water');
+  assert.ok(world.depthAt(0, 0.3) < 1, 'shallow at the very edge');
+  assert.ok(world.drowns(0, -0.1) > 0 && world.drowns(0, 5) > 0 && !world.drowns(0, -0.4), 'no wheel through the dam');
+  // On foot: not through it from the ground, but with the hands on top in a jump, and out again from the water.
+  const at = (z: number, feet: number) => { const p = { x: 0, z }; world.resolveWalls(p, 0.32, feet); return p.z; };
+  assert.ok(Math.abs(at(-0.2, 0) + 0.58) < 1e-6 && at(-0.2, 1.2) === -0.2);
+  assert.equal(world.wallTop(0, 0.1, 0.32, 0.55 + 0.7), 1.2);
+  assert.equal(world.wallTop(0, 0.1, 0.32), 1.2);
+});
+
+test('protocol roads have a steady stream in every lane, and nobody is left standing at the end of a stretch', async () => {
+  assert.ok(isProtocol({ name: 'Jalan Jenderal Sudirman', cls: 'primary', drivable: true }) && !isProtocol({ name: 'Jalan Kemang Raya', cls: 'secondary', drivable: true }));
+  const wf = new WorldFrame(new Projection(-6.226, 106.806 - 2000 / 110690), new RigidFrame(0, 0, 1, 0)), routes: TrafficRoute[] = [], rnd = seededRandom(5), world = new DynamicWorld();
+  for (let i = 4; i <= 6; i++) for (let j = -1; j <= 1; j++) {
+    const got = (await packs.jaksel.tile(wf.box({ i, j })))!, map = buildTileMap(got.extract, { i, j }, wf, { buildings: new Set(), areas: new Set(), pois: new Set() });
+    const lanes = protocolRoutes(map), solid = map.buildings.filter((b) => !b.open);
+    for (const r of lanes) for (let s = 0; s < r.track.length; s += 1.5) { const q = r.track.at(s); assert.ok(!solid.some((b) => pointInPolygon(q, b.ring)), `lane ${r.protocol} through a building at ${q.x}, ${q.z}`); }
+    routes.push(...lanes, ...streetRoutes(map, 4, seededRandom(i * 7 + j)));
+  }
+  assert.ok(new Set(routes.map((r) => r.protocol)).size > 3, 'three lanes or more');
+  const traffic = new TrafficManager(routes, world, rnd), f = wf.toLot({ x: 2000, z: 0 });
+  traffic.focus = f;
+  world.canVanish = (x, z) => Math.hypot(x - f.x, z - f.z) > 110;
+  traffic.populate();
+  let n = 0, slow = 0, few = Infinity, overlaps = 0;
+  for (let t = 0, k = 0; t < 90; t += 1 / 30, k++) {
+    world.movers = [...traffic.vehicles];
+    traffic.update(1 / 30);
+    if (k % 15) continue;
+    const on = traffic.vehicles.filter((v) => v.route.protocol);
+    few = Math.min(few, on.length);
+    for (const v of on) { n++; if (v.v < 0.5) slow++; overlaps += +on.some((o) => o.order > v.order && obbOverlap(v.body(-0.1), o.body(-0.1))); }
+    assert.ok(on.length < CONFIG.traffic.protocol.most + 14);
+  }
+  assert.ok(few > CONFIG.traffic.protocol.most * 0.7, `never fewer than ${few}`);
+  assert.ok(slow < n * 0.03 && overlaps < n * 0.01, `${slow} standing, ${overlaps} overlapping, of ${n}`);
+});
+
+test('stray cats keep to alleys between houses, a few at a time, and dash off when somebody runs at them', () => {
+  const road = (id: number, cls: string, x: number, width: number) => ({ id, cls, name: '', pts: [{ x, z: -60 }, { x, z: 60 }], nodeIds: [id * 2, id * 2 + 1], width, widthTagged: true, oneway: 0, sidewalk: false, drivable: cls !== 'path' });
+  const house = (id: number, x: number) => ({ id, ring: [{ x: x - 4, z: -60 }, { x: x + 4, z: -60 }, { x: x + 4, z: 60 }, { x: x - 4, z: 60 }], use: 'house', name: '', levels: 1, height: 4, heightTagged: false });
+  // An alley at 0 with houses on both sides, a path through a park at 40, a street at -16.
+  const map = { roads: [road(1, 'path', 0, 2.4), road(2, 'path', 40, 2.4), road(3, 'tertiary', -16, 7)], buildings: [house(1, -6), house(2, 6)], areas: [], waterways: [], pois: [], radius: 200 } as unknown as MapData;
+  const alleys = alleysOf(map, new StreetIndex(map));
+  assert.ok(alleys.length === 1 && alleys[0].pts.every((p) => Math.abs(p.x) < 0.01));
+  const world = new DynamicWorld(), cats = new StrayCats(new CollisionWorld(), world, seededRandom(3)), me = { x: 0, z: 0, r: 0.3 };
+  cats.addRegion('a', alleys);
+  world.people = [me] as never;
+  for (let t = 0; t < 120; t += 1 / 30) {
+    cats.update(1 / 30, me);
+    assert.ok(cats.cats.length <= CONFIG.cats.most);
+    for (const c of cats.cats) assert.ok(Math.abs(c.x) < 1.3 && Math.abs(c.z) <= 60.5, `at ${c.x}, ${c.z}`);
+  }
+  assert.ok(cats.cats.length >= 2);
+  const c = cats.cats[0];
+  [me.x, me.z] = [c.x, c.z - 8];
+  let fast = 0;
+  for (let t = 0; t < 1.6; t += 1 / 30) { me.z += 5 / 30; cats.update(1 / 30, me); fast = Math.max(fast, c.speed); }
+  assert.ok(fast > 4, `${fast} m/s`);
+  cats.dropRegion('a');
+  assert.equal(cats.cats.length, 0);
 });
 
 test('the wall along water stops the attendant, but can be jumped, stood on and climbed from the water', () => {
@@ -3039,7 +3261,7 @@ const rampTile = await (async () => {
   return { collision, ways, way };
 })();
 
-test('the attendant and passers-by walk up a ramp to the elevated toll road', () => {
+test('the attendant walks up a ramp to the elevated toll road; passers-by stay off it', () => {
   const { collision, ways, way } = rampTile, hw = way.st.map((p) => p.hw);
   let y = 0, top = 0;
   for (let s = 1; s < Math.min(way.length, 170); s += 0.5) {
@@ -3050,8 +3272,8 @@ test('the attendant and passers-by walk up a ramp to the elevated toll road', ()
     top = Math.max(top, y);
   }
   assert.ok(top > 5, `${top.toFixed(1)} m`);
-  const up = ways.filter((w) => w.road && w.some((p) => (p.y ?? 0) > 3));
-  assert.ok(up.length > 0, 'a line for passers-by');
+  assert.equal(CONFIG.highway.walkers, false);
+  assert.ok(!ways.some((w) => w.road), 'no line for passers-by');
 });
 
 test('a car drives up the ramp; a motorbike, angkot, bajaj, Jeklungko and bicycle are held at its foot', () => {
@@ -3132,6 +3354,99 @@ test('a city map opens also when nobody follows its download', async () => {
   } finally {
     globalThis.fetch = was;
   }
+});
+
+test('what is drawn of a building is solid, also where it stands outside its outline: porch, fence and tent, not a bush or a low step', () => {
+  const world = new CollisionWorld(), b = new MeshBatch(), green = new MeshBatch();
+  world.addRect(-5, -5, 5, 5, 6);
+  b.box(0, 2, -9, 0.3, 4, 0.3, [1, 1, 1]); // a column of the porch
+  b.box(0, 4.1, -7, 8, 0.2, 4.4, [1, 1, 1]); // its roof
+  b.box(12, 0.9, 0, 0.08, 1.8, 10, [1, 1, 1]); // a thin wall
+  b.box(-8, 0.2, 0, 2, 0.4, 2, [1, 1, 1]); // a step
+  green.box(0, 1, 9, 2, 2, 2, [0, 1, 0]);
+  finish(shell([['trim', b], ['leaves', green]], world, (x, z) => x > 11 && Math.abs(z) < 1));
+  assert.ok(world.blocked(0, -9.3, 0.3) && !world.blocked(0, -7, 0.3) && !world.blocked(0, 9, 0.3) && !world.blocked(-8, 0, 0.3));
+  assert.ok(world.blocked(12.2, 3, 0.3) && !world.blocked(12, 0, 0.3), 'open where people go through');
+  assert.ok(world.shells.size < 40, `${world.shells.size} lines for what is drawn`);
+  // Nothing gets through the thin wall, however far one step is and however hard it is pushed.
+  for (const x of [12.05, 12.3, 13, 20]) { const p = { x, z: 3 }; world.resolve(p, 0.32, 0, 0, { x: 11.6, z: 3 }); assert.ok(p.x < 11.96, `${x} -> ${p.x}`); }
+  const p = { x: 0, z: 0 };
+  world.resolve(p, 0.32, 0, 0, { x: 0, z: -5.4 });
+  assert.ok(p.z < -5);
+  assert.ok(world.shells.roofAt(0, -7) > 4.1 && world.shells.roofAt(0, -12) === 0);
+  world.drop(0);
+  assert.ok(!world.blocked(0, -9.3, 0.3) && world.shells.roofAt(0, -7) === 0);
+});
+
+test('nothing one can walk through is drawn at a famous place or on the buildings of a real quarter', async () => {
+  /** Metres of upright wall at chest height that somebody's middle could reach. */
+  const reach = (made: Map<string, MeshBatch>, world: CollisionWorld, open: (x: number, z: number) => boolean) => {
+    let bare = 0;
+    for (const [key, b] of made) {
+      if (/leaves|frond|water|grass|pool|lamp|decor|plates/.test(key)) continue;
+      const { pos, idx } = b.faces;
+      for (let i = 0; i < idx.length; i += 3) {
+        const t = [0, 1, 2].map((k) => pos.slice(idx[i + k] * 3, idx[i + k] * 3 + 3)), cut: number[][] = [];
+        for (let k = 0; k < 3; k++) { const a = t[k], c = t[(k + 1) % 3], f = (0.95 - a[1]) / (c[1] - a[1]); if ((a[1] > 0.95) !== (c[1] > 0.95)) cut.push([a[0] + (c[0] - a[0]) * f, a[2] + (c[2] - a[2]) * f]); }
+        if (cut.length < 2 || Math.max(...t.map((q) => q[1])) - Math.min(...t.map((q) => q[1])) < 0.35) continue;
+        const [x, z] = [(cut[0][0] + cut[1][0]) / 2, (cut[0][1] + cut[1][1]) / 2];
+        if (!world.blocked(x, z, 0.27) && !open(x, z)) bare += Math.hypot(cut[1][0] - cut[0][0], cut[1][1] - cut[0][1]);
+      }
+    }
+    return bare;
+  };
+  const maker = () => { const made = new Map<string, MeshBatch>(); return { made, out: ((k: string) => made.get(k) ?? made.set(k, new MeshBatch()).get(k)!) as never }; };
+  for (const id of Object.keys(LANDMARKS) as LandmarkId[]) {
+    const world = new CollisionWorld(), { made, out } = maker();
+    for (const [s, h, open] of LANDMARKS[id].solid ?? []) if (!open) world.addPolygon(outline(id, s).map(([x, z]) => ({ x, z })), h);
+    buildLandmarkNow({ id, x: 0, z: 0, yaw: 0, reach: 100 }, out, (key, x, z, r) => { if (r) world.addPost(x, z, r, undefined, key); });
+    finish(shell(made, world, () => false));
+    const bare = reach(made, world, () => false);
+    assert.ok(bare < 1, `${id}: ${bare.toFixed(1)} m`);
+  }
+  const wf = new WorldFrame(new Projection(-6.17, 106.813), new RigidFrame(0, 0, 1, 0)), got = (await packs.jakpus.tile(wf.box({ i: 1, j: 0 })))!;
+  const map = buildTileMap(got.extract, { i: 1, j: 0 }, wf, { buildings: new Set(), areas: new Set(), pois: new Set() }), index = new StreetIndex(map), world = new CollisionWorld(), { made, out } = maker();
+  for (const b of map.buildings) if (!b.open) world.addPolygon(b.ring, b.height);
+  for (const b of map.buildings) if (!b.landmark) buildBuilding(b, index, out, { addPolygon: (r: P2[], h: number) => r !== b.ring && world.addPolygon(r, h), blocked: () => false, addShop() {} } as unknown as CollisionWorld, -1, (key, x, z, r) => { if (r) world.addPost(x, z, r, undefined, key); });
+  const street = (x: number, z: number) => (index.nearestRoad(x, z, 0.1)?.edge ?? 1) < 0;
+  finish(shell(made, world, street));
+  const bare = reach(made, world, street);
+  assert.ok(map.buildings.length > 50, `${map.buildings.length} buildings`);
+  assert.ok(bare < 2, `${bare} m`);
+});
+
+test('a shop door is shut until the attendant opens it from in front; locked or blocked it stays shut, and no vehicle passes it', () => {
+  const world = new CollisionWorld(), d = shopDoor({ x: 0.8, z: 0 }, { x: -0.8, z: 0 }, { nx: 0, nz: -1 }, 0.12, 2.5);
+  world.addMart({ door: d, front: { x: 0, z: -1 }, room: [{ x: -4, z: 0 }, { x: 4, z: 0 }, { x: 4, z: 8 }, { x: -4, z: 8 }], floor: 0.12, roof: 3 } as Mart);
+  const walk = (from: number, to: number, never = false) => { const p = { x: 0, z: to }; world.resolveDoors(p, 0.32, { x: 0, z: from }, never); return p.z; };
+  assert.ok(Math.abs(walk(-0.5, 0.2) + 0.32) < 1e-9 && walk(-0.5, 3) < 0, 'held, however long the step');
+  // Only right in front of it, from outside.
+  assert.equal(doorFor(d, { x: 0, z: -1.2 }, []), 'shut');
+  for (const p of [{ x: 0, z: -2 }, { x: 2, z: -1 }, { x: 0, z: 1 }]) assert.equal(doorFor(d, p, []), null);
+  assert.equal(doorFor(d, { x: 0.6, z: -1.2 }, [{ x: 0, z: -0.5, h: 0, hw: 0.4, hl: 1 }]), 'blocked');
+  const run = (s: number, people: P2[], self: P2 | null) => { for (let t = 0; t < s; t += 1 / 30) moveDoor(d, 1 / 30, people, self); };
+  run(2, [], { x: 0, z: -1 });
+  assert.equal(d.open, 0, 'not by itself for the attendant outside');
+  d.locked = true;
+  assert.equal(doorFor(d, { x: 0, z: -1 }, []), 'locked');
+  assert.ok(!openDoor(d));
+  run(1, [{ x: 0, z: -0.5 }], { x: 0, z: -1 });
+  assert.equal(d.open, 0);
+  d.locked = false;
+  assert.ok(openDoor(d));
+  run(1, [], { x: 0, z: -1 });
+  assert.equal(d.open, 1);
+  assert.equal(walk(-0.5, 0.2), 0.2);
+  assert.ok(walk(-0.5, 0.2, true) < 0, 'no vehicle');
+  run(8, [], { x: 0, z: 0.1 });
+  assert.equal(d.open, 1, 'not on whoever stands in it');
+  run(8, [], { x: 0, z: 4 });
+  assert.equal(d.open, 0);
+  run(1, [], { x: 0, z: 0.8 });
+  assert.equal(d.open, 1, 'from inside by itself');
+  run(5, [], null);
+  run(1, [{ x: 0, z: -0.6 }], null);
+  assert.equal(d.open, 1, 'and for the people of the city');
 });
 
 test('solids of the famous places stand on the place itself', () => {

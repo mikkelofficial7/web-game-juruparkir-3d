@@ -63,7 +63,9 @@ export type Facility = 'police' | 'fire' | 'church' | 'temple' | 'school' | 'mal
 export type Service = 'bank' | 'clinic' | 'pharmacy' | 'post' | 'library' | 'supermarket' | 'dealer' | 'warehouse' | 'substation' | 'pump' | 'tank' | 'sports';
 
 /** Places with their own icon on the maps. */
-export type MarkKind = 'school' | 'health' | 'workshop' | 'store' | 'clothes' | 'shoes';
+/** Shops to walk into for clothes, shoes or a haircut (geo/Boutiques, world/Shop). */
+export type Boutique = 'clothes' | 'shoes' | 'barber';
+export type MarkKind = 'school' | 'health' | 'workshop' | 'store' | Boutique;
 
 export interface Building {
   id: number;
@@ -88,8 +90,10 @@ export interface Building {
   roofColour?: number;
   /** A convenience store, or a building with one in it. */
   store?: true;
-  /** A clothes or shoe shop, or a building with one in it: people walk in (world/Shop). */
-  boutique?: 'clothes' | 'shoes';
+  /** A clothes or shoe shop or a barber's, or a building with one in it: people walk in (world/Shop). */
+  boutique?: Boutique;
+  /** A barber's mapped in the same building as its clothes or shoe shop: on the floor above it. */
+  upstairs?: 'barber';
   /** Names of shops mapped as points inside this building. */
   tenants?: string[];
   /** A well-known building, drawn after the real one (see CityPlaces). */

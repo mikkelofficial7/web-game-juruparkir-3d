@@ -427,7 +427,7 @@ Rules:
   coming on their own side of the street can be called; while it comes it follows them when they walk on. They get in from 2.5 m. They sit down in it, a small popup with a map opens (`src/ui/RideDialog.ts`) and the game stands still:
   the player puts the pin where they want to go, and **Berangkat** works once a street for cars leads there.
   Below the map, a button for each kind of building icon in view (as in the legend: famous place, station,
-  terminal, halte, hospital, school, masjid, filling station, minimarket, clothes shop, shoe shop, workshop;
+  terminal, halte, hospital, school, masjid, filling station, minimarket, clothes shop, shoe shop, barbershop, workshop;
   `onSpots` in `BigMap.ts`, `spots` in `RideDialog.ts`) puts the pin on the nearest one of that kind in view to
   the attendant; the cab drops them at the street nearest to it. A pin moved by hand turns the button off.
   The pin set before is still there. **Batal** (or the close mark, or Esc) puts the pin back as it was and the attendant
@@ -586,7 +586,8 @@ Rules:
   and tyre shops, or a parts shop whose name says so) and convenience stores
   (cyan #00D5E0, black shop front, white border; OSM `shop=convenience`, and the chains also
   where mapped as a supermarket), clothes shops (#590404, white T-shirt, white border;
-  `shop=clothes`) and shoe shops (#696407, white shoe, white border; `shop=shoes`), these two as big as a
+  `shop=clothes`), shoe shops (#696407, white shoe, white border; `shop=shoes`) and barbers (grey #a3a8ad, black razor, black border;
+  `shop=hairdresser`, but no beauty salons by their name: `isBarber` in `src/geo/Boutiques.ts`), these three as big as a
   filling station's jerrycan on both maps (`asFuel` in `MapArt.ts`): `markOf` in
   `src/geo/OsmParser.ts`, one per kind within 30 m. Every disc with
   a picture has a border in the colour of that picture, but the store's is white. Yellow = driver to direct, green =
@@ -789,7 +790,7 @@ promptness; at stalls and other areas a random 0.5–0.8.
 design of its own.
 
 - On both maps they have the same cyan mark 1.5 times as large (`BIG_MARK`), with a row in the legend.
-- The door stands open. The room is cut out of the solid building, up to three shop units wide
+- It has a glass door of two leaves, shut until opened (see "Buildings are solid"). The room is cut out of the solid building, up to three shop units wide
   and 9 m deep: wall shelves, islands, coolers, lamps (it glows after dark) and a till with a
   cashier, a man or a woman (`Human`, only within 55 m), in the two
   colours of the shop (`MINIMARKET`: shirt in the first, collar and sleeves in the second;
@@ -809,14 +810,14 @@ design of its own.
 - No vehicle, bay, post or parked bike stands in front of the door (`inDoorway`).
 
 **Clothes and shoe shops to walk into** (`walkInShops` in `src/world/ShopList.ts`,
-`src/world/Shop.ts`, `src/sim/Storeys.ts`): **every clothes or shoe shop on the map has an open door**, the same as
+`src/world/Shop.ts`, `src/sim/Storeys.ts`): **every clothes or shoe shop on the map has a door one can go in by**, the same as
 a minimarket for everyone: the attendant, passers-by, drivers parked close by. There is never a mark or a shop sign
-of the two without one (a test goes through all of them in the five cities).
+of the two without one (a test goes through all of them in the five cities). The same holds for **barbers**, described after them.
 
 - It is in its own building (`Building.boutique`: the building's own tag, or a shop mapped within 9 m, named or
   not; on open ground a small shop is built for it).
 - Where no room fits there (a mall, a tower over 8 floors or flats, a famous place, a walk-in minimarket), it is in
-  the nearest ordinary building without a name that can take it, within 300 m, shops before homes; the shops
+  the nearest ordinary building without a name that can take it, within 300 m (so does a shoe shop in the same building as a clothes shop, or the other way round; a barber goes upstairs, see below), shops before homes; the shops
   of one kind in one mall share it. The map mark (clothes, shoes) is where the door is.
 - **Sale boards** (`sales` in `Shop.ts`, `src/world/SaleArt.ts`) hang on two cords from the ceiling on every floor, printed
   on both sides: over the tables, where nobody walks under them, and in the two windows beside the door. Four looks (red,
@@ -824,7 +825,7 @@ of the two without one (a test goes through all of them in the five cities).
   HINGGA, SALE UP TO, HEMAT HINGGA (15–70%), each board a percentage of its own in steps of five.
 - The building is drawn with shop fronts, whatever it is, and the room's front carries the
   shop's own sign: **BUTIK & FASHION** or **TOKO SEPATU**, in the colours of the map mark.
-- The door stands open between two tills, one on each side, a cashier at each: a man in navy
+- The door is between two tills, one on each side, a cashier at each: a man in navy
   and a woman in maroon, both with white collar and sleeves, always these colours
   (`SHOP_CASHIERS`). The nearer one greets the attendant; each serves and thanks whoever
   pays at their till. The room is up to the whole front wide (at least 4.2 m, for the two tills
@@ -860,6 +861,9 @@ of the two without one (a test goes through all of them in the five cities).
     start screen (`price` in `src/game/Character.ts`): the uniforms (Satpol BB, Satpum, Dinas
     Berhubungan, Tantara; detector and baton) **Rp 250.000** each, the costumes (Pemudi Oranye, FDR, GRID JAYA; flag)
     **Rp 300.000** each, the vests (lightstick) **Rp 100.000** each, marked **Diskon 50%**.
+    With some of its pieces bought one by one before, an outfit costs its price less those pieces, never below 0, plus **Rp 15.000** (`outfitPrice`):
+    Pemudi Oranye with its hat is 300 - 60 + 15 = **Rp 255.000**. Pieces that came with another whole outfit take nothing off, nor does the
+    vest without its hat that a game began in, except for that same vest.
   - **Batangan** (`src/ui/MixPicker.ts`): Topi (or none), Baju, Celana, Sepatu and Senjata chosen one by one from all outfits, beginning
     with what is worn; arrows on both sides of each, arrow keys too. `PIECES` has them with their prices, each once: what looks the same in
     several outfits is listed under the first (`SAME`). In the order Topi / Baju / Celana / Sepatu / Senjata: of a vest 25 / 50 / 50 / 25 / 20 thousand,
@@ -868,12 +872,28 @@ of the two without one (a test goes through all of them in the five cities).
     black and khaki (**Rp 50.000**), and high canvas shoes, "Convirse", in black and red (**Rp 45.000**). The text of those they have, and of no hat, is grey and see-through, the arrows still work. The figure in the popup is a pile of pictures, `public/avatars/part-<part>-<id>.webp`, drawn by `npm run avatars`.
   - On the street such a figure is put together from the models of the outfits (`src/world/Mix.ts`): the head and arms come with the shirt, and so do its
     lettering and badges; bare legs come with the shorts. What is hidden is drawn in: the leg inside a high shoe, a high shoe inside long trousers. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
-  - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as a list in the saved game
-    (`clothes`): ids of outfits, and `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it, and its hat only when that is on.
+  - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as two lists in the saved game:
+    `fullAttire`, ids of whole outfits, and `separateOutfit`, `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it, and its hat only when that is on.
 - **P anywhere in a shoe shop, on any floor, is "Beli sepatu"**: the same popup, paid, worn, saved and free again in the same way, but
   without tabs. It has every pair of `PIECES.shoes` but the one worn (`shopShoes`), at the prices of Batangan, in the pager of Fulset
   (`Pager` in `src/ui/OutfitPager.ts`); all else they wear stays on, except that a uniform is then pieces, with only the detector. The
   pictures are of the shoes on the feet from close by, `public/avatars/shoes-<id>.webp` (`npm run avatars`). Shoes stay for sale in Batangan too.
+- **Barbershop** (`planBarber` in `Shop.ts`; kind `barber`): the same door, walls and choice of building, under the sign **BARBERSHOP** (white on
+  black) with a striped pole beside the door. Only the ground floor: mirrors with lamps along both side walls, and in a wide room in rows back to back
+  in the middle, a chair before each, one till and a bench to wait on. A cashier and a barber, both in black. No goods, no sale boards, and no shoppers go round in it.
+- **A barber and a clothes (or shoe) shop mapped in the same building** (`Building.upstairs`, `ShopRoom.upper`): clothes on the ground floor, the
+  barber on the floor above, up the stairs, and no more floors. Both keep their mark where each is mapped; the front has a sign for each, and the door
+  says "Masuk toko baju & barbershop". What P does goes by the floor one is on (`kindAt` in `Storeys.ts`), and so does who greets. A building
+  tagged with one floor, or without room for stairs, has no second shop: its barber moves to a building near by, as above.
+  Two such buildings are on the map, both in South Jakarta.
+- **P anywhere in a barbershop is "Potong rambut"**: the popup of the shoe shop, but showing **only the head** (`public/avatars/hair-<id>.webp`,
+  `npm run avatars hair`). `HAIRCUTS` in `Character.ts`: Afro Cut, Dreadlocks, Pompadour, Man Bun and Modern Mullet **Rp 40.000**; Buzz Cut,
+  Low Taper Fade, Two Block, Comma Hair, Mohawk and Bald **Rp 35.000**. All but the one worn are offered (`shopHaircuts`).
+  - A haircut is a service: paid every time, never "Sudah punya". The hat comes off for it so that it shows, and the popup's notice says so.
+  - It is saved as `hairStyle` (`'none'` = the hair of the model, the default) and stays through other clothes and timed shifts; a new casual game begins with none.
+  - `src/world/Hair.ts` makes the hair in code: the model's own hair is taken off (`shave`, model name `<model>@<haircut>`) and the new one is
+    put on the head bone (`hairOn`). Under a hat it is pressed flat, so none comes through. A new haircut needs a row in `HAIRCUTS`, its
+    shape in `CUTS` and its picture; keep the eyes free (a test checks it).
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -959,6 +979,12 @@ else 1; a raid gives 1.
 ## 9. Street life
 
 ### Traffic
+- **The protocol roads have medium traffic at any hour** (`src/geo/Protocol.ts`, by their names on the map: Sudirman,
+  Thamrin, Gatot Subroto, Rasuna Said, Medan Merdeka, Gajah Mada, S. Parman and so on). Each lane is a route of its own; on
+  top of the ordinary traffic `CONFIG.traffic.protocol` puts so many vehicles on each kilometre of lane near the attendant,
+  up to a limit. Who stops for passengers keeps to the lane by the kerb. At the end of a stretch they go over into
+  the next. A lane stays on the asphalt where the road narrows, and ends before a building mapped across it (`within`, `clearOf`). Cars further off are drawn light, like those of the highways (`HighwayCars`). The street in front of the
+  main parking lot is left out.
 - About 13 vehicles at once (55% motorbikes) on real OSM streets, driving on the **left**, keeping
   gaps, slowing in curves, overtaking anything standing at the kerb.
 - Cars and people **only appear and disappear out of the player's view**
@@ -1131,13 +1157,18 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   preset. Trees past 105 m (times `props`) are drawn from the third, simplest set.
 
 ### Rivers, ponds and small bridges
-- Water on land is 1.3 m deep, three quarters of the attendant's height
+- Ponds and lakes are 1.3 m deep, three quarters of the attendant's height
   (`DEEP` in `CollisionWorld`): anybody can wade in and climb out, slower the deeper it is, no
   jumping from the deep. Narrow ditches stay ankle-deep. Wheels never go in: vehicles stop at
   the bank (`drowns`), and nobody gets off into water. Only the sea stays closed.
-- Water longer than 250 m and at least 5 times longer than wide is a river
-  (`src/geo/Rivers.ts`).
-- **Every edge of all water on the map** (rivers, canals, ponds, lakes, the sea) is finished, by
+- **Long water is a river** (`isRiver` in `src/geo/Rivers.ts`): an outline longer than 250 m and at least 5 times
+  longer than wide, or a mapped river or canal wider than 2.6 m. It is **100 m deep** (`RIVER_DEEP`), from half a metre
+  off its sides on, and darker. Nobody stands in it: the attendant floats, head and arms out, and swims (`AFLOAT`,
+  `PlayerController.swimming`, `Human.swims`). Nobody drowns.
+- **A concrete dam runs along both sides of every river and canal**, in the city and outside it: 1.2 m high, sloping to the
+  water, with a coping and piers (`DAM`, `World.dam`). It stops the attendant and whatever they drive. On foot they get
+  over it with a jump, pulling themselves up, and out of the water by walking on. It is open where a street or path crosses.
+- **Every edge of all other water on the map** (ponds, lakes, ditches, the sea) is finished, by
   `World.embank`. In the built-up city, that is with a street for vehicles or a building within
   40 m (`StreetIndex.builtUp`): a concrete wall, 0.34 m high. Everywhere else: a bank of bare
   earth, wet at the waterline and running out raggedly into the grass (`BANK_MARK`, the
@@ -1165,6 +1196,13 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
 - Sea drawn inside a landmark is laid with `Land.sea`, not `flat`; it is walled, but not toward the open sea.
 - Whoever is at sea from the start (an old save) is put on the nearest land.
 - Lawns of mapped parks stop at the shore, in the world and on both maps.
+
+### Stray cats
+- A few stray cats live **in alleys only** (`src/game/StrayCats.ts`, looks in `src/world/Cat.ts`): at most
+  `CONFIG.cats.most` near the attendant. An alley is a way at most 3.6 m wide with houses on both sides (`alleysOf`); a path
+  through a park or a wider street is none.
+- They sit, lie, wash and stroll along the side, step aside for whoever walks by, and dash off when somebody runs at them or
+  a vehicle comes. Nobody can hurt them. They come and go unseen.
 
 ### Traffic cones
 - Orange cones are for parking only: the main lot and the mapped parking areas,
@@ -1266,7 +1304,7 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 - **Famous places** (`src/geo/Landmarks.ts`, models in `src/world/landmarks`):
   each has a model made for it, at its real latitude and longitude, direction,
   outline and height. It takes the place of whatever the map has on its site;
-  `solid` lists the parts nobody walks through and `clear` the ground kept
+  `solid` lists the parts nobody walks through (`'open'` after the height: a roof on posts, free below) and `clear` the ground kept
   empty. To add one:
   1. Its map ids and the way its front looks in `SITES`
      (`scripts/fetch-landmarks.mjs`), then `npm run landmarks`.
@@ -1328,8 +1366,8 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 - Order of the scripts: `cities`, `highways`, `greens`, `fuel`, `streets`, `bridges`, `minifuel`.
 - A flyover in `LIFTED` leaves the ground; the streets under it stay. One
   that is the only way across stays a street on the ground, so nobody is cut off.
-- **On foot everything may be entered**: ramps, toll roads, flyovers and footbridges, by the attendant and
-  by passers-by. **By vehicle only what has four wheels or more and is no angkot or Jeklungko**: cars, vans,
+- **On foot the attendant may enter everything**: ramps, toll roads, flyovers and footbridges. Passers-by and joggers
+  use the footbridges only; `CONFIG.highway.walkers` (off) would send them up ramps and along toll roads too. **By vehicle only what has four wheels or more and is no angkot or Jeklungko**: cars, vans,
   pickups, taxis, buses and trucks. Motorbikes, bicycles, bajaj, angkot and Jeklungko are held at the foot
   of the ramp, with a message. One rule for the player and for traffic: `mayUseHighway` (`Fleet.ts`). The two
   rules have nothing to do with each other. Railways carry no trains yet.
@@ -1357,8 +1395,8 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 - **No row of shops or house stands at the end of a footbridge** (`bridgeFeet`, `givesWay` in `ClearStreets.ts`): 26 m along
   the street stays open and is paved, with a small bus shelter by the street if no other stop is within 45 m
   (`underBridges` in `Outdoors.ts`). Haltes, stations, malls, schools and places of worship stay.
-- **Lines for walking** (`HighSite.ways`) run over the footbridges and along the edge of ramps, toll roads and
-  flyovers. About 4 in 10 passers-by who come by a footbridge take it, about 1 in 8 a ramp.
+- **Lines for walking** (`HighSite.ways`) run over the footbridges, and with `CONFIG.highway.walkers` along the edge of
+  ramps, toll roads and flyovers. About 4 in 10 passers-by who come by a footbridge take it.
 - **Highway traffic** (`src/game/HighwayTraffic.ts` on the net of `src/sim/HighwayNet.ts`): at most
   `CONFIG.highway.vehicles`, by lanes, kind of road and hour of the day. It keeps its lane and distance, overtakes on
   the right, lets others in one by one at a ramp, slows for bends and gates, stops for people and
@@ -1431,7 +1469,7 @@ and corner posts.
   the closed fist, pointing up; the baton's is at its belt end, pointing down. To change one, replace its file and keep the name and origin; the
   flag's cloth must stay a mesh named `cloth`, which waves. Which ones an outfit has is in
   `look.hat` and `look.tools` in `Character.ts` (first the right hand, then the left thigh). A file that does not load is left off.
-  Under every hat there is a full head of hair: a new hat must be wide and high enough to cover it. The belt loops are drawn in code.
+  Under every hat there is a full head of hair (or a haircut, pressed flat): a new hat must be wide and high enough to cover it. The belt loops are drawn in code.
 - Only the attendant's chosen outfit is fetched, with its hat and tools, when it is picked; they keep
   what they wear until it has arrived. **A new outfit** needs a row in
   `Character.ts`, a model `mc-<id>.glb` without hat or tools (without the file it is drawn in code), its `hat-<id>.glb`, and
@@ -1525,6 +1563,29 @@ and corner posts.
   gone and trade starts again. Below 1.2 m/s the attendant only nudges the cart.
 - Bumping a moving vehicle: it stops, without a horn, until the attendant moves 0.7 m away.
 - Gates and walls block; jumping climbs short objects.
+
+### Buildings are solid
+For the attendant, for everybody on foot and for what the attendant drives; the city's own traffic keeps to streets, which
+are cut clear of buildings.
+
+- **The outline** of every building, as high as it is, is solid as soon as its part of the map is there (`addPolygon`).
+- **What is drawn outside the outline is solid too** (`src/world/Shell.ts`, `src/sim/Shells.ts`): walls, columns, porches,
+  fences and signs, at ordinary buildings and famous places alike. It is worked out from the finished drawing, once, when a
+  block is built: each upright face at the height of a body (0.5 to 1.7 m, reaching at least 0.75 m) that nothing covers yet
+  becomes a line on the ground with its height. So nobody has to list it, and it never depends on the camera, the distance
+  or the graphics preset. Not solid: plants, water, light (`SOFT`), and anything across a street, a path or a shop door.
+- **Roofs** are kept as heights per half metre (`Shells.roofAt`). After the jump of the cheat HIGHJUMP one comes down on the
+  roof as drawn and walks on it; a rise over 0.6 m up there is a wall. Under a roof or an overhang the jump is an ordinary one.
+- **No step leads through a wall** (`resolve` with `from`, `entered`): however fast one is, however long the frame takes and
+  whatever pushes, whoever would end up in a building, behind a wall or jammed between two stays where they were. Running and
+  driving are worked out in steps of 0.3 m at most. Getting out of a hemmed-in vehicle is only to a free spot on this side of the wall.
+- **The only ways in are the doors of the shops to walk into** (7.6; `src/sim/Door.ts`, `src/world/ShopDoors.ts`). No
+  other building gets a door or a room by chance.
+  - Within 1.7 m in front of a door, on foot, P shows **"Masuk minimarket"** (or toko baju, toko sepatu, barbershop), before anything else
+    P could do there. P opens it for 4 s, longer while somebody stands in it. From inside it opens by itself.
+  - For the people of the city it opens by itself; the attendant may go in with them.
+  - With a vehicle or cart right in front: "Pintunya terhalang". A door with `locked` set says "Pintunya terkunci"; none is locked at present.
+  - To vehicles every shop door is shut, open or not.
 
 ---
 
@@ -1925,11 +1986,12 @@ an older save would be misread: then raise its number, and the old one is cleare
 
 | Field | Holds |
 |---|---|
+| `hairStyle` | The haircut from the barbershop: an id of `HAIRCUTS`, or `none` (default) |
 | `name`, `outfit`, `hat`, `mix`, `minutes` | Name, outfit id, whether its hat is on (only a vest can go without), the pieces when they are of several outfits (else null), shift length last chosen (0 = Tanpa batas) |
 | `summary` | The player's results: `bestRevenue` (most money of a timed shift, target bonus included) with its `category` ("5 min", "10 min", "15 min" or "30 min"), `lastRevenue`, `lastRating`, `totalSessions`, `reputation`. All 0, no category and reputation 50 until a shift is finished. The menu shows "Rekor Diri Sendiri: Rp 1.250.000 (5 menit)" with a gold medal before it, hidden at 0. Casual play never sets the best. It outlives the game: a new game and Hapus data tersimpan keep it, an uploaded file replaces it. Older versions kept it in `pas.summary.v1`: moved here once at the start (`moveSummary`), then that key is removed; a best from there has no category |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |
-| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `stamina` 0..1 with `spent` while out of breath, `smokes`, `flashlight`, `clothes`: outfit ids they have), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
+| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `stamina` 0..1 with `spent` while out of breath, `smokes`, `flashlight`, the clothes they have: `fullAttire`, outfit ids, and `separateOutfit`, single pieces as `<part>:<id>`, both empty by default; older saves hold both in one list, `clothes`, split when read: `packClothes`, `unpackClothes`), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
 
 Everything read back is checked (unknown ids, wrong types and missing numbers fall back to the
 default), so an old or broken save never breaks the game.

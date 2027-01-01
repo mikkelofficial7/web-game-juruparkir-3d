@@ -1,11 +1,13 @@
-// A clothes or shoe shop people walk into, like the minimarkets (see Mart): a room behind the
+// A clothes or shoe shop or a barber's people walk into, like the minimarkets (see Mart): a room behind the
 // front of its building with an open door, racks of clothes or shelves of shoes, and two tills,
 // a man at one and a woman at the other. In a building of more floors a flight of stairs runs up
 // along its left-hand wall (seen from the door) to each floor above, laid out as the ground floor but without the tills
-// (see sim/Storeys for who stands on which floor).
+// (see sim/Storeys for who stands on which floor). A barber's has only the ground floor: chairs in front of mirrors, one till and a bench to wait on;
+// or it is the floor above a clothes or shoe shop mapped in the same building (`upper`).
 
+import { shopDoor } from '../sim/Door';
 import type { P2 } from '../geo/geometry2d';
-import type { Building } from '../geo/types';
+import type { Boutique, Building } from '../geo/types';
 import type { CollisionWorld } from '../sim/CollisionWorld';
 import type { Mart, MartSpot, Till } from '../sim/Mart';
 import { AISLE, type BuildingMart, GLASS, LANE, type Rect, type RoomBase, roomFits, SHELF, SIDE, TILL } from './Mart';
@@ -17,8 +19,8 @@ type V3 = [number, number, number];
 import type { StreetIndex } from './RoadBuilder';
 import { type Batches, makeWall, WallPen } from './Walls';
 
-/** What the two cashiers wear, always the same: navy with white for him, maroon with white for her. */
-export const SHOP_CASHIERS = { man: [0x23395d, 0xf2efe6], woman: [0x8c1d40, 0xf2efe6] } as const;
+/** What the two cashiers wear, always the same: navy with white for him, maroon with white for her; at a barber's both men black with white. */
+export const SHOP_CASHIERS = { man: [0x23395d, 0xf2efe6], woman: [0x8c1d40, 0xf2efe6], barber: [0x1b1c1f, 0xf2efe6] } as const;
 
 /** Stair: how wide, the room left at its head, and how steep it may be (run per metre of rise). */
 const STAIR_W = 1, LANDING = 1, STEEP = 1.15, EASY = 1.6;
@@ -30,8 +32,9 @@ export interface ShopPlan {
   D: number;
   door: [number, number];
   tills: [Rect, Rect];
-  racks: Rect[];
-  islands: Rect[];
+  /** `face`: at a barber's, the way the mirror or the chair looks along u. */
+  racks: Array<Rect & { face?: number }>;
+  islands: Array<Rect & { face?: number }>;
   spots: Array<{ u: number; v: number; side: 1 | -1 }>;
   /** From its foot (`v0`, at the front) to its head (`v1`), between `u0` and `u1`. */
   stair: Rect | null;
@@ -40,14 +43,17 @@ export interface ShopPlan {
 export interface ShopRoom extends RoomBase {
   id: number;
   plan: ShopPlan;
-  kind: 'clothes' | 'shoes';
+  kind: Boutique;
   storeys: number;
   /** From one floor to the next (m). */
   rise: number;
+  /** The barber's on the floor above. */
+  upper?: ShopPlan;
 }
 
 /** A shop `W` wide and `D` deep from its door, or null when two tills and a door do not fit across. */
-export function planShop(W: number, D: number, kind: 'clothes' | 'shoes', rise: number, levels: number): ShopPlan | null {
+export function planShop(W: number, D: number, kind: Boutique, rise: number, levels: number): ShopPlan | null {
+  if (kind === 'barber') return planBarber(W, D);
   const tw = Math.min(1.8, Math.max(1.1, W * 0.2)), wide = W < 5 ? 1.3 : 1.6;
   const door: [number, number] = [W / 2 - wide / 2, W / 2 + wide / 2];
   if (door[0] < tw + 0.2) return null;
@@ -81,6 +87,38 @@ export function planShop(W: number, D: number, kind: 'clothes' | 'shoes', rise: 
   };
 }
 
+/** How deep the shelf under a mirror is, how far apart the chairs are, and where one stands from the wall. */
+const MIRROR = 0.35, CHAIRS = 1.55, CHAIR_U = 1.15;
+/** How high a row of mirrors in the middle of the room is. */
+const PARTITION = 2;
+
+/** A barber's: mirrors along both walls with chairs before them (`islands`), a till on one side of the door and a bench on the other (`tills`).
+ * In a wide one there are more rows in the middle, mirrors back to back. Along the stairs there are none. */
+function planBarber(W: number, D: number, stair: Rect | null = null): ShopPlan | null {
+  const tw = Math.min(1.8, Math.max(1.1, W * 0.2)), wide = W < 5 ? 1.3 : 1.6, door: [number, number] = [W / 2 - wide / 2, W / 2 + wide / 2];
+  if (door[0] < tw + 0.2) return null;
+  const racks: ShopPlan['racks'] = [], islands: ShopPlan['islands'] = [], from = Math.min(2.5, D - 0.1 - CHAIRS), n = Math.max(1, Math.floor((D - 0.3 - from) / CHAIRS));
+  /** A row of `rows` chairs before mirrors at `wall`, which look toward `face`. */
+  const row = (wall: number, face: number, rows: number, high: number) => {
+    racks.push({ u0: face > 0 ? wall : wall - MIRROR, u1: face > 0 ? wall + MIRROR : wall, v0: from, v1: from + rows * CHAIRS, high, face });
+    for (let i = 0; i < rows; i++) {
+      const u = wall + face * CHAIR_U, v = from + (i + 0.5) * CHAIRS;
+      islands.push({ u0: u - 0.3, u1: u + 0.3, v0: v - 0.3, v1: v + 0.3, high: 1.15, face: -face });
+    }
+  };
+  row(0, 1, n, 0.85);
+  if (!stair) row(W, -1, n, 0.85);
+  // As many as leave room to walk between them and behind them.
+  const half = CHAIR_U + 0.3, left = half, right = stair ? stair.u0 : W - half, rows = Math.floor((D - 1.1 - from) / CHAIRS);
+  const mids = rows < 1 ? 0 : Math.max(0, Math.floor((right - left - 1.4) / (2 * half + 1.4))), gap = (right - left - mids * 2 * half) / (mids + 1);
+  for (let k = 0; k < mids; k++) {
+    const u = left + gap + half + k * (2 * half + gap);
+    row(u, 1, rows, PARTITION);
+    row(u, -1, rows, PARTITION);
+  }
+  return { W, D, door, racks, islands, spots: [], stair, tills: [{ u0: 0, u1: tw, v0: 0.95, v1: TILL, high: 1 }, { u0: W - tw, u1: W, v0: 0.25, v1: 0.75, high: 0.45 }] };
+}
+
 const known = new WeakMap<Building, BuildingMart | null>();
 
 /** The room of a clothes or shoe shop people can walk into, or null: not one, or no room for it. */
@@ -110,15 +148,16 @@ function work(b: Building, index: StreetIndex): BuildingMart | null {
         let D = 11;
         while (D >= 3.4 && !roomFits(b, edge, pen, u0, u1, D, true)) D -= 0.4;
         if (D < 3.4) continue;
-        const score = Math.min(W * D, 80) / (6 + wall.gap);
+        const plan = planShop(W, D, kind, rise, b.levels), upper = (b.upstairs && plan?.stair && planBarber(W, D, plan.stair)) || undefined;
+        // For two shops, above all a front with room for the stairs.
+        const score = (Math.min(W * D, 80) / (6 + wall.gap)) * (upper ? 100 : 1);
         if (score <= most) { done = true; break; }
-        const plan = planShop(W, D, kind, rise, b.levels);
         if (!plan) continue;
         const mid = u0 + (plan.door[0] + plan.door[1]) / 2;
         if ([0.6, 1.3].some((o) => { const q = pen.at(mid, 0, o); return index.buildingAt(q[0], q[2], b); })) continue;
         most = score;
-        const storeys = plan.stair ? b.levels : 1;
-        const shop: ShopRoom = { id: b.id, wall, u0, plan, floor: 0.12, roof, kind, storeys, rise };
+        const storeys = upper ? 2 : plan.stair ? b.levels : 1;
+        const shop: ShopRoom = { id: b.id, wall, u0, plan, floor: 0.12, roof, kind, storeys, rise, ...(upper ? { upper } : {}) };
         best = { edge, first, last, room: shop, shop };
         done = true;
       }
@@ -133,10 +172,19 @@ export function openShop(id: number, r: ShopRoom, world: CollisionWorld): Mart {
   const pen = new WallPen(r.wall), { W, D, door, tills, racks, islands, spots, stair } = r.plan, w = r.wall;
   const at = (u: number, v: number): P2 => { const p = pen.at(r.u0 + u, 0, -v); return { x: p[0], z: p[2] }; };
   const box = (b: Rect): P2[] => [at(b.u0, b.v0), at(b.u1, b.v0), at(b.u1, b.v1), at(b.u0, b.v1)];
-  // The racks stand on every floor, one above the other: solid all the way up. The tills only downstairs.
-  const up = (r.storeys - 1) * r.rise;
+  // The racks stand on every floor, one above the other: solid all the way up; not so below another shop. The tills only downstairs.
+  const up = r.upper ? 0 : (r.storeys - 1) * r.rise;
+  if (r.upper) {
+    // What stands upstairs is solid from its floor to its ceiling, and nothing below it.
+    const lo = r.floor + r.rise, hi = lo + r.roof - r.floor;
+    for (const b of [...r.upper.racks, ...r.upper.islands, { ...r.upper.tills[0], v0: 0 }, r.upper.tills[1]]) {
+      const q = box(b);
+      q.forEach((p, i) => world.shells.add(p, q[(i + 1) % 4], lo, hi, world.layer));
+    }
+  }
   for (const b of [...racks, ...islands]) world.addPolygon(box(b), r.floor + up + b.high);
-  for (const t of tills) world.addPolygon(box({ ...t, v0: 0 }), t.high);
+  const barber = r.kind === 'barber';
+  for (const t of tills) world.addPolygon(box(barber && t === tills[1] ? t : { ...t, v0: 0 }), t.high);
   const room = [at(0, 0), at(W, 0), at(W, D), at(0, D)];
   world.addPavement(room, r.floor);
   const mid = (door[0] + door[1]) / 2, front = at(mid, -1), way = at(mid, -1.2);
@@ -144,17 +192,31 @@ export function openShop(id: number, r: ShopRoom, world: CollisionWorld): Mart {
   const till = (t: Rect): Till => ({ at: at((t.u0 + t.u1) / 2, LANE), h: outward, by: null, serving: 0, sold: 0 });
   const ts = tills.map(till);
   const cashiers = tills.map((t, i) => ({ ...at((t.u0 + t.u1) / 2, 0.5), h: inward, woman: i === 1, till: ts[i] }));
+  /** At the chair `c`, turned to it. */
+  const beside = (c: Rect): P2 & { h: number } => ({ ...at(c.u1 + 0.32, (c.v0 + c.v1) / 2), h: Math.atan2(-w.dx, -w.dz) });
+  if (barber) {
+    // The second of them is the barber, at the first chair, and has no till.
+    const c = islands[0], v = (c.v0 + c.v1) / 2;
+    ts[1] = { ...ts[1], at: at(c.u1 + 0.9, v) };
+    cashiers[1] = { ...beside(c), woman: false, till: ts[1] };
+  }
+  const above: NonNullable<Mart['cashiers']> = [];
+  if (r.upper) {
+    const { tills: [t], islands: [c] } = r.upper;
+    above.push({ ...at((t.u0 + t.u1) / 2, 0.5), h: inward, woman: false, till: till(t), storey: 1 }, { ...beside(c), woman: false, till: { ...till(t), at: at(c.u1 + 0.9, (c.v0 + c.v1) / 2) }, storey: 1 });
+  }
   const su = stair ? (stair.u0 + stair.u1) / 2 : 0;
   const mart: Mart = {
     id, layer: world.layer, room, floor: r.floor, roof: r.roof, front,
+    door: shopDoor(at(door[0], 0), at(door[1], 0), w, r.floor, r.roof - 0.12),
     doorway: { ...way, h: pen.yaw, hw: 0.95, hl: 1.2 },
-    colours: SHOP_CASHIERS.man,
+    colours: barber ? SHOP_CASHIERS.barber : SHOP_CASHIERS.man,
     keeper: cashiers[0],
     spots: spots.map((s): MartSpot => ({
       path: [front, at(mid, 0.8), at(mid, LANE), at(s.u, LANE), at(s.u, s.v)],
       h: Math.atan2(w.dx * s.side, w.dz * s.side), used: 0,
     })),
-    till: ts[0], tills: ts, cashiers, kind: r.kind,
+    till: ts[0], tills: ts, cashiers: [...cashiers, ...above], kind: r.kind, ...(r.upper ? { upper: 'barber' as const } : {}),
     storeys: r.storeys, rise: r.rise,
     ...(stair ? { stair: { a: at(su, stair.v0), b: at(su, stair.v1), hw: (stair.u1 - stair.u0) / 2 } } : {}),
   };
@@ -211,7 +273,7 @@ export function drawShop(r: ShopRoom, out: Batches): void {
     flat(room, 0, stair.u0, stair.v0, stair.v1, y, col, upward);
     flat(room, stair.u1, W, stair.v0, stair.v1, y, col, upward);
   };
-  const clear = r.roof - r.floor, top = r.storeys - 1;
+  const clear = r.roof - r.floor, top = r.storeys - 1, barber = r.kind === 'barber';
   for (let s = 0; s <= top; s++) {
     const y0 = r.floor + s * r.rise, y1 = y0 + clear;
     holed(y0, FLOOR, true, s > 0);
@@ -241,6 +303,16 @@ export function drawShop(r: ShopRoom, out: Batches): void {
       box(lamp, { u0: u - 0.6, u1: u + 0.6, v0: v - 0.1, v1: v + 0.1 }, y1 - 0.06, y1 - 0.01, [1, 1, 1]);
     }
     // Goods along the walls and on the islands.
+    const cuts = barber ? r.plan : s > 0 ? r.upper : undefined;
+    if (cuts) {
+      cuts.racks.forEach((b) => mirrors(b, y0, y1));
+      cuts.islands.forEach((b) => chair(b, y0));
+      counter(cuts.tills[0], y0);
+      bench(cuts.tills[1], y0);
+      if (stair) guard(s, y0);
+      pole();
+      continue;
+    }
     for (const b of racks) wallRack(b, y0, Math.min(b.high, clear - 0.15), s);
     islands.forEach((b, i) => island(b, y0, s * 17 + i));
     if (s === 0) for (const t of tills) counter(t, y0);
@@ -249,6 +321,62 @@ export function drawShop(r: ShopRoom, out: Batches): void {
   }
   if (stair) for (let k = 0; k < top; k++) flight(k);
   frontage();
+
+  /** A shelf along the wall with bottles and brushes, and over it a mirror with lamps for each chair. */
+  function mirrors(b: ShopPlan['racks'][number], y0: number, y1: number): void {
+    const left = (b.face ?? 1) > 0, wall = left ? b.u0 : b.u1, to = left ? 1 : -1, n = Math.round((b.v1 - b.v0) / CHAIRS), hi = Math.min(y0 + 2.05, y1 - 0.15);
+    /** A box standing out from the wall, from `a` to `c` metres off it. */
+    const out1 = (key: ReturnType<Batches>, a: number, c: number, v0: number, v1: number, lo: number, up: number, col: RGB) => box(key, left ? { u0: wall + a, u1: wall + c, v0, v1 } : { u0: wall - c, u1: wall - a, v0, v1 }, lo, up, col);
+    out1(trim, 0, 0.3, b.v0, b.v1, y0 + 0.12, y0 + 0.8, rgb(0x2a2522));
+    out1(trim, 0, MIRROR, b.v0, b.v1, y0 + 0.8, y0 + 0.85, rgb(0xe9e7df));
+    if (b.high === PARTITION) out1(trim, 0, 0.03, b.v0, b.v1, y0, hi + 0.08, rgb(0x2a2522));
+    for (let i = 0; i < n; i++) {
+      const v0 = b.v0 + i * CHAIRS + 0.24, v1 = b.v0 + (i + 1) * CHAIRS - 0.24, u = wall + to * 0.052;
+      out1(trim, 0, 0.04, v0 - 0.05, v1 + 0.05, y0 + 0.98, hi + 0.05, rgb(0x15161a));
+      const [p, q] = left ? [v1, v0] : [v0, v1];
+      fine.quad(at(u, y0 + 1.03, p), at(u, y0 + 1.03, q), at(u, hi, q), at(u, hi, p), rgb(0x8fa6b2), undefined, rgb(0xdbe8ee));
+      for (const v of [v0 - 0.02, v1 + 0.02]) out1(lamp, 0.04, 0.06, v - 0.02, v + 0.02, y0 + 1.1, hi - 0.08, [1, 1, 1]);
+      const goods = [0xb02a2a, 0x2a63b8, 0xe9e4d6, 0x2f8f4a, 0xd8a23c];
+      for (let k = 0; k < 4; k++) { const c = at(wall + to * (0.1 + 0.05 * (k % 2)), y0, v0 + 0.1 + k * 0.13); fine.tube([c[0], y0 + 0.85, c[2]], [c[0], y0 + 0.97 + 0.05 * ((k + i) % 3), c[2]], 0.022, 0.016, 7, rgb(goods[(k + i) % 5]), true); }
+    }
+  }
+
+  /** A barber's chair, facing its mirror: chrome foot and frame, black and red leather. */
+  function chair(b: ShopPlan['islands'][number], y0: number): void {
+    const u = (b.u0 + b.u1) / 2, v = (b.v0 + b.v1) / 2, f = b.face ?? 1, chrome = rgb(0xc4c8cc), hide = rgb(0x1a1a1d), red = rgb(0x8e1c20);
+    /** From `a` to `c` toward the mirror, and so far to both sides. */
+    const part = (a: number, c: number, side0: number, side1: number, lo: number, up: number, col: RGB) => box(trim, { u0: u + Math.min(a * f, c * f), u1: u + Math.max(a * f, c * f), v0: v + side0, v1: v + side1 }, y0 + lo, y0 + up, col);
+    const o = at(u, 0, v);
+    trim.tube([o[0], y0, o[2]], [o[0], y0 + 0.05, o[2]], 0.27, 0.24, 16, chrome, true);
+    trim.tube([o[0], y0 + 0.05, o[2]], [o[0], y0 + 0.42, o[2]], 0.055, 0.055, 10, chrome);
+    part(-0.24, 0.24, -0.25, 0.25, 0.42, 0.46, chrome);
+    part(-0.24, 0.25, -0.24, 0.24, 0.46, 0.57, hide);
+    part(-0.3, -0.21, -0.24, 0.24, 0.5, 1.08, hide);
+    part(-0.205, -0.2, -0.17, 0.17, 0.62, 1.02, red);
+    part(-0.29, -0.22, -0.12, 0.12, 1.1, 1.26, hide);
+    part(-0.27, -0.25, -0.03, 0.03, 1.06, 1.12, chrome);
+    for (const s of [-1, 1]) {
+      part(-0.2, 0.16, s * 0.27 - 0.03, s * 0.27 + 0.03, 0.72, 0.78, hide);
+      part(-0.02, 0.02, s * 0.27 - 0.015, s * 0.27 + 0.015, 0.46, 0.72, chrome);
+      part(0.24, 0.5, s * 0.16 - 0.012, s * 0.16 + 0.012, 0.24, 0.28, chrome);
+    }
+    part(0.44, 0.58, -0.18, 0.18, 0.2, 0.24, chrome);
+  }
+
+  function bench(b: Rect, y0: number): void {
+    box(trim, b, y0 + 0.3, y0 + 0.45, rgb(0x8e1c20));
+    for (const u of [b.u0 + 0.06, b.u1 - 0.06]) box(trim, { u0: u - 0.03, u1: u + 0.03, v0: b.v0 + 0.05, v1: b.v1 - 0.05 }, y0, y0 + 0.3, rgb(0xc4c8cc));
+  }
+
+  /** The striped pole on the front, above everybody's head. */
+  function pole(): void {
+    const c = at(door[0] - 0.3, 0, -0.16), lo = 1.78, hi = Math.min(2.5, r.roof - 0.02), rr = 0.07, N = 14, rows = 12, cols = [rgb(0xf4f2ec), rgb(0xc1202a), rgb(0xf4f2ec), rgb(0x1f4aa0)];
+    for (const [y0, y1] of [[lo - 0.07, lo], [hi, hi + 0.07]]) fine.tube([c[0], y0, c[2]], [c[0], y1, c[2]], 0.085, 0.085, N, rgb(0xc4c8cc), true);
+    const P = (i: number, j: number): V3 => { const q = (i / N) * Math.PI * 2; return [c[0] + Math.sin(q) * rr, lo + ((hi - lo) * j) / rows, c[2] + Math.cos(q) * rr]; };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < N; i++) fine.quad(P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), cols[Math.floor(((i / N) * 4 + j * 0.5) % 4)]);
+    const back = at(door[0] - 0.3, 0, 0);
+    for (const y of [lo + 0.05, hi - 0.05]) fine.tube([c[0], y, c[2]], [back[0], y, back[2]], 0.015, 0.015, 6, rgb(0x8a8d90));
+  }
 
   function wallRack(b: Rect, y0: number, high: number, s: number): void {
     // A panel on the wall, shelves in front of it with the goods on them, all within the rack's footprint.

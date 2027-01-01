@@ -2,7 +2,7 @@
 // against buildings, props and vehicles, and pose selection.
 
 import * as THREE from 'three';
-import { DEEP, STEP_TOP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
+import { AFLOAT, DEEP, STEP_TOP, type CollisionWorld, type Seat, type Spot } from '../sim/CollisionWorld';
 import type { Mart } from '../sim/Mart';
 import { LEVEL } from '../sim/Decks';
 import type { Mover } from '../sim/Mover';
@@ -11,6 +11,7 @@ import { circleVsObb, type OBB } from '../sim/obb';
 import { restModel } from '../world/Cast';
 import type { DecalSide } from '../world/Decal';
 import { gear, loadOutfit, outfitReady } from '../world/Gear';
+import { hairOn } from '../world/Hair';
 import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
 import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
@@ -109,6 +110,9 @@ function shield(c: CanvasRenderingContext2D, w: number, h: number): void {
   c.fillRect(0, h * 0.45, w / 2, h * 0.12);
   c.restore();
 }
+
+/** Up on the roofs: a rise of this much (m) is walked up, more is a wall. */
+const ROOF_STEP = 0.6;
 
 export class PlayerController {
   human: Human;
@@ -284,6 +288,8 @@ export class PlayerController {
   private equip(human: Human): void {
     const { hat, tools = [] } = human.look, [tool, baton] = tools.map((n, i) => (i === 0 && n === 'baton' ? this.batonInHand() : gear(n))), on = human.modelled ? gear(hat) : null;
     if (on) human.head.add(on); // the drawn figure has one of its own
+    const hair = human.modelled ? hairOn(human.look.haircut, !!on) : null;
+    if (hair) human.head.add(hair);
     if (baton) human.thigh(1).add(this.buildThighBaton(baton, human.modelled));
     this.held = null;
     if (!tool) return;
@@ -557,6 +563,10 @@ export class PlayerController {
   /** The cheat code SPEEDUP is on. */
   speedUp = false;
 
+  /** Out of their depth, in a river. */
+  swimming = false;
+  private afloat = 0;
+
   /** The cheat code HIGHJUMP is on. */
   highJump = false;
   /** In the air after such a jump, or up on a roof since: what is far below is not in the way. */
@@ -572,8 +582,8 @@ export class PlayerController {
     if (this.airborne || this.down || this.depth > 0.5) return false;
     const c = CONFIG.player;
     this.vy = c.jumpSpeed;
-    // Not under the ceiling of a shop.
-    if (this.highJump && !this.upstairs && !world?.indoors(this.position.x, this.position.z, this.y)) {
+    // Not under the ceiling of a shop, nor under a roof or an overhang.
+    if (this.highJump && !this.upstairs && !world?.indoors(this.position.x, this.position.z, this.y) && !((world?.shells.roofAt(this.position.x, this.position.z) ?? 0) > this.y + ROOF_STEP)) {
       this.vy = Math.sqrt(2 * c.gravity * c.highJump);
       this.high = true;
     }
@@ -592,6 +602,7 @@ export class PlayerController {
     this.seat = null;
     this.human.sitAt = null;
     this.vy = this.depth = 0;
+    this.swimming = this.human.swims = false;
     this.y = this.floor = this.ground = y;
     this.onDeck = y > 0.5;
     this.climbing = false;
@@ -681,6 +692,8 @@ export class PlayerController {
     const p = { x: before.x + this.vel.x * dt, z: before.z + this.vel.y * dt };
     // The wall along water is jumped onto or over from land, and climbed from the water.
     const wading = this.depth > 0.1 || this.climbing;
+    // A dam is higher than they jump: with the hands on top they pull themselves up.
+    const clamber = this.airborne || this.y < this.floor - 0.01 ? 0.7 : 0;
     for (let i = 0; i < 2; i++) {
       for (const m of movers) {
         if (Math.abs(m.axle.x - p.x) > 6 || Math.abs(m.axle.z - p.z) > 6 || Math.abs(m.y - this.y) > LEVEL || over(m.y + m.def.height)) continue;
@@ -714,8 +727,17 @@ export class PlayerController {
         if (!this.bumped.includes(o)) this.bumped.push(o);
       }
       // What the feet are already above (a stool, a bench) is no obstacle.
-      world.resolve(p, c.radius, this.y, this.y + vault);
-      if (!wading) world.resolveWalls(p, c.radius, this.y);
+      world.resolve(p, c.radius, this.y, this.y + vault, before);
+      if (!this.upstairs && this.y < 3) world.resolveDoors(p, c.radius, before);
+      if (!wading) world.resolveWalls(p, c.radius, this.y + clamber);
+    }
+    // After a very high jump: not into the side of a roof, a tower or whatever else stands up there.
+    if (this.high) {
+      const roof = (x: number, z: number) => world.shells.roofAt(x, z) > this.y + ROOF_STEP;
+      if (!roof(before.x, before.z) && roof(p.x, p.z)) {
+        const free = [{ x: p.x, z: before.z }, { x: before.x, z: p.z }].find((q) => !roof(q.x, q.z) && !world.entered(before, q, this.y)) ?? before;
+        [p.x, p.z] = [free.x, free.z];
+      }
     }
     // Up on a deck the sea below is no matter; a closed city border is.
     if (!this.onDeck || this.y < 1) world.ashore(before, p, c.radius);
@@ -740,13 +762,21 @@ export class PlayerController {
     const deck = this.upstairs ? null : world.decks.heightAt(p.x, p.z, this.y);
     this.onDeck = deck !== null;
     this.depth = over(1) || (deck ?? 0) > 0.5 ? 0 : world.depthAt(p.x, p.z);
-    const wall = this.upstairs ? 0 : world.wallTop(p.x, p.z, c.radius, wading ? Infinity : this.y);
+    // No ground under the feet in a river: afloat, up and down a little.
+    this.swimming = this.depth > AFLOAT;
+    if (this.swimming) this.depth = AFLOAT + Math.sin((this.afloat += dt * 2.2)) * 0.03;
+    const wall = this.upstairs ? 0 : world.wallTop(p.x, p.z, c.radius, wading ? Infinity : this.y + clamber);
     this.climbing = wading && wall > this.y + 0.06;
     if (wall && !this.climbing) this.depth = 0; // on top of it
+    if (wall) this.swimming = false;
+    this.human.swims = this.swimming && !this.airborne;
     this.ground = Math.max(world.surfaceAt(p.x, p.z) - this.depth, deck ?? -Infinity);
     this.floor = Math.max(wall || -Infinity, this.depth > 0 ? this.ground : Math.max(world.floorAt(p.x, p.z, c.radius, this.y), this.ground));
-    if (this.high) this.floor = Math.max(this.floor, world.roofAt(p.x, p.z, this.y));
-    this.floor = Math.max(this.floor, world.decks.railTop(p.x, p.z, c.radius, this.y + vault));
+    if (this.high) {
+      const roof = world.shells.roofAt(p.x, p.z);
+      this.floor = Math.max(this.floor, world.roofAt(p.x, p.z, this.y) || -Infinity, roof > 0 && roof <= this.y + ROOF_STEP ? roof : -Infinity);
+    }
+    this.floor = Math.max(this.floor, world.decks.railTop(p.x, p.z, c.radius, this.y + vault) || -Infinity); // none: nothing to stand on, not the height 0
     if (upY !== null) this.ground = this.floor = upY;
     if (this.vy === 0 && Math.abs(this.y - this.floor) <= 0.2) this.y = this.floor;
     // Out of the water onto a street or deck over it: climbing up.

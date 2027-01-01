@@ -173,7 +173,9 @@ export class BikeRide {
     const first = passenger || m.def.type === 'motorcycle' ? side : -side;
     // A passenger steps well clear, so that the cab can drive off.
     const spots = [...(passenger ? [at(side + 0.5, -0.2)] : []), at(first, -0.2), at(-first, -0.2), at(0, -back), at(0, back)];
-    return spots.find((p) => !world.blocked(p.x, p.z, r, m.y) && (m.y > 1 ? world.decks.heightAt(p.x, p.z, m.y) !== null : !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z)) && !others.some((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
+    // Hemmed in: wherever there is room round it, but never on the other side of a wall.
+    for (let d = 0.6; d < 7; d += 0.8) for (let k = 0; k < 12; k++) spots.push({ x: b.x + Math.sin(b.h + k * 0.5236) * (d + b.hw), z: b.z + Math.cos(b.h + k * 0.5236) * (d + b.hw) });
+    return spots.find((p) => !world.blocked(p.x, p.z, r, m.y) && !world.entered(b, p, m.y) && !world.martAt(p.x, p.z) && (m.y > 1 ? world.decks.heightAt(p.x, p.z, m.y) !== null : !world.offLimits(p.x, p.z) && !world.depthAt(p.x, p.z)) && !others.some((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && circleVsObb(p.x, p.z, r, o.body()))) ?? spots[0];
   }
 
   reset(): void {
@@ -256,7 +258,7 @@ export class BikeRide {
 
     const from = m.axle;
     const h = wrapAngle(from.h + (v / L) * Math.tan(m.steer) * dt);
-    const p = { x: from.x + Math.sin(h) * v * dt, z: from.z + Math.cos(h) * v * dt, h };
+    const p = { x: from.x, z: from.z, h };
     // Circles along its length, as wide as the vehicle: three for a bike, more for a car.
     const r = car ? m.def.width / 2 : c.radius;
     const first = r - m.def.rearOverhang, last = m.frontLen - r;
@@ -264,47 +266,64 @@ export class BikeRide {
     const parts = Array.from({ length: n }, (_, i) => ({ u: 0, d: first + ((last - first) * i) / (n - 1), r }));
     // A car is square at the corners, where the round circles stop short.
     if (car) for (const u of [-r + CORNER, r - CORNER]) for (const d of [CORNER - m.def.rearOverhang, m.frontLen - CORNER]) parts.push({ u, d, r: CORNER });
-    const near = movers.filter((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2).map((o) => ({ o, box: o.body() }));
+    const near = movers.filter((o) => o !== m && Math.abs(o.y - m.y) < LEVEL && Math.hypot(o.axle.x - p.x, o.axle.z - p.z) < o.def.length + m.def.length + 2 + Math.abs(v) * dt).map((o) => ({ o, box: o.body() }));
     let solid = false; // a wall, post, cart or vehicle in the way, not just people
     let struck: { o: Mover; box: OBB; x: number; z: number; by: number; nx: number; nz: number } | null = null;
-    for (let pass = 0; pass < 3; pass++) {
-      let hit = false;
-      for (const { u, d, r } of parts) {
-        const at = { x: p.x + Math.sin(h) * d + Math.cos(h) * u, z: p.z + Math.cos(h) * d - Math.sin(h) * u };
-        const q = { ...at };
-        for (const { o, box } of [...near, ...(m.y > LEVEL ? [] : carts.map((box) => ({ o: null, box })))]) {
-          const push = circleVsObb(q.x, q.z, r, box);
-          if (push) {
-            q.x += push.x;
-            q.z += push.z;
-            solid = true;
-            if (o) {
-              // How fast it comes at the attendant, less what they do to get away.
-              const l = Math.hypot(push.x, push.z) || 1, nx = push.x / l, nz = push.z / l;
-              const by = o.v * (Math.sin(o.axle.h) * nx + Math.cos(o.axle.h) * nz) - Math.max(0, m.v * (Math.sin(from.h) * nx + Math.cos(from.h) * nz));
-              if (!struck || (by > CONFIG.damage.speed && by > struck.by)) struck = { o, box, x: at.x, z: at.z, by, nx, nz };
+    const spot = (q: Pose, u: number, d: number) => ({ x: q.x + Math.sin(q.h) * d + Math.cos(q.h) * u, z: q.z + Math.cos(q.h) * d - Math.sin(q.h) * u });
+    /** How many parts of it are in something solid. */
+    const stuck = (q: Pose) => parts.filter(({ u, d, r }) => { const a = spot(q, u, d); return world.blocked(a.x, a.z, r * 0.7, m.y); }).length;
+    // In short steps: at full speed one frame covers more than a fence is thick.
+    const steps = Math.max(1, Math.ceil((Math.abs(v) * dt) / 0.25 - 1e-6));
+    for (let step = 0; step < steps; step++) {
+      const last: Pose = { x: p.x, z: p.z, h: step ? h : from.h };
+      p.x += (Math.sin(h) * v * dt) / steps;
+      p.z += (Math.cos(h) * v * dt) / steps;
+      for (let pass = 0; pass < 3; pass++) {
+        let hit = false;
+        for (const { u, d, r } of parts) {
+          const at = spot(p, u, d);
+          const q = { ...at };
+          for (const { o, box } of [...near, ...(m.y > LEVEL ? [] : carts.map((box) => ({ o: null, box })))]) {
+            const push = circleVsObb(q.x, q.z, r, box);
+            if (push) {
+              q.x += push.x;
+              q.z += push.z;
+              solid = true;
+              if (o) {
+                // How fast it comes at the attendant, less what they do to get away.
+                const l = Math.hypot(push.x, push.z) || 1, nx = push.x / l, nz = push.z / l;
+                const by = o.v * (Math.sin(o.axle.h) * nx + Math.cos(o.axle.h) * nz) - Math.max(0, m.v * (Math.sin(from.h) * nx + Math.cos(from.h) * nz));
+                if (!struck || (by > CONFIG.damage.speed && by > struck.by)) struck = { o, box, x: at.x, z: at.z, by, nx, nz };
+              }
             }
           }
+          // Someone walking into a standing bike does not shove it along.
+          if (Math.abs(v) > 0.05) for (const o of people) {
+            if (Math.abs((o.y ?? 0) - m.y) > LEVEL) continue;
+            const dx = q.x - o.x, dz = q.z - o.z;
+            const gap = Math.hypot(dx, dz), min = r + o.r;
+            if (gap >= min || gap < 1e-4) continue;
+            q.x += (dx / gap) * (min - gap);
+            q.z += (dz / gap) * (min - gap);
+            if (!this.bumped.includes(o)) this.bumped.push(o);
+          }
+          const free = { ...q };
+          world.resolve(q, r, m.y);
+          if (m.y < 1) world.resolveDoors(q, r, spot(last, u, d), true);
+          if (Math.hypot(q.x - free.x, q.z - free.z) > 1e-4) solid = true;
+          if (Math.hypot(q.x - at.x, q.z - at.z) < 1e-4) continue;
+          p.x += q.x - at.x;
+          p.z += q.z - at.z;
+          hit = true;
         }
-        // Someone walking into a standing bike does not shove it along.
-        if (Math.abs(v) > 0.05) for (const o of people) {
-          if (Math.abs((o.y ?? 0) - m.y) > LEVEL) continue;
-          const dx = q.x - o.x, dz = q.z - o.z;
-          const gap = Math.hypot(dx, dz), min = r + o.r;
-          if (gap >= min || gap < 1e-4) continue;
-          q.x += (dx / gap) * (min - gap);
-          q.z += (dz / gap) * (min - gap);
-          if (!this.bumped.includes(o)) this.bumped.push(o);
-        }
-        const free = { ...q };
-        world.resolve(q, r, m.y);
-        if (Math.hypot(q.x - free.x, q.z - free.z) > 1e-4) solid = true;
-        if (Math.hypot(q.x - at.x, q.z - at.z) < 1e-4) continue;
-        p.x += q.x - at.x;
-        p.z += q.z - at.z;
-        hit = true;
+        if (!hit) break;
       }
-      if (!hit) break;
+      // Pushed from all sides it stays where it was: never into a building, nor out on its other side.
+      if (parts.some(({ u, d }) => world.entered(spot(last, u, d), spot(p, u, d), m.y)) || stuck(p) > stuck(last)) {
+        Object.assign(p, last);
+        solid = true;
+        break;
+      }
     }
     // No wheel leaves the shore or crosses a closed city border; one already over the edge (a pier not loaded yet) may come back.
     const w = m.def.width / 2, edge = [-w, 0, w].flatMap((u) => [-m.def.rearOverhang, m.frontLen].map((d) => ({ u, d })));

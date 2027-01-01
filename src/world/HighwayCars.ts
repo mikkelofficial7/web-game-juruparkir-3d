@@ -3,7 +3,7 @@
 // own paint, headlights after dark and brake lights.
 
 import * as THREE from 'three';
-import type { HighVehicle } from '../game/HighwayTraffic';
+import type { Mover } from '../sim/Mover';
 import { isWreck } from '../game/Damage';
 import { GRAPHICS } from '../game/Graphics';
 import type { VehicleDef } from '../game/GameConfig';
@@ -89,26 +89,29 @@ function material(): THREE.MeshStandardMaterial {
   return m;
 }
 
+/** What may be drawn here: how steeply it goes up, and whether the ground under it is there. */
+export type LightMover = Mover & { readonly rise: number; readonly shown: boolean };
+
 interface Kind { mesh: THREE.InstancedMesh; hue: THREE.InstancedBufferAttribute; n: number; shade: boolean }
 
 export class HighwayCars {
   readonly group = new THREE.Group();
   private kinds = new Map<string, Kind>();
   private mat = material();
-  private full = new Set<HighVehicle>();
-  private list: readonly HighVehicle[] = [];
+  private full = new Set<LightMover>();
+  private list: readonly LightMover[] = [];
 
   constructor(private factory: VehicleFactory) {}
 
   /** Whether this one is drawn in full, by its own VehicleView. */
-  own(v: HighVehicle): boolean {
+  own(v: LightMover): boolean {
     return this.full.has(v);
   }
 
   /** Who is near enough to be drawn in full. */
-  sort(vehicles: readonly HighVehicle[], viewer: { x: number; z: number }): void {
+  sort(vehicles: readonly LightMover[], viewer: { x: number; z: number }): void {
     this.list = vehicles;
-    const near = FULL.near * GRAPHICS.now.props, next = new Set<HighVehicle>();
+    const near = FULL.near * GRAPHICS.now.props, next = new Set<LightMover>();
     const by = vehicles.filter((v) => v.shown).map((v) => ({ v, d: Math.hypot(v.axle.x - viewer.x, v.axle.z - viewer.z) - (this.full.has(v) ? 5 : 0) })).filter((o) => o.d < near || o.v.hits > 0 || o.v.borrowed).sort((a, b) => a.d - b.d);
     for (const { v } of by) if (next.size < FULL.most || v.hits > 0 || v.borrowed || isWreck(v)) next.add(v);
     this.full = next;

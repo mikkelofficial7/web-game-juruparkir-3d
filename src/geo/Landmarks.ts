@@ -16,8 +16,8 @@ export type Shape = string | [number, number, number, number] | { r: number; x?:
 interface Site {
   /** On the map; Indonesian, as people there call it. */
   name: string;
-  /** What nobody walks through: shapes with their height. */
-  solid?: Array<[Shape, number]>;
+  /** What nobody walks through: shapes with their height. `open`: a roof on posts, free below; only what is drawn there is solid (world/Shell). */
+  solid?: Array<[Shape, number, 'open'?]>;
   /** Laid out by the model itself: no street trees, stalls or ordinary houses here. */
   clear?: Shape[];
   /** Part of a larger place that carries the name on the map. */
@@ -84,7 +84,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   senayancity: s('Senayan City', [['main', 27], ['sctv', 81], ['panin', 95], ['residence', 92]]),
   pemuda: s('Patung Pemuda Membangun', [[{ r: 17 }, 0.6], [{ r: 5 }, 6]], [{ r: 24 }]),
   dirgantara: s('Patung Dirgantara', [[{ r: 5, z: -5.5 }, 9]], [{ r: 9.5 }]),
-  satriamandala: s('Museum Satriamandala', [['main', 7], [[25.5, 30.5, 39, 60], 5]], [[-48, 48, 31, 62]]),
+  satriamandala: s('Museum Satriamandala', [['main', 7], [[25.5, 30.5, 39, 60], 5, 'open']], [[-48, 48, 31, 62]]),
   pacificplace: s('Pacific Place', [['main', 32], ['ritz', 140]]),
   bej: s('SCBD', [['main', 14], ['one', 130], ['two', 130]]),
   equity: part('Equity Tower', [['main', 220]]),
@@ -122,8 +122,8 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   aviary: part('Taman Burung', [['main', 16]]),
   keprajuritan: part('Museum Keprajuritan', [['main', 9]]),
   archipelago: part('Danau Miniatur Arsipel'),
-  padang: part('Anjungan Sumatera Barat', [['main', 7]]),
-  batak: part('Anjungan Sumatera Utara', [['main', 7]]),
+  padang: part('Anjungan Sumatera Barat', [['main', 7, 'open']]),
+  batak: part('Anjungan Sumatera Utara', [['main', 7, 'open']]),
   lombok: part('Anjungan Nusa Tenggara Barat', [['main', 6]]),
   dufan: s('Dunia Fantasi', [[[-22, -6, -6, 4], 14], [[6, 22, -6, 4], 14]], [[-30, 30, -10, 22]]),
   bianglala: part('Bianglala', [[[-6, 6, -5, 5], 5]], [{ r: 20 }]),
@@ -134,7 +134,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   ancolbeach: s('Pantai Ancol', [], [[-60, 60, -46, 30]]),
   ancol: s('Taman Impian Jaya Ancol', [[{ r: 12.7 }, 0.6]], [{ r: 20 }]),
   ecopark: s('Allianz Ecopark', [['main', 12]], [{ r: 24, z: 70 }]),
-  pasarseni: s('Pasar Seni Ancol', [[[6, 14, -24, 22], 5], [{ r: 1.1, z: 29 }, 3]], [[-34, 34, -34, 36]]),
+  pasarseni: s('Pasar Seni Ancol', [[[6, 14, -24, 22], 5, 'open'], [{ r: 1.1, z: 29 }, 3]], [[-34, 34, -34, 36]]),
   mangrove: s('Taman Wisata Alam Angke Kapuk', [], ['main']),
   pantjoran: s('Pantjoran PIK', [['main', 13]], [[-24, 24, -14, 34]]),
   cove: s('Cove at Batavia PIK', [['main', 9]], [[-30, 30, -30, 34]]),
@@ -196,7 +196,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   rumput: s('Pasar Rumput', [['main', 88], ['north', 88], ['east', 88]]),
   cipulir: s('Pasar Cipulir', [['main', 16]]),
   kramatjati: s('Pasar Induk Kramat Jati', [['main', 8], ['b', 8], ['c', 8], ['d', 8], ['e', 8]]),
-  rawabelong: s('Pasar Bunga Rawa Belong', [['main', 8], ['hall', 7], ['shop', 5]]),
+  rawabelong: s('Pasar Bunga Rawa Belong', [['main', 8], ['hall', 7, 'open'], ['shop', 5]]),
   pramuka: s('Pasar Burung Pramuka', [['main', 8]]),
   kuesubuh: s('Pasar Kue Subuh Senen', [['main', 18]]),
   muarabaru: s('Pasar Ikan Modern Muara Baru', [['main', 11]]),
@@ -335,8 +335,8 @@ export function addLandmarks(map: MapData, wf: WorldFrame, owns: (lot: P2) => bo
   const clear: P2[][] = [], clearOf: LandmarkId[] = [], solid: Building[] = [];
   for (const p of near) {
     const site = LANDMARKS[p.id];
-    const feet = (site.solid ?? []).map(([shape, height], i): Building => ({
-      id: -(IDS.indexOf(p.id) * 64 + i + 1), ring: outline(p.id, shape).map((q) => toMap(p, q)), use: 'civic', name: site.name, levels: Math.max(1, Math.round(height / 4)), height, heightTagged: true, landmark: p.id,
+    const feet = (site.solid ?? []).map(([shape, height, open], i): Building => ({
+      id: -(IDS.indexOf(p.id) * 64 + i + 1), ring: outline(p.id, shape).map((q) => toMap(p, q)), use: 'civic', name: site.name, levels: Math.max(1, Math.round(height / 4)), height, heightTagged: true, landmark: p.id, ...(open && { open: true as const }),
     }));
     clear.push(...feet.map((b) => b.ring), ...(site.clear ?? []).map((c) => outline(p.id, c).map((q) => toMap(p, q))));
     while (clearOf.length < clear.length) clearOf.push(p.id);

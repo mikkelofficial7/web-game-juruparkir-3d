@@ -311,7 +311,12 @@ function shopFront(pen: WallPen, b: Building, floor: number, out: Batches, base:
     // Pilaster, sign band, canopy.
     pen.box(trim, u0 - 0.02, u0 + 0.24, inside && i > mart!.first ? top : 0, b.height, 0, 0.14, shade(base, 0.93));
     if (rnd() < 0.9 || brand !== undefined || (inside && mart!.shop)) {
-      if (inside && mart!.shop) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, shopSign(mart!.shop.kind), true);
+      if (inside && mart!.shop?.upper) {
+        // Two shops in it, one above the other: a sign for each.
+        const m = (u0 + u1) / 2 + 0.05;
+        signPanel(pen, u0 + 0.3, m - 0.08, g - 0.82, g - 0.12, 0.2, out, shopSign(mart!.shop.kind), true);
+        signPanel(pen, m + 0.08, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, shopSign('barber'), true);
+      } else if (inside && mart!.shop) signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, shopSign(mart!.shop.kind), true);
       else signPanel(pen, u0 + 0.3, u1 - 0.2, g - 0.82, g - 0.12, 0.2, out, sign);
     }
     if (rnd() < 0.75 && brand === undefined && !inside) awning(pen, u0 + 0.15, u1 - 0.1, g - 0.9, Math.min(1.5, Math.max(0.7, pen.w.gap - 0.3)), out, rnd() < 0.55 ? null : accent, rnd);

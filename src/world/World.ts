@@ -22,6 +22,7 @@ import { placeLandmark, type PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
 import { walkInMarts } from '../geo/ParkingSpots';
 import { walkInShops } from './ShopList';
+import { shell } from './Shell';
 import { addSolid, hollow, martOf } from './Mart';
 import { openShop, shopOf } from './Shop';
 import { buildLandmark } from './landmarks';
@@ -34,7 +35,7 @@ import { RoadGraph } from '../geo/RoadGraph';
 import { Kit } from './Kit';
 import { buildLot } from './LotBuilder';
 import { LOW, type MaterialKey, type Materials } from './Materials';
-import { MeshBatch, rgb } from './MeshBatch';
+import { MeshBatch, rgb, type RGB, type V3 } from './MeshBatch';
 import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
 import { buildHighways } from './Highways';
@@ -44,6 +45,8 @@ import { Skyline } from './Skyline';
 import { signalSpots } from './Signals';
 import { buildRoads, LIFT, StreetIndex, type RoadMeshes } from './RoadBuilder';
 import { cityAlong } from '../geo/CityEdge';
+import { isRiver } from '../geo/Rivers';
+import { protocolRoutes } from '../geo/Protocol';
 import { TOMB_SOLID } from './Tombs';
 import { BANK_MARK, plotGround } from './PlotGround';
 import type { Batches } from './Walls';
@@ -152,6 +155,12 @@ const FLAT = new Set<MaterialKey>(['ground', 'plot', 'bank', 'sea', 'grass', 'wa
 const SEA_LEVEL = -0.35;
 /** How high the wall round all water stands (m). */
 const WALL = 0.34;
+/** Deep water: darker than a pond. */
+const RIVER = 0x2f4a4b;
+/** The dam along rivers and canals, in section from the water over the top to the land: [metres towards land, height, shade]. */
+const DAM_SIDE = [[-0.72, -0.02, 0.5], [-0.66, 0.16, 0.72], [-0.22, 1.04, 1], [-0.3, 1.04, 0.8], [-0.3, 1.2, 1.12], [0.26, 1.2, 1.12], [0.26, 1.04, 0.8], [0.18, 1.04, 0.95], [0.25, 0, 0.72]] as const;
+/** Its height, half the thickness that holds people and vehicles up, and the distance between its piers (m). */
+const DAM = { top: 1.2, hw: 0.26, pier: 4.5 };
 /** Bare earth along water outside the city: this far up the bank and into the water (m). */
 const BANK = { up: 2.6, down: 0.7 };
 /** Famous places that show the ponds of the map as they are; the others have a pool with its own rim, or paving, there. */
@@ -591,6 +600,8 @@ export class World {
       yield;
       if (id !== 'start') r.routes.push(...streetRoutes(map, 4, seededRandom(layer * 7919 + 13)));
       r.routes.push(...rampRoutes(map, contains));
+      // Not in front of the parking lot itself: who wants to get in there needs room.
+      r.routes.push(...protocolRoutes(map, (q) => q.id === this.data.road.id || (id === 'start' && !!q.name && q.name === this.data.road.name)));
     }.bind(this));
 
     const cells = new Map<string, Chunk>();
@@ -677,7 +688,9 @@ export class World {
       if (all || !detail) main.clear();
       if (all || detail) fine.clear();
     };
-    return { get, flush };
+    /** Everything drawn so far, near detail and all. */
+    const drawn = () => [...main, ...fine];
+    return { get, flush, drawn };
   }
 
   /**
@@ -706,7 +719,7 @@ export class World {
   }
 
   private *buildChunk(r: Region, c: Chunk): Steps {
-    const { get, flush } = this.batches(!!c.landmark);
+    const { get, flush, drawn } = this.batches(!!c.landmark);
     if (c.landmark) {
       const { clear = [], clearOf = [] } = r.map;
       const surface = (ring: P2[], top: number, as?: 'sea' | 'wall') => this.within(r.layer, () => {
@@ -747,6 +760,12 @@ export class World {
       }, walkInMarts(r.map).has(b) ? martOf(b, r.index) : walkInShops(r.map).has(b) ? shopOf(b, r.index) : null);
       yield;
     }
+    // What is drawn is solid, also where it stands outside the outlines; but never across a street, a path or a shop door.
+    const walls = shell(drawn(), this.collision, (x, z) => (r.index.nearestRoad(x, z, 0.1)?.edge ?? 1) < 0 || r.index.lowAt(x, z, 0.1) || !!this.collision.martAt(x, z) || this.collision.inDoorway({ x, z, h: 0, hw: 0.05, hl: 0.05 }));
+    for (let done = false; !done; ) {
+      this.within(r.layer, () => void (done = !!walls.next().done));
+      yield;
+    }
     this.drawn.touch();
     c.solid = new THREE.Group();
     r.group.add(c.solid);
@@ -776,21 +795,25 @@ export class World {
     const { collision } = this, { coast } = collision, { clear = [], clearOf = [] } = r.map;
     /** In (or right at the edge of) a famous place that lays its own pool or paving over what is mapped there. */
     const laid = (x: number, z: number) => clear.some((g, i) => !OWN_WATER_SHOWS.has(clearOf[i]) && (pointInPolygon({ x, z }, g) || g.some((p, k) => { const q = g[(k + 1) % g.length]; return closestOnSegment(x, z, p.x, p.z, q.x, q.z).d < 1; })));
-    const pond = !!own && 'kind' in own && !own.river;
+    const pond = !!own && 'kind' in own && !own.river, dam = !!own && isRiver(own);
     const [nx, nz] = [(b.z - a.z) / l, -(b.x - a.x) / l], way = nx * out[0].x + nz * out[0].z < 0 ? -1 : 1, back = shore ? undefined : { x: nx * way, z: nz * way };
-    const edge = (x: number, z: number, t: number): 'wall' | 'earth' | null => {
+    const edge = (x: number, z: number, t: number): 'dam' | 'wall' | 'earth' | null => {
       if (!(shore ? shore(x, z) : r.contains({ x, z })) || !r.index.isOpen(x, z, 0.3) || collision.inOtherWater(x, z, own, back) || (own && coast && !coast.isLand(x, z)) || (pond && laid(x, z))) return null;
-      return city(t) ? 'wall' : 'earth';
+      return dam ? 'dam' : city(t) ? 'wall' : 'earth';
     };
     const at = (t: number): P2 => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }), foot = own ? 0 : SEA_LEVEL, most = 8; // pieces of 1.5 m to one block at most
     /** A point `d` metres up the bank from t along the edge. */
     const up = (t: number, d: number, y: number): [number, number, number] => { const p = at(t); return [p.x + (out[0].x + (out[1].x - out[0].x) * t) * d, y, p.z + (out[0].z + (out[1].z - out[0].z) * t) * d]; };
-    let was: 'wall' | 'earth' | null = null;
+    let was: 'dam' | 'wall' | 'earth' | null = null;
     for (let i = 0, from = 0; i <= n; i++) {
       const p = at((i + 0.5) / n), is = i < n ? edge(p.x, p.z, (i + 0.5) / n) : null;
       if (is === was && i - from < most) continue;
       const [t0, t1] = [from / n, i / n], m = at((t0 + t1) / 2);
-      if (was === 'wall') {
+      if (was === 'dam') {
+        collision.addWall(at(t0), at(t1), DAM.top, DAM.hw);
+        this.dam(trim, up, t0, t1, l, back!);
+      }
+      else if (was === 'wall') {
         collision.addWall(at(t0), at(t1), WALL);
         trim.box(m.x, (foot + WALL) / 2, m.z, l * (t1 - t0) + 0.02, WALL - foot, 0.22, rgb(0xa8a498), yaw);
       }
@@ -808,11 +831,41 @@ export class World {
     }
   }
 
+  /** A piece of the dam along a river, from t0 to t1 along its edge of `l` metres: sloping to the water, a coping on top, piers on the land side. */
+  private dam(b: MeshBatch, up: (t: number, d: number, y: number) => V3, t0: number, t1: number, l: number, land: P2): void {
+    const grey = (k: number) => rgb(0xa9a69c).map((c) => c * k) as RGB, a0 = up(t0, 0, 0), a1 = up(t1, 0, 0);
+    // Seen from the land the piece runs to the right or to the left.
+    const flip = (a1[0] - a0[0]) * land.z - (a1[2] - a0[2]) * land.x > 0;
+    const face = (p: V3, q: V3, r: V3, s: V3, n: V3, u0: number, u1: number, k0: number, k1: number) => {
+      const v = [[p, u0, k0], [q, u1, k0], [r, u1, k1], [s, u0, k1]].map(([c, u, k]) => b.vertex(c as V3, n, (u as number) / 3, (c as V3)[1] / 3, grey(k as number)));
+      for (const [i, j, k] of [[0, 1, 2], [0, 2, 3]]) flip ? b.tri(v[i], v[k], v[j]) : b.tri(v[i], v[j], v[k]);
+    };
+    for (let i = 1; i < DAM_SIDE.length; i++) {
+      const [d0, y0, k0] = DAM_SIDE[i - 1], [d1, y1, k1] = DAM_SIDE[i], w = Math.hypot(d1 - d0, y1 - y0);
+      const out = -(y1 - y0) / w, n: V3 = [land.x * out, (d1 - d0) / w, land.z * out];
+      face(up(t0, d0, y0), up(t1, d0, y0), up(t1, d1, y1), up(t0, d1, y1), n, t0 * l, t1 * l, k0, k1);
+    }
+    // The ends, where a street or path goes through.
+    for (const t of [t0, t1]) {
+      const s = t === t0 ? -1 : 1, e = up(t, 0, 0), along: V3 = [((a1[0] - a0[0]) * s) / (l * (t1 - t0)), 0, ((a1[2] - a0[2]) * s) / (l * (t1 - t0))];
+      const v = DAM_SIDE.map(([d, y, k]) => b.vertex(up(t, d, y), along, (e[0] + d) / 3, y / 3, grey(k)));
+      const fan = (i: number, j: number, k: number) => ((s > 0) === flip ? b.tri(v[i], v[j], v[k]) : b.tri(v[i], v[k], v[j]));
+      fan(0, 1, 8); fan(1, 7, 8); fan(1, 2, 7); fan(3, 5, 6); fan(3, 4, 5);
+    }
+    // Piers on the land side, every few metres.
+    const yaw = Math.atan2(land.x, land.z);
+    for (let d = Math.ceil((t0 * l) / DAM.pier) * DAM.pier; d < t1 * l - 0.3; d += DAM.pier) {
+      if (d < 0.3) continue;
+      const p = up(d / l, 0.2, 0.52);
+      b.box(p[0], p[1], p[2], 0.34, 1.04, 0.16, grey(0.9), yaw);
+    }
+  }
+
   private ground(r: Region, grass: MeshBatch, water: MeshBatch, trim: MeshBatch, earth: MeshBatch, lots: MeshBatch, low: MeshBatch): void {
     lots.tag = low.tag = 0.88; // dusty all over (SurfaceSkin)
     // All water first: where one runs into another there is no bank.
-    for (const a of r.map.areas) if (a.kind === 'water' && a.ring.length > 2) this.collision.addWater(a.ring, a, a.cut);
-    for (const w of r.map.waterways) for (let i = 1; i < w.pts.length; i++) this.collision.addWaterLine(w.pts[i - 1], w.pts[i], w.width / 2, w);
+    for (const a of r.map.areas) if (a.kind === 'water' && a.ring.length > 2) this.collision.addWater(a.ring, a, a.cut, isRiver(a));
+    for (const w of r.map.waterways) for (let i = 1; i < w.pts.length; i++) this.collision.addWaterLine(w.pts[i - 1], w.pts[i], w.width / 2, w, isRiver(w));
     const { coast } = this.collision, embank = (a: P2, b: P2, out: [P2, P2], city: (t: number) => boolean, own?: Area | Waterway) => this.embank(r, trim, earth, a, b, out, own, undefined, city);
     let index: StreetIndex | null = null;
     const city = (line: readonly P2[], closed: boolean) => cityAlong(line, closed, (p) => (r.contains(p) ? (index ??= new StreetIndex({ ...r.map, ...r.map.town })).builtUp(p.x, p.z) : null));
@@ -831,7 +884,9 @@ export class World {
     for (const a of r.map.areas) {
       if (a.ring.length < 3) continue;
       if (a.kind === 'water') {
-        water.polygon(a.ring, 0.007, rgb(a.river ? 0x46605a : 0x4d6b62));
+        water.tag = a.river ? 0.3 : 1; // wide open water mirrors no houses (SurfaceSkin)
+        water.polygon(a.ring, 0.007, rgb(a.river ? RIVER : 0x4d6b62));
+        water.tag = 1;
         // Not where a tile cuts it.
         const way = signedArea(a.ring) > 0 ? 1 : -1, out = corners2d(a.ring, true).map((q) => ({ x: q.x * way, z: q.z * way })), known = city(a.ring, true);
         a.ring.forEach((p, i) => { const j = (i + 1) % a.ring.length; if (!a.cut?.[i]) embank(p, a.ring[j], [out[i], out[j]], (t) => known(i, t), a); });
@@ -852,7 +907,8 @@ export class World {
         const [a, b] = [w.pts[i - 1], w.pts[i]];
         const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l;
-        water.quad([a.x - nx * hw, 0.008, a.z - nz * hw], [b.x - nx * hw, 0.008, b.z - nz * hw], [b.x + nx * hw, 0.008, b.z + nz * hw], [a.x + nx * hw, 0.008, a.z + nz * hw], rgb(0x46605a));
+        water.tag = isRiver(w) ? 0.3 : 1;
+        water.quad([a.x - nx * hw, 0.008, a.z - nz * hw], [b.x - nx * hw, 0.008, b.z - nz * hw], [b.x + nx * hw, 0.008, b.z + nz * hw], [a.x + nx * hw, 0.008, a.z + nz * hw], rgb(isRiver(w) ? RIVER : 0x46605a));
         for (const s of [1, -1]) embank({ x: a.x + nx * hw * s, z: a.z + nz * hw * s }, { x: b.x + nx * hw * s, z: b.z + nz * hw * s }, [i - 1, i].map((k) => ({ x: side[k].x * s, z: side[k].z * s })) as [P2, P2], (t) => known(i - 1, t), w);
       }
     }

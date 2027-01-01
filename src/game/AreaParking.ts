@@ -643,7 +643,7 @@ export class AreaParking {
         q.z += push.z - side * push.x * 0.3;
       }
     }
-    this.collision.resolve(q, p.r - 0.05);
+    this.collision.resolve(q, p.r - 0.05, 0, 0, p);
     p.x = q.x;
     p.z = q.z;
     return dist;
@@ -664,7 +664,7 @@ export class AreaParking {
   /** The minimarket the bay belongs to; from a mapped parking area some go to one close by. */
   private martFor(c: AreaCar): Mart | null {
     const of = c.area.building?.id, far = (m: Mart) => Math.hypot(m.front.x - c.bay.x, m.front.z - c.bay.z);
-    const near = this.collision.marts.filter((m) => far(m) < 40).sort((a, b) => far(a) - far(b));
+    const near = this.collision.marts.filter((m) => m.spots.length && far(m) < 40).sort((a, b) => far(a) - far(b));
     if (of !== undefined) return near.find((m) => m.id === of) ?? null;
     return near[0] && this.rnd() < 0.6 ? near[0] : null;
   }

@@ -136,7 +136,7 @@ export function runOff(p: Person, from: P2, dt: number, collision: CollisionWorl
     const push = circleVsObb(q.x, q.z, p.r, m.body());
     if (push) [q.x, q.z] = [q.x + push.x, q.z + push.z];
   }
-  collision.resolve(q, p.r - 0.05, p.y);
+  collision.resolve(q, p.r - 0.05, p.y, p.y, p);
   p.x = q.x;
   p.z = q.z;
   p.stand(collision);
@@ -186,7 +186,7 @@ export function flee(p: Person, dt: number, collision: CollisionWorld, world: Dy
     const push = circleVsObb(q.x, q.z, p.r, m.body());
     if (push) [q.x, q.z] = [q.x + push.x, q.z + push.z];
   }
-  collision.resolve(q, p.r - 0.05, p.y);
+  collision.resolve(q, p.r - 0.05, p.y, p.y, p);
   p.x = q.x;
   p.z = q.z;
   p.stand(collision);

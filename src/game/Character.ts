@@ -1,4 +1,4 @@
-import { mixName } from '../world/Cast';
+import { mixName, shavedName } from '../world/Cast';
 import { ATTENDANT, type HumanLook } from '../world/Human';
 
 export const MAX_NAME_LENGTH = 100;
@@ -161,10 +161,29 @@ const piecesOf = (o: Outfit): string[] => [...PARTS.map((p) => `${p}:${setOf(o.i
 export const wearing = (c: Dressed): Mix => c.mix ?? setOf(c.outfit, c.hat);
 export const pieceById = (p: Part, id: string): Piece => PIECES[p].find((x) => x.id === id) ?? PIECES[p][0];
 
+/** What a barber does (world/Hair), with what it costs (rupiah). */
+export interface Haircut {
+  id: string;
+  label: string;
+  price: number;
+}
+const cut = (id: string, label: string, price = 35_000): Haircut => ({ id, label, price });
+export const HAIRCUTS: Haircut[] = [
+  cut('buzz-cut', 'Buzz Cut'), cut('low-taper-fade', 'Low Taper Fade'), cut('two-block', 'Two Block'), cut('comma-hair', 'Comma Hair'), cut('mohawk', 'Mohawk'),
+  cut('modern-mullet', 'Modern Mullet', 40_000), cut('pompadour', 'Pompadour', 40_000), cut('dreadlocks', 'Dreadlocks', 40_000), cut('man-bun', 'Man Bun', 40_000),
+  cut('afro-cut', 'Afro Cut', 40_000), cut('bald', 'Bald'),
+];
+/** Never been to a barber in this game: the hair they came with. */
+export const NO_STYLE = 'none';
+/** The cuts a barber offers: all but the one they have. */
+export const shopHaircuts = (c: Dressed): Haircut[] => HAIRCUTS.filter((x) => x.id !== c.hairStyle);
+const cleanStyle = (id: unknown): string => HAIRCUTS.find((x) => x.id === id)?.id ?? NO_STYLE;
+
 export interface Dressed {
   outfit: string;
   hat?: boolean;
   mix?: Mix | null;
+  hairStyle?: string;
 }
 
 export interface CharacterData extends Dressed {
@@ -174,6 +193,8 @@ export interface CharacterData extends Dressed {
   hat: boolean;
   /** Pieces of several outfits instead of a whole one, which `outfit` then only gives the shirt of; else null. */
   mix: Mix | null;
+  /** The id of their haircut, or `NO_STYLE`. In the saved game like all of this. */
+  hairStyle: string;
   /** Shift length in minutes; 0 = no timer. */
   minutes: number;
 }
@@ -181,7 +202,7 @@ export interface CharacterData extends Dressed {
 /** Shift lengths offered on the start screen (0 = no timer). */
 export const SHIFT_MINUTES = [5, 10, 15, 30, 0];
 
-export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye', hat: true, mix: null, minutes: 5 };
+export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye', hat: true, mix: null, hairStyle: NO_STYLE, minutes: 5 };
 
 export function outfitById(id: string): Outfit {
   return OUTFITS.find((o) => o.id === id) ?? VESTS[0];
@@ -190,8 +211,14 @@ export function outfitById(id: string): Outfit {
 /** Everything but a vest is always worn with its hat. */
 const hatOn = (outfit: string, hat: unknown): boolean => hat !== false || !VESTS.some((o) => o.id === outfit);
 
-/** What somebody has on: their outfit, with or without its hat, or the pieces they put together. */
+/** What somebody looks like: what they have on, and their haircut. */
 export function worn(c: Dressed): Outfit {
+  const o = clothed(c), style = cleanStyle(c.hairStyle);
+  return style === NO_STYLE ? o : { ...o, look: { ...o.look, haircut: style, model: shavedName(o.look.model!, style) } };
+}
+
+/** What somebody has on: their outfit, with or without its hat, or the pieces they put together. */
+function clothed(c: Dressed): Outfit {
   if (c.mix) {
     const hat = outfitById(c.mix.hat), top = outfitById(c.mix.top), b = lookOf(c.mix.bottom), s = lookOf(c.mix.shoes);
     const look: HumanLook = {
@@ -215,6 +242,19 @@ export const shopShoes = (c: Dressed): Piece[] => PIECES.shoes.filter((x) => x.i
 export const hasPiece = (clothes: readonly string[], p: Part, id: string): boolean =>
   !id || clothes.includes(`${p}:${id}`) || OUTFITS.some((o) => clothes.includes(o.id) && piecesOf(o).includes(`${p}:${id}`));
 
+/** On top of what is left to pay for an outfit of which they bought some pieces before (rupiah). */
+const COMPLETING = 15_000;
+/** What a whole outfit costs somebody with these clothes: nothing when it is theirs; less the pieces of it they bought one by one, plus
+ * `COMPLETING`. Pieces that came with another whole outfit take nothing off, nor do those of another vest complete but for its hat (a game can begin in one). */
+export function outfitPrice(clothes: readonly string[], o: Outfit): number {
+  if (clothes.includes(o.id)) return 0;
+  const bare = VESTS.filter((v) => v !== o).map((v) => PARTS.filter((p) => p !== 'hat').map((p) => `${p}:${setOf(v.id)[p]}`)).filter((v) => v.every((x) => clothes.includes(x))).flat();
+  const bought = piecesOf(o).filter((x) => clothes.includes(x) && !bare.includes(x));
+  if (!bought.length) return o.price;
+  const paid = bought.reduce((sum, x) => { const [p, id] = x.split(':'); return sum + pieceById(p as Part, id).price; }, 0);
+  return Math.max(0, o.price - paid) + COMPLETING;
+}
+
 /** The clothes somebody has, read back from a saved game: known ones, each once, and always what they wear. Outfits by id, then single
  * pieces as `<part>:<id>`; one of which they have every piece is a whole one. */
 export function cleanClothes(saved: unknown, me: Dressed): string[] {
@@ -227,6 +267,18 @@ export function cleanClothes(saved: unknown, me: Dressed): string[] {
   return [...outfits, ...loose];
 }
 
+/** Those clothes as they are in the saved game: whole outfits, and pieces bought one by one. */
+export interface SavedClothes {
+  fullAttire?: string[];
+  separateOutfit?: string[];
+}
+export const packClothes = (clothes: readonly string[]): Required<SavedClothes> => ({ fullAttire: clothes.filter((x) => !x.includes(':')), separateOutfit: clothes.filter((x) => x.includes(':')) });
+/** Read back; a game saved before had all of them in one list, `clothes`. */
+export function unpackClothes(s: SavedClothes & { clothes?: unknown }, me: Dressed): string[] {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  return cleanClothes([...list(s.fullAttire), ...list(s.separateOutfit), ...list(s.clothes)], me);
+}
+
 /** Pieces read back; null when one is unknown. */
 function cleanMix(m: unknown): Mix | null {
   if (!m || typeof m !== 'object') return null;
@@ -236,7 +288,7 @@ function cleanMix(m: unknown): Mix | null {
 }
 
 /** What to wear for these pieces: the outfit itself when they are all of one (never a uniform, whose baton at the thigh is no piece of a mix). */
-export function dressed(m: Mix): Required<Dressed> {
+export function dressed(m: Mix): Required<Omit<Dressed, 'hairStyle'>> {
   const outfit = m.top;
   if (outfitById(outfit).attribute !== 'baton') for (const hat of [true, false]) if (sameMix(m, setOf(outfit, hat))) return { outfit, hat, mix: null };
   return { outfit, hat: true, mix: m };
@@ -246,5 +298,5 @@ export function cleanCharacter(c: Partial<CharacterData> | null | undefined): Ch
   const name = (typeof c?.name === 'string' ? c.name : '').trim().slice(0, MAX_NAME_LENGTH);
   const minutes = SHIFT_MINUTES.includes(c?.minutes as number) ? (c!.minutes as number) : DEFAULT_CHARACTER.minutes;
   const outfit = outfitById(c?.outfit ?? '').id, mix = cleanMix(c?.mix);
-  return { name, ...(mix ? dressed(mix) : { outfit, hat: hatOn(outfit, c?.hat), mix: null }), minutes };
+  return { name, ...(mix ? dressed(mix) : { outfit, hat: hatOn(outfit, c?.hat), mix: null }), hairStyle: cleanStyle(c?.hairStyle), minutes };
 }

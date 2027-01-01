@@ -3,11 +3,12 @@
 // opens this page and saves what it sends as public/avatars/<outfit id>.webp, and,
 // of a vest without its hat, <vest id>--none.webp;
 // and of each single piece for the clothes shop, part-<part>-<id>.webp;
-// and of each pair of shoes from close by for the shoe shop, shoes-<id>.webp.
+// and of each pair of shoes from close by for the shoe shop, shoes-<id>.webp;
+// and of the head with each haircut for the barber's, hair-<id>.webp. `npm run avatars hair` draws only those.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { type Mix, type Outfit, OUTFITS, type Part, PARTS, pictureOf, PIECES, setOf, VESTS, worn } from '../game/Character';
+import { HAIRCUTS, type Mix, type Outfit, OUTFITS, type Part, PARTS, pictureOf, PIECES, setOf, VESTS, worn } from '../game/Character';
 import { PlayerController } from '../game/PlayerController';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { loadOutfit, outfitReady } from './Gear';
@@ -62,7 +63,8 @@ async function save(name: string): Promise<void> {
 }
 
 const sets = OUTFITS.flatMap((o) => (VESTS.includes(o) ? [true, false] : [true]).map((hat) => ({ outfit: o.id, hat })));
-for (const c of sets) {
+const only = new URLSearchParams(location.search).get('only'), all = (kind: string): boolean => !only || only === kind;
+if (all('outfits')) for (const c of sets) {
   const o = worn(c), name = pictureOf(c.outfit, c.hat);
   await loadOutfit(o.look);
   if (!outfitReady(o.look)) throw new Error(`files missing: ${name}`);
@@ -75,7 +77,7 @@ for (const c of sets) {
 // The pieces for "Batangan", each by itself on the same spot, so that they can be piled up. What is in front of
 // a piece in every outfit (the fingers round a tool, the head in a hat, the leg in a boot) is left out of it.
 const [SHORTS, LONG] = [PIECES.bottom[0].id, 'satpol-pp'];
-for (const part of PARTS) for (const { id } of PIECES[part]) {
+if (all('outfits')) for (const part of PARTS) for (const { id } of PIECES[part]) {
   if (!id) continue;
   const mix: Mix = { ...setOf(SHORTS), [part]: id };
   // A low shoe under long trousers brings its ankle along; a boot is cut out by the leg in it.
@@ -113,7 +115,7 @@ for (const part of PARTS) for (const { id } of PIECES[part]) {
 // long trousers, navy ones to set them off; the others go with a bare leg.
 gl.autoClear = true;
 gl.setSize(CLOSE_W, CLOSE_H, false);
-for (const { id } of PIECES.shoes) {
+if (all('shoes')) for (const { id } of PIECES.shoes) {
   const long = id !== SHORTS && OUTFITS.some((o) => o.id === id);
   const mix: Mix = { ...setOf(SHORTS), bottom: long ? 'dinas-perhubungan' : SHORTS, shoes: id };
   const o = worn({ outfit: mix.top, mix });
@@ -122,6 +124,22 @@ for (const { id } of PIECES.shoes) {
   const man = stand(o);
   gl.render(scene, close);
   await save(`shoes-${id}`);
+  man.human.group.removeFromParent();
+}
+
+// The haircuts: the head and the collar.
+if (all('hair')) for (const { id } of HAIRCUTS) {
+  const o = worn({ outfit: VESTS[0].id, hat: false, hairStyle: id });
+  await loadOutfit(o.look);
+  if (!outfitReady(o.look)) throw new Error(`files missing: hair ${id}`);
+  const man = stand(o), at = man.human.head.getWorldPosition(new THREE.Vector3());
+  man.human.group.rotation.y = -0.5; // enough of the side to see a fade or a bun
+  man.human.group.updateMatrixWorld(true);
+  const face = new THREE.PerspectiveCamera(12.6, 1, 0.1, 30);
+  face.position.set(at.x, at.y + 0.4, at.z + 2.1);
+  face.lookAt(at.x, at.y + 0.235, at.z);
+  gl.render(scene, face);
+  await save(`hair-${id}`);
   man.human.group.removeFromParent();
 }
 await fetch('/save-avatar/done', { method: 'PUT' });

@@ -35,6 +35,7 @@ export interface HumanLook {
   print?: 'fdr' | 'grid'; // club T-shirt with a big print on the back
   flag?: boolean; // red-and-white patch on the right sleeve
   hat?: string; // on a finished model: its file in public/gear
+  haircut?: string; // on a finished model: what the barber made of it (Hair.ts)
   tools?: string[]; // at the thighs and in the hand: their files in public/gear
   /** One of the fixed cast (People.ts): no random belt, buttons or hair. */
   plain?: boolean;
@@ -1447,6 +1448,10 @@ export class Human {
   /** Carrying something upright in the right hand: the elbow stays bent. */
   carry = false;
   private carryW = 0;
+  /** Afloat in deep water, the arms at the surface. */
+  swims = false;
+  private swimW = 0;
+  private stroke = 0;
 
   private load: THREE.Mesh | null = null;
   private loadOf: number | null = null;
@@ -1704,6 +1709,13 @@ export class Human {
     const air = smoothstep(this.airW);
     mixTo(arm.L, [-0.55, 0, 0.5, -0.7], air * 0.8);
     mixTo(arm.R, [-0.55, 0, -0.5, -0.7], air * 0.8);
+    // Afloat: both arms reach out at the surface, sweep apart and come back in; slower when treading water.
+    this.swimW = damp(this.swimW, this.swims ? 1 : 0, 7, dt);
+    if (this.swimW > 0.001) {
+      this.stroke = (this.stroke + dt * lerp(2.4, 4.6, clamp(v / 1.5, 0, 1))) % tau;
+      const out = 0.5 - 0.5 * Math.cos(this.stroke), bent = Math.max(0, -Math.sin(this.stroke));
+      for (const [s, key] of [[1, 'L'], [-1, 'R']] as const) mixTo(arm[key], [-1.5, 0, s * (0.12 + out * 1.05), -0.1 - bent * 1.3], this.swimW);
+    }
     // Pushing a cart: both hands forward on the handles at hip height.
     mixTo(arm.R, [-0.58, -0.25, -0.1, -0.62], w.push);
     mixTo(arm.L, [-0.58, 0.25, 0.1, -0.62], w.push);
