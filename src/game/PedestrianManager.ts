@@ -5,6 +5,8 @@
 import { closestOnSegment, dist, polylineLength, yOf, type P2, type WalkLine } from '../geo/geometry2d';
 import { advance, finish, type Steps } from '../app/steps';
 import { cartPlan, clearFor, lengthOf, pointAt, REACH, resample, smooth, STEP, turnSide } from '../sim/CartRoute';
+import { BarberVisit } from '../sim/BarberVisit';
+import type { Poise } from '../sim/BarberChair';
 import type { CollisionWorld, Seat } from '../sim/CollisionWorld';
 import { alongPath, customerPath } from '../sim/CustomerPath';
 import { LOT_MART, type Mart, MartVisit, type ShopAct } from '../sim/Mart';
@@ -65,6 +67,8 @@ export class Person {
   vendor: VendorState | null = null;
   /** Seat height while sitting down, otherwise null. */
   sitAt: number | null = null;
+  /** Held so in a barber's chair, or getting into or out of it. */
+  poise: Poise | null = null;
   /** Seconds left of looking startled (bumped into). */
   startled = 0;
   /** Stepping out of the way: direction and seconds left. */
@@ -149,7 +153,7 @@ export interface Walker extends Person {
   /** Seconds until this person might sit down somewhere again. */
   restIn: number;
   /** Going into a minimarket: on the way to its door, then in it for `left` seconds. */
-  shop: { mart: Mart; visit: MartVisit | null; t: number; left: number } | null;
+  shop: { mart: Mart; visit: MartVisit | BarberVisit | null; t: number; left: number } | null;
   /** Seconds until this person might want something there. */
   shopIn: number;
 }
@@ -334,7 +338,14 @@ export class PedestrianManager {
     return out;
   }
 
+  /** Having their hair cut, from the door of the barber to the door again: nothing startles them or sends them aside. */
+  private barbered(p: Person): BarberVisit | null {
+    const v = (p as Partial<Walker>).shop?.visit;
+    return v instanceof BarberVisit ? v : null;
+  }
+
   populate(): void {
+    for (const w of this.walkers) this.barbered(w)?.drop();
     this.walkers = [];
     if (!this.ways.length) return;
     // Favour pavements close to the lot, where they are actually seen.
@@ -612,7 +623,7 @@ export class PedestrianManager {
    * unless sitting or behind a cart, step back and aside out of the way.
    */
   bump(p: Person, from: P2): void {
-    if (p.startled > 0.3 || p.scare) return;
+    if (p.startled > 0.3 || p.scare || this.barbered(p)) return;
     p.startled = 1.1;
     const w = p as Walker;
     if (p.vendor || p.sitAt !== null || !('way' in p)) return;
@@ -627,6 +638,7 @@ export class PedestrianManager {
 
   /** A flashlight in the face: they stop, turn to whoever holds it and put their hands up; no stepping aside. */
   dazzle(p: Person, from: P2, line: string): void {
+    if (this.barbered(p)) return;
     p.startled = Math.max(p.startled, 1.8);
     (p as Walker).faceTo = { x: from.x, z: from.z };
     if (!p.vendor) return;
@@ -638,7 +650,7 @@ export class PedestrianManager {
   /** The attendant sounds the horn of what they drive: people start, and whoever is in the way gets out of it. */
   honked(l: Lane): void {
     for (const w of this.walkers) {
-      if (w.cab === 'in') continue;
+      if (w.cab === 'in' || this.barbered(w)) continue;
       if (w.vendor) {
         this.cartHears(w, l);
         continue;
@@ -811,6 +823,7 @@ export class PedestrianManager {
     if (!s) return;
     const jogger = w.jogger;
     this.getUp(w);
+    this.barbered(w)?.drop();
     Object.assign(w, this.place(s.way, s.leg), { away: 0 });
     w.jogger = jogger;
     if (jogger) w.pace = w.pace0 = 2.7 + this.rnd() * 0.8;
@@ -990,13 +1003,16 @@ export class PedestrianManager {
     return true;
   }
 
+  /** Whether somebody would sit down for a haircut, by how they look (WorldSession knows): no scarf, no bag on the back. */
+  wantsCut: (p: Person) => boolean = () => false;
+
   /** Going into a minimarket on the way, looking round, and out again; true while that is what this person does. */
   private shopping(w: Walker, dt: number, player: P2): boolean {
     if (!w.shop) {
       if (w.vendor || w.crossing || w.y > 0.6 || (w.shopIn -= dt) > 0) return false;
       w.shopIn = 2;
-      const mart = this.collision.marts.find((m) => m.spots.length && dist(m.front, w) < 16);
-      if (!mart || this.rnd() > 0.3) return false;
+      const mart = this.collision.marts.find((m) => (m.spots.length || BarberVisit.free(m, player)) && dist(m.front, w) < 16);
+      if (!mart || this.rnd() > 0.3 || (mart.kind === 'barber' && (w.uniform || w.jogger || !this.wantsCut(w)))) return false;
       w.shopIn = 6;
       if (!this.open(w, mart.front)) return false;
       w.goods = null; // the last bag is long home
@@ -1005,12 +1021,14 @@ export class PedestrianManager {
     const s = w.shop;
     const done = () => {
       w.shop = null;
-      w.act = null;
+      w.act = w.poise = null;
       w.shopIn = 50 + this.rnd() * 90;
       w.detour = null;
       return false;
     };
     if (!this.collision.marts.includes(s.mart)) return done(); // its part of the map is gone
+    // The attendant comes first: whoever is in the chair is done as they come near.
+    if (s.visit instanceof BarberVisit && dist(s.mart.front, player) < BarberVisit.ROOM) s.left = 0;
     if (s.visit) {
       const at = s.visit.step(w, dt, player);
       if (at === 'in' && (s.left -= dt) <= 0) s.visit.leave();
@@ -1018,7 +1036,9 @@ export class PedestrianManager {
     }
     s.t += dt;
     if (dist(s.mart.front, w) < 0.35) {
-      s.visit = new MartVisit(s.mart);
+      if (s.mart.kind === 'barber' && !BarberVisit.free(s.mart, player)) return done(); // somebody was quicker
+      s.visit = s.mart.kind === 'barber' ? new BarberVisit(s.mart) : new MartVisit(s.mart);
+      if (s.mart.kind === 'barber') s.left += 15;
       return true;
     }
     if (s.t > 25) return done(); // could not get there

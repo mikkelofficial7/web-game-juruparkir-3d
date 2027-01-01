@@ -4,14 +4,15 @@
 // of a vest without its hat, <vest id>--none.webp;
 // and of each single piece for the clothes shop, part-<part>-<id>.webp;
 // and of each pair of shoes from close by for the shoe shop, shoes-<id>.webp;
-// and of the head with each haircut for the barber's, hair-<id>.webp. `npm run avatars hair` draws only those.
+// and of the head with each haircut in each colour for the barber's, hair-<id>.webp in black and hair-<id>--<colour>.webp. `npm run avatars hair` draws only those.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { HAIRCUTS, type Mix, type Outfit, OUTFITS, type Part, PARTS, pictureOf, PIECES, setOf, VESTS, worn } from '../game/Character';
+import { dyeable, HAIR_COLOURS, HAIRCUTS, hairPicture, type Mix, type Outfit, OUTFITS, type Part, PARTS, pictureOf, PIECES, setOf, VESTS, worn } from '../game/Character';
 import { PlayerController } from '../game/PlayerController';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { loadOutfit, outfitReady } from './Gear';
+import { forPictures } from './HairArt';
 import { createMaterials } from './Materials';
 
 const [W, H] = [540, 800];
@@ -57,8 +58,8 @@ function stand(o: Outfit): PlayerController {
   man.human.group.updateMatrixWorld(true);
   return man;
 }
-async function save(name: string): Promise<void> {
-  const picture = await new Promise<Blob | null>((done) => gl.domElement.toBlob(done, 'image/webp', 0.86));
+async function save(name: string, of = gl.domElement): Promise<void> {
+  const picture = await new Promise<Blob | null>((done) => of.toBlob(done, 'image/webp', 0.86));
   await fetch(`/save-avatar/${name}`, { method: 'PUT', body: picture });
 }
 
@@ -127,19 +128,29 @@ if (all('shoes')) for (const { id } of PIECES.shoes) {
   man.human.group.removeFromParent();
 }
 
-// The haircuts: the head and the collar.
-if (all('hair')) for (const { id } of HAIRCUTS) {
-  const o = worn({ outfit: VESTS[0].id, hat: false, hairStyle: id });
-  await loadOutfit(o.look);
-  if (!outfitReady(o.look)) throw new Error(`files missing: hair ${id}`);
-  const man = stand(o), at = man.human.head.getWorldPosition(new THREE.Vector3());
-  man.human.group.rotation.y = -0.5; // enough of the side to see a fade or a bun
-  man.human.group.updateMatrixWorld(true);
-  const face = new THREE.PerspectiveCamera(12.6, 1, 0.1, 30);
-  face.position.set(at.x, at.y + 0.4, at.z + 2.1);
-  face.lookAt(at.x, at.y + 0.235, at.z);
-  gl.render(scene, face);
-  await save(`hair-${id}`);
-  man.human.group.removeFromParent();
+// The haircuts: the head and the collar, drawn four times as large and made smaller, so that single hairs have soft edges.
+if (all('hair')) {
+  forPictures();
+  gl.setSize(CLOSE_W * 4, CLOSE_H * 4, false);
+  const small = document.createElement('canvas'), c = small.getContext('2d')!;
+  [small.width, small.height] = [CLOSE_W, CLOSE_H];
+  c.imageSmoothingQuality = 'high';
+  for (const { id } of HAIRCUTS) for (const { id: colour } of dyeable(id) ? HAIR_COLOURS : HAIR_COLOURS.slice(0, 1)) {
+    const o = worn({ outfit: VESTS[0].id, hat: false, hairStyle: id, hairColor: colour });
+    await loadOutfit(o.look);
+    if (!outfitReady(o.look)) throw new Error(`files missing: hair ${id}`);
+    const man = stand(o), at = man.human.head.getWorldPosition(new THREE.Vector3());
+    man.human.group.rotation.y = -0.5; // enough of the side to see a fade or a bun
+    man.human.group.updateMatrixWorld(true);
+    const face = new THREE.PerspectiveCamera(12.6, 1, 0.1, 30);
+    face.position.set(at.x, at.y + 0.4, at.z + 2.1);
+    face.lookAt(at.x, at.y + 0.235, at.z);
+    gl.render(scene, face);
+    c.clearRect(0, 0, CLOSE_W, CLOSE_H);
+    // By halves: one step to a quarter would leave pixels out.
+    c.drawImage(await createImageBitmap(gl.domElement, { resizeWidth: CLOSE_W * 2, resizeHeight: CLOSE_H * 2, resizeQuality: 'high' }), 0, 0, CLOSE_W, CLOSE_H);
+    await save(hairPicture(id, colour), small);
+    man.human.group.removeFromParent();
+  }
 }
 await fetch('/save-avatar/done', { method: 'PUT' });

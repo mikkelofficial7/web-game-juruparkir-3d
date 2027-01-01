@@ -99,6 +99,7 @@ export class TouchControls {
     on('tc-act2', () => input.press('KeyP'), () => input.release('KeyP'));
     on('tc-light', () => input.onLight?.());
     on('tc-smoke', () => input.onSmoke?.());
+    on('tc-eat', () => input.onEat?.());
     on('tc-cam', () => input.onRecenter?.());
     on('tc-horn', () => input.onHorn?.());
     on('tc-brake', () => (input.pedals.brake = true), () => (input.pedals.brake = false));

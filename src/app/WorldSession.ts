@@ -12,8 +12,9 @@ import { GEO } from '../geo/GeoConfig';
 import { merge, readTile } from '../geo/MapStore';
 import { famousSpots, isOfficial, officialParking, parkingSigns, parkingSpots, type ParkingSpot } from '../geo/ParkingSpots';
 import type { LandmarkId } from '../geo/Landmarks';
-import type { Mart, Till } from '../sim/Mart';
+import type { Mart, MartChair, Till } from '../sim/Mart';
 import { SHOP_CASHIERS } from '../world/Shop';
+import { loadModel } from '../world/Cast';
 import { BORDERS, cityAt, type CityId } from '../geo/Cities';
 import { loadCity, type CityPack } from '../geo/CityPack';
 import { CityBorder } from '../game/CityBorder';
@@ -40,7 +41,7 @@ import { doorFor, type DoorState, moveDoor, type ShopDoor } from '../sim/Door';
 import { ShopDoors } from '../world/ShopDoors';
 import { StallStops } from '../game/StallStops';
 import { CabStops } from '../game/CabStops';
-import { CabRide } from '../game/CabRide';
+import { CabRide, type SavedRide } from '../game/CabRide';
 import { isCab } from '../game/Fleet';
 import { AreaParking, ParkedVehicle } from '../game/AreaParking';
 import { StreetCars, type StreetGround } from '../game/StreetCars';
@@ -51,7 +52,7 @@ import { isWreck, wearKey, wearOf } from '../game/Damage';
 import { VehicleManager } from '../game/VehicleManager';
 import { DynamicWorld, type Mover } from '../sim/Mover';
 import { Human, type HumanPose, policeLook, soldierLook } from '../world/Human';
-import { driverLook, forgetDriver, sameDriver, joggerLook, riderLook, cashierLook, sellerLook, walkerLook } from '../world/People';
+import { BARBER, driverLook, forgetDriver, sameDriver, joggerLook, riderLook, cashierLook, sellerLook, walkerLook } from '../world/People';
 import type { Spot } from '../sim/CollisionWorld';
 import { boothAt } from '../world/LotBuilder';
 import { LotMarkers } from '../world/LotMarkers';
@@ -102,7 +103,7 @@ const CHAT_REST = 90; // seconds before the same person talks again
 const CUSTOMER_ABOARD = new Set(['arriving', 'queued', 'waiting', 'assigned', 'entering', 'parking', 'misparked', 'departing', 'leaving']);
 
 /** Something to buy within reach: one dish, or a shop with a shelf to choose from. */
-export type Offer = { thank: () => void } & ({ name: string; price: number; shelf?: undefined } | { shelf: 'Minimarket' | 'Warung' });
+export type Offer = { thank: () => void; at?: P2 } & ({ name: string; price: number; shelf?: undefined } | { shelf: 'Minimarket' | 'Warung' });
 
 /** Somebody at a till: what they are doing, what they last noticed, and what they are saying. */
 interface Keeper {
@@ -118,6 +119,9 @@ interface Keeper {
   serving: boolean;
   guest: boolean;
   talk: Talk | null;
+  /** A barber: how far from the door toward the chair (m), and whether they are wanted there. */
+  way: number;
+  wanted: boolean;
 }
 /** Of somebody on foot: startled, choosing from a shelf, paying, or nothing special. */
 /** Run over: how far down or up again they are (Human.floor). */
@@ -228,6 +232,8 @@ export class WorldSession {
     await this.world.buildInitial(onProgress);
     // Walkways are validated against the solids created above.
     this.people = new PedestrianManager(this.world.walkways, this.data.lot, this.world.collision, this.dynamic);
+    // Men and women in everyday clothes sit down for a haircut; not children, nor whoever wears a scarf or carries a bag or a stick.
+    this.people.wantsCut = (p) => { const l = this.humans.get(p)?.look; return !!l && !l.child && !l.bag && !l.cane && l.head === 'hair'; };
     this.scene.add(this.world.group, this.markers.group, this.footprints.mesh, this.footprints.splash, this.cones.group, this.bayPaint.group, this.effects.mesh, this.effects.lids, this.cars.group);
     this.addSellers('start', this.world.stalls);
     this.stops.addStalls('start', this.world.stalls);
@@ -257,13 +263,13 @@ export class WorldSession {
       if (!menu || w.vendor!.broken) continue;
       const c = w.vendor!.cart;
       if (Math.hypot(w.x - x, w.z - z) < reach || Math.hypot(c.x - x, c.z - z) < reach + 0.4) {
-        return { ...menu, thank: () => this.people.thank(w, { x, z }) };
+        return { ...menu, at: { x: w.x, z: w.z }, thank: () => this.people.thank(w, { x, z }) };
       }
     }
     for (const s of this.sellers) {
       if (!s.human || s.run || Math.hypot(s.x - x, s.z - z) > reach + 1.2) continue;
       return {
-        ...s.trade.menu!, thank: () => {
+        ...s.trade.menu!, at: { x: s.x, z: s.z }, thank: () => {
           s.thanks = 3;
           s.bubble.shout = THANKS;
           s.bubble.shoutLeft = 2.6;
@@ -303,12 +309,18 @@ export class WorldSession {
   private cashierSays(m: Mart, k: Keeper, lines: readonly string[]): void {
     this.shopTalk = this.shopTalk.filter((t) => t !== k.talk);
     void m;
-    k.talk = { x: k.at.x, z: k.at.z, y: k.human.group.position.y, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: 'Kasir' } } };
+    k.talk = { x: k.at.x, z: k.at.z, y: k.human.group.position.y, vendor: { shout: lines[Math.floor(Math.random() * lines.length)], shoutLeft: 2.6, type: { label: k.human.look === BARBER ? 'Barber Master' : 'Kasir' } } };
     this.shopTalk.push(k.talk);
     this.onSpeak?.(k.at, voiceOfModel(k.human.look.model), k.talk.vendor);
   }
   /** How high up the attendant is (m). */
   private viewerY = 0;
+  /** The barber's figure: asked for, and there (or not to be had: then the drawn one is used). */
+  private barber: 'asked' | 'there' | null = null;
+  /** Only whoever keeps a shop goes on, while the rest of the street stands still. */
+  tend(dt: number, viewer: P2): void {
+    this.syncKeepers(dt, viewer);
+  }
   private syncKeepers(dt: number, viewer: P2): void {
     const marts = this.world.collision.marts, far = (at: P2) => Math.hypot(at.x - viewer.x, at.z - viewer.z);
     for (const [key, k] of this.keepers) {
@@ -319,22 +331,27 @@ export class WorldSession {
     }
     const guestIn = this.world.collision.martAt(viewer.x, viewer.z), on = guestIn?.upper ? storeyAt(guestIn, this.viewerY) : 0;
     for (const m of marts) {
-      // A minimarket has one cashier; a clothes or shoe shop two, a man and a woman in the same clothes every day; a barber's has one and the barber, also above another shop.
-      const posts: Array<{ key: object; at: P2 & { h: number }; till: Till; woman: boolean | null; storey?: number }> = m.cashiers
-        ? m.cashiers.map((c) => ({ key: c, at: c, till: c.till, woman: c.woman, storey: c.storey }))
+      // A minimarket has one cashier; a clothes or shoe shop two, a man and a woman in the same clothes every day; a barber's only the barber, also above another shop.
+      const posts: Array<{ key: object; at: P2 & { h: number }; till: Till; woman: boolean | null; storey?: number; round?: P2[] }> = m.cashiers
+        ? m.cashiers.map((c) => ({ key: c, at: c, till: c.till, woman: c.woman, storey: c.storey, round: c.greet && [c.greet, c.via!, c] }))
         : [{ key: m, at: m.keeper, till: m.till, woman: null }];
       for (const post of posts) {
         const d = far(post.at);
         let k = this.keepers.get(post.key);
         if (!k) {
           if (d > 55) continue;
-          const woman = post.woman ?? Math.random() < 0.5;
-          const look = post.woman === null ? cashierLook(m.colours, Math.random, woman) : cashierLook(woman ? SHOP_CASHIERS.woman : post.storey ? SHOP_CASHIERS.barber : m.colours, Math.random, woman);
+          const woman = post.woman ?? Math.random() < 0.5, cuts = (post.storey ? m.upper : m.kind) === 'barber';
+          if (cuts && this.barber !== 'there') {
+            if (!this.barber) void loadModel(BARBER.model!).then(() => (this.barber = 'there'));
+            this.barber ??= 'asked';
+            continue;
+          }
+          const look = cuts ? BARBER : post.woman === null ? cashierLook(m.colours, Math.random, woman) : cashierLook(woman ? SHOP_CASHIERS.woman : m.colours, Math.random, woman);
           const human = new Human(look, this.mats.skinned).hideBones();
           human.group.position.set(post.at.x, m.floor + (post.storey ?? 0) * (m.rise ?? 0), post.at.z);
           human.group.rotation.y = post.at.h;
           this.scene.add(human.group);
-          this.keepers.set(post.key, (k = { mart: m, at: post.at, till: post.till, human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: post.till.sold, serving: false, guest: false, talk: null }));
+          this.keepers.set(post.key, (k = { mart: m, at: { ...post.at }, way: 0, wanted: false, till: post.till, human, busy: 0, next: 1 + Math.random() * 4, thanks: 0, sold: post.till.sold, serving: false, guest: false, talk: null }));
         }
         const till = k.till;
         k.thanks -= dt;
@@ -350,17 +367,41 @@ export class WorldSession {
         const near = guest || (d < 7 && here && (guestIn === m || !post.storey));
         if (guest && !k.guest) {
           k.thanks = 1.6;
-          this.cashierSays(m, k, TILL.welcome);
+          this.cashierSays(m, k, k.human.look === BARBER ? TILL.haircut : TILL.welcome);
         } else if (till.sold !== k.sold) {
           k.thanks = 1.8;
           if (near) this.cashierSays(m, k, TILL.bye);
         } else if (serving && !k.serving && near) this.cashierSays(m, k, TILL.serve);
         [k.guest, k.serving, k.sold] = [guest, serving, till.sold];
-        k.human.pose = k.thanks > 0 ? 'wave' : serving || k.busy > 0 ? 'interact' : 'stand';
+        let walking = 0;
+        const cuts = k.human.look === BARBER, chair = cuts ? m.chairs?.find((c) => c.storey === (post.storey ?? 0)) : undefined;
+        if (chair) walking = this.barberGoes(k, chair, post, guest ? viewer : null, dt);
+        k.human.pose = k.thanks > 0 ? 'wave' : walking ? 'stand' : serving || (cuts ? chair?.busy : k.busy > 0) ? 'interact' : 'stand';
         const step = this.share(k.human, d, dt);
-        if (step) k.human.update(step, 0);
+        if (step) k.human.update(step, walking);
       }
     }
+  }
+
+  /** The barber waits by the door for whoever comes in, goes to the chair when somebody sits down in it, and back once they have left it. How fast they walk. */
+  private barberGoes(k: Keeper, chair: MartChair, post: { at: P2 & { h: number }; round?: P2[] }, guest: P2 | null, dt: number): number {
+    const g = k.human.group, round = post.round ?? [post.at, post.at];
+    k.wanted = !!chair.busy;
+    const legs = round.slice(1).map((p, i) => Math.hypot(p.x - round[i].x, p.z - round[i].z)), all = legs.reduce((a, b) => a + b, 0), was = k.way;
+    const SPEED = Math.min(2.6, Math.max(1.5, all / 3)); // brisker in a large shop: the popup waits for it
+    k.way = k.wanted ? Math.min(all, was + SPEED * dt) : Math.max(0, was - SPEED * dt);
+    let i = 0, left = k.way;
+    while (i < legs.length - 1 && left > legs[i]) left -= legs[i++];
+    const a = round[i], b = round[i + 1], f = legs[i] ? left / legs[i] : 0, going = k.way - was;
+    k.at.x = a.x + (b.x - a.x) * f;
+    k.at.z = a.z + (b.z - a.z) * f;
+    g.position.x = k.at.x;
+    g.position.z = k.at.z;
+    chair.tended = k.way >= all;
+    const working = k.way >= all && (all > 0 || k.wanted), door = (round[0] as P2 & { h: number }).h;
+    const want = going ? Math.atan2((b.x - a.x) * going, (b.z - a.z) * going) : working ? post.at.h : guest ? Math.atan2(guest.x - k.at.x, guest.z - k.at.z) : door;
+    g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 7);
+    return going ? SPEED : 0;
   }
 
   /** The drivers standing beside their own taxi or bajaj by a place, waiting for passengers; where each stands. */
@@ -857,6 +898,14 @@ export class WorldSession {
     this.syncMovers();
   }
 
+  /** After a page reload: back in the taxi, bajaj or angkot they were riding, which goes on with its way. */
+  rideOn(saved: SavedRide): Mover {
+    const v = this.cabs.bringBack(saved, (p) => this.world.isBuiltAt(p)), box = v.body(0.6);
+    this.traffic.vehicles = this.traffic.vehicles.filter((o) => o === v || !obbOverlap(box, o.body()));
+    this.syncMovers();
+    return v;
+  }
+
   /** The cone within reach, standing or already lying, and how to send it off along a heading. */
   coneNear(x: number, z: number): { spot: Spot; kick: (heading: number, speed: number) => void } | null {
     const lying = this.cones.near(x, z, 0.7);
@@ -1256,6 +1305,7 @@ export class WorldSession {
       h.floor = floorOf(p);
       h.pose = poseOf(p);
       h.hold(p.goods);
+      h.poise = p.poise;
       h.update(step, p.speed);
     }
     for (const [p, v] of this.special) {
@@ -1265,7 +1315,7 @@ export class WorldSession {
     for (const [p, h] of this.humans) {
       if (people.has(p) && !p.vendor && !p.jogger) continue;
       h.group.removeFromParent();
-      h.sitAt = h.floor = null;
+      h.sitAt = h.floor = h.poise = null;
       this.humans.delete(p);
       if (this.pool.length < 14 && !p.uniform) this.pool.push(h);
       else h.dispose();

@@ -9,6 +9,8 @@ import type { Bridge, MapData, Road } from './types';
 /** Metres: apart along the water, longest span, half its width, and its landing on the bank. */
 export const DECK = { every: 500, most: 75, half: 1.3, landing: 2.6 } as const;
 const FIRST_ID = -4e12;
+/** The path over one of the small bridges, which has a railing of its own. */
+export const isFootbridge = (r: Road): boolean => r.id <= FIRST_ID && r.id > FIRST_ID - BRIDGE_LIST.length * 8;
 
 /** Bridges whose middle lies on this stretch of map. */
 export function addBridges(map: MapData, wf: WorldFrame, owns: (lot: P2) => boolean): MapData {

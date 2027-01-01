@@ -36,6 +36,10 @@ VOICES = {
 }
 
 
+# said in English in the Indonesian game as well
+ENGLISH = {'Welcome get you fresh haircut'}
+
+
 def lines():
     """{language: {voice: {Indonesian line: what is said}}} from the game's own code."""
     entry = "export { voiceLines } from './src/audio/Voices'; export { EN } from './src/i18n/en';"
@@ -74,19 +78,19 @@ def main():
             speaker, speed, up, age = VOICES[voice]
             pack, where = b'', {}
             for n, (line, text) in enumerate(says.items()):
-                say = spoken(text)
-                f = CACHE / (hashlib.sha256(repr((say, lang, VOICES[voice], 1)).encode()).hexdigest()[:20] + '.mp3')
+                say, tongue = spoken(text), 'en' if line in ENGLISH else lang
+                f = CACHE / (hashlib.sha256(repr((say, tongue, VOICES[voice], 1)).encode()).hexdigest()[:20] + '.mp3')
                 if '--all' in sys.argv or not f.exists() or not f.stat().st_size:
                     best = (-1.0, None)
                     listen = '--check' in sys.argv or n % 10 == 0
                     for _ in range(4 if listen else 1):
-                        x, _d = tts.synthesize(say, voice_style=styles[voice], lang=lang, speed=speed / up, total_steps=12)
+                        x, _d = tts.synthesize(say, voice_style=styles[voice], lang=tongue, speed=speed / up, total_steps=12)
                         x = np.asarray(x).squeeze()
                         if not listen:
                             best = (1.0, x)
                             break
                         heard = np.frombuffer(ffmpeg(x, '', '-ar', '16000', '-ac', '1', '-f', 'f32le'), '<f4')
-                        seg, _i = ears.transcribe(heard, language=lang, beam_size=1, temperature=0, condition_on_previous_text=False)
+                        seg, _i = ears.transcribe(heard, language=tongue, beam_size=1, temperature=0, condition_on_previous_text=False)
                         score = difflib.SequenceMatcher(None, plain(say), plain(' '.join(s.text for s in seg))).ratio()
                         if score > best[0]:
                             best = (score, x)

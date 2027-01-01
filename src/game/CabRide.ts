@@ -13,7 +13,7 @@ import { PathTrack } from '../sim/PathTrack';
 import type { AreaParking } from './AreaParking';
 import { ParkedVehicle } from './AreaParking';
 import { bench, braking, type CabStops, HAIL, isFree, kerbDoor, kerbLat, stopBy } from './CabStops';
-import { isCab, isLine } from './Fleet';
+import { isCab, isLine, takesFares, VEHICLE_DEFS } from './Fleet';
 import { CONFIG, tankRange } from './GameConfig';
 import { WAY_STEP } from './PostPlan';
 import type { StreetCars } from './StreetCars';
@@ -70,6 +70,82 @@ export function cabRoute(from: Pose, way: CarWay, trike: boolean, open: (x: numb
   return { route: { track, weight: 0, speed: 10, limit }, stop };
 }
 
+/** The ride the attendant is on, as kept through a page reload. */
+export interface SavedRide {
+  key: string;
+  color: number;
+  plate: string;
+  skin: number;
+  x: number;
+  z: number;
+  h: number;
+  fuel: number;
+  /** Metres on the meter so far. */
+  metres: number;
+  /** The attendant had asked to get out. */
+  off?: boolean;
+  /** The filling station it was on its way to first. */
+  pump?: P2;
+  /** An angkot: its line, and how far along it. */
+  line?: {
+    code: string;
+    /** The rest of its way, x and z by turns, from `from` metres behind it; how far beside it is, and its pace. */
+    way: number[];
+    from: number;
+    aside: number;
+    speed: number;
+    passed: number;
+    goal: number;
+    next: number;
+    dwell: number;
+    arrived: boolean;
+    /** Metres from the marked spot at the last stop; null before the first. */
+    short: number | null;
+    /** Where it was pulling up or standing: metres ahead, metres aside. */
+    stop: [number, number] | null;
+  };
+}
+
+/** A saved ride with everything in it checked; null when it is none. */
+export function cleanRide(raw: unknown): SavedRide | null {
+  const r = raw as SavedRide | null | undefined, ok = (...n: unknown[]) => n.every(Number.isFinite), up = (n: unknown, most = 1e7) => (ok(n) ? Math.max(0, Math.min(most, n as number)) : 0);
+  if (!r || typeof r !== 'object' || typeof r.key !== 'string' || !Object.prototype.hasOwnProperty.call(VEHICLE_DEFS, r.key) || !takesFares(VEHICLE_DEFS[r.key]) || typeof r.plate !== 'string' || !ok(r.x, r.z, r.h, r.color, r.skin)) return null;
+  const out: SavedRide = { key: r.key, color: r.color, plate: r.plate.slice(0, 20), skin: r.skin, x: r.x, z: r.z, h: r.h, fuel: ok(r.fuel) ? up(r.fuel, 1) : 1, metres: up(r.metres) };
+  if (r.off === true) out.off = true;
+  if (r.pump && ok(r.pump.x, r.pump.z)) out.pump = { x: r.pump.x, z: r.pump.z };
+  if (!isLine(VEHICLE_DEFS[r.key])) return out;
+  const l = r.line;
+  if (!l || typeof l !== 'object' || !Array.isArray(l.way) || l.way.length < 4 || l.way.length > 8000 || l.way.length % 2 || !ok(...l.way)) return null;
+  const passed = Math.floor(up(l.passed, 1000));
+  out.line = {
+    code: typeof l.code === 'string' ? l.code.slice(0, 10) : '', way: l.way.slice(), from: up(l.from, 20), aside: ok(l.aside) ? Math.max(-6, Math.min(4, l.aside)) : 0, speed: ok(l.speed) ? Math.max(3, Math.min(30, l.speed)) : 8,
+    passed, goal: Math.max(passed + 1, Math.floor(up(l.goal, 1000))), next: up(l.next, 1000), dwell: up(l.dwell, 60), arrived: l.arrived === true, short: ok(l.short) ? up(l.short) : null,
+    stop: Array.isArray(l.stop) && l.stop.length === 2 && ok(...l.stop) ? [l.stop[0], Math.max(-6, Math.min(4, l.stop[1]))] : null,
+  };
+  return out;
+}
+
+const cm = (n: number): number => Math.round(n * 100) / 100;
+/** A track from `s` on as few points, none of what is left out more than 2 cm off the line. */
+function outline(track: PathTrack, s: number): number[] {
+  const pts: P2[] = [];
+  for (let d = s; d < track.length; d += 0.5) pts.push(track.at(d));
+  pts.push(track.at(track.length));
+  const out = [cm(pts[0].x), cm(pts[0].z)];
+  for (let i = 0; i < pts.length - 1; ) {
+    let j = i + 1;
+    // As far as the straight line from here still lies on all of them.
+    for (let k = j + 1; k < pts.length && k - i <= 60; k++) {
+      const a = pts[i], b = pts[k], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      if (pts.slice(i + 1, k).some((p) => Math.abs((p.x - a.x) * (b.z - a.z) - (p.z - a.z) * (b.x - a.x)) / l > 0.02)) break;
+      j = k;
+    }
+    out.push(cm(pts[j].x), cm(pts[j].z));
+    i = j;
+  }
+  return out;
+}
+
 export class CabRide {
   /** What the attendant sits in. */
   cab: TrafficVehicle | ParkedVehicle | null = null;
@@ -105,7 +181,9 @@ export class CabRide {
   constructor(private world: DynamicWorld, private traffic: TrafficManager, private ranks: StreetCars, private areas: AreaParking, private stops: CabStops) {}
 
   reset(): void {
-    this.cab = null;
+    this.cab = this.held = null;
+    this.line = false;
+    this.refill = null;
     this.own = [];
   }
 
@@ -154,6 +232,7 @@ export class CabRide {
   /** In, with the spot already chosen; `refill`: by way of a pump first. The tank is always full to begin with. */
   board(v: Mover, refill = false): void {
     v.fuel = 1;
+    this.held = null;
     this.line = isLine(v.def) && v instanceof TrafficVehicle;
     if (this.line) {
       const [a, b] = CONFIG.angkot.stops;
@@ -186,6 +265,65 @@ export class CabRide {
       this.own.push(v);
       this.cab = v;
     }
+  }
+
+  /** The ride as it is now, to go on with after a reload; `pump`: the filling station it goes by first. */
+  save(pump: P2 | null = null): SavedRide | null {
+    const v = this.cab;
+    if (!v) return null;
+    // Put back a moment ago, and its street still to come: as it was.
+    if (this.held) return this.held.saved;
+    const { x, z, h } = v.axle;
+    const out: SavedRide = { key: v.key, color: v.color, plate: v.plate, skin: v.skin, x: cm(x), z: cm(z), h: Math.round(h * 1e4) / 1e4, fuel: this.refill === 'fill' ? 1 : Math.round(v.fuel * 1000) / 1000, metres: Math.round(this.metres) };
+    if (this.leaving) out.off = true;
+    if (this.refill === 'go' && pump) out.pump = { x: cm(pump.x), z: cm(pump.z) };
+    if (this.line && v instanceof TrafficVehicle) {
+      const from = Math.min(v.s, 6);
+      out.line = {
+        code: v.code ?? '', way: outline(v.route.track, v.s - from), from: cm(from), aside: cm(v.aside), speed: cm(v.route.speed), passed: this.passed, goal: this.goal, next: cm(Math.max(0, this.next)), dwell: cm(Math.max(0, this.dwell)),
+        arrived: this.arrived, short: this.short < Infinity ? Math.round(this.short) : null, stop: v.stop ? [cm(v.stop.s - v.s), cm(v.stop.lat)] : null,
+      };
+    }
+    return out;
+  }
+
+  /** Put back after a reload, and standing still until its street is there. */
+  private held: { saved: SavedRide; built: (p: P2) => boolean; t: number } | null = null;
+  /** The ride from before a reload: the same vehicle where it was, with the attendant in it. It goes on once `built` says the street is there. */
+  bringBack(saved: SavedRide, built: (p: P2) => boolean): TrafficVehicle | ParkedVehicle {
+    const def = VEHICLE_DEFS[saved.key], l = saved.line, look = { color: saved.color, plate: saved.plate, skin: saved.skin, fuel: saved.fuel };
+    this.held = { saved, built, t: 0 };
+    this.stopAt = this.aim = null;
+    this.there = false;
+    this.asked = this.still = this.dwell = 0;
+    this.leaving = !!saved.off;
+    this.metres = saved.metres;
+    this.refill = saved.pump ? 'go' : null;
+    this.line = !!l;
+    if (!l) {
+      // A taxi or bajaj asks the way from where it stands, like one that sets out.
+      const v = new ParkedVehicle(saved.key, def);
+      Object.assign(v, look, { axle: { x: saved.x, z: saved.z, h: saved.h } });
+      this.own.push(v);
+      return (this.cab = v);
+    }
+    const pts: P2[] = [];
+    for (let i = 0; i < l.way.length; i += 2) pts.push({ x: l.way[i], z: l.way[i + 1] });
+    const v = new TrafficVehicle(saved.key, def, { track: PathTrack.fromPolyline(pts, 0.5), weight: 0, speed: l.speed }, Math.random);
+    Object.assign(v, look, { code: l.code || null, fuel: 1, fare: this, kept: true });
+    v.putAt(Math.min(l.from, v.route.track.length), l.aside);
+    v.stop = { s: v.s, lat: l.aside, parked: true };
+    [this.passed, this.goal, this.next, this.arrived, this.short] = [l.passed, l.goal, l.next, l.arrived, l.short ?? Infinity];
+    this.traffic.vehicles.push(v);
+    return (this.cab = v);
+  }
+  /** Its street is there: on from where it was. */
+  private goOn(v: TrafficVehicle | ParkedVehicle, { line }: SavedRide): void {
+    this.held = null;
+    if (!line || !(v instanceof TrafficVehicle)) return;
+    this.dwell = line.dwell;
+    if (!line.stop) v.pullOut();
+    else v.stop = { s: v.s + line.stop[0], lat: line.stop[1], parked: line.dwell > 0 };
   }
 
   /** Out again without a ride: one that was called drives on, one at a rank or in a bay goes on waiting. */
@@ -277,6 +415,11 @@ export class CabRide {
     pump?: { aim: object | null; path: (p: Pose) => CarWay | null | undefined }): 'there' | 'off' | 'nowhere' | null {
     const v = this.cab;
     if (!v) return null;
+    if (this.held) {
+      // The map may never come: then on as well as it goes.
+      if (!this.held.built(v.axle) && (this.held.t += dt) < 45) return null;
+      this.goOn(v, this.held.saved);
+    }
     if (this.refill === 'go') {
       // No street to the pump: straight there after all.
       if (pump?.aim) [aim, path] = [pump.aim, (p) => { const w = pump.path(p); if (w === null) this.refill = null; return w ?? undefined; }];

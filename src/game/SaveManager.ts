@@ -10,6 +10,7 @@ import type { CityId } from '../geo/Cities';
 import { cleanCharacter, DEFAULT_CHARACTER, NO_STYLE, packClothes, type SavedClothes, SHIFT_MINUTES, type CharacterData, unpackClothes } from './Character';
 import { CONFIG } from './GameConfig';
 import type { SavedLoan } from './BikeRide';
+import { cleanRide, type SavedRide } from './CabRide';
 import type { ParkingTransaction, Settings, SummaryData } from './types';
 
 const SETTINGS_KEY = 'pas.settings.v1';
@@ -57,6 +58,8 @@ export interface LiveShift extends SavedClothes {
   stamina?: number;
   spent?: boolean;
   smokes?: { sticks: number; puffs: number };
+  /** What there is to eat and drink in the pocket, by name. */
+  snacks?: string[];
   /** The clothes they have: the whole outfits (the one the game began in, and bought since) by id, and the pieces bought one by one as `<part>:<id>`. */
   fullAttire?: string[];
   separateOutfit?: string[];
@@ -68,6 +71,8 @@ export interface LiveShift extends SavedClothes {
   pin?: { x: number; z: number } | null;
   /** Vehicles taken from their place, the one being driven among them. */
   loans?: SavedLoan[];
+  /** The taxi, bajaj, angkot or Jeklungko they are in, on its way. */
+  ride?: SavedRide | null;
 }
 
 export const lotKey = (l: { lat: number; lon: number }): string => `${l.lat},${l.lon}`;
@@ -128,6 +133,8 @@ export interface PlayerSave {
   outfit: string;
   /** Their haircut; `none` until they have been to a barber. */
   hairStyle: string;
+  /** What colour the barber made it. */
+  hairColor: string;
   /** Shift length last chosen; 0 = casual, no timer. */
   minutes: number;
   /** Their results so far. */
@@ -191,8 +198,10 @@ export function readExport(text: string): PlayerSave | null {
       })),
       reputation: num(s.reputation, 50, 100), risk: num(s.risk, 0, 100), incidents: Math.floor(num(s.incidents)), flashlight: s.flashlight === true,
       blood: any(s.blood), stamina: num(s.stamina, 1, 1), spent: s.spent === true, smokes: { sticks: Math.floor(num(s.smokes?.sticks)), puffs: Math.floor(num(s.smokes?.puffs)) },
+      snacks: Array.isArray(s.snacks) ? s.snacks.filter((x: unknown) => typeof x === 'string').slice(0, 99) : [],
       ...packClothes(unpackClothes(s, cleanCharacter(p))), spot: str(s.spot),
       pin: s.pin && Number.isFinite(s.pin.x) && Number.isFinite(s.pin.z) ? { x: s.pin.x, z: s.pin.z } : null,
+      ride: cleanRide(s.ride),
       loans: list(s.loans).filter((o) => typeof o.key === 'string' && typeof o.plate === 'string').map((o) => ({
         key: o.key, color: num(o.color), plate: o.plate.slice(0, 20), skin: num(o.skin), x: o.x, z: o.z, h: o.h, ridden: o.ridden === true,
         hits: Array.isArray(o.hits) && o.hits.length === 3 && o.hits.every(Number.isFinite) ? o.hits : undefined, fuel: any(o.fuel) === undefined ? undefined : num(o.fuel, 1, 1),
@@ -382,7 +391,7 @@ export const SaveManager = {
     } catch {
       /* storage unavailable */
     }
-    writePlayer({ ...cleanCharacter(c), hairStyle: NO_STYLE, summary, location: at.id, shift: null });
+    writePlayer({ ...cleanCharacter(c), hairStyle: NO_STYLE, hairColor: DEFAULT_CHARACTER.hairColor, summary, location: at.id, shift: null });
   },
 
   /** The game in progress is over (lost, finished or replaced). */

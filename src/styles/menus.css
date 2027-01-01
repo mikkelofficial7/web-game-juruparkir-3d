@@ -397,6 +397,12 @@ kbd small { font-size: 10px; font-weight: 600; color: #4d5866; margin-top: 3px; 
 body:not(.touch) #wardrobe-shoes .outfit-track { --page: 52%; }
 #wardrobe-shoes .outfit-page img { aspect-ratio: 1; -webkit-mask-image: linear-gradient(transparent, #000 38%); mask-image: linear-gradient(transparent, #000 38%); }
 
+/* The colours of the barber: a row of round samples with a shine across, like hair. */
+.wardrobe-dyes { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
+.wardrobe-dyes[hidden] { display: none; }
+.wardrobe-dyes button { width: 36px; height: 36px; padding: 0; border: 2px solid rgba(255, 255, 255, 0.28); border-radius: 50%; background: linear-gradient(160deg, transparent 30%, rgba(255, 255, 255, 0.32) 46%, transparent 62%), var(--tone); cursor: pointer; }
+.wardrobe-dyes button[aria-checked='true'] { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+.wardrobe-dyes button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
 /* Haircuts: only the head, the shoulders fade out below it. */
 body:not(.touch) #wardrobe-hair .outfit-track { --page: 52%; }
 #wardrobe-hair .outfit-page img { aspect-ratio: 1; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }

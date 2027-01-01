@@ -2,6 +2,7 @@
 // buildings, parks, water, parking) and the marks on it.
 
 import { walkInMarts } from '../geo/ParkingSpots';
+import { shopEntry } from '../world/Shop';
 import { walkInShops } from '../world/ShopList';
 import { LANDMARKS, type LandmarkId } from '../geo/Landmarks';
 import { centroid, signedArea, type P2 } from '../geo/geometry2d';
@@ -314,7 +315,7 @@ export function marksOf(m: MapData): readonly Mark[] {
     l = [...walkInMarts(m)].map((b): Mark => ({ ...centroid(b.ring), mark: 'store', big: true }));
     // Clothes and shoe shops and barbers only where people can walk in.
     for (const b of walkInShops(m)) {
-      if (!b.upstairs) l.push({ ...centroid(b.ring), mark: b.boutique! });
+      if (!b.upstairs) l.push({ ...(shopEntry(b) ?? centroid(b.ring)), mark: b.boutique! }); // at its door
       // Two shops in one building: each where it is mapped.
       else for (const mark of [b.boutique!, b.upstairs]) l.push({ ...(m.pois.find((p) => p.home === b.id && p.mark === mark)?.at ?? centroid(b.ring)), mark });
     }

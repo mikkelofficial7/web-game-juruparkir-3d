@@ -8,7 +8,9 @@ import * as THREE from 'three';
 import { TOUCH } from '../app/device';
 import { stallTrades, type VendorType } from '../game/VendorTypes';
 import { VendorCartView } from './VendorCart';
-import { centroid, closestOnSegment, corners2d, dist, Grid, pointInPolygon, seededRandom, signedArea, type P2 } from '../geo/geometry2d';
+import { centroid, closestOnSegment, corners2d, dist, Grid, pointInPolygon, seededRandom, signedArea, yOf, type P2 } from '../geo/geometry2d';
+import { toDoor } from '../sim/Door';
+import { storeyAt } from '../sim/Storeys';
 import { GRAPHICS, type Preset } from '../game/Graphics';
 import { LIGHT } from '../game/Light';
 import { startLimit, TILE, tileId, type TileKey } from '../geo/Tiles';
@@ -43,6 +45,7 @@ import { buildOutdoors } from './Outdoors';
 import { AROUND_MONAS, buildMerdeka } from './Merdeka';
 import { Skyline } from './Skyline';
 import { signalSpots } from './Signals';
+import { parapets } from './Parapet';
 import { buildRoads, LIFT, StreetIndex, type RoadMeshes } from './RoadBuilder';
 import { cityAlong } from '../geo/CityEdge';
 import { isRiver } from '../geo/Rivers';
@@ -486,7 +489,10 @@ export class World {
       if (far > 16) continue;
       const mid = { x: (m.room[0].x + m.room[2].x) / 2, z: (m.room[0].z + m.room[2].z) / 2 };
       const room = Math.min(1, (16 - far) / 5), y = m.roof - 0.3;
-      near.push({ ...m.till.at, y, d: far - 40, room }, { ...mid, y, d: far - 39, room });
+      // The second goes along with whoever walks in, a step nearer the front and on their floor: no corner of a big shop stays dark.
+      const inside = m.door && pointInPolygon(viewer, m.room) ? Math.min(1, Math.max(0, -toDoor(m.door, viewer).out) / 2.5) : 0, { nx, nz } = m.door ?? { nx: 0, nz: 0 };
+      const over = { x: viewer.x + nx - mid.x, z: viewer.z + nz - mid.z }, floor = inside && storeyAt(m, yOf(viewer)) * (m.rise ?? 0);
+      near.push({ ...m.till.at, y, d: far - 40, room }, { x: mid.x + over.x * inside, z: mid.z + over.z * inside, y: y + floor, d: far - 39, room });
     }
     for (const r of all) {
       for (const [key, y, reach] of [['lamp', 6.6, 1.78], ['pole', 6.1, 1.32]] as const) {
@@ -540,6 +546,8 @@ export class World {
         }
       }
     });
+    // A bush or a bike of the stretch next door, laid out earlier, may stand right in front of a door here.
+    for (const m of this.collision.marts) if (m.layer === layer) for (const p of this.collision.inWay(m)) if (p.kind !== 'pole' && p.kind !== 'cart') this.takeProp(p.kind as PropKey, p.x, p.z);
     let roads: RoadMeshes;
     r.jobs.push(function* (this: World): Steps {
       roads = yield* buildRoads(map, index, this.data.lot);
@@ -559,6 +567,7 @@ export class World {
       const { get, flush } = batches;
       plotGround(map.plots ?? [], get('plot'));
       this.within(layer, () => this.ground(r, get('grass'), get('water'), get('trim'), get('bank'), get('lot'), get('lotLow')));
+      this.within(layer, () => parapets(map, index, this.collision, get('trim'), get('path')));
       this.within(layer, () => map.bridges?.forEach((b) => footbridge(b, get, this.collision)));
       // Each step runs under this region's layer; what comes between does not.
       const feet: P2[] = [];
@@ -798,17 +807,26 @@ export class World {
     const pond = !!own && 'kind' in own && !own.river, dam = !!own && isRiver(own);
     const [nx, nz] = [(b.z - a.z) / l, -(b.x - a.x) / l], way = nx * out[0].x + nz * out[0].z < 0 ? -1 : 1, back = shore ? undefined : { x: nx * way, z: nz * way };
     const edge = (x: number, z: number, t: number): 'dam' | 'wall' | 'earth' | null => {
-      if (!(shore ? shore(x, z) : r.contains({ x, z })) || !r.index.isOpen(x, z, 0.3) || collision.inOtherWater(x, z, own, back) || (own && coast && !coast.isLand(x, z)) || (pond && laid(x, z))) return null;
+      // A stream is cut in two right where two stretches of map meet: each has its own piece.
+      // By the start area, whose water is always known first, that goes to the very end; elsewhere as far as its own stretch does.
+      if (!(shore ? shore(x, z) : (own && !('kind' in own) && (r.id === 'start' || this.start.contains({ x, z }))) || r.contains({ x, z })) || !r.index.isOpen(x, z, 0.3) || collision.inOtherWater(x, z, own, back) || (dam && collision.surfaceAt(x, z) > 0.05) || (own && coast && !coast.isLand(x, z)) || (pond && laid(x, z))) return null;
       return dam ? 'dam' : city(t) ? 'wall' : 'earth';
     };
     const at = (t: number): P2 => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }), foot = own ? 0 : SEA_LEVEL, most = 8; // pieces of 1.5 m to one block at most
     /** A point `d` metres up the bank from t along the edge. */
     const up = (t: number, d: number, y: number): [number, number, number] => { const p = at(t); return [p.x + (out[0].x + (out[1].x - out[0].x) * t) * d, y, p.z + (out[0].z + (out[1].z - out[0].z) * t) * d]; };
     let was: 'dam' | 'wall' | 'earth' | null = null;
-    for (let i = 0, from = 0; i <= n; i++) {
+    for (let i = 0, from = 0, t0 = 0; i <= n; i++) {
       const p = at((i + 0.5) / n), is = i < n ? edge(p.x, p.z, (i + 0.5) / n) : null;
       if (is === was && i - from < most) continue;
-      const [t0, t1] = [from / n, i / n], m = at((t0 + t1) / 2);
+      let t1 = i / n;
+      // The dam goes right up to the street or path that crosses, where the parapet begins.
+      if (is !== was && (is === 'dam' || was === 'dam') && i > 0 && i < n) {
+        let [a0, a1] = [(i - 0.5) / n, (i + 0.5) / n];
+        for (let k = 0; k < 5; k++) { const c = (a0 + a1) / 2, q = at(c); if (edge(q.x, q.z, c) === was) a0 = c; else a1 = c; }
+        t1 = was === 'dam' ? a0 : a1;
+      }
+      const m = at((t0 + t1) / 2);
       if (was === 'dam') {
         collision.addWall(at(t0), at(t1), DAM.top, DAM.hw);
         this.dam(trim, up, t0, t1, l, back!);
@@ -827,7 +845,7 @@ export class World {
         strip(0, y, BANK_MARK.up + 1.5, BANK.up, y, BANK_MARK.up);
         strip(0, y, BANK_MARK.down + 1.5, -BANK.down, own ? y : SEA_LEVEL - 0.05, own ? BANK_MARK.down : BANK_MARK.down + 1.5);
       }
-      [was, from] = [is, i];
+      [was, from, t0] = [is, i, t1];
     }
   }
 
@@ -946,11 +964,11 @@ export class World {
     const put = (key: Parameters<PropField['add']>[0], x: number, z: number, r: number, o: Parameters<PropField['add']>[3] = {}) => {
       if (barred(key, x, z, o.scale)) return;
       if (key !== 'pole' && this.collision.depthAt(x, z) > 0) return; // nothing grows or stands in a river; cables go over it
+      const s = o.scale ?? 1;
+      if (key === 'shrub') r = 0.3 * s; // a bush to push through or hop onto
       if (r && key !== 'pole' && key !== 'cart' && this.collision.inDoorway({ x, z, h: 0, hw: r, hl: r })) return;
       props.add(key, x, z, o);
       take(x, z);
-      const s = o.scale ?? 1;
-      if (key === 'shrub') r = 0.3 * s; // a bush to push through or hop onto
       const top = STAND_TOP[key];
       if (r) this.collision.addPost(x, z, r, top ? top * s : undefined, key);
       addSeats(this.collision, key, x, z, o.yaw ?? 0, s, o.y ?? 0);

@@ -64,6 +64,11 @@
 #hud:not([data-smokes]) #tc-smoke, #hud[data-drive] #tc-smoke { display: none !important; }
 #tc-smoke-n { position: absolute; right: 5px; bottom: 4px; font-size: calc(var(--key) * 0.22); line-height: 1; }
 
+/* Only with something to eat in the pocket or in the hand; left of the others, whose places are all taken. */
+#tc-eat { position: absolute; right: calc(100% + var(--gap)); bottom: 0; }
+#hud:not([data-snacks]) #tc-eat, #hud[data-drive] #tc-eat { display: none !important; }
+#tc-eat-n { position: absolute; right: 5px; bottom: 4px; font-size: calc(var(--key) * 0.22); line-height: 1; }
+
 /* HUD: the bottom corners belong to the thumbs. */
 .touch .hud-tl { top: var(--t); left: var(--l); gap: 8px; }
 .touch .hud-tr { top: var(--t); right: var(--r); flex-direction: row; gap: 8px; align-items: flex-start; }
@@ -244,6 +249,7 @@
   .touch .wardrobe-head { display: flex; align-items: center; gap: 16px; margin: 0 44px 8px 0; }
   .touch .wardrobe-panel h3 { margin: 0; font-size: 16px; }
   .touch .wardrobe-tabs { flex: 1; margin: 0; padding: 3px; }
+  .touch .wardrobe-dyes { flex: 1; gap: 6px; margin: 0; }
   .touch .wardrobe-tabs button { padding: 7px 10px; font-size: 13px; }
   .touch .mix { gap: 10px; height: calc(var(--stage) + 34px); }
   .touch .mix-rows { gap: 4px; }

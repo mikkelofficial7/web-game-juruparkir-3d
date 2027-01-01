@@ -68,6 +68,29 @@ export function restPoints(model: CastModel): RestPoint[] {
   });
 }
 
+/** The loose pieces of a model at rest: for every corner the extent of the piece it is on. */
+export function looseParts(at: THREE.Vector3[], index: ArrayLike<number>): THREE.Box3[] {
+  const up = at.map((_, i) => i), root = (i: number): number => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  // Corners in one place are one, though the texture has a seam there.
+  const seen = new Map<string, number>();
+  at.forEach((p, i) => {
+    const key = p.toArray().map((x) => Math.round(x * 5000)).join(), first = seen.get(key);
+    if (first === undefined) seen.set(key, i);
+    else up[root(i)] = root(first);
+  });
+  for (let t = 0; t < index.length; t += 3) for (const k of [1, 2]) up[root(index[t + k])] = root(index[t]);
+  const box = new Map<number, THREE.Box3>();
+  at.forEach((p, i) => {
+    const r = root(i);
+    if (!box.has(r)) box.set(r, new THREE.Box3());
+    box.get(r)!.expandByPoint(p);
+  });
+  return at.map((_, i) => box.get(root(i))!);
+}
+
 /** Inverse binds for a skeleton that carries these pieces. */
 export const restInverses = (model: CastModel): THREE.Matrix4[] => restOf(model).inverses;
 

@@ -17,7 +17,7 @@ export const BY_MODEL: Record<string, Voice> = {
   boy: 'boy', girl: 'girl', grandpa: 'grandpa', grandma: 'grandma', grandmaHijab: 'grandma',
   hijabNavy: 'woman', sweater: 'woman', navyTee: 'woman', woman: 'woman',
   youngMan: 'man', polo: 'man', man: 'man', jacket: 'man', peci: 'man', ojek: 'man', police: 'man', policeBike: 'man', soldier: 'man',
-  cashierMan: 'cashierMan', cashierWoman: 'cashierWoman',
+  cashierMan: 'cashierMan', cashierWoman: 'cashierWoman', barber: 'cashierMan',
 };
 /** The voice that goes with a figure on the street. */
 export const voiceOfModel = (model: string | undefined): Voice => BY_MODEL[model ?? ''] ?? 'man';
@@ -42,6 +42,7 @@ export function voiceLines(): Record<Voice, string[]> {
   add(['man'], [...mind('officer'), ...CHAT.officer]);
   add(STREET, mind('foot'));
   add(['cashierMan', 'cashierWoman'], [...TILL.welcome, ...TILL.serve, ...TILL.bye]);
+  add(['cashierMan'], TILL.haircut);
   add(['man', 'woman', 'grandpa', 'grandma'], [...FREE_PARKED, ...FREE_LEAVING, ...FED_UP, ...PAY]);
   add(['grandpa', 'grandma'], [...mind('driver'), ...ASK]);
   add(['boy', 'girl'], CHAT.child);

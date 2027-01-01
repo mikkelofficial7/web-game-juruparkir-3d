@@ -66,6 +66,14 @@ export class TrafficVehicle extends Mover {
   /** An angkot with the attendant in it, on its own line: not let go out of sight. */
   kept = false;
 
+  /** Standing `s` metres along its track and `lat` beside it: one put back after a reload. */
+  putAt(s: number, lat: number): void {
+    this.s = s;
+    this.lat = this.latTarget = lat;
+    this.v = 0;
+    this.axle = this.pose(s);
+  }
+
   /** Along another track from its start on, from where it is now. */
   follow(route: TrafficRoute): void {
     this.route = route;

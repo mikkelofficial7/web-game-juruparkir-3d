@@ -36,11 +36,26 @@ export class CameraController {
     this.azimuth = azimuth;
     this.pitch = CONFIG.camera.defaultPitch;
     this.wantDistance = this.distance = this.boom = CONFIG.camera.distance;
+    this.staged = null;
     this.goal = null;
     this.idle = 0;
     this.focus.set(p.x, CONFIG.camera.targetHeight + (p.y > 1 ? p.y : 0), p.z);
     this.vectors();
   }
+
+  /** For a scene: at once to this side of a spot and this far from it, and back to the distance chosen before when it ends. */
+  stage(p: THREE.Vector3, azimuth: number, distance: number): void {
+    const before = this.staged ?? this.wantDistance;
+    this.snapTo(p, azimuth);
+    this.pitch = 0.08;
+    this.wantDistance = this.distance = this.boom = distance;
+    this.staged = before;
+  }
+  unstage(): void {
+    if (this.staged !== null) this.wantDistance = this.staged;
+    this.staged = null;
+  }
+  private staged: number | null = null;
 
   look(dx: number, dy: number): void {
     if (!dx && !dy) return;

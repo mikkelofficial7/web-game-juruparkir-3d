@@ -175,8 +175,25 @@ export const HAIRCUTS: Haircut[] = [
 ];
 /** Never been to a barber in this game: the hair they came with. */
 export const NO_STYLE = 'none';
-/** The cuts a barber offers: all but the one they have. */
-export const shopHaircuts = (c: Dressed): Haircut[] => HAIRCUTS.filter((x) => x.id !== c.hairStyle);
+/** The colours a barber has, each for any cut and in its price; `tone` is that of a strand in daylight. */
+export interface HairColour {
+  id: string;
+  label: string;
+  tone: number;
+}
+const dye = (id: string, label: string, tone: number): HairColour => ({ id, label, tone });
+export const HAIR_COLOURS: HairColour[] = [
+  dye('black', 'Hitam Alami', 0x1a1512), dye('dark-brown', 'Cokelat Tua', 0x3d281b), dye('brown', 'Cokelat Sedang', 0x61402a), dye('light-brown', 'Cokelat Muda', 0x86623f), dye('ash-brown', 'Cokelat Abu', 0x6f6355),
+  dye('blonde', 'Pirang', 0xa9885e), dye('platinum', 'Pirang Platinum', 0xc4b79c), dye('grey', 'Abu-abu', 0x6c6d70), dye('silver', 'Perak', 0x9da2a8),
+];
+const NATURAL = HAIR_COLOURS[0].id;
+export const hairColourById = (id: unknown): HairColour => HAIR_COLOURS.find((x) => x.id === id) ?? HAIR_COLOURS[0];
+/** There is nothing to dye on a bald head. */
+export const dyeable = (cut: string): boolean => cut !== 'bald';
+/** The cuts a barber offers in a colour: all but the one they have, and that one too in another colour. */
+export const shopHaircuts = (c: Dressed, colour = hairColourById(c.hairColor).id): Haircut[] => HAIRCUTS.filter((x) => x.id !== c.hairStyle || (dyeable(x.id) && colour !== hairColourById(c.hairColor).id));
+/** The picture of a cut in a colour, in public/avatars without the extension (`npm run avatars hair`). */
+export const hairPicture = (cut: string, colour: string): string => `hair-${cut}${colour === NATURAL || !dyeable(cut) ? '' : `--${colour}`}`;
 const cleanStyle = (id: unknown): string => HAIRCUTS.find((x) => x.id === id)?.id ?? NO_STYLE;
 
 export interface Dressed {
@@ -184,6 +201,7 @@ export interface Dressed {
   hat?: boolean;
   mix?: Mix | null;
   hairStyle?: string;
+  hairColor?: string;
 }
 
 export interface CharacterData extends Dressed {
@@ -195,6 +213,8 @@ export interface CharacterData extends Dressed {
   mix: Mix | null;
   /** The id of their haircut, or `NO_STYLE`. In the saved game like all of this. */
   hairStyle: string;
+  /** The id of its colour (`HAIR_COLOURS`); natural black unless a barber dyed it. */
+  hairColor: string;
   /** Shift length in minutes; 0 = no timer. */
   minutes: number;
 }
@@ -202,7 +222,7 @@ export interface CharacterData extends Dressed {
 /** Shift lengths offered on the start screen (0 = no timer). */
 export const SHIFT_MINUTES = [5, 10, 15, 30, 0];
 
-export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye', hat: true, mix: null, hairStyle: NO_STYLE, minutes: 5 };
+export const DEFAULT_CHARACTER: CharacterData = { name: '', outfit: 'rompi-oranye', hat: true, mix: null, hairStyle: NO_STYLE, hairColor: NATURAL, minutes: 5 };
 
 export function outfitById(id: string): Outfit {
   return OUTFITS.find((o) => o.id === id) ?? VESTS[0];
@@ -214,7 +234,7 @@ const hatOn = (outfit: string, hat: unknown): boolean => hat !== false || !VESTS
 /** What somebody looks like: what they have on, and their haircut. */
 export function worn(c: Dressed): Outfit {
   const o = clothed(c), style = cleanStyle(c.hairStyle);
-  return style === NO_STYLE ? o : { ...o, look: { ...o.look, haircut: style, model: shavedName(o.look.model!, style) } };
+  return style === NO_STYLE ? o : { ...o, look: { ...o.look, haircut: style, hair: hairColourById(c.hairColor).tone, model: shavedName(o.look.model!, style) } };
 }
 
 /** What somebody has on: their outfit, with or without its hat, or the pieces they put together. */
@@ -288,7 +308,7 @@ function cleanMix(m: unknown): Mix | null {
 }
 
 /** What to wear for these pieces: the outfit itself when they are all of one (never a uniform, whose baton at the thigh is no piece of a mix). */
-export function dressed(m: Mix): Required<Omit<Dressed, 'hairStyle'>> {
+export function dressed(m: Mix): Required<Omit<Dressed, 'hairStyle' | 'hairColor'>> {
   const outfit = m.top;
   if (outfitById(outfit).attribute !== 'baton') for (const hat of [true, false]) if (sameMix(m, setOf(outfit, hat))) return { outfit, hat, mix: null };
   return { outfit, hat: true, mix: m };
@@ -298,5 +318,5 @@ export function cleanCharacter(c: Partial<CharacterData> | null | undefined): Ch
   const name = (typeof c?.name === 'string' ? c.name : '').trim().slice(0, MAX_NAME_LENGTH);
   const minutes = SHIFT_MINUTES.includes(c?.minutes as number) ? (c!.minutes as number) : DEFAULT_CHARACTER.minutes;
   const outfit = outfitById(c?.outfit ?? '').id, mix = cleanMix(c?.mix);
-  return { name, ...(mix ? dressed(mix) : { outfit, hat: hatOn(outfit, c?.hat), mix: null }), hairStyle: cleanStyle(c?.hairStyle), minutes };
+  return { name, ...(mix ? dressed(mix) : { outfit, hat: hatOn(outfit, c?.hat), mix: null }), hairStyle: cleanStyle(c?.hairStyle), hairColor: hairColourById(c?.hairColor).id, minutes };
 }

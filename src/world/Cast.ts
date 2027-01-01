@@ -4,9 +4,11 @@
 // outfit is chosen; hats and tools are in Gear.ts.
 
 import * as THREE from 'three';
+import { BARBER_OF, barberOf } from './Barber';
 import { shave } from './Hair';
 import { mix } from './Mix';
 import { CAST } from './People';
+import { restRig } from './Rig';
 
 export interface CastModel {
   near: THREE.BufferGeometry;
@@ -18,6 +20,7 @@ export interface CastModel {
   palm: number; // elbow to palm
   hang: number; // how far the arms hang clear of the body
   dyes?: Map<string, THREE.Material>; // see `dyed`
+  rigged?: Record<'L' | 'R', THREE.Vector3[]>; // with a face and hands that move (Rig.ts): the skin of its palms, at rest
   sphere?: THREE.Sphere; // round the figure in any pose, worked out once
 }
 
@@ -102,10 +105,18 @@ async function loadMix(name: string): Promise<void> {
   else fetched.delete(name);
 }
 
+/** The barber has no file of their own: put together when the first barbershop comes near. */
+async function loadBarber(name: string): Promise<void> {
+  await Promise.all(BARBER_OF.map(loadModel));
+  const [head, body] = BARBER_OF.map(castModel);
+  if (head && body) models.set(name, barberOf(head, body));
+  else fetched.delete(name);
+}
+
 /** Fetch one model, once. Never fails: without it the drawn figure is used. */
 export function loadModel(name: string): Promise<void> {
   let p = fetched.get(name);
-  if (!p) fetched.set(name, (p = name.includes('@') ? loadShaved(name) : name.includes('+') ? loadMix(name) : load(name)));
+  if (!p) fetched.set(name, (p = name === 'barber' ? loadBarber(name) : name.includes('@') ? loadShaved(name) : name.includes('+') ? loadMix(name) : load(name)));
   return p;
 }
 
@@ -118,6 +129,7 @@ export function restModel(name: string | undefined): void {
   if (!m) return;
   m.near.dispose();
   m.far.dispose();
+  restRig(m);
   for (const mat of [m.material].flat()) (mat as THREE.MeshStandardMaterial).map?.dispose();
   if (name!.includes('@')) restModel(name!.split('@')[0]);
   if (!/[+@]/.test(name!)) return;

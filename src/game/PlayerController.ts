@@ -10,8 +10,10 @@ import { type Floors, groundFloor, stand } from '../sim/Storeys';
 import { circleVsObb, type OBB } from '../sim/obb';
 import { restModel } from '../world/Cast';
 import type { DecalSide } from '../world/Decal';
+import type { Poise } from '../sim/BarberChair';
 import { gear, loadOutfit, outfitReady } from '../world/Gear';
 import { hairOn } from '../world/Hair';
+import { Eater } from '../world/Eater';
 import { Human, type HumanLook, type HumanPose, printOn, sleevePatch } from '../world/Human';
 import { fdrPrint, gridPrint, patchArt, type PatchKind } from '../world/ShirtArt';
 import { labelTexture } from '../world/Textures';
@@ -133,12 +135,13 @@ export class PlayerController {
     this.scene = scene;
     this.material = material;
     this.human = this.buildHuman(outfit.look, outfit.tag, name);
+    this.eater.wear(this.human);
     scene.add(this.human.group);
     this.setLook(outfit.look, outfit.tag, name);
   }
 
   private buildHuman(look: HumanLook, tag: string, name: string): Human {
-    const human = new Human(look, this.material);
+    const human = new Human(look, this.material, undefined, true);
     if (human.modelled) {
       this.dress(human, look, tag, name);
       this.equip(human);
@@ -251,8 +254,18 @@ export class PlayerController {
     }
   }
 
+  /** What they eat or drink (world/Eater.ts). */
+  readonly eater = new Eater();
+  /** The hands are at something else for a moment: the food waits. */
+  private get occupied(): boolean {
+    const { human } = this;
+    return human.pose !== 'stand' || this.drawn > 0 || this.running || !!human.poise || human.smoking > 0;
+  }
+
   /** Move the body, then keep the stick, baton or flag pointing up whatever the arm does. */
   private animate(dt: number, speed: number, turn: number): void {
+    if (this.down || this.swimming) this.eater.drop();
+    this.eater.busy = this.occupied;
     this.human.update(dt, speed, turn);
     const f = this.held;
     if (!f) return;
@@ -288,7 +301,7 @@ export class PlayerController {
   private equip(human: Human): void {
     const { hat, tools = [] } = human.look, [tool, baton] = tools.map((n, i) => (i === 0 && n === 'baton' ? this.batonInHand() : gear(n))), on = human.modelled ? gear(hat) : null;
     if (on) human.head.add(on); // the drawn figure has one of its own
-    const hair = human.modelled ? hairOn(human.look.haircut, !!on) : null;
+    const hair = human.modelled ? hairOn(human.look.haircut, !!on, human.look.hair) : null;
     if (hair) human.head.add(hair);
     if (baton) human.thigh(1).add(this.buildThighBaton(baton, human.modelled));
     this.held = null;
@@ -358,13 +371,18 @@ export class PlayerController {
   }
 
   private asked = 0;
+  /** An outfit asked for has yet to arrive. */
+  changing = false;
 
   /** Change into an outfit; until all of it has arrived, the attendant stays as they are. */
   setLook(look: HumanLook, tag: string, name: string): void {
     const ask = ++this.asked;
     const swap = (): void => {
-      if (ask === this.asked) this.wear(look, tag, name);
+      if (ask !== this.asked) return;
+      this.changing = false;
+      this.wear(look, tag, name);
     };
+    this.changing = true;
     if (outfitReady(look)) swap();
     else void loadOutfit(look).then(swap);
   }
@@ -378,8 +396,12 @@ export class PlayerController {
     next.group.visible = prev.group.visible;
     next.pose = prev.pose;
     next.sitAt = prev.sitAt;
+    next.poise = prev.poise;
+    if (prev.poise) next.settlePoise();
+    if (prev.sitAt !== null) next.settleSit();
     next.leaning = prev.leaning;
     this.scene.add(next.group);
+    this.eater.wear(next);
     prev.group.removeFromParent();
     this.disposeExtras(prev);
     prev.dispose();
@@ -436,7 +458,8 @@ export class PlayerController {
     if (mount) this.human.mount = mount;
     this.human.pose = 'ride';
     this.heading = heading;
-    // Both hands are on the bars: the stick, baton or flag is put away.
+    // Both hands are on the bars: the stick, baton or flag is put away, and so is food.
+    this.eater.hide();
     if (this.held) this.held.prop.visible = false;
     this.human.update(0, 0);
   }
@@ -455,6 +478,7 @@ export class PlayerController {
     this.position.set(x, y, z);
     this.heading = heading;
     this.human.group.visible = false;
+    this.eater.hide();
   }
 
   /** In the back of a cab: on the bench of a bajaj, `y` high, or out of sight in a taxi. */
@@ -477,6 +501,7 @@ export class PlayerController {
     this.human.group.rotation.set(0, at.h, 0);
     this.human.pose = 'stand';
     this.human.sitAt = at.y - floor;
+    this.eater.hide();
     if (this.held) this.held.prop.visible = false;
     this.human.update(dt, 0);
   }
@@ -529,13 +554,34 @@ export class PlayerController {
     this.human.kick();
   }
 
+  /** Led by a scene (game/ShopScene), not by the keys: at (x, z) on the floor `y`, walking in place of it at `speed`, or held in a pose. */
+  lead(dt: number, at: { x: number; z: number; h: number; speed: number; poise: Poise | null }, y: number): void {
+    this.stopLeaning();
+    if (this.seat) this.standUp();
+    this.struck = null;
+    this.bumped.length = 0;
+    this.running = false;
+    this.vel.set(0, 0);
+    this.vy = 0;
+    this.y = this.floor = this.ground = y;
+    this.position.set(at.x, y, at.z);
+    this.heading = at.h;
+    this.human.group.rotation.y = at.h;
+    this.human.air = false;
+    this.human.pose = 'stand';
+    this.poseHold = 0;
+    this.human.sitAt = null;
+    this.human.poise = at.poise;
+    this.animate(dt, at.speed, 0);
+  }
+
   /** Get up and step off the front of the seat. */
   standUp(): void {
     const s = this.seat;
     if (!s) return;
     s.by = null;
     this.seat = null;
-    this.human.sitAt = null;
+    this.human.sitAt = this.human.poise = null;
     this.position.set(s.x + Math.sin(s.heading) * 0.45, this.ground, s.z + Math.cos(s.heading) * 0.45);
   }
 
@@ -600,7 +646,7 @@ export class PlayerController {
     if (this.down) this.upright();
     if (this.seat) this.seat.by = null;
     this.seat = null;
-    this.human.sitAt = null;
+    this.human.sitAt = this.human.poise = null;
     this.vy = this.depth = 0;
     this.swimming = this.human.swims = false;
     this.y = this.floor = this.ground = y;
@@ -797,17 +843,21 @@ export class PlayerController {
     // Animate from distance actually covered: no running on the spot at walls.
     const real = dt > 0 ? Math.min(this.vel.length() + 0.3, Math.hypot(p.x - before.x, p.z - before.z) / dt) : 0;
 
-    this.poseHold -= dt;
-    if (this.poseHold <= 0) {
-      this.human.pose = 'stand';
-      this.facing = null;
-    }
+    this.endGesture(dt);
     const want = this.down ? this.down.heading : this.vel.length() > 0.25 ? Math.atan2(this.vel.x, this.vel.y) : this.facing ? Math.atan2(this.facing.x - p.x, this.facing.z - p.z) : this.heading;
     const diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
     this.heading += diff * (1 - Math.exp(-c.turnRate * dt));
     this.human.group.rotation.y = this.heading;
     if (this.down) this.lie(dt);
     this.animate(dt, this.down ? 0 : real, this.down ? 0 : diff * 0.5);
+  }
+
+  /** A gesture lasts its time, on foot, seated or leaning. */
+  private endGesture(dt: number): void {
+    this.poseHold -= dt;
+    if (this.poseHold > 0) return;
+    this.human.pose = 'stand';
+    this.facing = null;
   }
 
   /** Going down, lying flat on the back, sitting up and getting to their feet (see world/GetUp). */
@@ -835,6 +885,7 @@ export class PlayerController {
     this.heading = l.fromH + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;
     this.human.air = false;
+    this.endGesture(dt);
     this.animate(dt, l.t < 1 ? 0.6 * (1 - k) : 0, 0);
   }
 
@@ -851,6 +902,7 @@ export class PlayerController {
     this.heading = f.heading + turn * Math.min(1, k * 1.3);
     this.human.group.rotation.y = this.heading;
     this.human.air = false;
+    this.endGesture(dt);
     this.animate(dt, f.t < 1 ? 0.6 * (1 - k) : 0, 0);
   }
 }

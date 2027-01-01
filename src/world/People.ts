@@ -121,6 +121,9 @@ export function sellerLook(rnd: () => number, female = false): HumanLook {
   return vary(female ? SELLERS.woman : SELLERS.man, rnd);
 }
 
+/** At a barber's: a plain black T-shirt, tattooed arms and black sunglasses (Barber.ts); always the same man. */
+export const BARBER: HumanLook = { ...BASE, model: 'barber', skin: 0xbf8660, hairdo: 'tousled', glasses: true, top: 0x1b1c1f, bottom: 0x23262e, shoes: 0x17181a };
+
 /** At the till of a minimarket: a shirt in the two colours of the shop, and long black trousers. */
 export function cashierLook(dye: readonly [number, number], rnd: () => number, female = false): HumanLook {
   const [main, second] = dye;

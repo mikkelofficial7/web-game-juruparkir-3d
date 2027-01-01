@@ -1,6 +1,7 @@
 // A jointed character in one skinned draw call. Feet are placed by inverse
 // kinematics from the distance actually walked, so they never slide.
 
+import { rigged } from './Rig';
 import { FLAT, getUp } from './GetUp';
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../game/utils';
@@ -9,6 +10,8 @@ import { decalUV, type DecalKey } from './Brands';
 import { castModel, type CastModel, dyed } from './Cast';
 import { shopping } from './Shopping';
 import { type DecalSide, layOn, restInverses } from './Decal';
+import { backOf, lidsOf } from './Lids';
+import { type Poise, SEAT } from '../sim/BarberChair';
 import { MeshBatch, mix, rgb, shade, type RGB } from './MeshBatch';
 import { seededRandom } from '../geo/geometry2d';
 
@@ -1187,11 +1190,15 @@ interface Foot {
   pitch: number; // positive with the heel up
   toe: number; // bend at the ball, keeping the toes on the ground
   slack: number; // how far this leg is from limiting the hips; 0 while planted
+  yaw?: number; // turned away from the body
 }
 const toChest = new THREE.Matrix4();
 const tmp2 = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const inv = new THREE.Quaternion();
+const aim = new THREE.Quaternion();
+/** From the leather of a seat up to the joints of the hips of somebody on it. */
+const SEAT_GAP = 0.085;
 
 export class Human {
   readonly group = new THREE.Group();
@@ -1200,8 +1207,22 @@ export class Human {
   air = false;
   /** Seat height (m above the feet) while sitting down, otherwise null. */
   sitAt: number | null = null;
+  /** Held like this, joint by joint: in a barber's chair, sitting down in it or getting up (sim/BarberChair). */
+  poise: Poise | null = null;
+  private poised: Poise | null = null;
+  private heldW = 0;
+  /** Skip the easing: already held so when first seen. */
+  settlePoise(): void {
+    this.heldW = 1;
+  }
+  private lids: THREE.Mesh | null = null;
+  private blinkIn = 1.5;
   private sitW = 0;
   private seatY = 0.45;
+  /** Skip the easing: already sitting when first seen. */
+  settleSit(): void {
+    this.sitW = 1;
+  }
   /** Leaning back against a tree or a wall (shoulders on it, one sole up behind). */
   leaning = false;
   private leanW = 0;
@@ -1261,8 +1282,8 @@ export class Human {
   };
   private poseW: Record<HumanPose, number> = { stand: 1, direct: 0, stop: 0, interact: 0, pick: 0, ride: 0, push: 0, call: 0, surprise: 0, wave: 0 };
 
-  constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material) {
-    const model = (this.model = castModel(look.model));
+  constructor(readonly look: HumanLook, material: THREE.Material, lettering?: THREE.Material, fine = false) {
+    const plain = castModel(look.model), model = (this.model = plain && fine ? rigged(plain) : plain);
     this.size = model ? model.unit * (look.vary ?? 1) : look.scale;
     if (model) this.mesh = this.fromModel(model);
     else {
@@ -1316,7 +1337,7 @@ export class Human {
     model.bones.forEach(({ name, parent }, i) => {
       (parent < 0 ? mesh : list[parent]).add(list[i]);
       if (name.endsWith('_h')) this.halves.push([list[i], list[model.bones.findIndex((b) => b.name === name.slice(0, -2))]]);
-      else this.bones[name as BoneName] = list[i];
+      this.bones[name as BoneName] = list[i];
     });
     mesh.bind(new THREE.Skeleton(list, model.inverses), new THREE.Matrix4());
     if (!model.sphere) {
@@ -1467,6 +1488,28 @@ export class Human {
     this.leftHand.add(this.load);
   }
 
+  /** Moves joints on top of what the body does, every frame after it (Eater.ts). */
+  layer: ((dt: number) => void) | null = null;
+  /** Busy with something close to the face: the eyes blink. */
+  attentive = false;
+  joint(name: string): THREE.Bone | undefined {
+    return (this.bones as Record<string, THREE.Bone>)[name];
+  }
+  /** Where a joint is when the figure stands at rest. */
+  restOf(name: string): THREE.Vector3 {
+    const at = new THREE.Vector3(), bones = this.model?.bones ?? [];
+    for (let i = bones.findIndex((b) => b.name === name); i >= 0; i = bones[i].parent) at.add(bones[i].at);
+    return at;
+  }
+  /** The skin of the palms at rest; only of who can move their fingers. */
+  get palms(): Record<'L' | 'R', THREE.Vector3[]> | null {
+    return this.model?.rigged ?? null;
+  }
+  /** Something hangs on a bone: they have to be drawn. */
+  showBones(): void {
+    this.bones.hips.visible = true;
+  }
+
   dispose(): void {
     if (!this.model) this.mesh.geometry.dispose(); // models are shared
     this.badge?.geometry.dispose();
@@ -1481,6 +1524,7 @@ export class Human {
    */
   update(dt: number, speed: number, turn = 0): void {
     this.move(dt, speed, turn);
+    this.layer?.(dt);
     for (const [half, full] of this.halves) half.quaternion.slerpQuaternions(NONE, full.quaternion, 0.5);
   }
 
@@ -1614,6 +1658,21 @@ export class Human {
         f.slack = lerp(f.slack, 0, leanBack);
       }
     }
+    // In a barber's chair: each foot where it is put, on the floor, on the footrest or on its way.
+    if (this.poise) this.poised = this.poise;
+    this.heldW = clamp(this.heldW + (this.poise ? dt : -dt) / 0.28, 0, 1);
+    const held = smoothstep(this.heldW), P = this.poised, M = 1 / this.size;
+    for (const [i, f] of feet.entries()) {
+      const to = P?.feet[i];
+      f.yaw = to ? to.yaw * held : 0;
+      if (!to || !held) continue;
+      f.x = lerp(f.x, to.x * M, held);
+      f.z = lerp(f.z, to.z * M, held);
+      f.y = lerp(f.y, ANKLE + to.up * M, held);
+      f.pitch = lerp(f.pitch, to.pitch, held);
+      f.toe = lerp(f.toe, Math.max(0, to.pitch), held);
+      f.slack = lerp(f.slack, 0, held);
+    }
     // Kick: the right leg cocks back, swings through forward and low, and comes home.
     this.kickT = Math.max(0, this.kickT - dt);
     const kt = this.kickT > 0 ? 1 - this.kickT / Human.KICK : 0;
@@ -1671,6 +1730,15 @@ export class Human {
       B.hips.rotation.set(lerp(B.hips.rotation.x, -0.06, sit), lerp(twist, 0, sit), lerp(B.hips.rotation.z, 0, sit));
     }
 
+    const bow = P ? P.lean * held : 0, bend = bow > 0 ? 0.68 : 1; // leaning back is all in the hips, the back stays straight
+    if (P && held) {
+      // Over the seat: from its edge to where the back meets the backrest, whatever the depth of the body.
+      const back = this.model ? backOf(this.model) : 0.13, y = P.chair.y * M + SEAT_GAP;
+      const deep = P.chair.z * M + SEAT.back * M - SEAT.tilt * SEAT_GAP + back * Math.hypot(1, SEAT.tilt) + 0.004, edge = deep + 0.1 * M;
+      const z = lerp(0, lerp(edge, deep, P.slide), P.back);
+      B.hips.position.set(lerp(B.hips.position.x, P.shift * M, held), lerp(B.hips.position.y, lerp(this.hipY, y, P.down), held), lerp(B.hips.position.z, z, held));
+      B.hips.rotation.set(lerp(B.hips.rotation.x, bow * bend, held), lerp(B.hips.rotation.y, 0, held), lerp(B.hips.rotation.z, P.shift * -0.6, held));
+    }
     this.leg('L', 1, feet[0]);
     this.leg('R', -1, feet[1]);
 
@@ -1681,6 +1749,12 @@ export class Human {
     const ahead = clamp(this.yawRate * 0.22 + turn * 0.6, -0.65, 0.65);
     this.gaze = damp(this.gaze, ahead + (Math.sin(this.clock * 0.37 + m.seed) * 0.16 + Math.sin(this.clock * 0.9 + m.seed * 2) * 0.05) * lerp(1, 0.35, g), 6, dt);
     B.head.rotation.set(-lean * 0.6 + 0.05 + lerp(0, 0.04, run) + bob * 0.008 * g, this.gaze - (twist + yawChest) * 0.8, list * 0.1 - bank * 0.6);
+    if (P && held) {
+      B.chest.rotation.set(lerp(B.chest.rotation.x, bow * (1 - bend) + breath * 0.011, held), lerp(B.chest.rotation.y, 0, held), lerp(B.chest.rotation.z, P.shift * 0.6, held));
+      // The head stays level, and is never quite still.
+      B.head.rotation.set(lerp(B.head.rotation.x, -bow * 0.62 + P.look[1] + Math.sin(this.clock * 0.53 + m.seed) * 0.025, held), lerp(B.head.rotation.y, this.gaze * 0.7 + P.look[0], held), lerp(B.head.rotation.z, Math.sin(this.clock * 0.31 + m.seed) * 0.02, held));
+    }
+    this.blink(dt, held > 0 || this.attentive);
 
     const arm = this.arms;
     for (const [s, key, k] of [[1, 'L', 0], [-1, 'R', Math.PI]] as const) {
@@ -1772,6 +1846,7 @@ export class Human {
       B[`arm${s}`].rotation.set(arm[s][0], arm[s][1], arm[s][2]);
       B[`fore${s}`].rotation.set(arm[s][3], 0, 0);
     }
+    if (P && held * P.hands > 0.001) this.onArmrests(P, held * P.hands);
     if (this.cane) {
       // From the palm straight down to the ground, tip a little ahead.
       B.foreR.updateWorldMatrix(true, false);
@@ -1804,6 +1879,40 @@ export class Human {
     this.leg('R', -1, r);
   }
 
+  /** Both hands on the armrests of the chair they are at, as far as the arms reach; `k` of the way there. */
+  private onArmrests(p: Poise, k: number): void {
+    const B = this.bones, upper = B.foreL.position.length(), lower = this.palm, M = 1 / this.size;
+    B.hips.updateMatrix();
+    B.chest.updateMatrix();
+    toChest.multiplyMatrices(B.hips.matrix, B.chest.matrix).invert();
+    for (const [s, x] of [['L', 1], ['R', -1]] as const) {
+      // The palm lies on the leather, so the middle of the hand is a little above it.
+      const d = tmp.set(x * SEAT.side * M, (p.chair.y + SEAT.arm + 0.03) * M, (p.chair.z + SEAT.hand) * M).applyMatrix4(toChest).sub(B[`arm${s}`].position);
+      const l = Math.min(d.length(), upper + lower - 0.004);
+      const bend = Math.PI - Math.acos(clamp((upper * upper + lower * lower - l * l) / (2 * upper * lower), -1, 1));
+      const hand = tmp2.set(0, -upper - lower * Math.cos(bend), lower * Math.sin(bend)).normalize();
+      d.normalize();
+      const at = aim.setFromUnitVectors(hand, d).premultiply(inv.setFromAxisAngle(d, x * -0.3)); // elbows a little out
+      B[`arm${s}`].quaternion.slerp(at, k);
+      B[`fore${s}`].rotation.x = lerp(B[`fore${s}`].rotation.x, -bend, k);
+    }
+  }
+
+  /** Close the eyes for a moment every few seconds: for whoever is seen from close by. */
+  private blink(dt: number, near: boolean): void {
+    if (!near || !this.model) return void (this.lids && (this.lids.visible = false));
+    if (!this.lids) {
+      this.lids = lidsOf(this.model);
+      if (!this.lids) return;
+      this.lids.name = 'lids';
+      this.bones.head.add(this.lids);
+      this.bones.hips.visible = true;
+    }
+    this.blinkIn -= dt;
+    if (this.blinkIn < -0.13) this.blinkIn = 1.8 + Math.random() * 3.5;
+    this.lids.visible = this.blinkIn < 0;
+  }
+
   /** Two-bone IK from the tilted pelvis to an ankle target in body space. */
   private leg(s: 'L' | 'R', side: number, f: Foot): void {
     const B = this.bones;
@@ -1823,7 +1932,7 @@ export class Human {
     B[`leg${s}`].rotation.set(hip, 0, splay);
     B[`shin${s}`].rotation.x = knee;
     B[`toe${s}`].rotation.x = -f.toe * 0.92;
-    B[`foot${s}`].rotation.set(f.pitch - (hips.rotation.x + hip + knee), side * 0.11 - hips.rotation.y * 0.8, -splay - hips.rotation.z);
+    B[`foot${s}`].rotation.set(f.pitch - (hips.rotation.x + hip + knee), side * 0.11 - hips.rotation.y * 0.8 + (f.yaw ?? 0), -splay - hips.rotation.z);
   }
 
   /** How they sit on a bike: lean forward, feet drawn back (sport bikes). */

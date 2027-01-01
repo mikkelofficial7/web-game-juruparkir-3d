@@ -1,10 +1,10 @@
 // The sale boards hanging in the clothes and shoe shops people walk into (see Shop): four looks, each
 // with two wordings and its own figures, on one small sheet. A board is put together from a wording and
-// the figures of its percentage, so any percentage can be on it.
+// the figures of its percentage, so any percentage can be on it. Under them, the name over the fitting room.
 
 type Ctx = CanvasRenderingContext2D;
 
-export const SALE_SHEET = [1024, 1024] as const;
+export const SALE_SHEET = [1024, 1152] as const;
 /** A look takes two rows of this height: its figures 0-9 and %, then its two wordings. */
 const ROW = 128, DIGIT = 90, PERCENT = 1024 - DIGIT * 10;
 
@@ -28,6 +28,8 @@ export function saleFigures(look: number, percent: number): Array<{ uv: number[]
   const y = look * ROW * 2;
   return [...[...String(Math.round(percent))].map((d) => ({ uv: uv(+d * DIGIT, y, DIGIT, ROW), wide: DIGIT / ROW })), { uv: uv(DIGIT * 10, y, PERCENT, ROW), wide: PERCENT / ROW }];
 }
+/** The board over the fitting room, 1 m wide to 0.15 m high. */
+export const fittingSign = (): number[] => uv(0, LOOKS.length * ROW * 2, 853, ROW);
 /** A spot of the plain board. */
 export const salePlain = (look: number): number[] => uv(1000, look * ROW * 2 + ROW + 4, 12, 6);
 
@@ -46,4 +48,9 @@ export function paintSale(c: Ctx): void {
     c.font = `900 88px ${font}`;
     l.words.forEach((w, k) => c.fillText(w, k * 512 + 256, y + ROW * 1.54, 470));
   });
+  const y = LOOKS.length * ROW * 2;
+  c.fillStyle = '#590404';
+  c.fillRect(0, y, SALE_SHEET[0], ROW);
+  c.fillStyle = '#ffffff';
+  c.fillText('KAMAR PAS', 426, y + ROW * 0.54, 780);
 }

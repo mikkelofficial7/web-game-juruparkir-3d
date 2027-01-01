@@ -66,6 +66,9 @@ export interface SessionState {
   stamina: number;
   /** Cigarettes in the pocket. */
   smokes: number;
+  /** Things to eat and drink in the pocket, and whether one is being eaten. */
+  snacks: number;
+  eating: boolean;
   timeRemaining: number;
   /** Shift length in seconds; 0 = no timer. */
   duration: number;

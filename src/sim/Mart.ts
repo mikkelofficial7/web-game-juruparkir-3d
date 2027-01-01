@@ -24,6 +24,19 @@ export interface Till { at: P2; h: number; by: object | null; serving: number; s
 /** A flight of stairs in a shop with floors above, in plan: from its foot `a` to its head `b`, `hw` half wide. */
 export interface Stair { a: P2; b: P2; hw: number }
 
+/** A fitting room, in the middle of it and facing out: `out` is where one stands after coming out, `open` how far its curtain is drawn aside (0..1). */
+export interface MartBooth extends P2 { h: number; out: P2; storey: number; open: number }
+/** The chair the barber works at, `h` toward its mirror: `beside` is where one stands before and after, `out` the way from there to the door. */
+export interface MartChair extends P2 {
+  h: number; beside: P2; out: number; storey: number;
+  /** Somebody is having their hair cut; and the barber is there for it, who may have to come from the door. */
+  busy?: boolean; tended?: boolean;
+  /** Who is in it or on the way to it. */
+  by?: object | null;
+  /** How far it is up, and its footrest out (0..1; see BarberChair). */
+  lift?: number; rest?: number;
+}
+
 export interface Mart {
   /** Of its building. */
   id: number;
@@ -50,12 +63,19 @@ export interface Mart {
   upper?: Boutique;
   /** All its tills, when there is more than one (the first is `till`). */
   tills?: Till[];
-  /** Its cashiers, each at a till (`storey`: upstairs, whose till is not among `tills`), when not the one `keeper`. */
-  cashiers?: Array<P2 & { h: number; woman: boolean; till: Till; storey?: number }>;
+  /** Its cashiers, each at a till (`storey`: upstairs, whose till is not among `tills`), when not the one `keeper`.
+   * A barber waits at `greet` by the door, and comes past `via` to where they work. */
+  cashiers?: Array<P2 & { h: number; woman: boolean; till: Till; storey?: number; greet?: P2 & { h: number }; via?: P2 }>;
   /** Floors one above the other (1: the ground floor only), `rise` m apart, joined by flights of stairs all in one well. */
   storeys?: number;
   rise?: number;
   stair?: Stair;
+  /** The fitting rooms of a clothes shop, one on every floor. */
+  booths?: MartBooth[];
+  /** At a barber's: from the door to where the floor is clear. */
+  entry?: P2[];
+  /** The barber's chairs, one for each barber. */
+  chairs?: MartChair[];
 }
 
 /** What somebody in the shop is doing with their hands. */

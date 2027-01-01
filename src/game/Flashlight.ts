@@ -63,9 +63,10 @@ export class Flashlight {
 
   /** After the attendant has moved this frame. */
   update(dt: number, player: PlayerController, camera: THREE.Camera): void {
-    const riding = player.riding;
+    // It is put away while both hands are needed for eating.
+    const riding = player.riding, away = player.eater.bothHands;
     const { human } = player;
-    const lit = this.on && !player.inCab;
+    const lit = this.on && !player.inCab && !away;
     this.power = damp(this.power, lit ? 1 : 0, 22, dt);
     if (!lit && this.power < 0.01) this.power = 0;
 
@@ -74,10 +75,10 @@ export class Flashlight {
     const off = Math.atan2(Math.sin(rel), Math.cos(rel));
     // Seen from the front, the attendant just points it ahead.
     this.yaw = damp(this.yaw, riding || Math.abs(off) > 2.2 ? 0 : clamp(off, -TURN, TURN), 10, dt);
-    human.torch = this.on && !riding ? 1 : 0;
+    human.torch = this.on && !riding && !away ? 1 : 0;
     human.torchYaw = this.yaw;
 
-    this.torch.visible = this.on && !riding;
+    this.torch.visible = this.on && !riding && !away;
     this.lens.emissiveIntensity = 3 * this.power;
     this.light.intensity = STRENGTH * this.power;
     this.beam.visible = this.power > 0 && NIGHT.value > 0;

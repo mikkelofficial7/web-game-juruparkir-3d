@@ -24,7 +24,7 @@ export function walkInShops(map: MapData, index?: StreetIndex): ReadonlySet<Buil
   const own = map.buildings.filter((b) => b.boutique), there = new Map(own.map((b) => [b.id, [b.boutique, b.upstairs]]));
   /** Those without a way in where they are. */
   const lost: Array<{ kind: Kind; at: P2 }> = [];
-  if (own.length || map.pois.some((p) => isBoutique(p.mark))) index ??= new StreetIndex(map);
+  if (own.length || map.pois.some((p) => isBoutique(p.mark))) index = map.town ? beyond(map) : index ?? new StreetIndex(map);
   const marts = walkInMarts(map);
   for (const b of own) {
     // A restaurant's design gives way to the shop; so does that of a market which is one shop.
@@ -56,6 +56,12 @@ export function walkInShops(map: MapData, index?: StreetIndex): ReadonlySet<Buil
     }
   }
   return out;
+}
+
+/** The streets and buildings over the edges of the map too: the street a shop looks onto may lie in the next tile. */
+function beyond(map: MapData): StreetIndex {
+  const mine = new Set(map.buildings.map((b) => b.id));
+  return new StreetIndex({ ...map, roads: map.town!.roads, buildings: [...map.buildings, ...map.town!.buildings.filter((b) => !mine.has(b.id))] });
 }
 
 const ordinary = (b: Building, marts: ReadonlySet<Building>): boolean =>

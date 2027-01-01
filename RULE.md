@@ -360,6 +360,7 @@ or control is added or changed, do all of this in the same change:
 | Q | Choose another bay |
 | **P** | Non-parking action: **drive a parked car, motorbike or bicycle** / get off, **hail and ride a taxi or bajaj**, **buy food**, sit down / stand up (benches seat 3, so you can sit beside someone), lean on a tree, any pole (power pole, street lamp, traffic light, sign post) or wall / stop, kick a rubbish bin or a traffic cone |
 | **O** | Flashlight on / off |
+| **F** | Eat or drink the next snack in the pocket; while eating: put the food away |
 | **I** | Smoke, with cigarettes in the pocket: 4 presses finish one |
 | Esc | Pause (the Jeda popup, titled "Dijeda") / resume |
 | In Jeda: M, C, S, F, R, Q | Peta, Kontrol, Setelan, Refresh, Ulang Jaga, Menu Utama |
@@ -436,7 +437,10 @@ Rules:
   spot the cab pulls up at the kerb, the attendant gets out and the pin goes; where no car gets nearer
   than 40 m the pin stays, for the rest on foot. P gets off anywhere; another pin on the big map changes
   the way. It is free, and unhurt by traffic. The attendant is seen on the bench of a bajaj, not in a taxi.
-  After a reload they stand at the kerb where they were.
+  **After a reload, or Refresh in Jeda, they are still in it and it drives on** (any taxi, bajaj, angkot or Jeklungko; `cleanRide`, `CabRide.save`
+  and `bringBack`, `WorldSession.rideOn`): the same vehicle at the same spot, its meter or stops counted on. It waits until the street round it is built (45 s at most).
+  A taxi or bajaj asks the way to the pin again; an angkot keeps to the rest of its line, saved as points, with the same stop to get off at.
+  Only while the popup with the map is still open (not on the way yet) is the attendant back at the kerb.
 - **Riding in an angkot or Jeklungko** (`CONFIG.angkot`, `rideLine` in `CabRide.ts` and `GameApp.ts`): hailed
   ("Setop Angkot Jakarta S01") and boarded with P like a taxi, but **there is no map and no popup**: the
   attendant cannot say where to. It keeps to its line, pulls up at a stop every 170–280 m and stands 3.5 s
@@ -797,7 +801,7 @@ design of its own.
   `cashierLook`) and long black trousers. They have voices of their own (`TILL` in `SmallTalk.ts`):
   a welcome when the attendant comes in, a question to whoever pays and thanks after, said
   aloud only with the attendant inside or within 7 m. After dark two of the real lights hang in
-  the shop within 16 m, so that people in it are lit. Where the building leaves
+  the shop within 16 m, so that people in it are lit: one over the till, the other in the middle, or close to the attendant once they are inside, on their floor. Where the building leaves
   no room for this it stays an ordinary front, still with the large mark.
 - The attendant walks in; the camera stays under the ceiling.
 - Everybody else goes in too, by the same round (`MartVisit`): in at the door, along one or more
@@ -818,7 +822,11 @@ of the two without one (a test goes through all of them in the five cities). The
   not; on open ground a small shop is built for it).
 - Where no room fits there (a mall, a tower over 8 floors or flats, a famous place, a walk-in minimarket), it is in
   the nearest ordinary building without a name that can take it, within 300 m (so does a shoe shop in the same building as a clothes shop, or the other way round; a barber goes upstairs, see below), shops before homes; the shops
-  of one kind in one mall share it. The map mark (clothes, shoes) is where the door is.
+  of one kind in one mall share it. The map mark (clothes, shoes, barber) is where the door is (`shopEntry`).
+- In a building with several fronts or a long row, the door is the one near where the shop is mapped. What the stretch next door had put in the doorway (a bush, a bike) is taken away (`inWay`).
+- The street in front is looked for over the edges of the map tile too (`MapData.town`), so a shop at the edge of a tile keeps its door.
+- **One ruko is wide enough**: a front of 3.2 m. Below 4.2 m inside there is one till with the door beside it, one cashier and no upstairs; a wider front is taken first.
+- The signs picked at random for shops without a name (`SIGNS` in `Textures.ts`) are never of a kind people walk into: no barber, clothes or shoes there.
 - **Sale boards** (`sales` in `Shop.ts`, `src/world/SaleArt.ts`) hang on two cords from the ceiling on every floor, printed
   on both sides: over the tables, where nobody walks under them, and in the two windows beside the door. Four looks (red,
   yellow, white, black) with SALE, BIG SALE, DISCOUNT, SPECIAL SALE (10–50%) or DISCOUNT UP TO, DISKON
@@ -828,8 +836,7 @@ of the two without one (a test goes through all of them in the five cities). The
 - The door is between two tills, one on each side, a cashier at each: a man in navy
   and a woman in maroon, both with white collar and sleeves, always these colours
   (`SHOP_CASHIERS`). The nearer one greets the attendant; each serves and thanks whoever
-  pays at their till. The room is up to the whole front wide (at least 4.2 m, for the two tills
-  and the door) and 11 m deep.
+  pays at their till. The room is up to the whole front wide (two tills from 4.2 m) and 11 m deep.
 - The goods come in five colours each; neighbouring goods differ in colour.
   - T-shirts and trousers lie folded in piles of 4 to 6, one colour to a pile, each a little askew
     on the one below: the folded front on top, the layered folds round the sides.
@@ -874,13 +881,23 @@ of the two without one (a test goes through all of them in the five cities). The
     lettering and badges; bare legs come with the shorts. What is hidden is drawn in: the leg inside a high shoe, a high shoe inside long trousers. The models must keep shirt, trousers and shoes as loose pieces on the same skeleton.
   - What is worn is saved as the character's outfit (`outfit`, or `mix` for pieces of several), and the clothes they have as two lists in the saved game:
     `fullAttire`, ids of whole outfits, and `separateOutfit`, `<part>:<id>` of single pieces; with every piece of an outfit they have the outfit. A new game begins with only the vest chosen for it, and its hat only when that is on.
+- **Fitting room** (`booth` in `planShop`, `fittingRoom` in `Shop.ts`, `Mart.booths`): in every clothes shop, on every floor, in the corner at the back
+  away from the stairs: boards, a mirror, hooks, a red curtain a hand's breadth off the floor and **KAMAR PAS** over it. It is solid; the curtain is drawn by `ShopDoors`.
+  After clothes are bought, or put on again, in the popup a **scene** follows (`leaveBooth` in `src/game/ShopScene.ts`): the curtain opens, the attendant steps out in the new
+  clothes, looks at them from both sides, and the curtain closes. It waits behind the curtain until the model of the clothes has arrived, 4 s at the most. Batal: no scene.
+- **Scenes in a shop** (`lead` and `playScene` in `GameApp`): about 3 s in which the attendant is led and the camera looks on from where the face is seen; the street goes on,
+  the keys do nothing but P, which ends it at once. A game saved meanwhile puts them at the end of it.
 - **P anywhere in a shoe shop, on any floor, is "Beli sepatu"**: the same popup, paid, worn, saved and free again in the same way, but
   without tabs. It has every pair of `PIECES.shoes` but the one worn (`shopShoes`), at the prices of Batangan, in the pager of Fulset
   (`Pager` in `src/ui/OutfitPager.ts`); all else they wear stays on, except that a uniform is then pieces, with only the detector. The
   pictures are of the shoes on the feet from close by, `public/avatars/shoes-<id>.webp` (`npm run avatars`). Shoes stay for sale in Batangan too.
 - **Barbershop** (`planBarber` in `Shop.ts`; kind `barber`): the same door, walls and choice of building, under the sign **BARBERSHOP** (white on
-  black) with a striped pole beside the door. Only the ground floor: mirrors with lamps along both side walls, and in a wide room in rows back to back
-  in the middle, a chair before each, one till and a bench to wait on. A cashier and a barber, both in black. No goods, no sale boards, and no shoppers go round in it.
+  black) with a striped pole beside the door, its stripes cut in the mesh (`poleStripes`), never a grid of cells or a texture, so that their edges stay sharp. Only the ground floor: mirrors with lamps along both side walls, and in a wide room in rows back to back
+  in the middle, a chair before each, and a bench to wait on (in one of one ruko mirrors along one wall, and no bench). **No till and no cashier**: only the barber,
+  always the same man, whom one pays at the chair. **He waits just inside the door** (`greet` in `Mart.cashiers`), beside the way in, turns to whoever comes in and greets them there;
+  when they sit down he walks to the chair (`barberGoes`), the popup waits for him, and once they have left the chair he goes back. Upstairs, over a clothes shop, he stays at the chair. The bubble calls him **Barber Master** in both languages; the welcome is **"Welcome get you fresh haircut"** (`TILL.haircut`),
+  in English in both. He wears a plain black T-shirt, black sunglasses, and tattoos down both arms to the backs of the hands. He has no file of his own: `src/world/Barber.ts` puts him together
+  from the head of `cashierMan` and the body of `mc-grid-jaya`, when the first barbershop comes near. No goods, no sale boards, and no shoppers go round in it.
 - **A barber and a clothes (or shoe) shop mapped in the same building** (`Building.upstairs`, `ShopRoom.upper`): clothes on the ground floor, the
   barber on the floor above, up the stairs, and no more floors. Both keep their mark where each is mapped; the front has a sign for each, and the door
   says "Masuk toko baju & barbershop". What P does goes by the floor one is on (`kindAt` in `Storeys.ts`), and so does who greets. A building
@@ -889,11 +906,28 @@ of the two without one (a test goes through all of them in the five cities). The
 - **P anywhere in a barbershop is "Potong rambut"**: the popup of the shoe shop, but showing **only the head** (`public/avatars/hair-<id>.webp`,
   `npm run avatars hair`). `HAIRCUTS` in `Character.ts`: Afro Cut, Dreadlocks, Pompadour, Man Bun and Modern Mullet **Rp 40.000**; Buzz Cut,
   Low Taper Fade, Two Block, Comma Hair, Mohawk and Bald **Rp 35.000**. All but the one worn are offered (`shopHaircuts`).
+  - **Nine hair colours** (`HAIR_COLOURS`), dots above the picture: Natural Black (the default), Dark Brown, Medium Brown, Light Brown, Ash Brown, Blonde, Platinum Blonde, Grey, Silver. A colour costs
+    nothing extra, it comes with the cut; the cut they have is on offer too in another colour. Bald has none. Every cut has a picture in every colour (`hair-<id>--<colour>.webp`, black without the ending).
+    Saved as `hairColor`.
+  - **First they sit down** in the chair the barber works at (`Mart.chairs`), on the floor they are on; the popup opens only once they are fully seated and the barber is there. All of it is
+    one movement without a jump (`ChairSit` in `src/sim/BarberChair.ts`, measures of the chair in `SEAT`): they walk from where they stand round whatever is in the way (`wayThrough` in `IndoorPath.ts`),
+    past the armrest to the front of the chair, turn round foot by foot, step back, lean forward, lower the hips with both hands on the armrests, slide back against the backrest; the chair goes up and
+    the footrest slides out under the feet. They breathe, blink (`Lids.ts`) and look about while the popup is open, though the street stands still. With a haircut or without, it goes the same way back:
+    chair down, feet on the floor, forward, up with the hands on the armrests, a step and a turn, and beside the chair they have the keys again.
+  - Keys do nothing meanwhile, P neither. `Human.poise` puts any figure in these poses: feet and hands by inverse kinematics, the hips by how deep the back is (`backOf`), so every build fits. **A foot on the floor never slides.**
+  - Only the barber's own chair moves (`BarberChair.ts` in `world`, `ShopDoors`); the others stand low with the footrest in.
+  - **Passers-by have their hair cut too** (`src/sim/BarberVisit.ts`): adults without a headscarf, bag or stick (`wantsCut`), on the ground floor, one at a time, in the same chair by the same movement. The attendant goes
+    first: nobody starts within 18 m of them, and whoever sits there gets up once they are within 13 m of the door; until the chair is free P says so.
   - A haircut is a service: paid every time, never "Sudah punya". The hat comes off for it so that it shows, and the popup's notice says so.
   - It is saved as `hairStyle` (`'none'` = the hair of the model, the default) and stays through other clothes and timed shifts; a new casual game begins with none.
-  - `src/world/Hair.ts` makes the hair in code: the model's own hair is taken off (`shave`, model name `<model>@<haircut>`) and the new one is
-    put on the head bone (`hairOn`). Under a hat it is pressed flat, so none comes through. A new haircut needs a row in `HAIRCUTS`, its
+  - `src/world/Hair.ts` makes the hair in code: the model's own hair, which hangs together with nothing else of it, is taken off whole (`shave`, model name
+    `<model>@<haircut>`), a **round skull** (`scalp`) from the forehead to the nape fades into the skin of face and neck, and the new hair is
+    put on it, on the head bone (`hairOn`). The head is round from every side under every cut, Bald most of all; the ears stay as the model has them. Under a hat it is pressed flat, so none comes through. A new haircut needs a row in `HAIRCUTS`, its
     shape in `CUTS` and its picture; keep the eyes free (a test checks it).
+  - **Hair looks like hair, never like a helmet**: long hair is locks of cards with single strands on them (`src/world/HairArt.ts`, sheet drawn in code), short hair and fades are layers of stubble
+    (`shortMaterial`), dreadlocks are ropes. Light runs along the strands. The smaller sizes of the strand sheet are made so that hair stays as dense from afar.
+  - Detail goes by size on screen and by the texture share of the preset (`detail`): fewer, wider locks and fewer layers, never a thinner head of hair. No preset value is changed for it.
+  - Loose hair lags a little behind when they start, stop, turn or jump (`src/sim/HairSwing.ts`, at most 3.2 cm), held at the root; short hair does not move. This is for the attendant's haircuts only.
 - A building of more floors has a flight of stairs along the left-hand wall (seen from the door) from the
   racks to a landing at the back, one flight to each floor, all in one well, no steeper than
   1 m up per 1.15 m along. Every floor above is laid out as the ground floor without the tills
@@ -927,6 +961,24 @@ Snacks, drinks and cigarettes (`src/game/ShopGoods.ts`), the same everywhere, wi
 | Malboro (1 bks) | Rp 39.000 |
 | Gudang Garem (1 bks) | Rp 43.000 |
 | Essi (1 bks) | Rp 29.000 |
+
+**Eating and drinking** (`src/sim/Meal.ts` the course of a meal, `src/world/Eater.ts` the body, `src/world/Foods.ts` the
+food, `src/world/Rig.ts` the fingers, jaw, lips, cheeks and throat): only the attendant, and it is only to be seen: no
+blood, stamina or money comes of it.
+
+- Two ways of eating and one of drinking; foods differ only in shape and colour. **In both hands**, bitten off (bread, martabak,
+  fried snacks, ice cream, cracker, corn, satay, egg rolls, bars, crisps); **with a spoon** out of a bowl held in the left hand
+  (meatballs, noodles, rice, porridge, siomay, batagor, ketoprak, pempek, cilok, tahu bulat, fruit); **a bottle or cup** in
+  the right hand.
+- Bought from a seller, it is taken from them and eaten at once. From a shelf (minimarket, warung), it goes into the pocket and the
+  first thing is eaten at once; the rest with **F**, or the bowl button left of the right-hand buttons on phones, there only while
+  there is something to eat. F while eating puts the food away. Nothing else can be bought to eat, or smoked, before it is finished.
+- Each mouthful: look at the food, bring it up, the mouth opens **before** it arrives, bite, the hands go down, chew,
+  swallow; only then the next. Bites stay bitten off, bowls and bottles get emptier. At the end the rest goes behind the hip.
+- Standing, walking, sitting or leaning. Running, a gesture, the whistle or a vehicle only interrupt it; it goes on afterwards.
+  Being knocked down, swimming or a new shift ends it. The flashlight is away while both hands are needed.
+- Raw noodles, vegetables, gas, water gallons, tempeh, balloons and fish are bought but not eaten.
+- What is in the pocket is kept through a page reload; the food in the hand is not.
 
 **Smoking** (`src/game/Smoking.ts`, `CONFIG.smoke`): a pack is 16 cigarettes, one is finished in 4 presses of
 **I** (a puff each, 1.7 s), or of the cigarette button at the top left of the right-hand buttons on phones. That button, and the
@@ -1167,7 +1219,11 @@ turns the cart on the spot. Lines beyond 110 m are planned a few per frame.
   `PlayerController.swimming`, `Human.swims`). Nobody drowns.
 - **A concrete dam runs along both sides of every river and canal**, in the city and outside it: 1.2 m high, sloping to the
   water, with a coping and piers (`DAM`, `World.dam`). It stops the attendant and whatever they drive. On foot they get
-  over it with a jump, pulling themselves up, and out of the water by walking on. It is open where a street or path crosses.
+  over it with a jump, pulling themselves up, and out of the water by walking on. It is open where a street or path crosses,
+  and ends at its pavement.
+- **Where a street or path runs over a river, or close along it, a concrete parapet stands along its sides** (`src/world/Parapet.ts`): 1 m high, outside the
+  pavement or gutter, from dam to dam, with paving up to it so that no water shows in between. It is climbed like the dam and stops vehicles. Open where another street
+  or path joins; a street that ends at the water has it round its end, one only cut by the edge of a map tile has not. The small footbridges keep their own railing.
 - **Every edge of all other water on the map** (ponds, lakes, ditches, the sea) is finished, by
   `World.embank`. In the built-up city, that is with a street for vehicles or a building within
   40 m (`StreetIndex.builtUp`): a concrete wall, 0.34 m high. Everywhere else: a bank of bare
@@ -1987,11 +2043,12 @@ an older save would be misread: then raise its number, and the old one is cleare
 | Field | Holds |
 |---|---|
 | `hairStyle` | The haircut from the barbershop: an id of `HAIRCUTS`, or `none` (default) |
+| `hairColor` | Its colour: an id of `HAIR_COLOURS`, `black` by default |
 | `name`, `outfit`, `hat`, `mix`, `minutes` | Name, outfit id, whether its hat is on (only a vest can go without), the pieces when they are of several outfits (else null), shift length last chosen (0 = Tanpa batas) |
 | `summary` | The player's results: `bestRevenue` (most money of a timed shift, target bonus included) with its `category` ("5 min", "10 min", "15 min" or "30 min"), `lastRevenue`, `lastRating`, `totalSessions`, `reputation`. All 0, no category and reputation 50 until a shift is finished. The menu shows "Rekor Diri Sendiri: Rp 1.250.000 (5 menit)" with a gold medal before it, hidden at 0. Casual play never sets the best. It outlives the game: a new game and Hapus data tersimpan keep it, an uploaded file replaces it. Older versions kept it in `pas.summary.v1`: moved here once at the start (`moveSummary`), then that key is removed; a best from there has no category |
 | `location` | Id of the place last played |
 | `savedAt` | When it was written (ms) |
-| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `stamina` 0..1 with `spent` while out of breath, `smokes`, `flashlight`, the clothes they have: `fullAttire`, outfit ids, and `separateOutfit`, single pieces as `<part>:<id>`, both empty by default; older saves hold both in one list, `clothes`, split when read: `packClothes`, `unpackClothes`), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) |
+| `shift` | The game in progress, or null: place (`location`, `city`, `lot`, `x`/`z`/`heading`, `lat`/`lon`), time (`timeRemaining`, -1 = casual; `elapsed`), money (`revenue`, `transactions`), `reputation`, `risk`, `incidents`, what the attendant has and is (`blood`, `stamina` 0..1 with `spent` while out of breath, `smokes`, `flashlight`, the clothes they have: `fullAttire`, outfit ids, and `separateOutfit`, single pieces as `<part>:<id>`, both empty by default; older saves hold both in one list, `clothes`, split when read: `packClothes`, `unpackClothes`), `pin`, `spot`, and the vehicles taken (`loans`: `key`, `type`, `brand`, colour, plate, place, `ridden`, `fuel`, `hits`) and the public transport they are riding in (`ride`: vehicle, place, `metres`, `pump`, and of an angkot its `line`: the rest of its way, stops so far, the one to get off at) |
 
 Everything read back is checked (unknown ids, wrong types and missing numbers fall back to the
 default), so an old or broken save never breaks the game.

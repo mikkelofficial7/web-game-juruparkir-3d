@@ -250,6 +250,15 @@ export class HUD {
       this.$('smoke-val').textContent = this.$('tc-smoke-n').textContent = String(s.smokes);
       this.hud.toggleAttribute('data-smokes', s.smokes > 0);
     }
+    const snack = `${s.snacks} ${s.eating}`;
+    if (this.last.snacks !== snack) {
+      this.last.snacks = snack;
+      this.$('hud-snacks').hidden = !s.snacks && !s.eating;
+      this.$('snack-label').textContent = t(s.eating ? 'Simpan makanan' : 'Makan / minum');
+      this.$('snack-val').textContent = this.$('tc-eat-n').textContent = s.snacks ? String(s.snacks) : '';
+      this.$('tc-eat').classList.toggle('on', s.eating);
+      this.hud.toggleAttribute('data-snacks', s.snacks > 0 || s.eating);
+    }
   }
 
   /** `press` is the key shown: E for parking, P for anything else (sitting). */

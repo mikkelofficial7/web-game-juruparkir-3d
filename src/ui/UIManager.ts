@@ -408,6 +408,7 @@ export class UIManager {
         hat: this.character.hat,
         mix: null,
         hairStyle: SaveManager.loadCharacter().hairStyle, // it may have been cut since this screen was filled in
+        hairColor: SaveManager.loadCharacter().hairColor,
         minutes: this.character.minutes,
       };
       SaveManager.saveCharacter(c);

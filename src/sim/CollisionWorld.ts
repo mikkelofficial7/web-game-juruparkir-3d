@@ -180,6 +180,12 @@ export class CollisionWorld {
     return this.marts.some((m) => Math.abs(m.front.x - b.x) < 20 && Math.abs(m.front.z - b.z) < 20 && obbOverlap(b, m.doorway));
   }
 
+  /** What was put in the doorway of a shop before the shop was there. */
+  inWay(m: Mart): Array<{ x: number; z: number; kind: string }> {
+    const { x, z } = m.doorway;
+    return [...this.posts.query(x - 3, z - 3, x + 3, z + 3)].flatMap((p) => (p.kind && p.r > 0 && obbOverlap({ x: p.x, z: p.z, h: 0, hw: p.r, hl: p.r }, m.doorway) ? [{ x: p.x, z: p.z, kind: p.kind }] : []));
+  }
+
   /** The nearest place to buy within `r`. */
   shopNear(x: number, z: number, r: number, counters = false): { x: number; z: number; store: boolean } | null {
     let best: { x: number; z: number; store: boolean } | null = null;
@@ -318,6 +324,14 @@ export class CollisionWorld {
       }
     }
     return d;
+  }
+  /** How far inside a river or canal a point is (m), whatever lies over it. */
+  riverAt(x: number, z: number): number {
+    return this.inWater(x, z, false, undefined, true);
+  }
+  /** Whether any river or canal comes into this box. */
+  riverIn(x0: number, z0: number, x1: number, z1: number): boolean {
+    return this.wet.some(x0, z0, x1, z1, (w) => w.deep);
   }
   /** Well inside some other water than its own, or with other water right behind it (`out`: the way there): no edge here. */
   inOtherWater(x: number, z: number, own?: object, out: P2 = { x: 0, z: 0 }): boolean {

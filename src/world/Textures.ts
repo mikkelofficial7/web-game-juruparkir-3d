@@ -73,6 +73,7 @@ const fill = (ctx: CanvasRenderingContext2D, c: string, w: number, h: number) =>
   ctx.fillRect(0, 0, w, h);
 };
 
+/** Picked at random for shops without a name: none of a kind people walk into (clothes, shoes, a barber), as those have no door. */
 export const SIGNS = [
   ['WARUNG BU TINI', 'Nasi Rames • Es Teh', '#c62828', '#ffffff'], ['BENGKEL JAYA MOTOR', 'Servis • Ganti Oli', '#0d47a1', '#ffeb3b'],
   ['TOKO SEMBAKO BERKAH', 'Beras • Gula • Minyak', '#1b7a3d', '#ffffff'], ['LAUNDRY KILAT', 'Kiloan 1 Hari Jadi', '#00838f', '#ffffff'],
@@ -81,7 +82,7 @@ export const SIGNS = [
   ['PULSA & KUOTA', 'Token Listrik • Top Up', '#e65100', '#ffffff'], ['AYAM GEPREK JUARA', 'Level 1 – 10', '#212121', '#ff9800'],
   ['KLINIK GIGI SENYUM', 'drg. praktik sore', '#e3f2fd', '#0d47a1'], ['RM. PADANG SARI RASO', 'Rendang • Gulai • Dendeng', '#7b1fa2', '#ffee58'],
   ['TOKO BANGUNAN MAJU', 'Semen • Cat • Pipa', '#37474f', '#ffca28'],
-  ['BARBERSHOP RAPI', 'Pangkas Rambut Pria', '#1a237e', '#ffffff'], ['TOKO KUE MANIS', 'Pesanan Snack Box', '#f8bbd0', '#880e4f'],
+  ['TOKO PLASTIK RAPI', 'Kemasan • Gelas • Kantong', '#1a237e', '#ffffff'], ['TOKO KUE MANIS', 'Pesanan Snack Box', '#f8bbd0', '#880e4f'],
   ['MIE AYAM SUROSO', 'Pangsit • Bakso', '#2e7d32', '#ffeb3b'], ['OPTIK TERANG', 'Periksa Mata Gratis', '#ffffff', '#1565c0'],
   ['PENJAHIT RAPIH', 'Permak Jeans • Seragam', '#455a64', '#ffffff'],
   ['TOKO ELEKTRONIK ABADI', 'Service TV • Kulkas', '#b71c1c', '#ffffff'], ['SATE MADURA CAK DUL', 'Ayam • Kambing', '#fdd835', '#1b5e20'],

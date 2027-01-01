@@ -19,6 +19,8 @@ export const THANKS = 'Terima kasih sudah beli';
 /** The cashier of a minimarket: as the attendant comes in, while somebody pays, and after. */
 export const TILL = {
   welcome: ['Selamat datang, selamat belanja!', 'Halo, Kak, silakan dipilih.'],
+  /** The barber's welcome, in English in either language. */
+  haircut: ['Welcome get you fresh haircut'],
   serve: ['Ada tambahan lagi, Kak?', 'Pakai kantong belanja, Kak?', 'Sudah semua, Kak?'],
   bye: ['Terima kasih, selamat datang kembali!', 'Ini kembaliannya, terima kasih ya, Kak.'],
 };

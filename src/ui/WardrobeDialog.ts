@@ -1,21 +1,21 @@
 // Buying clothes in a clothes shop: "Fulset", every outfit but the one worn, chosen like the vests on the
 // start screen, or "Batangan", hat, shirt, trousers, shoes and what is carried put together from all of them.
 // In a shoe shop there are only shoes, every pair but the one worn, chosen like Fulset and put on with the clothes they wear;
-// at a barber's only haircuts, each paid for every time, for which the hat comes off.
+// at a barber's only haircuts, in any of nine colours, each paid for every time, for which the hat comes off.
 
 import { TOUCH } from '../app/device';
-import { type Dressed, dressed, type Haircut, HAIRCUTS, hasPiece, type Mix, type Outfit, outfitById, outfitPrice, type Piece, pieceById, PARTS, shopHaircuts, shopOutfits, shopShoes, VESTS, wearing, worn } from '../game/Character';
+import { type Dressed, dressed, dyeable, HAIR_COLOURS, type Haircut, HAIRCUTS, hairColourById, hairPicture, hasPiece, type Mix, type Outfit, outfitById, outfitPrice, type Piece, pieceById, PARTS, shopHaircuts, shopOutfits, shopShoes, VESTS, wearing, worn } from '../game/Character';
 import { BOUTIQUES } from '../geo/Boutiques';
 import type { Boutique } from '../geo/types';
 import { formatRupiah } from '../game/utils';
-import { label, t } from '../i18n';
+import { label, onLanguage, t } from '../i18n';
 import { loadOutfit } from '../world/Gear';
 import { MixPicker } from './MixPicker';
 import { outfitPager, Pager } from './OutfitPager';
 
 /** What to put on, what it costs (0: they have it all) and what to call it. */
 export interface Choice {
-  wear: Required<Omit<Dressed, 'hairStyle'>> & Pick<Dressed, 'hairStyle'>;
+  wear: Required<Omit<Dressed, 'hairStyle' | 'hairColor'>> & Pick<Dressed, 'hairStyle' | 'hairColor'>;
   price: number;
   name: string;
 }
@@ -36,6 +36,8 @@ export class WardrobeDialog {
   private mix: Mix | null = null;
   private shoes: Piece | null = null;
   private hair: Haircut | null = null;
+  private colour = HAIR_COLOURS[0].id;
+  private dyes: HTMLButtonElement[] = [];
   private me: Dressed | null = null;
   private has: readonly string[] = [];
   private money = 0;
@@ -105,20 +107,56 @@ export class WardrobeDialog {
   private openBarber(me: Dressed): void {
     this.hairPager ??= new Pager<Haircut>(this.$('wardrobe-hair'), {
       title: 'Potongan rambut', prev: 'Potongan sebelumnya', next: 'Potongan berikutnya',
-      picture: (x) => `hair-${x.id}`,
+      picture: (x) => hairPicture(x.id, this.colour),
+      note: (x) => (dyeable(x.id) ? hairColourById(this.colour).label : ''),
       ready: (x) => void loadOutfit(worn(this.withCut(x)).look),
     }, (id) => {
       this.hair = HAIRCUTS.find((x) => x.id === id)!;
       this.show();
     });
+    if (!this.dyes.length) this.mixDyes();
     this.turnTo('hair');
-    this.hairPager.show(shopHaircuts(me));
+    this.hair = null;
+    this.dye(hairColourById(me.hairColor).id);
     if (!TOUCH) this.hairPager.focus();
   }
 
-  /** What they have on, bareheaded, with this haircut. */
+  /** A row of colours, one of them chosen; the arrow keys go along it. */
+  private mixDyes(): void {
+    this.dyes = HAIR_COLOURS.map((x, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.style.setProperty('--tone', `#${x.tone.toString(16).padStart(6, '0')}`);
+      onLanguage(() => { b.title = t(x.label); b.setAttribute('aria-label', t(x.label)); });
+      b.addEventListener('click', () => this.dye(x.id));
+      b.addEventListener('keydown', (e) => {
+        const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const to = (i + by + HAIR_COLOURS.length) % HAIR_COLOURS.length;
+        this.dye(HAIR_COLOURS[to].id);
+        this.dyes[to].focus();
+      });
+      return b;
+    });
+    this.$('wardrobe-dyes').replaceChildren(...this.dyes);
+  }
+
+  /** All cuts in this colour, lined up at the one they were looking at. */
+  private dye(id: string): void {
+    this.colour = id;
+    this.dyes.forEach((b, i) => {
+      const on = HAIR_COLOURS[i].id === id;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    this.hairPager!.show(shopHaircuts(this.me!, id), this.hair?.id);
+  }
+
+  /** What they have on, bareheaded, with this haircut in the chosen colour. */
   private withCut(x: Haircut): Choice['wear'] {
-    return { ...dressed({ ...wearing(this.me!), hat: '' }), hairStyle: x.id };
+    return { ...dressed({ ...wearing(this.me!), hat: '' }), hairStyle: x.id, hairColor: this.colour };
   }
 
   /** What they have on, with these shoes. */
@@ -136,7 +174,7 @@ export class WardrobeDialog {
     this.$('wardrobe-outfits').hidden = tab !== 'set';
     this.$('wardrobe-mix').hidden = tab !== 'mix';
     this.$('wardrobe-shoes').hidden = tab !== 'shoes';
-    this.$('wardrobe-hair').hidden = tab !== 'hair';
+    this.$('wardrobe-hair').hidden = this.$('wardrobe-dyes').hidden = tab !== 'hair';
     this.show();
   }
 
@@ -152,7 +190,8 @@ export class WardrobeDialog {
     }
     if (this.tab === 'hair') {
       const x = this.hair!;
-      return { wear: this.withCut(x), price: x.price, name: t(x.label) };
+      const plain = this.colour === HAIR_COLOURS[0].id || !dyeable(x.id);
+      return { wear: this.withCut(x), price: x.price, name: plain ? t(x.label) : `${t(x.label)}, ${t(hairColourById(this.colour).label)}` };
     }
     const m = this.mix!, on = wearing(this.me!), wear = dressed(m);
     if (PARTS.every((p) => m[p] === on[p])) return null;

@@ -18,6 +18,8 @@ export class InputManager {
   onLight: (() => void) | null = null;
   /** I: a puff at a cigarette. */
   onSmoke: (() => void) | null = null;
+  /** F: eat or drink something out of the pocket, or put away what is being eaten. */
+  onEat: (() => void) | null = null;
   onJump: (() => void) | null = null;
   /** Shift, or the horn button: only heard while driving. */
   onHorn: (() => void) | null = null;
@@ -164,6 +166,7 @@ export class InputManager {
     if (e.code === 'KeyP' && !this.keys.has(e.code)) this.onAction?.();
     if (e.code === 'KeyO' && !e.repeat) this.onLight?.();
     if (e.code === 'KeyI' && !e.repeat) this.onSmoke?.();
+    if (e.code === 'KeyF' && !e.repeat) this.onEat?.();
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) this.onHorn?.(); // on foot Shift runs
     if (e.code === 'Space' && !e.repeat) this.onJump?.();
     if (e.code === 'KeyQ' && !e.repeat) this.onCycle?.();

@@ -76,7 +76,7 @@ export class Cigarette {
     // Up to the lips, there while drawing, and down again.
     human.smoking = t !== null && t < seconds * 0.6 ? 1 : 0;
     const last = t !== null && s.puffs === 0;
-    this.group.visible = s.puffs > 0 || (last && t! < seconds * 0.6); // then flicked away
+    this.group.visible = !human.attentive && (s.puffs > 0 || (last && t! < seconds * 0.6)); // then flicked away; kept for later while eating
     const draw = t === null ? 0 : clamp((t - 0.35) / 0.2, 0, 1) * clamp((seconds * 0.55 - t) / 0.15, 0, 1);
     if (!this.group.visible) this.burnt = 0;
     const to = last ? puffs : s.puffs;
