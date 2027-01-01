@@ -57,6 +57,12 @@ export interface GlassLook {
   from?: number;
 }
 
+/** An outline with hollow corners, or with holes in it, cut into triangles for `Land.flat`. */
+export function triangles(ring: P[], holes: P[][] = []): P[][] {
+  const all = [ring, ...holes].flat(), v = (r: P[]) => r.map(([x, z]) => new THREE.Vector2(x, z));
+  return THREE.ShapeUtils.triangulateShape(v(ring), holes.map(v)).map((t) => outward(t.map((i) => all[i])));
+}
+
 /** Counter-clockwise as seen from above with z down: outward walls. */
 export function outward(r: P[]): P[] {
   let a = 0;

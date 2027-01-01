@@ -48,7 +48,7 @@ export function fatahillah(l: Land): void {
 
 /** Taman Fatahillah: the paved square with its octagonal fountain house. */
 export function tamanfatahillah(l: Land): void {
-  l.pave(l.ring(), 0x8a8279);
+  l.pave(l.ring(), 0x85827d);
   for (const x of spread(-50, 50, 9)) l.flat(rect(x - 0.35, x + 0.35, -36, Math.abs(x) < 24 ? 31 : 45), 0.045, 0x6f6962, 'paint');
   const c = l.sub(-1.5, -11);
   c.lathe(0, 0, [[4.6, 0], [4.6, 0.3], [3.8, 0.3], [3.8, 0.6], [0.1, 0.6]], 0x9a9388, { seg: 8, flat: true, from: Math.PI / 8 });
@@ -222,7 +222,7 @@ export function museumbi(l: Land): void {
 
 /** Museum Mandiri: Nederlandsche Handel-Maatschappij, 1929, stepped white blocks. */
 export function mandiri(l: Land): void {
-  const C = 0xe9ebe4;
+  const C = 0xdde8e4;
   const r = l.ring();
   l.prism(r, 0, 14.6, C, 'trim', 0xa9a79e);
   l.walls(r, (w, n) => {
@@ -236,11 +236,11 @@ export function mandiri(l: Land): void {
   // Middle: tall slot windows between fins, two setbacks and a lantern.
   const m = l.sub(1, 34);
   m.box(-13, 13, 0, 17.6, -7, 1.6, C); m.box(-9.4, 9.4, 0, 20.6, -8, 3, C);
-  for (const x of spread(-5.6, 5.6, 6)) { m.win(x, 5, 1.3, 8.4, { z: 3.06, frame: 0x596066, glass: 0x222b30, sill: null, bars: 1 }); }
+  for (const x of spread(-5.6, 5.6, 6)) { m.win(x, 4.8, 1.55, 9.1, { z: 3.06, frame: 0x596066, glass: 0x222b30, sill: null, bars: 1 }); }
   for (const x of spread(-6.7, 6.7, 7)) m.box(x - 0.35, x + 0.35, 4.6, 14, 3, 3.6, C);
-  m.box(-8, 8, 14, 14.5, 2.6, 4, C); m.box(-8, 8, 4, 4.5, 2.6, 5, C);
+  m.box(-8.6, 8.6, 14, 14.4, 2.6, 4.6, C); m.box(-9.9, 9.9, 15.6, 16, 2.6, 4, C); m.box(-8, 8, 4, 4.5, 2.6, 5, C);
   for (const x of spread(-5, 5, 5)) m.win(x, 16.4, 1.2, 2.4, { z: 3.06, frame: 0xd9dcd4, sill: null });
-  m.box(-10.2, 10.2, 20.4, 21, -8.6, 3.8, C); m.box(-7, 7, 21, 23, -7, 1.8, C); m.box(-7.6, 7.6, 23, 23.4, -7.6, 2.4, C);
+  m.box(-10.6, 10.6, 20.3, 21.1, -8.6, 4.6, C); m.box(-7, 7, 21, 23, -7, 1.8, C); m.box(-7.6, 7.6, 23, 23.4, -7.6, 2.4, C);
   m.lathe(0, -2.4, [[3, 23.4], [3, 24.4], [2.2, 24.6], [2.2, 27], [2.7, 27.2], [2.7, 27.7], [1.6, 28.4], [0.1, 29]], C, { seg: 8, flat: true, from: Math.PI / 8 });
   for (const i of range(8)) m.sub(0, -2.4, (i / 8) * Math.PI * 2).win(0, 24.9, 0.9, 1.8, { z: 2.05, sill: null, frame: null });
   m.tube([0, 29, -2.4], [0, 34, -2.4], 0.07, 0xb9bdba);
@@ -254,6 +254,8 @@ export function stakota(l: Land): void {
   const C = 0xeeeae0, D = 0x4a4d51, N = 0x5c6167;
   // Front hall on the mapped outline, at the street end.
   l.box(-54, 54, 0, 10.4, 58, 92, C); l.box(-40, 40, 0, 13, 56, 94, C);
+  // Dark tiles along the foot of it.
+  l.box(-40.1, 40.1, 0, 4.3, 90, 94.2, N);
   for (const s of [-1, 1]) l.hip(s > 0 ? 40 : -54, s > 0 ? 54 : -40, 58, 92, 10.4, 4.4, 0xb0603f, 0.7);
   const v = (r: number, z0: number, z1: number, col: number, y = 9) => l.sweep([range(17).map((i): [number, number, number] => { const a = Math.PI - (i / 16) * Math.PI; return [Math.cos(a) * r, y + Math.sin(a) * r, z1]; }), range(17).map((i): [number, number, number] => { const a = Math.PI - (i / 16) * Math.PI; return [Math.cos(a) * r, y + Math.sin(a) * r, z0]; })], col, 'trim', false);
   v(13.4, 40, 97, 0xc9cdcc);
@@ -267,11 +269,11 @@ export function stakota(l: Land): void {
   // Entrance under a broad canopy with grey tiled piers.
   f.box(-13, 13, 0, 4.2, 0.4, 1, 0x26282b);
   for (const x of [-9.6, -4.8, 0, 4.8, 9.6]) f.box(x - 0.9, x + 0.9, 0, 4.4, 0.8, 2, N);
-  f.box(-18, 18, 4.3, 5.2, -1, 4.6, D); f.box(-18.2, 18.2, 4.9, 5.4, -1, 4.8, 0x8b9094);
+  f.box(-25, 25, 4.3, 5.2, -1, 4.6, D); f.box(-25.2, 25.2, 4.9, 5.4, -1, 4.8, 0x8b9094);
   f.steps(-16, 16, 2, 5, 0.7, 0x6a6d70, 4);
   for (const s of [-1, 1]) {
     const t = l.sub(s * 20, 92);
-    t.box(-5, 5, 0, 17.4, -5, 4, C); t.box(-5.3, 5.3, 14.8, 15.6, -5.3, 4.3, N); t.box(-5.4, 5.4, 17.4, 18, -5.4, 4.4, C);
+    t.box(-5, 5, 4.3, 17.4, -5, 4, C); t.box(-5.1, 5.1, 0, 4.3, -5, 4.1, N); t.box(-5.3, 5.3, 14.8, 15.6, -5.3, 4.3, N); t.box(-5.4, 5.4, 17.4, 18, -5.4, 4.4, C);
     for (const x of [-2.4, 0, 2.4]) t.box(x - 0.25, x + 0.25, 5.4, 14.6, 4, 4.35, 0xd9d5c8);
     l.sub(s * 32.6, 94).grid(-7, 7, 1, 12.4, 4, 3, { h: 2.4, bars: 3 }); l.sub(s * 47, 92).grid(-6.4, 6.4, 1, 9.8, 4, 2, { h: 2.4, bars: 3 }); l.sub(s * 54, 75, (s * Math.PI) / 2).grid(-16, 16, 1, 9.8, 9, 2, { h: 2.4, bars: 3 });
     l.box(s > 0 ? 25 : -55, s > 0 ? 55 : -25, 4.4, 4.7, 92, 94.6, 0xd9d5c8);

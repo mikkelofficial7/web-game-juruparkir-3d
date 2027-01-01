@@ -32,7 +32,7 @@ export const ROWS = [...Array.from({ length: 10 }, (_, i) => `w${i}`), ...Array.
 const pillars = (id: keyof typeof PILLARS, r: number, h: number): Array<[Shape, number]> => PILLARS[id].map(([x, z]) => [{ r, x, z }, h]);
 
 export const LANDMARKS: Record<LandmarkId, Site> = {
-  monas: s('Monumen Nasional', [['base', 6]], [{ r: 118 }]),
+  monas: s('Monumen Nasional', [['base', 6], [[-2.3, 2.3, 92.4, 101.6], 3.4]], [[-126, 126, -173, 173], [-171, 171, -128, 128]]),
   selamatdatang: s('Bundaran HI', [['pond', 0.7]], [{ r: 49 }]),
   nationalmuseum: s('Museum Nasional', [['main', 9], [[-39, -23, 93, 114], 0.5]], [[-61, 61, 80, 118]]),
   istiqlal: s('Masjid Istiqlal', [['main', 33], [[-23, 17, 62, 104], 22], [{ r: 4, x: -104, z: 132 }, 66]], ['outline', [-108, -23, 60, 140]]),
@@ -48,7 +48,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   kodok: s('Taman Kodok Menteng', [[{ r: 5 }, 0.6]], ['main']),
   situlembang: s('Taman Situ Lembang', [], ['main']),
   masjidsundakelapa: s('Masjid Agung Sunda Kelapa', [['main', 9]], [[-24, 24, 29, 58]]),
-  proklamator: s('Taman Proklamator', [[[-20, 20, -7, 8], 1.1], [[-15, 15, -6, -2.5], 12]], [[-30, 30, -20, 26], { r: 9, x: -42.9, z: 1.7 }]),
+  proklamator: s('Taman Proklamator', [[[-20, 20, -7, 8], 1.1], [[-12, 12, -6, -2.5], 9]], [[-30, 30, -20, 26], { r: 9, x: -42.9, z: 1.7 }]),
   joang: s("Gedung Joang '45", [['main', 9], ['wing', 6]], [[-14, 14, 5, 16]]),
   tim: s('Taman Ismail Marzuki', [['main', 52]], [[7, 20, -100, 100]]),
   teaterjakarta: part('Teater Jakarta', [['main', 26], ['hall', 14]]),
@@ -84,7 +84,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   senayancity: s('Senayan City', [['main', 27], ['sctv', 81], ['panin', 95], ['residence', 92]]),
   pemuda: s('Patung Pemuda Membangun', [[{ r: 17 }, 0.6], [{ r: 5 }, 6]], [{ r: 24 }]),
   dirgantara: s('Patung Dirgantara', [[{ r: 5, z: -5.5 }, 9]], [{ r: 9.5 }]),
-  satriamandala: s('Museum Satriamandala', [['main', 7]], [[-48, 48, 31, 62]]),
+  satriamandala: s('Museum Satriamandala', [['main', 7], [[25.5, 30.5, 39, 60], 5]], [[-48, 48, 31, 62]]),
   pacificplace: s('Pacific Place', [['main', 32], ['ritz', 140]]),
   bej: s('SCBD', [['main', 14], ['one', 130], ['two', 130]]),
   equity: part('Equity Tower', [['main', 220]]),
@@ -168,7 +168,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   kotaintan: s('Jembatan Kota Intan', [[[-15, 15, -2.6, -2], 1.4], [[-15, 15, 2, 2.6], 1.4]], [[-16, 16, -5, 5]]),
   tokomerah: s('Toko Merah', [['main', 10]]),
   ciptaniaga: s('Gedung Cipta Niaga', [['main', 15]]),
-  kertaniaga: s('Gedung Kerta Niaga', [['main', 10]]),
+  kertaniaga: s('Gedung Kerta Niaga', [['main', 10], [[-7.2, -1.6, 27.6, 28.2], 0.9], [[1.6, 7.2, 27.6, 28.2], 0.9]]),
   candranaya: s('Candra Naya', [[[-24, 24, -13, 10], 5], [[-26, -3, -104, -52], 118], [[3, 26, -104, -52], 118]], ['green']),
   // Museums and galleries.
   galerinasional: s('Galeri Nasional Indonesia', [['main', 7], ['b', 9], ['c', 7]], [[-46, -12, -8, 28]]),
@@ -239,7 +239,7 @@ export const LANDMARKS: Record<LandmarkId, Site> = {
   wadukpluit: s('Taman Waduk Pluit', [], ['main']),
   jogging: s('Taman Jogging Kelapa Gading', [[{ r: 6.4, x: -20 }, 0.6]], ['main']),
   sunter: s('Danau Sunter', []),
-  kalijodo: s('Taman Kalijodo', [[[-190, -10, -43.4, -43], 5]], ['main']),
+  kalijodo: s('Taman Kalijodo', [[[-190, -10, -43.4, -43], 5], [[-37.3, -27.8, -18.9, -16.8], 3.6]], ['main']),
   riario: s('Taman Waduk Ria Rio', [], ['main']),
   bkt: s('Taman BKT', [], ['main']),
   mataram: s('Taman Mataram', [], ['main']),

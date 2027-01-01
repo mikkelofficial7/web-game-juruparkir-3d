@@ -44,10 +44,10 @@ export function cikinigold(l: Land): void {
 
 /** Pasar Rumput: three market floors with 25-storey blocks of flats standing on them. */
 export function rumput(l: Land): void {
-  for (const [i, id] of ['main', 'north', 'east'].entries()) { const r = l.ring(id); podium(l, r, 14.5, { wall: 0xe6e2d8, band: [0xe08a2c, 0x3f8fae, 0x5f9a4f][i], glass: 0x5a6a6c, bands: [9.4, 13.4], slits: 6 }); }
-  for (const [id, c] of [['main', 0xe08a2c], ['north', 0x3f8fae], ['east', 0x5f9a4f]] as const) {
+  for (const [i, id] of ['main', 'north', 'east'].entries()) { const r = l.ring(id); podium(l, r, 14.5, { wall: 0xe6e2d8, band: [0xd9c838, 0x9dba3a, 0xd9c838][i], glass: 0x5a6a6c, bands: [9.4, 13.4], slits: 6 }); }
+  for (const [id, c] of [['main', 1], ['north', 0], ['east', 1]] as const) {
     const [m, q] = [middle(l.ring(id)), size(l.ring(id))], along = q[0] > q[1], a = Math.min(along ? q[0] : q[1], 96) * (id === 'main' ? 0.62 : 0.7), t = l.sub(m[0] - (id === 'main' ? 6 : id === 'north' ? 12 : 0), m[1] + (id === 'main' ? 16 : 0), along ? 0 : Math.PI / 2, 14.5), b = rect(-a / 2, a / 2, -8, 8); t.prism(b, 0, 74, 0xeceae4, 'trim', 0xb9bab6);
-    t.walls(b, (w, n) => { w.curtain(n, 0.8, 73, { floor: 3, bay: 3, glass: 0x5a6e74, high: 0.5, wide: 0.56 }); for (const x of spread(0, n, Math.max(2, Math.round(n / 9) + 1))) w.box(x - 0.7, x + 0.7, 0, 75, 0, 0.5, c); for (const y of range(24)) if (n > 20) w.box(1, n - 1, 3 + y * 3, 3.8 + y * 3, 0, 1, 0xdedcd4, 'trim', true); w.box(-0.3, n + 0.3, 73, 75.4, -0.3, 0.6, WHITE); }); t.block(0, 0, 10, 8, 74, 78, 0xc9cac6);
+    t.walls(b, (w, n) => { w.curtain(n, 0.8, 73, { floor: 3, bay: 3, glass: 0x5a6e74, high: 0.5, wide: 0.56 }); for (const [i, x] of spread(0, n, Math.max(2, Math.round(n / 3) + 1)).entries()) w.box(x - 0.75, x + 0.75, 0, 73, 0, 0.5, n < 20 ? 0xd3d5d3 : Math.floor((i + (c ? 0 : 3)) / 3) % 2 ? 0xa3bf36 : 0xe2d03a); for (const y of [24, 49]) w.box(0, n, y, y + 1.2, 0, 0.9, WHITE); w.box(-0.3, n + 0.3, 73, 75.4, -0.3, 0.6, WHITE); }); t.block(0, 0, 10, 8, 74, 78, 0xc9cac6);
   }
   const f = l.sub(0, last(l.ring())); for (const i of range(12)) stall(f, -44 + i * 8, 3, 0, i, 3, i % 3 ? 'fruit' : 'old');
 }

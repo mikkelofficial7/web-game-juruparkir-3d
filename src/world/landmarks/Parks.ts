@@ -10,9 +10,9 @@ const STONE = 0xb8b0a2, WOOD = 0x8a5f3c, PATH = 0xb9826a;
 export function suropati(l: Land): void {
   l.lawn(l.ring()); l.path([[0, -78], [0, 78]], 5, PATH); l.path([[-52, 0], [52, 0]], 4, PATH);
   l.pave(disc(17, 40), PATH, 0.16);
-  l.pool(disc(7.6, 32), STONE, 0.6, 0.5, 0x4f8d8a);
+  l.pool(disc(7.6, 32), 0x3f4244, 0.6, 0.5, 0x4f8d8a);
   for (const i of range(16)) { const a = (i / 16) * Math.PI * 2; l.jet(Math.sin(a) * 6.8, Math.cos(a) * 6.8, -Math.sin(a) * 4.6, -Math.cos(a) * 4.6, 2.2, 0.4, 0.05); }
-  l.jet(0, 0, 0.3, 0, 4, 0.4, 0.12); l.jet(0, 0, -0.3, 0.1, 4, 0.4, 0.12);
+  for (const i of range(5)) l.jet(0, 0, Math.sin(i * 1.3) * 0.9, Math.cos(i * 1.3) * 0.9, 7.5 - i * 0.5, 0.4, 0.13);
   for (const s of [-1, 1]) for (const z of [-52, 48]) l.pool(disc(4, 24, s * 24, z), STONE, 0.45, 0.35, 0x4f8d8a);
   // Six abstract works, one from each founding neighbour.
   const at = (i: number): Land => { const a = (i / 6) * Math.PI * 2 + 0.52, g = l.sub(Math.sin(a) * 22, Math.cos(a) * 26, a + Math.PI); g.block(0, 0, 1.8, 1.8, 0, 0.9, 0x6b6660); return g; };
@@ -38,14 +38,19 @@ export function mentengpark(l: Land): void {
   // Star of red and white paving, used for football and markets.
   const p = l.sub(28, 24); p.pave(disc(17, 40), 0xe6e0d4, 0.16);
   const star = (k: number): P[] => range(16).map((i): P => { const a = (i / 16) * Math.PI * 2, q = i % 2 ? k * 0.45 : k; return [Math.sin(a) * q, Math.cos(a) * q]; });
-  p.flat(star(15), 0.2, 0xb8392c, 'paint'); p.flat(star(8), 0.24, 0xf2eee4, 'paint'); p.flat(disc(2.2, 24), 0.28, 0xb8392c, 'paint');
+  p.flat(star(15), 0.2, 0xb8392c, 'paint'); p.flat(star(8), 0.24, 0xf2eee4, 'paint'); // Round bed in the middle and planters between the points.
+  p.lathe(0, 0, [[3.1, 0], [3.1, 0.55], [2.6, 0.55], [0.1, 0.75]], 0x6f9a52, { seg: 20, key: 'grass' });
+  for (const i of range(8)) { const q = p.sub(0, 0, ((i + 0.5) / 8) * Math.PI * 2); q.box(-1.9, 1.9, 0, 0.5, 9.4, 11.2, 0x77716a); q.box(-1.7, 1.7, 0.5, 0.85, 9.6, 11, 0xb9d68a, 'grass'); }
   // Glasshouses on the ground of the old football stadium.
   for (const [x, h] of [[31, 6], [51, 6]]) {
-    const g = l.sub(x, -39), R = 6.6, sec = (z: number): V3[] => [[-R, 0.4, z], [-R, h * 0.6, z], [-R * 0.5, h, z], [R * 0.7, h * 1.15, z], [R, h * 0.6, z], [R, 0.4, z]].map((q) => q as V3).reverse();
-    g.box(-R - 0.2, R + 0.2, 0, 0.4, -10.8, 10.8, 0x9a948a); g.sweep([sec(10.6), sec(-10.6)].reverse(), 0xa9c6c8, 'trim');
-    for (const z of spread(-10.6, 10.6, 9)) g.line(sec(z).map(([a, b]): V3 => [a * 1.005, b + 0.03, z]), 0.08, 0x4d5a5c, 5);
-    for (const [a, b] of [[-R, h * 0.6], [-R * 0.5, h], [R * 0.7, h * 1.15], [R, h * 0.6]]) g.tube([a, b, -10.6], [a, b, 10.6], 0.08, 0x4d5a5c, 0.08, 5);
-    g.box(-1, 1, 0.4, 2.8, 10.6, 10.75, 0x4d5a5c); for (const i of range(6)) l.prop('shrub', x - 4 + (i % 3) * 4, -45 + Math.floor(i / 3) * 12, 0, 1.2);
+    const g = l.sub(x, -39), R = 6.6, D = 10.6, top = h * 1.75;
+    // A steep pyramid of glass on dark steel bars.
+    g.box(-R - 0.2, R + 0.2, 0, 0.5, -D - 0.2, D + 0.2, 0x9a948a); g.tier(0, 0, R, D, 0.5, 0.05, 1.6, top, 0xa9c6c8, 'trim', false);
+    for (const s of [-1, 1]) {
+      for (const u of spread(-1, 1, 9)) { g.tube([s * R, 0.5, u * D], [0, top, u * 1.6], 0.07, 0x4d5a5c, 0.05, 4); g.tube([u * R, 0.5, s * D], [0, top, s * 1.6], 0.07, 0x4d5a5c, 0.05, 4); }
+      for (const t of [0.2, 0.4, 0.6, 0.8]) { const [a, b, y] = [R * (1 - t), D + (1.6 - D) * t, 0.5 + (top - 0.5) * t]; g.tube([s * a, y, -b], [s * a, y, b], 0.06, 0x4d5a5c, 0.06, 4); g.tube([-a, y, s * b], [a, y, s * b], 0.06, 0x4d5a5c, 0.06, 4); }
+    }
+    g.box(-1, 1, 0.4, 2.8, D - 0.6, D + 0.2, 0x4d5a5c); for (const i of range(6)) l.prop('shrub', x - 4 + (i % 3) * 4, -45 + Math.floor(i / 3) * 12, 0, 1.2);
   }
   for (const i of range(8)) { const a = (i / 8) * Math.PI * 2 + 0.4; bench(l, -24 + Math.sin(a) * 14, 28 + Math.cos(a) * 14, a + Math.PI); }
   grove(l, r, 20, [[-24, 28, 20], [28, 24, 21], [41, -39, 22], [-76, -30, 6], [-40, -26, 6], [0, -20, 7], [40, -14, 6], [-12, -60, 5], [-24, 60, 5]], ['treeRound', 'treeWide', 'treeTall'], 1.4);
@@ -83,9 +88,9 @@ export function tebet(l: Land): void {
   // Middle line and height: level over the street at z 45, down to the paths at both ends.
   const pt = (t: number): V3 => { const z = -34 + t * 158, q = Math.abs(z - 45); return [Math.sin((z - 45) / 25) * 13 * Math.min(1, q / 26), Math.max(0.15, q < 22 ? Y : Y * (1 - (q - 22) / 57)), z]; };
   const n = 80, C = range(n + 1).map((i) => pt(i / n)), N = C.map((_, i): P => { const [a, b] = [C[Math.max(0, i - 1)], C[Math.min(n, i + 1)]], d = Math.hypot(b[0] - a[0], b[2] - a[2]); return [(b[2] - a[2]) / d, -(b[0] - a[0]) / d]; });
-  l.sweep(C.map(([x, y, z], i): V3[] => [[x - N[i][0] * W, y, z - N[i][1] * W], [x + N[i][0] * W, y, z + N[i][1] * W], [x + N[i][0] * W, y - 0.45, z + N[i][1] * W], [x - N[i][0] * W, y - 0.45, z - N[i][1] * W]]).reverse(), 0xc7b59a);
+  l.sweep(C.map(([x, y, z], i): V3[] => [[x - N[i][0] * W, y, z - N[i][1] * W], [x + N[i][0] * W, y, z + N[i][1] * W], [x + N[i][0] * W, y - 0.45, z + N[i][1] * W], [x - N[i][0] * W, y - 0.45, z - N[i][1] * W]]).reverse(), 0x9a5638);
   for (const s of [-1, 1]) {
-    for (const i of range(n)) for (const k of range(5)) { const t = (i + k / 5) / n, [x, y, z] = pt(t), h = 1.25 + 0.55 * Math.sin(t * 40 + s), e: V3 = [x + N[i][0] * W * s, y - 0.5, z + N[i][1] * W * s]; l.tube(e, [e[0] + N[i][0] * 0.25 * s, y + h, e[2] + N[i][1] * 0.25 * s], 0.045, (i + k) % 7 < 3 ? 0xf0a83a : O, 0.045, 3); }
+    for (const i of range(n)) for (const k of range(7)) { const t = (i + k / 7) / n, [x, y, z] = pt(t), h = 1.5 + 0.3 * Math.sin(t * 40 + s) + l.rnd() * 0.45, e: V3 = [x + N[i][0] * W * s, Math.max(0, y - 0.9 - l.rnd() * 0.3), z + N[i][1] * W * s]; l.tube(e, [e[0] + N[i][0] * 0.3 * s, y + h, e[2] + N[i][1] * 0.3 * s], 0.1, [O, 0xd9601f, 0xf0a83a, O, 0xc24f1b, 0xe88a2c, 0xa9532a][(i * 3 + k * 5) % 7], 0.1, 4); }
     l.line(C.map(([x, y, z], i): V3 => [x + N[i][0] * W * s, y - 0.25, z + N[i][1] * W * s]), 0.14, 0xb9531c, 5);
   }
   for (const i of [14, 21, 28, 51, 58, 65]) { const [x, y, z] = C[i]; for (const s of [-1, 1]) l.tube([x + N[i][0] * 2.6 * s, 0, z + N[i][1] * 2.6 * s], [x + N[i][0] * 0.6 * s, y - 0.45, z + N[i][1] * 0.6 * s], 0.2, 0xb9531c, 0.17, 8); }
@@ -129,7 +134,7 @@ export function ayodia(l: Land): void {
   for (const [x, z] of [[0, -8], [-8, 14], [8, 18]]) for (const i of range(8)) l.jet(x, z, Math.sin(i * 0.785) * 2.2, Math.cos(i * 0.785) * 2.2, 2.6, 0.3, 0.05);
   // Steps of the amphitheatre fan out round the stage.
   const c: P = [13, 3]; for (const i of range(4)) { const q = range(9).map((k) => 0.25 + (k / 8) * 1.75), o = 12 + i * 2; l.prism([...q.map((a): P => [c[0] + Math.cos(a) * o, c[1] - Math.sin(a) * o]), ...q.slice().reverse().map((a): P => [c[0] + Math.cos(a) * (o + 2), c[1] - Math.sin(a) * (o + 2)])], 0, 0.45 * (i + 1), 0xa95f47, 'trim', 0xc4b8a4); }
-  for (const i of range(6)) { const a = 2.2 + i * 0.36; const [x, z] = [-3 + Math.sin(a + 2.6) * 32, 8 + Math.cos(a + 2.6) * 30]; l.block(x, z, 0.8, 0.8, 0, 3.2, 0xa59c8c); l.block(x, z, 1.1, 1.1, 3.2, 3.5, STONE); }
+  for (const i of range(6)) { const a = 2.2 + i * 0.36; const [x, z] = [-3 + Math.sin(a + 2.6) * 32, 8 + Math.cos(a + 2.6) * 30]; l.tier(x, z, 0.75, 0.75, 0, 0.5, 0.5, 4.8, 0xbba98c, 'trim'); l.block(x, z, 1.25, 1.25, 4.8, 5, 0xd6cdbb); l.ball(x, 5.3, z, 0.35, 0xf2efe6); }
   gazebo(l, -31, 34, 2.8); gazebo(l, 34, 34, 2.8); gazebo(l, 4, -39, 2.4);
   for (const [x, z, y] of [[-24, 34, 2.8], [2, 38, 3.1], [26, 28, -2.4], [-22, -6, 1.3]]) bench(l, x, z, y);
   grove(l, r, 12, [[0, 8, 27], [-14, 18, 20], [12, 22, 19], [18, -6, 19], [0, -14, 16], [-31, 34, 5], [34, 34, 5], [4, -39, 5]], ['treeWide', 'treeRound', 'treeTall'], 1.4);
@@ -158,7 +163,7 @@ function ondel(l: Land, x: number, z: number, y: number, h: number, man: boolean
 /** Setu Babakan: Betawi houses and their gate beside the long lake. */
 export function setubabakan(l: Land): void {
   const v = l.sub(76, 0, -Math.PI / 2); v.pave(rect(-40, 40, -20, 24), 0xbba488);
-  for (const [i, x] of [-28, -9.4, 9.4, 28].entries()) betawi(v.sub(x, -9), 7, 6.4, [0xf0e6c8, 0xe5ead2, 0xf2e2b8, 0xe9efe6][i]);
+  for (const [i, x] of [-28, -9.4, 9.4, 28].entries()) betawi(v.sub(x, -9), 7, 6.4, [0xf0e6c8, 0x5f3d2c, 0xf2e2b8, 0x6b432f][i]);
   // Yellow triangle sign with a pair of ondel-ondel on it.
   const g = v.sub(0, 17); for (const s of [-1, 1]) { g.block(s * 5.4, 0, 0.8, 0.8, 0, 4.4, 0x2f7a4c); ondel(g, s * 7.4, 0, 0, 3.4, s < 0); }
   g.box(-6, 6, 4.4, 5, -0.4, 0.4, 0x2f7a4c); g.plate([[-6.4, 5], [6.4, 5], [0, 9]], -0.3, 0.3, 0xf0c23a); g.plate([[-4.4, 5.4], [4.4, 5.4], [0, 8.2]], 0.3, 0.4, 0xc8322a); for (const s of [-1, 1]) ondel(g, s * 1.1, 0.42, 5.4, 1.9, s < 0);

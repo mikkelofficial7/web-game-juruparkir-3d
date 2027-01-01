@@ -1062,6 +1062,11 @@ export class WorldSession {
     this.complaints = this.complaints.filter((c) => c.vendor.shoutLeft > 0 && (c.who instanceof Person ? c.who.visible : this.dynamic.movers.includes(c.who)));
   }
 
+  /** What shows over the haze, for this camera. */
+  skyline(camera: THREE.PerspectiveCamera, fog: { near: number; far: number }): void {
+    this.world.skyline(camera, fog);
+  }
+
   /** Leave out what is not in the picture, a block or a vehicle at a time. */
   cull(sees: (x: number, y: number, z: number, r: number) => boolean): void {
     this.world.cull(sees);

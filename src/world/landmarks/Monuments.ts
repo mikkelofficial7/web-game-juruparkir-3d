@@ -1,62 +1,99 @@
 // Free-standing monuments and statues of Jakarta.
 
-import { arch, disc, inset, range, rect, spread, type Land, type P } from './Land';
+import { HEDGES, LAWNS, PLAZA } from '../../geo/Merdeka';
+import type { MaterialKey } from '../Materials';
+import { arch, disc, inset, outward, triangles, range, rect, spread, type Land, type P } from './Land';
 
 const MARBLE = 0xe9e4d8, BRONZE = 0x3f4a44, DARK = 0x2b2e30, GOLD = 0xe0a92e;
 
-/** Monumen Nasional: cup, obelisk and gilded flame, 132 m, from its mapped parts. */
+/** The tower itself: cup of 45 m square, obelisk, deck at 115 m and gilded flame, 132 m in all. Also seen from afar (Skyline). */
+export function tugu(l: Land): void {
+  const flat = { seg: 4, flat: true, from: Math.PI / 4 }, K = Math.SQRT2; // radius to a corner of a square
+  // The cup: every side leans out from the foot and ends in an upright rim.
+  l.lathe(0, 0, ([[11.6, 6], [11.6, 9.5], [12.4, 11], [14.4, 12.8], [17.6, 14.4], [21, 15.7], [22.5, 16.4], [22.5, 18.2]] as P[]).map(([r, y]): P => [r * K, y]), MARBLE, flat);
+  l.flat(rect(-22.5, 22.5, -22.5, 22.5), 18.2, 0xdad4c6, 'paving');
+  l.rail(rect(-22, 22, -22, 22), 18.2, 1.1, 0xc9c4b6, { closed: true, solid: true });
+  l.block(0, 0, 15, 15, 18.2, 20, MARBLE);
+  // The shaft narrows in a short curve, then runs almost straight up to the deck.
+  l.lathe(0, 0, ([[6.9, 20], [5.9, 22], [5.1, 25], [4.6, 30], [4.3, 42], [4, 60], [3.6, 85], [3.3, 108]] as P[]).map(([r, y]): P => [r * K, y]), 0xece8de, flat);
+  for (const i of range(4)) l.sub(0, 0, (i * Math.PI) / 2).plate([[-0.3, 42], [0.3, 42], [0.22, 107], [-0.22, 107]], 3.3, 3.36, 0xd8d2c4);
+  l.lathe(0, 0, [[3.4 * K, 107], [7.8, 109.5], [7.8, 110.2]], MARBLE, flat);
+  l.block(0, 0, 11, 11, 110.2, 115, MARBLE);
+  for (const i of range(4)) {
+    const s = l.sub(0, 0, (i * Math.PI) / 2);
+    s.box(-4.9, 4.9, 111.6, 114, 5.5, 5.53, 0x37444b);
+    for (const x of spread(-4.9, 4.9, 6)) s.box(x - 0.14, x + 0.14, 111.6, 114, 5.5, 5.62, MARBLE);
+  }
+  l.block(0, 0, 11.6, 11.6, 115, 115.8, MARBLE);
+  // Flame of independence: bronze cup and gilded tongues.
+  l.lathe(0, 0, [[2.2, 115.8], [2.6, 116.6], [4.2, 118]], 0xb07f2c, { seg: 20 });
+  l.lathe(0, 0, [[2.6, 117.2], [3.1, 119], [3, 121.5], [2.2, 125], [1.1, 128.6], [0.1, 132]], GOLD, { seg: 18, soft: true });
+  for (const i of range(9)) {
+    const a = (i / 9) * Math.PI * 2, r = 2.3;
+    l.tube([Math.sin(a) * r, 118, Math.cos(a) * r], [Math.sin(a + 0.5) * (i % 2 ? 1.3 : 1.6), 124 + (i % 3) * 1.5, Math.cos(a + 0.5) * (i % 2 ? 1.3 : 1.6)], 0.85, i % 2 ? 0xf0bd45 : 0xd89c25, 0.08, 7);
+  }
+}
+
+/** Monumen Nasional on its square, laid out as mapped (geo/Merdeka): a wide round of stone setts, lawns, hedges, Diponegoro on his horse. */
 export function monas(l: Land): void {
-  l.pave(disc(118, 48), 0xd8d2c6, 0.02);
+  // Dark setts in fans, between two rims of pale stone.
+  const at = (k: number): P[] => PLAZA.map(([x, z]): P => [x * k, z * k]);
+  const band = (a: number, b: number, y: number, col: number, key: MaterialKey, uv: number) => {
+    const [o, i] = [at(b), at(a)];
+    o.forEach((p, n) => { const m = (n + 1) % o.length; l.flat([p, o[m], i[m], i[n]], y, col, key, uv); });
+  };
+  // No paving under the lawns: of two layers on the ground the paving is always the upper one.
+  for (const t of triangles(at(0.765), LAWNS)) l.pave(t, 0xcbcac5, 0.02);
+  band(0.955, 1, 0.02, 0xcbcac5, 'path', 0.5);
+  band(0.765, 0.955, 0.03, 0xffffff, 'setts', 1 / 4);
+  for (const k of [0.765, 0.955]) band(k - 0.004, k + 0.004, 0.036, 0xe6dfd0, 'path', 0.5);
+  for (const r of LAWNS) for (const t of triangles(outward(r))) l.lawn(t, 0.045);
+  for (const h of HEDGES) for (let i = 1; i < h.length; i++) {
+    const [a, b] = [h[i - 1], h[i]], n = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    l.sub((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(a[1] - b[1], b[0] - a[0])).box(-n / 2, n / 2, 0, 0.95, -0.5, 0.5, 0xb9d68a, 'grass');
+  }
   l.prism(l.ring('base'), 0, 6, MARBLE, 'trim', 0xdcd6c8, 'paving');
   l.rail(inset(l.ring('base'), 0.6), 6, 1, 0xd2ccbe, { closed: true, solid: true });
   for (const i of range(4)) {
     const s = l.sub(0, 0, (i * Math.PI) / 2);
     s.steps(-10, 10, 31, 41, 6, 0xdcd7cb, 20);
     for (const x of [-10.6, 10.6]) s.sub(x, 0, Math.PI / 2).plate([[-31, 0], [-31, 7], [-41, 1], [-41.6, 0]], -0.6, 0.6, MARBLE);
-    // Sunk reliefs either side of the stairs, and the pools beyond.
+    // Sunk reliefs either side of the stairs.
     for (const x of [-21, 21]) {
       s.box(x - 9, x + 9, 1.2, 5, 31, 31.25, 0xc9c1ae);
       for (const k of spread(x - 7.8, x + 7.8, 9)) s.box(k - 0.45, k + 0.45, 1.6, 4.2 + Math.sin(k) * 0.4, 31.2, 31.5, 0xb6ad98);
     }
-    s.pool(rect(-34, 34, 66, 92), MARBLE, 0.5, 0.8);
-    for (const x of spread(-28, 28, 9)) s.jet(x, 79, 0, 0.01, 3.4, 0.3, 0.09);
-    // Flower beds in the corners of the square.
-    for (const x of [-52, 52]) {
-      s.prism(rect(x - 9, x + 9, 50, 60), 0, 0.5, 0xd4cdbd, 'trim', 0x7e9a4a, 'grass');
-      for (const k of spread(x - 7, x + 7, 6)) s.prop('shrub', k, 55, 0, 1.4);
-    }
+    // Pots along the edge of the lawns, and hawkers' parasols on the setts.
+    for (const x of spread(-96, 96, 13)) s.prop('pot', x, 127, 0.26, 1.15);
+    for (const [x, z, c] of [[-62, 133, 0xd8302a], [-31, 131, 0x2f8f5a], [44, 134, 0xe0b02c], [78, 131, 0xd8302a]]) parasol(s.sub(x + i * 6, z), c);
   }
-  // The lower shaft and the cup: every side leans out and curves up.
-  l.lathe(0, 0, ([[17, 6], [17, 14], [18.5, 15], [21, 16.2], [24.6, 17.4], [27.2, 18.8], [28.2, 20.4], [28.2, 21.2]] as P[]), MARBLE, { seg: 4, flat: true, from: Math.PI / 4 });
-  l.flat(rect(-19.9, 19.9, -19.9, 19.9), 21.2, 0xdad4c6, 'paving');
-  l.rail(rect(-19.4, 19.4, -19.4, 19.4), 21.2, 1.1, 0xc9c4b6, { closed: true, solid: true });
-  l.block(0, 0, 18, 18, 21.2, 23, MARBLE);
-  // The shaft narrows in a curve, then runs almost straight up to the deck.
-  l.lathe(0, 0, [[11.6, 23], [9.6, 25], [8.2, 28], [7.1, 33], [6.4, 42], [5.6, 60], [4.9, 85], [4.6, 108]], 0xece8de, { seg: 4, flat: true, from: Math.PI / 4 });
-  for (const i of range(4)) l.sub(0, 0, (i * Math.PI) / 2).plate([[-0.35, 24], [0.35, 24], [0.25, 107], [-0.25, 107]], 3.2, 3.3, 0xd8d2c4);
-  l.lathe(0, 0, [[4.8, 107], [7.8, 109.5], [7.8, 110.2]], MARBLE, { seg: 4, flat: true, from: Math.PI / 4 });
-  l.block(0, 0, 11, 11, 110.2, 111.2, MARBLE);
-  l.block(0, 0, 9.4, 9.4, 111.2, 114.4, 0x37444b);
-  for (const i of range(4)) for (const x of spread(-4.6, 4.6, 6)) l.sub(0, 0, (i * Math.PI) / 2).box(x - 0.14, x + 0.14, 111.2, 114.4, 4.5, 4.9, MARBLE);
-  l.block(0, 0, 11.4, 11.4, 114.4, 115.4, MARBLE);
-  // Flame of independence: bronze cup and gilded tongues.
-  l.lathe(0, 0, [[2.2, 115.4], [2.6, 116.4], [4.4, 118]], 0xb07f2c, { seg: 20 });
-  l.lathe(0, 0, [[3, 117.2], [3.7, 119], [3.6, 121.5], [2.6, 125], [1.3, 128.6], [0.1, 132]], GOLD, { seg: 18, soft: true });
-  for (const i of range(9)) {
-    const a = (i / 9) * Math.PI * 2, r = 2.7;
-    l.tube([Math.sin(a) * r, 118, Math.cos(a) * r], [Math.sin(a + 0.5) * (i % 2 ? 1.5 : 1.9), 124 + (i % 3) * 1.5, Math.cos(a + 0.5) * (i % 2 ? 1.5 : 1.9)], 1, i % 2 ? 0xf0bd45 : 0xd89c25, 0.08, 7);
-  }
-  l.trees([-1, 1].flatMap((a) => [-1, 1].flatMap((b) => spread(62, 104, 4).flatMap((d): P[] => [[a * d, b * 104], [a * 104, b * d]]))), 'treeWide', 1.5);
+  tugu(l);
+  // Pangeran Diponegoro, north of the tower.
+  const d = l.sub(0, 97);
+  d.prism(rect(-3.4, 3.4, -6.4, 6.4), 0, 0.5, 0xbdb6a6);
+  d.tier(0, 0, 2.3, 4.6, 0.5, 1.9, 4.1, 3.4, 0x6a6460, 'trim');
+  d.horse(0, 0, 3.4, 3, BRONZE, 0.8);
+  d.figure(0, -0.35, 4.75, 3.1, BRONZE, { r: [[0.42, 1.5, 0.3], [0.5, 1.85, 0.62]], feet: [[0.44, 0.3, 0.24], [-0.44, 0.3, 0.24]] });
+}
+
+/** A hawker's parasol with its ice box and two stools. */
+function parasol(l: Land, col: number): void {
+  l.tube([0, 0, 0], [0, 2.35, 0], 0.025, 0xd9dcdb, 0.025, 6);
+  for (const i of range(8)) l.sub(0, 0, (i * Math.PI) / 4).lathe(0, 0, [[1.25, 2], [0.03, 2.5]], i % 2 ? 0xf2f0ea : col, { seg: 1, sweep: Math.PI / 4, flat: true });
+  l.block(0.55, 0.1, 0.6, 0.42, 0, 0.42, 0x2f74b5);
+  l.block(0.55, 0.1, 0.63, 0.45, 0.42, 0.48, 0xf2f0ea);
+  for (const x of [-0.5, -0.95]) l.lathe(x, 0.35, [[0.17, 0], [0.13, 0.4], [0.16, 0.42], [0.01, 0.42]], 0xc8342c, { seg: 10 });
 }
 
 /** Selamat Datang at Bundaran HI: the couple waving on two tall legs, in the ring of fountains. */
 export function selamatdatang(l: Land): void {
-  l.pave(disc(49, 64), 0xd9c9ab, 0.03);
-  for (const i of range(24)) {
-    const s = l.sub(0, 0, (i / 24) * Math.PI * 2);
-    s.flat([[0, 41.4], [2.6, 44.8], [0, 48.4], [-2.6, 44.8]], 0.045, i % 2 ? 0x8d4b36 : 0xf0e6d0, 'paint');
-    s.flat([[5.6, 41.6], [6.6, 44], [5.8, 46.4], [4.8, 44]], 0.045, 0xb58a62, 'paint');
+  // Cream stone with dark bands winding through each other all round, and a kerb of black and white.
+  l.pave(disc(49, 64), 0xdccba6, 0.03);
+  for (const [n, high, turn] of [[12, 3.3, 0], [12, -3.3, 0], [24, 1.7, 0.5], [24, -1.7, 0.5]]) {
+    const at = (i: number, e: number): P => { const a = (i / 192) * Math.PI * 2, r = 44.9 + Math.sin(a * n + turn) * high + e; return [Math.sin(a) * r, Math.cos(a) * r]; };
+    for (const i of range(192)) l.flat([at(i, 0.2), at(i + 1, 0.2), at(i + 1, -0.2), at(i, -0.2)], 0.045, high % 1 ? 0x6b5d4c : 0x8a7a62, 'paint');
   }
+  for (const i of range(96)) { const [a, b] = [i, i + 1].map((k) => (k / 96) * Math.PI * 2), q = (t: number, r: number): P => [Math.sin(t) * r, Math.cos(t) * r]; l.flat([q(a, 49), q(b, 49), q(b, 48.6), q(a, 48.6)], 0.05, i % 2 ? 0xeeeae0 : 0x2c2d2e, 'paint'); }
   l.pool(disc(39.5, 64), 0xcdbfa4, 0.7, 1.4, 0x3f8f98);
   for (const r of [26, 17]) l.lathe(0, 0, [[r + 0.5, 0.3], [r + 0.5, 0.7], [r - 0.5, 0.7], [r - 0.5, 0.3]], 0xc3b8a2, { seg: 48 });
   for (const i of range(36)) {
@@ -68,10 +105,10 @@ export function selamatdatang(l: Land): void {
   l.lathe(0, 0, [[9, 0], [9, 1.3], [8.4, 1.5], [6.4, 1.5], [6.4, 2.1], [0.1, 2.1]], 0x4a4c4d, { seg: 40 });
   // Two slabs, joined at the top.
   for (const x of [-1.7, 1.7]) {
-    l.box(x - 0.55, x + 0.55, 2.1, 17, -1, 1, DARK);
+    l.box(x - 0.55, x + 0.55, 2.1, 17, -1, 1, 0x50423a);
     l.box(x - 0.6, x + 0.6, 2.1, 3, -1.15, 1.15, 0x4b4e50);
   }
-  l.box(-2.5, 2.5, 16.4, 17.5, -1.25, 1.25, 0x35393b);
+  l.box(-2.5, 2.5, 16.4, 17.5, -1.25, 1.25, 0x463b35);
   l.box(-2.1, 2.1, 17.5, 17.9, -0.95, 0.95, BRONZE);
   l.figure(0.95, 0, 17.9, 6, BRONZE, { r: [[0.42, 1.68, 0.12], [0.5, 2.05, 0.22]], l: [[-0.42, 1.2, 0.02], [-0.5, 0.95, 0.1]], feet: [[0.2, 0, 0.22], [-0.1, 0, -0.15]], lean: 0.05 });
   l.figure(-0.95, 0, 17.9, 5.6, BRONZE, { r: [[0.36, 1.2, 0.18], [0.34, 1.3, 0.42]], l: [[-0.4, 1.66, 0.12], [-0.46, 2.02, 0.24]], feet: [[0.12, 0, 0.2], [-0.14, 0, -0.12]], lean: 0.05, coat: true });
@@ -79,13 +116,18 @@ export function selamatdatang(l: Land): void {
 
 /** Arjuna Wijaya: the chariot behind eight horses, breaking out of the rock. */
 export function arjuna(l: Land): void {
-  const V = 0x55706a;
+  const V = 0x4f6870;
   l.lawn(inset(l.ring('pond'), -3.5), 0.03);
   l.pool(l.ring('pond'), 0x6b6e6d, 0.8, 0.7);
   // The horses run to the narrow end of the pool (north), the chariot follows.
   for (const i of range(26)) {
     const x = -14 + (i / 25) * 27, w = 3.6 + ((x + 14) / 27) * 1.6;
-    for (const z of [-w * 0.6, 0, w * 0.6]) l.ball(x + l.rnd(), 1, z + l.rnd() - 0.4, 1.7 + l.rnd() * 0.7, i % 3 ? 0x6f6a62 : 0x5e5a54, 1.4 + l.rnd() * 0.5, 1.7 + l.rnd() * 0.6, 7);
+    for (const z of [-w * 0.6, 0, w * 0.6]) l.ball(x + l.rnd(), 1.2, z + l.rnd() - 0.4, 1.5 + l.rnd() * 0.6, i % 3 ? 0x4f4d4a : 0x5d5954, 1.25 + l.rnd() * 0.5, 1.5 + l.rnd() * 0.5, 7);
+  }
+  // Ledges of dark rock, one on another, as if the chariot broke out of a cliff.
+  for (const [y, h, out, col] of [[0, 0.75, 1.5, 0x3f3d3b], [0.75, 0.5, 0.9, 0x54504b], [1.25, 0.6, 1.2, 0x454340], [1.85, 0.45, 0.4, 0x5c5751]]) {
+    const r = range(40).map((i): P => { const a = (i / 40) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), k = 1 + (l.rnd() - 0.5) * 0.09; return [-0.5 + Math.sign(c) * Math.abs(c) ** 0.55 * (14.2 + out) * k, Math.sign(s) * Math.abs(s) ** 0.55 * (3.6 + (c + 1) * 0.5 + out * 0.7) * k]; });
+    l.prism(r, y, y + h, col);
   }
   const n = l.sub(0, 0.6, -Math.PI / 2);
   for (const i of range(4)) for (const s of [-1, 1]) {
@@ -117,10 +159,10 @@ export function irian(l: Land): void {
   l.box(-10, 10, 3.4, 4.5, -9.5, 9.5, C);
   l.rail(rect(-9.7, 9.7, -9.2, 9.2), 4.5, 1, 0x9a968c, { closed: true });
   for (const [x, z] of [[-8.6, -8], [8.6, -8], [-8.6, 8], [8.6, 8]]) l.box(x - 0.6, x + 0.6, 0, 3.4, z - 0.6, z + 0.6, C);
-  for (const x of [-2.1, 2.1]) l.tier(x, 0, 0.95, 1.35, 4.5, 0.72, 1.05, 28.6, 0xb1a897);
-  l.box(-3.2, 3.2, 28.6, 29.6, -1.4, 1.4, 0xa79e8d);
+  for (const x of [-2.1, 2.1]) l.tier(x, 0, 0.8, 1.2, 4.5, 0.58, 0.95, 28.6, 0xdad5c9);
+  l.box(-3, 3, 28.6, 29.4, -1.3, 1.3, 0xcfc9bc);
   // The man breaking his chains, arms thrown wide and up.
-  l.figure(0, 0, 29.6, 8.4, 0x3a3f3b, { r: [[0.42, 1.62, 0.02], [0.62, 2.02, 0.05]], l: [[-0.42, 1.62, 0.02], [-0.62, 2.02, 0.05]], feet: [[0.36, 0, 0.1], [-0.36, 0, -0.05]] });
+  l.figure(0, 0, 29.4, 8.4, 0x3a3f3b, { r: [[0.42, 1.62, 0.02], [0.62, 2.02, 0.05]], l: [[-0.42, 1.62, 0.02], [-0.62, 2.02, 0.05]], feet: [[0.36, 0, 0.1], [-0.36, 0, -0.05]] });
   for (const s of [-1, 1]) {
     l.line([[s * 2.9, 39, 0.2], [s * 3.5, 38, 0.3], [s * 3.3, 37, 0.2]], 0.13, 0x33372f);
     l.line([[s * 1.6, 30, 0.4], [s * 2.6, 29.9, 0.7], [s * 2.9, 28.9, 1.5]], 0.13, 0x33372f);
@@ -146,16 +188,16 @@ export function proklamator(l: Land): void {
   l.steps(-20, 20, 8, 12.5, 1.1, 0xcac4b8, 6);
   l.box(-20, 20, 0, 1.1, -7, 8, 0xc6c0b3);
   for (const i of range(17)) {
-    const k = i - 8, x = k * 1.72, h = 17 - Math.abs(k) ** 1.35 * 0.66, out = Math.sign(k) * Math.abs(k) * 0.05;
+    const k = i - 8, x = k * 1.3, h = 9.4 - Math.abs(k) ** 1.35 * 0.27, out = Math.sign(k) * Math.abs(k) * 0.05;
     const w = l.sub(x, -4.4 + Math.abs(k) * 0.16, 0, 1.1);
-    w.plate([[-0.55, 0], [0.55, 0], [0.42 + out, h * 0.55], [0.36 + out * 4, h], [-0.4 + out * 4, h - 0.7], [-0.46 + out, h * 0.55]], -0.9, 0.9, i % 2 ? 0x9e9890 : 0xada79d);
+    w.plate([[-0.5, 0], [0.5, 0], [0.4 + out, h * 0.55], [0.34 + out * 2.4, h], [-0.36 + out * 2.4, h - 0.5], [-0.42 + out, h * 0.55]], -0.8, 0.8, i % 2 ? 0xa39a8c : 0xb3aa9a);
   }
-  l.box(-3.3, 3.3, 1.1, 4, 0.5, 1.6, 0x4d5558);
-  for (const [x, coat] of [[-6.4, false], [6.4, true]] as const) {
+  l.box(-2.5, 2.5, 1.1, 3.1, 0.3, 1.3, 0x59626a);
+  for (const [x, coat] of [[-5, false], [5, true]] as const) {
     l.box(x - 1.3, x + 1.3, 1.1, 1.6, 1, 3.6, 0x8b867c);
     l.figure(x, 2.3, 1.6, 4.6, DARK, coat ? { coat: true } : { r: [[0.27, 1.14, 0.16], [0.1, 1.2, 0.36]], l: [[-0.27, 1.14, 0.16], [-0.1, 1.2, 0.36]], coat: true });
   }
-  l.box(-7, -5.8, 4.55, 4.62, 3, 3.9, 0xe8e5da);
+  l.box(-5.6, -4.4, 4.55, 4.62, 3, 3.9, 0xe8e5da);
   // The older Tugu Proklamasi nearby: a needle carrying the bolt.
   const [tx, tz] = l.ring('tugu')[0];
   const t = l.sub(tx, tz);
@@ -172,11 +214,15 @@ export function pemuda(l: Land): void {
   l.lawn(disc(24, 40), 0.03);
   l.pool(disc(17, 40), 0xb9b3a7, 0.6, 0.8);
   l.lathe(0, 0, [[5.4, 0], [5.4, 1.6], [4.4, 1.9], [3.6, 5.2], [3.9, 5.6], [3.9, 6.4], [0.1, 6.4]], 0x4b4d4e, { seg: 8, flat: true });
-  l.figure(0, 0, 6.4, 11, 0x3b3e3e, { r: [[0.3, 1.8, 0.02], [0.2, 2.22, 0.06]], l: [[-0.3, 1.8, 0.02], [-0.2, 2.22, 0.06]], feet: [[0.2, 0, 0.26], [-0.18, 0, -0.18]] });
+  l.figure(0, 0, 6.4, 11, 0x3b3e3e, { r: [[0.3, 1.8, 0.02], [0.2, 2.22, 0.06]], l: [[-0.3, 1.8, 0.02], [-0.2, 2.22, 0.06]], feet: [[0.22, 0.04, 0.5], [-0.2, 0, -0.5]] });
+  // Broad chest and hips: no slip of a youth.
+  l.ball(0, 14.6, 0.1, 1.5, 0x3b3e3e, 1.5, 0.95, 14); l.ball(0, 12.2, 0, 1.1, 0x3b3e3e, 1, 0.85, 12);
   l.lathe(0, 0.4, [[0.6, 19.8], [2.4, 20.3], [2.9, 21.2], [2.5, 21.3], [0.1, 20.9]], 0x34383a, { seg: 22 });
-  for (const i of range(11)) {
-    const a = (i / 11) * Math.PI * 2, r = i % 2 ? 1.7 : 0.8;
-    l.tube([Math.sin(a) * r, 21, 0.4 + Math.cos(a) * r], [Math.sin(a + 0.6) * r * 0.7, 23.6 + (i % 3) * 0.9, 0.4 + Math.cos(a + 0.6) * r * 0.7], 0.55, i % 2 ? 0x8a5a2b : 0x6d4a2a, 0.04, 6);
+  // The flame is cast in the same dark bronze.
+  for (const i of range(17)) {
+    const a = (i / 17) * Math.PI * 2, r = [1.9, 1.1, 0.4][i % 3];
+    l.line([[Math.sin(a) * r, 21, 0.4 + Math.cos(a) * r], [Math.sin(a + 0.4) * r * 1.05, 22.6 + (i % 3) * 0.5, 0.4 + Math.cos(a + 0.4) * r * 1.05]], 0.42, i % 2 ? 0x34312f : 0x403b37, 6);
+    l.tube([Math.sin(a + 0.4) * r * 1.05, 22.5 + (i % 3) * 0.5, 0.4 + Math.cos(a + 0.4) * r * 1.05], [Math.sin(a + 0.9) * r * 0.7, 24 + (i % 3) * 1.1, 0.4 + Math.cos(a + 0.9) * r * 0.7], 0.42, i % 2 ? 0x34312f : 0x403b37, 0.03, 6);
   }
   // Drapery blown back from the hips.
   l.tube([0.5, 12.2, -0.4], [2, 9.4, -2.6], 0.9, 0x3b3e3e, 0.2, 8);
@@ -188,12 +234,13 @@ export function dirgantara(l: Land): void {
   l.lawn(disc(9.5, 28), 0.03);
   l.prism(disc(5, 24, 0, -5.5), 0, 0.8, 0xa9a498);
   l.sweep(range(15).map((i) => {
-    const t = i / 14, [y, z, w, d] = [0.6 + 27 * t, -9.4 + 11.4 * t ** 1.9, 1.75 - 0.95 * t, 1.9 - 1.15 * t];
+    const t = i / 14, [y, z, w, d] = [0.6 + 27 * t ** 0.86, -9.4 + 15.6 * t ** 1.75, 1.75 - 0.95 * t, 1.9 - 1.15 * t];
     return [[-w, y, z + d], [w, y, z + d], [w, y, z - d], [-w, y, z - d]];
   }), 0xe0dcd2);
-  l.box(-1.7, 1.7, 27.2, 27.9, -0.6, 4.6, 0xcac5b9);
-  l.figure(0, 1.8, 27.9, 8.6, 0x4a4f4d, { r: [[0.36, 1.62, 0.24], [0.42, 1.76, 0.72]], l: [[-0.42, 1.36, -0.3], [-0.66, 1.3, -0.62]], feet: [[0.2, 0, 0.35], [-0.2, 0, -0.35]], lean: 0.22 });
-  l.tube([0, 33.4, 2.4], [-1.2, 30.4, -1.8], 1, 0x4a4f4d, 0.25, 8);
+  l.sweep([[[-1, 26.6, 7.2], [1, 26.6, 7.2], [1, 26.6, 4.4], [-1, 26.6, 4.4]], [[-1.5, 28.1, 9], [1.5, 28.1, 9], [1.5, 28.1, 3], [-1.5, 28.1, 3]]], 0xd2cdc1);
+  // Lunging after his own pointing hand, the other arm and his cloth flung back.
+  l.figure(0, 4.8, 28.1, 8.6, 0x444b4b, { r: [[0.28, 1.56, 0.42], [0.3, 1.8, 0.86]], l: [[-0.3, 1.5, -0.4], [-0.36, 1.62, -0.84]], feet: [[0.16, 0, 1], [-0.16, 0, -0.42]], lean: 0.5 });
+  for (const s of [-0.5, 0.5]) l.line([[s, 34, 7], [s * 1.4, 32.6, 4], [s * 2.2, 32.8, 1.2], [s * 1.6, 33.6, -0.6]], 0.42, 0x444b4b, 7);
 }
 
 /** Monumen Pancasila Sakti: the leaning marble wall with the Garuda, and the seven heroes. */
@@ -201,24 +248,30 @@ export function lubangbuaya(l: Land): void {
   l.pave(rect(-46, 46, -14, 52), 0xc9c2b4);
   l.steps(-17, 17, 9, 14, 2.2, 0xd6d0c4, 12);
   l.box(-17, 17, 0, 2.2, -7, 9, 0xcfc9bb);
-  l.plate([[-10.4, 2.2], [10.4, 2.2], [7.4, 21], [-7.4, 21]], -4.6, -2.6, 0xd5d6d3);
-  for (const y of [5.5, 9, 12.5, 16, 19]) l.box(-10 + y * 0.12, 10 - y * 0.12, y, y + 0.06, -2.62, -2.56, 0xb4b6b4);
+  l.plate([[-12.6, 2.2], [12.6, 2.2], [9.3, 21], [-9.3, 21]], -4.6, -2.6, 0xc9cfd3);
+  for (const y of [5.5, 9, 12.5, 16, 19]) l.box(-12.9 + y * 0.17, 12.9 - y * 0.17, y, y + 0.06, -2.62, -2.56, 0xaeb4b8);
   // Garuda: body, spread wings feather by feather, tail and head.
-  const G = 0x3a2a22;
-  l.ball(0, 13.6, -1.9, 1.35, G, 2.3, 0.8, 14);
-  l.ball(0, 16.7, -1.7, 0.75, G, 0.85, 0.75, 12);
-  l.tube([0.4, 16.7, -1.5], [1.5, 16.3, -1.4], 0.32, G, 0.04, 7);
-  l.plate([[-0.8, 12.2], [0.8, 12.2], [0.9, 14.2], [0, 14.8], [-0.9, 14.2]], -1.2, -0.95, 0x8a6a34);
+  const G = 0x3d2c24, g = l.sub(0, -2, 0, 9.4);
+  g.ball(0, 3.4, 0.5, 1.75, G, 3, 1.1, 16);
+  g.ball(0, 7.2, 0.9, 1, G, 1.15, 1, 14);
+  g.tube([-0.5, 7.3, 1.1], [-2, 6.8, 1.2], 0.42, G, 0.05, 7);
+  for (const i of range(5)) g.tube([0.2 + i * 0.16, 7.9 - i * 0.2, 0.7], [0.5 + i * 0.4, 9 - i * 0.55, 0.4], 0.2, G, 0.05, 5);
+  g.plate([[-1, 1.8], [1, 1.8], [1.15, 4.2], [0, 5], [-1.15, 4.2]], 1.5, 1.72, 0x6a4c32);
+  // Wings nearly as wide as the wall: three rows of feathers hang from a raised leading edge.
   for (const s of [-1, 1]) {
-    l.tube([s * 0.9, 14.9, -2.1], [s * 4.2, 17, -2.2], 0.7, G, 0.42, 8);
-    for (const i of range(9)) l.tube([s * (1.4 + i * 0.5), 15.2 + i * 0.26, -2.2], [s * (1.9 + i * 0.66), 11.2 + i * 0.52, -2.3], 0.36, G, 0.12, 5);
-    l.tube([s * 0.6, 12, -1.8], [s * 1, 10.2, -1.4], 0.36, G, 0.2, 7);
+    const edge = (t: number): [number, number, number] => [s * (1.1 + 7.1 * t), 5 + 1.3 * t + 2.6 * t * t, 0.15];
+    g.line(range(7).map((i) => edge(i / 6)), 0.5, G, 7);
+    for (const [n, long, z] of [[13, 4.9, 0], [11, 3.3, 0.16], [9, 1.9, 0.32]]) for (const i of range(n)) {
+      const t = (i + 0.6) / n, [x, y] = edge(t), k = long * (0.72 + 0.28 * Math.sin(t * Math.PI));
+      g.tube([x, y, z], [x + s * (0.15 + t * 2.2) * (long / 4.9), y - k, z], 0.44, i % 2 ? G : 0x49352b, 0.16, 5);
+    }
+    g.tube([s * 0.7, 1.4, 0.7], [s * 1.3, -0.5, 1], 0.5, G, 0.26, 7);
   }
-  for (const i of range(5)) l.tube([(i - 2) * 0.3, 11.8, -2], [(i - 2) * 0.66, 9.3, -2.1], 0.3, G, 0.14, 5);
+  for (const i of range(7)) g.tube([(i - 3) * 0.3, 1.2, 0.2], [(i - 3) * 0.75, -1.9, 0.1], 0.38, G, 0.16, 5);
   // Curved relief wall with the seven on top.
   l.lathe(0, -9, [[16, 2.2], [16, 6.2], [15.2, 6.2], [15.2, 5.6]], 0x2f3231, { seg: 22, from: -0.62, sweep: 1.24 });
   for (const i of range(34)) { const a = -0.58 + (i / 33) * 1.16; const f = l.sub(Math.sin(a) * 16, -9 + Math.cos(a) * 16, a, 2.8), h = 1.6 + (i % 4) * 0.22; f.tier(0, 0.05, 0.22, 0.1, 0, 0.3, 0.12, h, 0x454a48, 'trim'); f.ball(0, h + 0.22, 0.05, 0.17, 0x454a48, 0.22, 0.14, 6); }
-  for (const i of range(7)) { const a = (i - 3) * 0.13; l.sub(Math.sin(a) * 15.4, -9 + Math.cos(a) * 15.4, a, 6.1).figure(0, 0, 0, 2.6, 0x24282a, i === 3 ? { r: [[0.3, 1.2, 0.2], [0.24, 1.35, 0.5]] } : {}); }
+  for (const i of range(7)) { const a = (i - 3) * 0.145; l.sub(Math.sin(a) * 15.4, -9 + Math.cos(a) * 15.4, a, 6.1).figure(0, 0, 0, 3.3, 0x24282a, i === 3 ? { r: [[0.3, 1.2, 0.2], [0.24, 1.35, 0.5]] } : {}); }
   l.flag(-28, 16, 13);
   // The old well under its open pavilion.
   const c = l.sub(-32, -1);

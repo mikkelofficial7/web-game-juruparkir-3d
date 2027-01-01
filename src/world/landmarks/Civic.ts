@@ -90,7 +90,7 @@ export function kesenian(l: Land): void {
 
 /** Stasiun Gambir: raised platforms under tiled joglo roofs, on yellow-green columns. */
 export function gambir(l: Land): void {
-  const LIME = 0xb7bd2e, T = 0xb4633f;
+  const LIME = 0x86a52c, T = 0x8f4a3c;
   l.pave(rect(-85, 85, 22, 36), 0xb9b1a4);
   // Ground floor and concourse, open between the columns.
   l.box(-66, 80, 0, 4.6, -14, 14, 0xd8d3c4); l.box(-68, 82, 4.6, 5.4, -21, 21, 0xcfcabc);
@@ -99,7 +99,7 @@ export function gambir(l: Land): void {
     const w = l.sub(0, s * 14, s > 0 ? 0 : Math.PI);
     w.sub(-66, 0).curtain(146, 0.4, 4.4, { floor: 4, bay: 3.6, glass: 0x44575a });
     w.sub(-66, 0).curtain(146, 5.6, 9.4, { floor: 3.8, bay: 4.8, glass: 0x3f5358, wide: 0.86 });
-    for (const x of spread(-80, 80, 21)) { w.column(x, 5.6, 0.55, 0, 9.6, LIME, { cap: 0xd9d25a }); w.tube([x, 7, 5.6], [x - 1.8, 9.6, 5.6], 0.16, LIME); w.tube([x, 7, 5.6], [x + 1.8, 9.6, 5.6], 0.16, LIME); }
+    for (const x of spread(-80, 80, 21)) { w.block(x, 5.6, 1.5, 1.5, 0, 9.6, LIME); w.box(x - 0.1, x + 0.1, 0, 9.6, 6.35, 6.37, 0x6d8a24); w.tube([x, 7, 5.6], [x - 1.8, 9.6, 5.6], 0.16, LIME); w.tube([x, 7, 5.6], [x + 1.8, 9.6, 5.6], 0.16, LIME); }
     w.box(-85, 85, 9.4, 11.8, 6.6, 7.2, 0xdedacd); w.box(-85, 85, 9.9, 10.3, 7.2, 7.24, LIME);
     w.box(-85, 85, 9.2, 9.6, 0, 7.2, 0xc3beb1);
     // Platform columns.
@@ -112,8 +112,8 @@ export function gambir(l: Land): void {
   const roof = (a: number, b: number, d: number, y: number, t: number) => { l.tier((a + b) / 2, 0, (b - a) / 2, d, y, (b - a) / 2 - 1.4, t, y + 4.2, T); l.eaves(rect(a, b, -d, d), y, 0xe6dcc4, 0.4); };
   roof(-85, -52, 12, 15.6, 3); roof(-54, -20, 15, 16.2, 4); roof(18, 54, 15, 16.2, 4); roof(52, 85, 12, 15.6, 3);
   l.tier(0, 0, 25, 21.5, 14.6, 14, 11.6, 19.8, T); l.eaves(rect(-25, 25, -21.5, 21.5), 14.6, 0xe6dcc4, 0.5);
-  l.tier(0, 0, 13.4, 11, 19.8, 7, 4.6, 26, T); l.tube([-7, 26.1, 0], [7, 26.1, 0], 0.3, 0x8d4a30);
-  for (const [x, z] of [[-22, 19], [22, 19], [-22, -19], [22, -19], [-11, 20], [11, 20]]) l.column(x, z, 0.75, 0, 14.6, LIME, { cap: 0xd9d25a });
+  l.tier(0, 0, 13.4, 11, 19.8, 7, 4.6, 26, T); l.tube([-7, 26.1, 0], [7, 26.1, 0], 0.3, 0x71382d);
+  for (const [x, z] of [[-22, 19], [22, 19], [-22, -19], [22, -19], [-11, 20], [11, 20]]) { l.block(x, z, 1.9, 1.9, 0, 14.6, LIME); for (const e of [-0.5, 0.5]) l.box(x + e - 0.08, x + e + 0.08, 0, 14.6, z - 0.98, z + 0.98, 0x6d8a24); }
   // Gable screens over the street entrance with the station clock.
   const f = l.sub(0, 15);
   f.box(-18, 18, 5.8, 11.4, 5.6, 6.2, 0xd9d6a2); f.plate(disc(1.2, 20).map(([x, y]): P => [x, y + 9]), 6.2, 6.4, 0xf6f4ec); f.box(-0.05, 0.05, 9, 9.9, 6.4, 6.44, 0x222222); f.box(0, 0.6, 8.96, 9.04, 6.4, 6.44, 0x222222);
@@ -235,8 +235,8 @@ export function planetarium(l: Land): void {
   for (const i of range(36)) { const w = l.sub(0, 0, ((i + 0.5) / 36) * Math.PI * 2); w.pane([[-1.42, 5.8], [1.42, 5.8], [1.42, 9], [-1.42, 9]], 17.1, 0x33434a, 4, null); }
   l.lathe(0, 0, [[16.8, 5.8], [16.8, 9]], 0x3a4348, { seg: 48 });
   l.lathe(0, 0, [[17.4, 9], [18.2, 9], [18.2, 10.4], [12.6, 10.9]], W, { seg: 48 });
-  l.lathe(0, 0, range(14).map((i): P => { const a = -0.42 + (i / 13) * (Math.PI / 2 + 0.42); return [Math.cos(a) * 13.4, 16.2 + Math.sin(a) * 13.4]; }), 0xf0efe9, { seg: 44, soft: true });
-  for (const i of range(5)) { const a = -0.2 + i * 0.3; l.lathe(0, 0, [[Math.cos(a) * 13.45, 16.2 + Math.sin(a) * 13.45], [Math.cos(a + 0.012) * 13.45, 16.2 + Math.sin(a + 0.012) * 13.45]], 0xc4c2b9, { seg: 44 }); }
+  l.lathe(0, 0, range(14).map((i): P => { const a = -0.22 + (i / 13) * (Math.PI / 2 + 0.22); return [Math.cos(a) * 15, 16.6 + Math.sin(a) * 14.6]; }), 0xf0efe9, { seg: 44, soft: true });
+  for (const i of range(5)) { const a = -0.2 + i * 0.3; l.lathe(0, 0, [[Math.cos(a) * 15.06, 16.6 + Math.sin(a) * 14.65], [Math.cos(a + 0.012) * 15.06, 16.6 + Math.sin(a + 0.012) * 14.65]], 0xc4c2b9, { seg: 44 }); }
   // Observatory drum with its slotted little dome, painted on the side toward the square.
   const o = l.sub(-32, 16);
   o.lathe(0, 0, [[3.9, 0], [3.9, 3.4], [4.8, 3.6], [4.8, 16], [4.4, 16.6]], W, { seg: 28 }); o.dome(0, 0, 16.6, 4.2, 0xdadcd9, 4.2, { seg: 24 });
@@ -329,7 +329,7 @@ export function tekstil(l: Land): void {
 
 /** Museum Satriamandala: long low roofs of the former Wisma Yaso, aircraft and guns on the lawn. */
 export function satriamandala(l: Land): void {
-  const R = 0x5a4a43, r = l.ring();
+  const R = 0x9a4a3c, r = l.ring();
   l.prism(r, 0, 0.6, 0xb5aea1);
   for (const [a, b, c, d] of [[-47, -22, -30, 18], [-32, 14, 6, 28], [-2, 14, 8, 30], [14, 47, 8, 20], [32, 47, 14, 28]]) { l.box(a + 1.6, b - 1.6, 0.6, 4, c + 1.6, d - 1.6, 0xece6d6); l.hip(a, b, c, d, 4, Math.min(b - a, d - c) * 0.27, R, 1.4); }
   l.walls(r, (w, n) => { for (const x of spread(1, n - 1, Math.max(2, Math.round(n / 3.6)))) w.box(x - 0.2, x + 0.2, 0.6, 4, -0.9, -0.5, 0xd9d2c0); }, 5);
@@ -343,7 +343,14 @@ export function satriamandala(l: Land): void {
     for (const s of [-1, 1]) { p.sweep([[[s * 0.4, 0, 1.4], [s * 0.4, 0, -1], [s * 0.4, -0.08, -1], [s * 0.4, -0.08, 1.4]], [[s * 5.4, 0.3, 0.2], [s * 5.4, 0.3, -0.9], [s * 5.4, 0.26, -0.9], [s * 5.4, 0.26, 0.2]]].map((q) => (s > 0 ? q : q.slice().reverse())) as V3[][], col); p.box(s * 1.2 - 0.9, s * 1.2 + 0.9, 0.18, 0.24, -4.3, -3.5, col); p.tube([s * 1, -0.1, 0], [s * 1, -1.5, 0], 0.07, 0x55585a); p.ball(s, -1.3, 0, 0.12, 0x222222, 0.25, 0.25, 8); }
     p.sub(0, 0, Math.PI / 2).plate([[4.4, 0.2], [3.1, 0.3], [3.9, 1.9], [4.6, 1.9]], -0.06, 0.06, col);
   };
-  plane(-30, 48, 0.5, 0x7c8a6a); plane(28, 48, -0.5, 0xb4babd); plane(-14, 52, 0.3, 0x5f7a88);
+  plane(-32, 50, 0.5, 0x7c8a6a); plane(-16, 53, 0.3, 0x5f7a88);
+  // Pale forecourt with dark steps and a long black wall; the torpedo boat rests in the garden.
+  l.pave(rect(-26, 14, 37.6, 46), 0xdcd9d1, 0.07); l.steps(-22, 10, 35.4, 37.6, 0.5, 0x4a4b4c, 3); l.box(-18, -4, 0.5, 2, 34.9, 35.4, 0x26282a);
+  const b = l.sub(28, 49, -Math.PI / 2 + 0.25, 1.1), hull = (x: number, w: number, lift = 0): V3[] => [[x, 2.6 + lift, w], [x, 2.6 + lift, -w], [x, 1.1, -w * 0.72], [x, 0.1 + lift * 0.9, -0.1], [x, 0.1 + lift * 0.9, 0.1], [x, 1.1, w * 0.72]];
+  b.sweep([hull(-9, 1.7), hull(-3, 2), hull(4, 1.8, 0.2), hull(8, 0.9, 0.6), hull(10, 0.08, 1)], 0x9aa1a3); b.sweep([hull(-9, 1.72), hull(-3, 2.02), hull(4, 1.82, 0.2), hull(8, 0.92, 0.6)].map((q) => q.map(([x, y, z]): V3 => [x, Math.min(y, 1.1), z])), 0x8f3028);
+  b.box(-4, 1, 2.6, 4.4, -1.1, 1.1, 0xa9b0b2); b.box(-2.6, 0, 4.4, 5.8, -0.9, 0.9, 0xa9b0b2); b.box(-2.5, 0.05, 5, 5.5, -0.95, 0.95, 0x2f3a40); b.tube([-1.4, 5.8, 0], [-1.4, 9, 0], 0.07, 0x8b9193); b.tube([4.4, 3.4, 0], [6.6, 3.8, 0], 0.1, 0x6f7678); b.lathe(4, 0, [[0.6, 2.8], [0.6, 3.5], [0.1, 3.8]], 0x8b9193, { seg: 10 });
+  for (const s of [-1, 1]) b.tube([-7, 2.9, s * 1.3], [-3.6, 2.9, s * 1.3], 0.25, 0x6f7678, 0.25, 8);
+  for (const x of [-6, 3]) b.box(x - 0.4, x + 0.4, -1.1, 0.9, -1.1, 1.1, 0x6f6a62);
   for (const x of [-22, 18, 40]) { const g = l.sub(x, 42, 0.1); g.tube([0, 1.2, -0.5], [0, 2, 3.4], 0.16, 0x4d5642, 0.1); g.box(-0.7, 0.7, 0.6, 1.3, -1, 0.5, 0x4d5642); for (const s of [-1, 1]) g.sub(s * 0.9, 0, Math.PI / 2).plate(disc(0.6, 14).map(([a, b]): P => [a, b + 0.6]), -0.1, 0.1, 0x2f332c); }
   l.trees([[-44, 58], [44, 58], [-40, 38], [44, 38]], 'treeWide', 1.4);
 }

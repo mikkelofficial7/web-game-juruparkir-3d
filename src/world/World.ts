@@ -18,7 +18,7 @@ import { rampRoutes, streetRoutes, type WorldData } from '../geo/WorldSource';
 import type { TrafficRoute } from '../game/TrafficManager';
 import { CollisionWorld } from '../sim/CollisionWorld';
 import { advance, finish, type Steps } from '../app/steps';
-import type { PlacedLandmark } from '../geo/Landmarks';
+import { placeLandmark, type PlacedLandmark } from '../geo/Landmarks';
 import { buildBuilding } from './BuildingBuilder';
 import { walkInMarts } from '../geo/ParkingSpots';
 import { walkInShops } from './ShopList';
@@ -39,6 +39,8 @@ import { bikeColor, PropRenderer } from './PropRenderer';
 import { addSeats, PropField, STAND_TOP, type PropKey } from './Props';
 import { buildHighways } from './Highways';
 import { buildOutdoors } from './Outdoors';
+import { AROUND_MONAS, buildMerdeka } from './Merdeka';
+import { Skyline } from './Skyline';
 import { signalSpots } from './Signals';
 import { buildRoads, LIFT, StreetIndex, type RoadMeshes } from './RoadBuilder';
 import { cityAlong } from '../geo/CityEdge';
@@ -184,7 +186,8 @@ export class World {
     this.floor = this.makeFloor();
     this.drawn = new PropRenderer(mats);
     this.collision.coast = map.coast ?? null;
-    this.group.add(this.floor, this.bay, this.drawn.group, ...this.lamps);
+    this.horizon = new Skyline(wf);
+    this.group.add(this.floor, this.bay, this.drawn.group, this.horizon.mesh, ...this.lamps);
     for (const l of this.lamps) l.visible = false;
     const start = this.region('start', map, (p) => Math.hypot(wf.fromLot(p).x, wf.fromLot(p).z) < limit, (rnd) => {
       const a = rnd() * Math.PI * 2;
@@ -364,6 +367,12 @@ export class World {
     }
     for (const r of all) for (const c of r.carts) c.view.seenFrom(Math.hypot(c.x - viewer.x, c.z - viewer.z), GRAPHICS.view);
     this.lightLamps(viewer, all);
+  }
+
+  private readonly horizon: Skyline;
+  /** The tall real places over the haze, from wherever the camera stands. */
+  skyline(camera: THREE.PerspectiveCamera, fog: { near: number; far: number }): void {
+    this.horizon.update(camera, fog, GRAPHICS.view);
   }
 
   /** Leave out the blocks that are too far away or out of the picture. */
@@ -900,6 +909,7 @@ export class World {
       for (const p of l.props) if (p.key === 'pole') for (const s of [1, -1]) this.houseDrop(trim, p, { nx: -Math.sin(p.yaw) * s, nz: -Math.cos(p.yaw) * s }, index);
       for (const p of l.rocks) put('rock', p.x, p.z, p.r, { yaw: p.yaw, scale: p.r * 2 });
     }
+    if (map.roads.some((r) => AROUND_MONAS.test(r.name ?? ''))) yield* buildMerdeka({ tower: placeLandmark('monas', this.data.frame), map, index, get, collision: this.collision, owns: reg.contains, barred: nearLot, put, take });
     yield* buildOutdoors({ map, index, get, collision: this.collision, owns: reg.contains, barred: nearLot, take });
     let graph: RoadGraph | null = null;
     /** Other people's way to the pumps, at most `most` of these lanes. */
@@ -948,12 +958,13 @@ export class World {
     for (const [run, ks] of runs) {
       const r = ks[0].road;
       const wide = r.cls === 'primary' || r.cls === 'secondary' || r.cls === 'tertiary';
+      const grand = AROUND_MONAS.test(r.name ?? ''); // old shade trees and no advertisements round Merdeka Square
       const poles = run % 2 === 0 && r.cls !== 'service';
       let nextPole = 6;
       let nextLamp = 14;
       let nextTree = 4;
       let nextMisc = 9;
-      let nextBoard = 30 + rnd() * 60;
+      let nextBoard = grand ? Infinity : 30 + rnd() * 60;
       let nextWeed = rnd() * 4;
       let last: { x: number; z: number; yaw: number; s: number } | null = null;
       yield;
@@ -999,7 +1010,7 @@ export class World {
           const tz = k.z + k.nz * 0.8;
           const kind = rnd();
           const roomy = r.cls !== 'tertiary' && index.isOpen(k.x + k.nx * 4.2, k.z + k.nz * 4.2, 1.5) && free(tx, tz, 6);
-          if (index.isOpen(tx, tz, 0.45)) put(roomy && kind < 0.5 ? 'treeWide' : kind < 0.7 ? 'treeTall' : 'treeRound', tx, tz, 0.2, { yaw: rnd() * 6, scale: 0.8 + rnd() * 0.35, tint: 0.85 + rnd() * 0.3 });
+          if (index.isOpen(tx, tz, 0.45)) put(roomy && (grand || kind < 0.5) ? 'treeWide' : kind < 0.7 ? 'treeTall' : 'treeRound', tx, tz, 0.2, { yaw: rnd() * 6, scale: (grand ? 1.1 : 0.8) + rnd() * 0.35, tint: 0.85 + rnd() * 0.3 });
           nextTree = k.s + 9 + rnd() * 9;
         } else if (k.s >= nextMisc && free(x, z, 2) && !inCarPark(k.x + k.nx, k.z + k.nz)) {
           const c = rnd();
@@ -1034,7 +1045,7 @@ export class World {
               }
             }
             else if (c < 0.8 && wide) put('bench', mx, mz, 0.5, { yaw });
-            else if (c < 0.93) {
+            else if (c < 0.93 && !grand) {
               const bo = wide ? 2.3 : 1.1;
               const bx = k.x + k.nx * bo, bz = k.z + k.nz * bo;
               if (index.isOpen(bx, bz, 0.4) && index.isOpen(bx - k.nz * 1.45, bz + k.nx * 1.45, 0.2) && index.isOpen(bx + k.nz * 1.45, bz - k.nx * 1.45, 0.2) && free(bx, bz, 2) && !byHospital(bx, bz)) {

@@ -178,6 +178,28 @@ export function createTextures() {
     }
     grain(c, w, h, r, 26, 18, 4);
   });
+  // Small stones set in fans, row over row (the square round Monas): 4 m to a side.
+  const setts = make(512, 512, 47, (c, w, h, r) => {
+    fill(c, '#4a4744', w, h);
+    const R = 128, rows = 8, half = R / 2;
+    // From the back row to the front one, each fan covering the feet of the two behind it.
+    for (let j = -1; j <= h / half + 2; j++) for (let i = -1; i <= w / R + 1; i++) {
+      const cx = i * R + (j % 2 ? half : 0), cy = j * half;
+      const rnd = seededRandom((((j % (h / half)) + h / half) % (h / half)) * 31 + (((i % (w / R)) + w / R) % (w / R)) * 7 + 3);
+      for (let k = rows; k > 0; k--) {
+        const outer = (k / rows) * half * 1.42, inner = ((k - 1) / rows) * half * 1.42, n = Math.max(3, Math.round(k * 2.6));
+        for (let q = 0; q < n; q++) {
+          const [a0, a1] = [Math.PI + (q / n) * Math.PI, Math.PI + ((q + 1) / n) * Math.PI], v = 112 + rnd() * 46, pad = 1.1;
+          c.fillStyle = '#4a4744';
+          c.beginPath(); c.arc(cx, cy, outer, a0, a1); c.arc(cx, cy, inner, a1, a0, true); c.closePath(); c.fill();
+          c.fillStyle = `rgb(${v},${v - 3},${v - 9})`;
+          const da = pad / Math.max(6, (outer + inner) / 2);
+          c.beginPath(); c.arc(cx, cy, outer - pad, a0 + da, a1 - da); c.arc(cx, cy, Math.max(0.1, inner + pad * 0.4), a1 - da, a0 + da, true); c.closePath(); c.fill();
+        }
+      }
+    }
+    grain(c, w, h, r, 20, 18, 4);
+  });
   const grass = make(512, 512, 14, (c, w, h, r) => {
     fill(c, '#66803f', w, h);
     for (let i = 0; i < 14000; i++) {
@@ -903,7 +925,7 @@ export function createTextures() {
     grain(c, w, h, r, 8, 10, 6);
   }, { repeat: false });
 
-  return { asphalt, grime, paving, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns, sale, tombs, roads, track, cast, services };
+  return { asphalt, grime, paving, setts, grass, plaster, tiles, metal, leaves, frond, signs, decals, shelves, fronts, plates, blob, glow, bark, palmBark, stem, concrete, galv, door, gate, shutter, booth, warung, places, patterns, sale, tombs, roads, track, cast, services };
 }
 export type TextureSet = ReturnType<typeof createTextures>;
 

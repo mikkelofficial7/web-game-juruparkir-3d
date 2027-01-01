@@ -67,14 +67,19 @@ export function airtawar(l: Land): void {
 
 /** Museum Komodo: the building is itself a giant lizard, its tail curling out behind. */
 export function komodo(l: Land): void {
-  const G = 0x6f7548, D = 0x565b38, r = l.ring(), z = [-36, -24, -12, -4, 4, 12, 20, 26, 31, 36], w = [0.3, 2.6, 5.2, 8.4, 9.8, 9.8, 8.6, 6.6, 6.4, 4.6], h = [0.6, 2.8, 5.4, 9.4, 11.6, 11.8, 10.4, 9, 8.8, 5.6];
-  const sec = (i: number): V3[] => range(13).map((k): V3 => { const a = (k / 12) * Math.PI; return [-Math.cos(a) * w[i], Math.sin(a) ** 0.75 * h[i], z[i]]; }); l.sweep(z.map((_, i) => sec(i)).reverse(), G, 'cleanTiles'); l.sub(0, 36).plate(sec(9).map(([x, y]): P => [x, y]), -0.1, 0.02, 0x7a3f33);
-  l.prism(r, 0, 0.5, 0x9a9484);
-  // Legs with claws, a crest down the spine, the open jaws over the door.
-  for (const [s, a, b] of [[-1, 2, 11], [1, 2, 11], [-1, 24, 32], [1, 24, 32]] as const) { l.line([[s * 7, 5.4, a], [s * 14, 4.6, a + 1], [s * 17.5, 1.4, b]], 2.1, G, 9, 'cleanTiles'); l.ball(s * 17.6, 1, b + 1, 2.3, D, 1.1, 2.6, 10); for (const c of [-1.3, 0, 1.3]) l.tube([s * 17.6 + c, 0.8, b + 2.6], [s * 17.6 + c * 1.4, 0.2, b + 4.4], 0.34, 0xd9d2bf, 0.05, 6); }
-  for (const i of range(24)) { const t = i / 23, q = t * 8, k = Math.min(8, Math.floor(q)), y = h[k] + (h[k + 1] - h[k]) * (q - k), y2 = z[k] + (z[k + 1] - z[k]) * (q - k); l.lathe(0, y2, [[0.7, y - 0.3], [0.02, y + 1.2]], D, { seg: 5, sx: 0.4 }); }
-  l.sweep([[[-4.4, 5.6, 42], [4.4, 5.6, 42], [4.4, 4.9, 42], [-4.4, 4.9, 42]], [[-6, 9, 32], [6, 9, 32], [6, 5.4, 32], [-6, 5.4, 32]]] as V3[][], G, 'cleanTiles'); for (const s of [-1, 1]) { l.ball(s * 4.7, 8, 34.4, 1.1, D, 1.1, 1.3, 12); l.ball(s * 5.1, 8.1, 35, 0.75, 0xe6b83a, 0.75, 0.75, 12); l.ball(s * 5.3, 8.1, 35.6, 0.32, 0x15171a, 0.6, 0.3, 8); for (const i of range(6)) l.lathe(s * (4.4 + i * 0.22), 41.4 - i * 1.5, [[0.02, 4.1], [0.28, 5]], WHITE, { seg: 5 }); }
-  const f = l.sub(0, 36.1); f.pane([[-2.4, 0.5], [2.4, 0.5], [2.4, 3.4], [-2.4, 3.4]], 0.04, 0x2c1a18, 0, null); l.sweep([[[-0.7, 0.3, 46], [0.7, 0.3, 46], [0.7, 0.2, 46], [-0.7, 0.2, 46]], [[-1.6, 0.6, 36], [1.6, 0.6, 36], [1.6, 0.1, 36], [-1.6, 0.1, 36]]] as V3[][], 0xc85a5a); l.trees([[-24, -14], [22, -18]], 'treeWide', 1.4);
+  const G = 0x77695c, D = 0x4f463e; l.prism(l.ring(), 0, 0.5, 0x9a9484);
+  // Body, neck and head along one line: [height, z, half width, half height]. The dragon rears up over its entrance.
+  const C: Array<[number, number, number, number]> = [[0.5, -36, 0.3, 0.5], [1.2, -28, 2, 1.6], [2, -20, 4.6, 3.4], [3, -11, 8.4, 6.4], [3.6, -2, 10, 7.8], [4.4, 7, 9.4, 7.6], [6.6, 14, 7.2, 6.6], [10.6, 18.6, 5, 5], [15.4, 21, 4, 4], [20, 23, 3.6, 3.5], [23, 25.8, 3.7, 3.2], [24, 29.6, 3.8, 3], [23.8, 34, 3.2, 2.4], [23.2, 37.6, 2.3, 1.5], [23, 38.6, 1.2, 0.8]];
+  const at = (i: number, q: number, k = 1): V3 => { const p = C[Math.max(0, i - 1)], n = C[Math.min(C.length - 1, i + 1)], d = Math.hypot(n[0] - p[0], n[1] - p[1]), [ty, tz] = [(n[0] - p[0]) / d, (n[1] - p[1]) / d], [y, z, w, h] = C[i], v = Math.sin(q) * h * k; return [Math.cos(q) * w * k, Math.max(0, y + v * tz), z - v * ty]; };
+  l.sweep(C.map((_, i) => range(16).map((j) => at(i, (j / 16) * Math.PI * 2))), G, 'cleanTiles');
+  for (let i = 2; i < 11; i++) for (const t of [0, 0.5]) { const a = at(i, Math.PI / 2), b = at(i + 1, Math.PI / 2); l.ball(0, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 0.55, D, 0.5, 0.9, 7); }
+  // A row of windows where the eyes look out, and the line of the mouth.
+  for (const s of [-1, 1]) { l.line([at(11, s > 0 ? 0.35 : Math.PI - 0.35, 1.01), at(12, s > 0 ? 0.35 : Math.PI - 0.35, 1.02), at(13, s > 0 ? 0.3 : Math.PI - 0.3, 1.02)], 0.42, 0x8fa9b5, 6); l.line([at(11, s > 0 ? -0.35 : Math.PI + 0.35, 1.01), at(12, s > 0 ? -0.35 : Math.PI + 0.35, 1.01), at(13, s > 0 ? -0.3 : Math.PI + 0.3, 1.02)], 0.16, D, 5); l.ball(s * 3.2, 25.6, 30.4, 0.9, D, 0.8, 1, 10); }
+  // Thick legs, bent, with claws.
+  for (const [s, a, b] of [[-1, 6, 15], [1, 6, 15], [-1, -13, -5], [1, -13, -5]] as const) { l.line([[s * 7, 4.6, a], [s * 13, 5.4, a + 2], [s * 16.6, 1.6, b]], 2.7, G, 10, 'cleanTiles'); l.ball(s * 16.8, 1.1, b + 1.4, 2.4, G, 1.2, 3, 10); for (const c of [-1.4, 0, 1.4]) l.tube([s * 16.8 + c, 0.9, b + 3.4], [s * 16.8 + c * 1.4, 0.2, b + 5.4], 0.36, 0xd9d2bf, 0.05, 6); }
+  // Entrance below the neck: a broad white canopy, glass, and a low brick wall.
+  const f = l.sub(0, 26); f.box(-13, 13, 4.2, 4.9, -7, 7, 0xe9e6dd); for (const x of [-12, -6, 6, 12]) f.block(x, 5.6, 0.5, 0.5, 0.5, 4.2, 0xd0cbbf); f.box(-9, 9, 0.5, 4.2, -5, -4.8, 0x5f7478); for (const x of spread(-9, 9, 9)) f.box(x - 0.08, x + 0.08, 0.5, 4.2, -4.8, -4.6, 0x3a3f42);
+  for (const s of [-1, 1]) f.box(s * 8.5 - 4.5, s * 8.5 + 4.5, 0.5, 1.9, 8.4, 8.9, 0xa85f42, 'plaster'); l.trees([[-24, -22], [22, -24]], 'treeWide', 1.4); l.trees([[-19, 33], [19, 33]], 'palm', 1.2);
 }
 
 /** Bayt Al-Qur'an & Museum Istiqlal: stepped pyramids, the brown book-like slab and a blue-lined gate. */
@@ -98,6 +103,10 @@ export function prasasti(l: Land): void {
   const y = l.ring('yard'); l.lawn(y, 0.04); l.path([[0, -11], [0, -150]], 4, 0xb9977a, 0.1); l.path([[-36, -62], [36, -62]], 3, 0xb9977a, 0.1); graves(l, y.map(([a, b]): P => [a, Math.min(b, -14)]), [4.6, 5.6], [...spread(-10, -152, 34).map((v): [number, number, number] => [0, v, 4]), [-22, -40, 5], [22, -40, 5], [-20, -90, 5], [22, -92, 5]], 220);
   for (const [i, x] of [-7, 7, -7, 7, -7, 7, -7, 7].entries()) { const z = -20 - Math.floor(i / 2) * 26 - (i % 2) * 8, s = l.sub(x, z); s.block(0, 0, 1.6, 1.6, 0, 1.3, STONE); s.block(0, 0, 2, 2, 0, 0.3, 0x9a9384); if (i % 3 === 0) s.tier(0, 0, 0.6, 0.6, 1.3, 0.25, 0.25, 5.4, 0x8f8a7e, 'trim'); else if (i % 3 === 1) { s.figure(0, 0, 1.3, 2.1, 0xe3dfd2, { coat: true }); for (const e of [-1, 1]) s.plate([[e * 0.1, 2.7], [e * 1.1, 3.8], [e * 0.9, 2.6], [e * 0.3, 1.9]], -0.3, -0.2, 0xe3dfd2); } else { s.column(0, 0, 0.4, 1.3, 3.6, 0xd9d4c6); s.lathe(0, 0, [[0.2, 3.6], [0.5, 4.2], [0.3, 4.6]], 0xd9d4c6, { seg: 12 }); } }
   for (const [x, z] of [[-22, -40], [22, -40], [-20, -90], [22, -92]]) { l.box(x - 2, x + 2, 0, 3, z - 2.6, z + 2.6, 0xd9d4c6); l.gable(x - 2, x + 2, z - 2.6, z + 2.6, 3, 1.4, 0xb9b2a4, { alongZ: true, over: 0.3, wall: 0xd9d4c6, key: 'trim' }); l.sub(x, z + 2.6).pane(arch(0, 1.2, 0.1, 1.8), 0.04, 0x3a3a38, 0, WHITE); } l.trees(spread(-24, -146, 8).flatMap((z): P[] => [[-15, z], [16, z + 7], [-34, z + 4], [34, z]]), 'treeWide', 1.5);
+  // The green cast-iron memorial in Gothic manner, and three dark pillars with angels by the gate.
+  const g = l.sub(-9, -46), M = 0x1f7f52; g.lathe(0, 0, [[2.4, 0], [2.4, 0.5], [1.9, 0.5]], 0x8f8a7e, { seg: 8, flat: true }); g.tier(0, 0, 1.3, 1.3, 0.4, 1.1, 1.1, 2.6, M, 'trim'); g.block(0, 0, 2.6, 2.6, 2.6, 2.9, M); g.tier(0, 0, 0.9, 0.9, 2.9, 0.75, 0.75, 7.4, M, 'trim'); g.lathe(0, 0, [[0.85, 7.2], [0.05, 11.6]], M, { seg: 4, flat: true, from: Math.PI / 4 });
+  for (const i of range(4)) { const w = g.sub(0, 0, (i * Math.PI) / 2); w.plate([[-0.8, 7], [0.8, 7], [0, 9.2]], 0.7, 0.86, M); w.pane(arch(0, 0.9, 3.4, 5.8, 0.9), 0.9, 0x14603c, 0, 0x2f9a68, 0.1); w.lathe(0.86, 0.86, [[0.24, 2.9], [0.2, 7.4], [0.02, 9.4]], M, { seg: 6 }); }
+  for (const [x, h] of [[13, 4.4], [14.3, 5.4], [15.6, 3.9]]) { l.block(x, 15, 1, 0.9, 0, h, 0x4a4b4d); l.figure(x, 15, h, 1.3, 0xd9d4c6, { coat: true }); }
 }
 
 /** A house-sized museum: storeys on the outline, windows, roof, and a canopy at the door. */

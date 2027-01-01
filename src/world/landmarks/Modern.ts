@@ -230,8 +230,8 @@ export function pacificplace(l: Land): Steps {
     const f = l.sub(0, 0);
     f.lathe(-8, 58, [[13, 0], [13, 26], [14, 26], [14, 28]], 0x54727f, { seg: 36 }); for (const i of range(18)) f.sub(-8, 58, (i / 18) * Math.PI * 2).box(-0.2, 0.2, 0, 27, 12.8, 13.5, 0xe9dfca); f.dome(-8, 58, 28, 13.6, 0x8fb0ba, 4.4);
     yield;
-    high(l, 'ritz', 140.6, { glass: 0x4e6f80, wall: 0xcfc3ab, high: 0.74, fin: 0.35, finCol: 0xe9dfca, crown: 8, bands: 32 });
-    for (const k of ['a', 'b']) high(l, k, 129.5, { y0: 28, glass: 0x51666f, wall: 0xdacfb9, high: 0.62, wide: 0.66, floor: 3.7, finCol: 0xefe6d4, bands: 24 });
+    high(l, 'ritz', 140.6, { glass: 0x86a0ae, wall: 0xc3c9ca, high: 0.84, fin: 0.25, finCol: 0xdde1e1, crown: 8, bands: 46 });
+    for (const k of ['a', 'b']) high(l, k, 129.5, { y0: 28, glass: 0x6f8996, wall: 0xcdd1d0, high: 0.7, wide: 0.72, floor: 3.7, finCol: 0xe4e7e6, bands: 24 });
     l.trees([[-30, 74], [14, 74], [32, 72], [50, 72], [68, 72]], 'palm', 1.5);
   })();
 }
@@ -240,15 +240,27 @@ export function pacificplace(l: Land): Steps {
 export function bej(l: Land): void {
   const r = l.ring();
   podium(l, r, 11.1, { wall: 0xb9aca0, band: 0xd8cfc4, bands: [9.8] });
-  for (const k of ['one', 'two']) high(l, k, 129.5, { glass: 0x4b6b80, wall: 0xb8a596, high: 0.68, wide: 1, floor: 4.3, crown: 7, finCol: 0xcdbcae });
-  const f = l.sub(10, 74);
+  for (const k of ['one', 'two']) high(l, k, 129.5, { glass: 0x2c4350, wall: 0xa3988a, high: 0.78, wide: 0.9, floor: 4.3, bay: 3.2, crown: 7, fin: 0.3, finCol: 0x8d8478 });
+  // The crowns step in, and the stone front of the hall rises in steps to its middle.
+  for (const k of ['one', 'two']) { const [x, z] = middle(l.ring(k)), [a, b] = size(l.ring(k)); l.tier(x, z, a * 0.34, b * 0.34, 122.5, a * 0.24, b * 0.24, 127, 0x3b5563, 'trim'); }
+  const f = l.sub(10, 74); for (const [w, h] of [[9, 12.6], [6, 14.2], [3, 15.8]]) f.box(-w, w, 11, h, -4, -2.6, 0xcbbda8);
   f.box(-13, 13, 6.6, 7.6, -4, 9, 0xd8cfc4); for (const x of [-11, -4, 4, 11]) f.column(x, 7.6, 0.6, 0, 6.6, 0xd8cfc4);
   // The bull before the exchange.
   const b = l.sub(-6, 88, 0.4), B = 0x6b4a2c; b.block(0, 0, 2.6, 5, 0, 1, 0x4b4d4f); b.ball(0, 2.3, -0.2, 0.62, B, 0.75, 1.5); b.ball(0, 2.8, 1.4, 0.42, B, 0.42, 0.6);
   for (const s of [-1, 1]) { b.line([[s * 0.2, 3.1, 1.5], [s * 0.7, 3.2, 1.7], [s * 0.8, 3.7, 1.9]], 0.08, 0xd9cfb8); for (const z of [-1.2, 0.9]) b.tube([s * 0.36, 2.1, z], [s * 0.4, 1, z + 0.2], 0.2, B, 0.12); }
 }
 export const equity = (l: Land): void => { high(l, 'main', 220, { glass: 0x3e6a86, wall: 0x9db2bd, fin: 0.45, finCol: 0xdfe8ec, crown: 14 }); l.prism(rect(-15, 15, -15, 15), 206, 216, 0x6f93a6); l.tube([0, 216, 0], [0, 238, 0], 0.5, STEEL, 0.1); lobby(l, 20); };
-export const arthagraha = (l: Land): void => { high(l, 'main', 103.6, { glass: 0x3b4f5a, wall: 0xcdbfa6, high: 0.56, wide: 1, floor: 4, finCol: 0xe2d6bf, crown: 6 }); l.gable(-22, 22, -27, 27, 98, 10, 0x8a7a63, { key: 'trim', wall: 0xcdbfa6 }); lobby(l, 27); };
+export const arthagraha = (l: Land): void => {
+  // Grey stone with small square windows, a ribbed middle on every side, a crown in three steps and a base of red granite.
+  const r = l.ring(), [x, z] = middle(r), [a, b] = size(r), S = 0xb1aca5, RED = 0x74423c;
+  high(l, 'main', 98, { glass: 0x2f3a42, wall: S, high: 0.5, wide: 0.5, floor: 3.9, bay: 3.4, finCol: 0xc6c1b9, crown: 4, plant: 'none' });
+  for (const [k, y, h] of [[0.84, 94, 5], [0.66, 99, 4], [0.44, 103, 3]]) { l.box(x - (a * k) / 2, x + (a * k) / 2, y, y + h, z - (b * k) / 2, z + (b * k) / 2, S); l.box(x - (a * k) / 2 - 0.4, x + (a * k) / 2 + 0.4, y + h - 0.7, y + h, z - (b * k) / 2 - 0.4, z + (b * k) / 2 + 0.4, 0xc6c1b9); }
+  l.walls(r, (w, n) => {
+    for (const p of spread(n * 0.34, n * 0.66, 7)) w.box(p - 0.55, p + 0.55, 16, 97, 0, 0.9, 0xc6c1b9);
+    w.pane([[0.4, 6.4], [n - 0.4, 6.4], [n - 0.4, 15], [0.4, 15]], 0.95, 0x4a5d68, 4, null); for (const [y, h] of [[0, 0.8], [5, 1.5], [14.6, 1.8]]) w.box(-0.9, n + 0.9, y, y + h, 0, 1.3, RED); for (const p of spread(0.6, n - 0.6, Math.max(3, Math.round(n / 6)))) w.box(p - 0.7, p + 0.7, 0, 15, 0, 1.2, RED);
+  }, 6);
+  lobby(l, 27);
+};
 export const pcp = (l: Land): void => { high(l, 'main', 209, { glass: 0x4a7488, wall: 0xc4cfd3, high: 0.86, crown: 10, fin: 0.7, finCol: 0xf0f3f3, bay: 5.8 }); lobby(l, 24); };
 export const energy = (l: Land): void => { high(l, 'main', 217, { glass: 0x4f7f88, wall: 0xb4c4c4, crown: 6, fin: 0.3 }); l.walls(l.ring(), (w, n) => { if (n > 20) w.plate([[0, 211], [n, 211], [n, 222], [0, 217]], -0.6, 0.2, 0x8fb4ba); }); };
 export const sequis = (l: Land): void => { high(l, 'main', 206, { glass: 0x4b6a74, wall: 0xb5bcba, high: 0.8, crown: 8, fin: 0.9, finCol: 0xe8e6dd, bay: 3.8 }); lobby(l, 23); };
@@ -307,8 +319,9 @@ export function kemangvillage(l: Land): Steps {
     const T: Array<[string, number]> = [['empire', 148], ['infinity', 125.8], ['intercon', 125.8], ['hotel', 96.2], ['bloomington', 170.2], ['cosmo', 159.1], ['tiffany', 177.6]];
     for (const [i, [k, h]] of T.entries()) {
       yield;
-      high(l, k, h, { y0: i < 4 ? 22 : 0, glass: [0x52656c, 0x4b6470, 0x5a6a6c][i % 3], wall: [0xe3d6bf, 0xd8ccb8, 0xeae0cd][i % 3], high: 0.6, wide: 0.64, floor: 3.6, bay: 4.4, crown: 7, bands: 25, finCol: 0xf3ebdc });
-      const [x, z] = middle(l.ring(k)), [a, b] = size(l.ring(k)); l.tier(x, z, a * 0.3, b * 0.3, h, a * 0.16, b * 0.14, h + 6, 0x8a6a55);
+      // Flats and offices over the mall in sea-green glass, the hotel with ochre in it, the three tall ones striped white and blue.
+      high(l, k, h, i < 4 ? { y0: 22, glass: i === 3 ? 0x2c6a70 : 0x3c7078, wall: i === 3 ? 0xb9995f : 0x9db3b4, high: 0.84, wide: 0.86, floor: 3.6, bay: 4.4, crown: 7, bands: 0, finCol: 0xd6dedd } : { glass: 0x55788d, wall: 0xe9ebe9, high: 0.66, wide: 0.72, floor: 3.6, bay: 4.4, crown: 7, bands: 36, finCol: 0xf4f5f3, fin: 0.35 });
+      const [x, z] = middle(l.ring(k)), [a, b] = size(l.ring(k)); l.tier(x, z, a * 0.3, b * 0.3, h, a * 0.24, b * 0.22, h + 4.5, 0xc4cbcb, 'trim');
     }
     l.tower(l.ring('school'), 22, 77.7, { glass: 0x5a6f78, wall: 0xc98d62, high: 0.6, wide: 0.8, floor: 3.9 });
     const f = l.sub(24, 44);

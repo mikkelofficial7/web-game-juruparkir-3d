@@ -169,7 +169,8 @@ async function download(id: CityId, onProgress?: (part: number) => void): Promis
       const { done: end, value } = await reader.read();
       if (end) break;
       parts.push(value);
-      onProgress?.(Math.min(1, (done += value.length) / bytes));
+      done += value.length; // not inside the call below: without a listener that would never run
+      onProgress?.(Math.min(1, done / bytes));
     }
   }
   if (done !== bytes) throw new Error(`peta ${id}: ${done} dari ${bytes} byte`);

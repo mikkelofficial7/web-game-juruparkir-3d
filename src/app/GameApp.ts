@@ -1682,6 +1682,7 @@ export class GameApp {
     }
     const simmed = performance.now();
     this.scene.look();
+    s.skyline(this.scene.camera, this.scene.scene.fog as THREE.Fog);
     s.cull(this.scene.sees);
     this.scene.render(this.state === 'paused');
     if (this.state === 'playing') this.scene.adapt(raw, performance.now() - began);

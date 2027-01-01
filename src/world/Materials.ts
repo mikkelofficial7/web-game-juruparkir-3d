@@ -35,6 +35,7 @@ export function createMaterials() {
     // A pond in a park shows through its lawn.
     lowWater: surface(under({ roughness: 0.12, metalness: 0.1 }, 1.1), 'water'),
     lowPath: surface(under({ map: t.paving }, 2), 'path'),
+    setts: surface(under({ map: t.setts, bumpMap: t.setts, bumpScale: 0.6 }, 2.5), 'path'),
     lowAsphalt: surface(under({ map: t.asphalt, roughness: 0.94, bumpMap: t.asphalt, bumpScale: 0.6 }, 3), 'asphalt'),
     lowBasin: surface(under({ roughness: 0.12, metalness: 0.1 }, 4), 'water'),
     lowPaint: surface(under({ roughness: 0.75 }, 6), 'paint'),

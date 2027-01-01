@@ -74,12 +74,12 @@ import { WEATHER_EVERY, WEATHER_RETRY, WeatherWatch } from '../src/game/WeatherW
 import { houseMark } from '../src/world/CrackTexture';
 import { CITY, type CityKind } from '../src/geo/CityPlaces';
 import { centroid } from '../src/geo/geometry2d';
-import { addLandmarks, LANDMARKS, measured, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
+import { addLandmarks, LANDMARKS, measured, outline, PLACES, placeLandmark, type LandmarkId } from '../src/geo/Landmarks';
 import { covering, merge, savedTiles, tileKey } from '../src/geo/MapStore';
 import { CITIES, cityAt, type CityId } from '../src/geo/Cities';
 import { CITY_DATA } from '../src/geo/CityData';
 import { FUEL_STATIONS } from '../src/geo/FuelStations';
-import { CityPack } from '../src/geo/CityPack';
+import { CityPack, loadCity } from '../src/geo/CityPack';
 import { CityBorder } from '../src/game/CityBorder';
 import { BAY, famousSpots, islands, isOfficial, parkingSigns, parkingSpots, walkInMarts } from '../src/geo/ParkingSpots';
 import { walkInShops } from '../src/world/ShopList';
@@ -103,6 +103,9 @@ import { paintArea } from '../src/world/ParkingPaint';
 import { pickFront, type FrontKind } from '../src/world/ShopArt';
 import { frontOf, SIGNS as SHOP_SIGNS } from '../src/world/Textures';
 import { givesWay } from '../src/geo/ClearStreets';
+import { LAWNS, PLAZA } from '../src/geo/Merdeka';
+import { Skyline, TALL_PLACES, towerHaze } from '../src/world/Skyline';
+import { fenceBays } from '../src/world/Merdeka';
 import { bridgeFeet, HighIndex, highsNear, liftedOf, onGround, setHighways, type HighFile } from '../src/geo/Highways';
 import { greensNear, setGreens, type GreenRow } from '../src/geo/Greens';
 import { mayUseHighway } from '../src/game/Fleet';
@@ -3105,4 +3108,65 @@ test('no row of shops or house stands at the end of a footbridge, and its stairs
     assert.ok(h < 0.3 || h > 2 || map.highs!.lines.some((q) => q !== line && q.kind === 'foot' && q.pts.some((p) => Math.hypot(p.x - f.at.x, p.z - f.at.z) < 1.5)), `ends ${h} m up`);
   }
   assert.ok(ends >= 6, `${ends}`);
+});
+
+test('Monas shows over the haze from afar, and gives way to the real tower up close', () => {
+  const clear = (d: number) => towerHaze(d, 89, 370, 370);
+  assert.equal(clear(120), null, 'the real one is clearer');
+  for (const d of [300, 500, 900]) assert.ok(clear(d)! >= 0.5 && clear(d)! < 0.75, `${d} m: ${clear(d)}`);
+  assert.equal(clear(3000), null);
+  assert.ok(towerHaze(500, 30, 240, 370)! > clear(500)!, 'paler in rain');
+  assert.equal(towerHaze(500, 2, 104, 370), null, 'gone in fog');
+  // Where one takes over from the other both are as hazy.
+  let d = 100;
+  while (clear(d) === null) d++;
+  const t = (d - 89) / (370 - 89);
+  assert.ok(Math.abs(t * t * (3 - 2 * t) - clear(d)!) < 0.02, `at ${d} m`);
+});
+
+test('a city map opens also when nobody follows its download', async () => {
+  const was = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(cityFile('jakpus'))) as typeof fetch;
+  try {
+    assert.ok(await loadCity('jakpus') instanceof CityPack);
+  } finally {
+    globalThis.fetch = was;
+  }
+});
+
+test('solids of the famous places stand on the place itself', () => {
+  for (const id of Object.keys(LANDMARKS) as LandmarkId[]) {
+    for (const [o, h] of LANDMARKS[id].solid ?? []) {
+      const r = outline(id, o);
+      assert.ok(h > 0 && h < 400 && r.length >= 3, id);
+      for (const [x, z] of r) assert.ok(Math.hypot(x, z) < 700, `${id}: ${x}, ${z}`);
+    }
+  }
+});
+
+test('every tall place is in the skyline, as high as it is, in one light mesh', () => {
+  const sky = new Skyline(PLAIN_FRAME).finish(), pos = sky.mesh.geometry.getAttribute('position'), col = sky.mesh.geometry.getAttribute('color');
+  for (const id of TALL_PLACES) assert.ok(sky.at.some((t) => t.id === id && t.high >= 68), id);
+  assert.ok(sky.at.length <= 64, `${sky.at.length} towers`);
+  assert.ok(sky.mesh.geometry.index!.count / 3 < 40000, 'light');
+  const top = sky.at.map(() => 0);
+  for (let i = 0; i < pos.count; i++) {
+    assert.ok(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i)));
+    const n = Math.round(col.getW(i));
+    top[n] = Math.max(top[n], pos.getY(i));
+  }
+  sky.at.forEach((t, n) => assert.ok(top[n] >= t.high - 1 && top[n] < t.high + 100, `${t.id}: ${top[n]} of ${t.high} m`));
+  sky.dispose();
+});
+
+test('the square of Monas is laid out as mapped: lawns on the paving, a fence with open gates round the park', () => {
+  const ring = (l: Array<[number, number]>) => l.map(([x, z]) => ({ x, z }));
+  for (const l of LAWNS) for (const p of ring(l)) assert.ok(pointInPolygon(p, ring(PLAZA)), `lawn at ${p.x}, ${p.z}`);
+  const tower = { id: 'monas' as const, x: 0, z: 0, yaw: 0, reach: 65 }, pts = [{ x: 300, z: 0 }, { x: 600, z: 0 }];
+  const road = { id: 1, cls: 'service', pts, width: 6, drivable: true } as unknown as Road;
+  const open = { wetAt: () => false } as unknown as CollisionWorld;
+  const bays = fenceBays({ tower, index: new StreetIndex({ roads: [road], buildings: [] }), owns: () => true, barred: () => false, collision: open });
+  const long = bays.reduce((s, [a, b]) => s + Math.hypot(b.x - a.x, b.z - a.z), 0);
+  assert.ok(long > 2500, `${long} m`);
+  for (const [a, b] of bays) for (const p of [a, b]) assert.ok(p.x < 300 || p.x > 600 || Math.abs(p.z) > 3.4, 'a street runs through the fence');
 });

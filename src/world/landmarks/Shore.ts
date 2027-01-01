@@ -49,13 +49,16 @@ export function pasarbaru(l: Land): void {
 
 /** Dufan's gate: a stone fairy castle with pink walls and blue spires. */
 export function dufan(l: Land): void {
-  const S = 0xc9b99a, PK = 0xe3a0a0, BL = 0x2f62b0;
+  const S = 0xa9a79f, PK = 0xe0b6a0, BL = 0x7c9cab;
   l.pave(rect(-30, 30, 4, 22), 0xd8b79a);
   for (const s of [-1, 1]) { l.box(s > 0 ? 6 : -22, s > 0 ? 22 : -6, 0, 9, -5, 3, PK); const w = l.sub(s * 14, 3); w.battlements(-8, 8, 9, -0.5, 0.2, S, 0.8, 1); w.box(-8, 8, 0, 1.6, 0, 0.3, S); for (const x of [-4.6, 0, 4.6]) { w.win(x, 2.4, 1.5, 2.6, { round: true, frame: S }); w.win(x, 6, 1, 1.6, { round: true, frame: S }); } }
   const spire = (x: number, z: number, r: number, h: number, c: number) => { l.lathe(x, z, [[r * 1.1, 0], [r, 1.6], [r, h], [r * 1.25, h + 0.8], [r * 1.25, h + 1.8]], S, { seg: 16 }); for (const i of range(8)) l.sub(x, z, (i / 8) * Math.PI * 2).box(-0.36, 0.36, h + 1.8, h + 2.6, r * 1.02, r * 1.24, S); l.lathe(x, z, [[r * 1.12, h + 1.8], [r * 0.5, h + 1.8 + c * 0.5], [0.03, h + 1.8 + c]], BL, { seg: 16 }); l.ball(x, h + 1.9 + c, z, 0.24, GOLD); for (const i of [-1, 0, 1]) l.sub(x, z, i * 0.9).win(0, h - 3, 0.8, 1.8, { z: r + 0.02, round: true, frame: WHITE, sill: null }); };
   for (const s of [-1, 1]) { spire(s * 7, 2, 2.2, 14, 9); spire(s * 22, 0, 2.6, 11, 8); spire(s * 13, -4, 1.6, 15, 7); }
   l.over(-6, 6, 6, 12.4, 9.4, 3.4, -2, 2, PK); l.sub(0, 2).battlements(-5.6, 5.6, 12.4, -0.4, 0.2, S, 0.8, 1); spire(0, -4, 2.4, 18, 10); l.box(-6, 6, 9.4, 12.4, -6, -2, PK);
-  l.box(-3.6, 3.6, 10, 12, 2, 2.3, BL); for (const i of range(7)) l.ball(-3 + i, 11, 2.4, 0.26, [0xd8432f, GOLD, 0x3f9a5b][i % 3]);
+  // Square towers of grey stone either side of the gate, and a row of gilded pennants over it.
+  for (const s of [-1, 1]) { const t = l.sub(s * 7.4, 2.6); t.box(-2.3, 2.3, 0, 11, -1, 2.4, S); t.box(-2.7, 2.7, 10.6, 12.2, -1.3, 2.8, PK); t.sub(0, 2.8).battlements(-2.7, 2.7, 12.2, -0.4, 0, PK, 0.6, 0.8); t.win(0, 5.4, 1.4, 2.6, { z: 2.42, round: true, frame: 0xc9c6bb }); for (const y of range(9)) for (const x of range(3)) t.box(-2.1 + x * 1.45 + (y % 2) * 0.3, -1 + x * 1.45 + (y % 2) * 0.3, 0.5 + y * 1.1, 1.3 + y * 1.1, 2.4, 2.46, [0x97958d, 0xb7b4aa, 0x8c8b84][(x + y) % 3], 'trim', true); }
+  for (const i of range(5)) { l.tube([-3.6 + i * 1.8, 13, 1.6], [-3.6 + i * 1.8, 16, 1.6], 0.05, GOLD); l.sub(-3.6 + i * 1.8, 1.6).plate([[0, 16], [1.2, 15.8], [0, 15.1]], -0.02, 0.02, 0xc9a24a); }
+  l.box(-3.6, 3.6, 10, 12, 2, 2.3, 0x8a4a33); for (const i of range(7)) l.ball(-3 + i, 11, 2.4, 0.26, [0xd8432f, GOLD, 0x3f9a5b][i % 3]);
   for (const i of range(9)) l.box(-4.6 + i * 1.15, -4.3 + i * 1.15, 0, 1.1, 5, 6.6, 0x9aa0a2);
   l.trees([[-27, 14], [27, 14], [-19, 14], [19, 14]], 'palm', 1.5);
 }

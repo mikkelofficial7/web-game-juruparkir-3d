@@ -1341,6 +1341,19 @@ to play. Changes as soon as the device clock passes 15:00, 18:00 or 04:00.
 - **Footbridges** have stairs to the street wherever there is room for them, and hang lower where a flyover
   passes over (`lowerBridges`, never under 4.6 m). They pass over low shelters. One with fewer than two ways down on
   the map (`shut`) gets stairs where its pieces meet too. Some still have a way down on one side only.
+- **Monas and Merdeka Square** are laid out as mapped (`src/geo/Merdeka.ts`, metres in the monument's own axes): setts,
+  lawns, hedges and Diponegoro round the tower, the green fence round the park with its gates open wherever a street or
+  path runs (`src/world/Merdeka.ts`). Along Jalan Medan Merdeka (`AROUND_MONAS`) stand big shade trees and no
+  advertisements; on its western side concrete barriers, hedges and palms in the median, with gaps for walkers.
+- **Tall places are seen from afar** (`src/world/Skyline.ts`): Monas, Plaza Indonesia and every famous place with a solid of
+  80 m or more (`TALL_PLACES`). One mesh, one draw call, made from the same models: `Sketch` runs a model only to learn its
+  towers, and the windows are painted by the shader (lit at night). It takes over where the haze hides the real one, whatever
+  the graphics preset, and pales with distance, rain and fog (`towerHaze`). A new tower needs nothing but its solid in
+  `LANDMARKS`; more than `MOST` (64) towers need more room in the shader. One place is drawn up per frame.
+- **Famous places are checked against photographs**: shape, number of storeys, colours and ground. Where no free photograph was
+  found the model follows the map and general knowledge; do not claim otherwise.
+- **Photos of Google Street View and Mapillary are looked at, never copied or measured**: no texture or position from
+  them goes into the game. Positions come from OpenStreetMap, textures are drawn in `Textures.ts`.
 - **No row of shops or house stands at the end of a footbridge** (`bridgeFeet`, `givesWay` in `ClearStreets.ts`): 26 m along
   the street stays open and is paved, with a small bus shelter by the street if no other stop is within 45 m
   (`underBridges` in `Outdoors.ts`). Haltes, stations, malls, schools and places of worship stay.

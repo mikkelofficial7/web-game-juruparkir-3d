@@ -70,13 +70,13 @@ export function istiqlal(l: Land): void {
 
 /** Lancet window with stone tracery. */
 function lancet(w: Land, x: number, y: number, wide: number, high: number, z = 0.05): void {
-  w.pane(arch(x, wide, y, y + high - wide * 1.05, wide * 1.05), z, 0x2b3547, 0, 0xd8cdb4, 0.22);
-  w.box(x - 0.07, x + 0.07, y, y + high - wide * 0.6, z + 0.04, z + 0.12, 0xd8cdb4, 'trim', true);
+  w.pane(arch(x, wide, y, y + high - wide * 1.05, wide * 1.05), z, 0x2b3547, 0, 0x9b978f, 0.22);
+  w.box(x - 0.07, x + 0.07, y, y + high - wide * 0.6, z + 0.04, z + 0.12, 0x9b978f, 'trim', true);
 }
 
 /** Jakarta Cathedral: neo-Gothic, two openwork iron spires at 60 m and a lantern of 45 m. */
 export function cathedral(l: Land): void {
-  const W = 0xc6b998, ROOF = 0x6f9c86, IRON = 0xd6d2c4;
+  const W = 0x807d76, ROOF = 0x6f9c86, IRON = 0xd6d2c4;
   // Nave with aisles, transepts and apse, on the mapped cross.
   l.prism(l.ring(), 0, 9, W, 'trim', 0x7d8d82);
   l.box(-6.4, 6.4, 9, 17, -28, 24, W);
@@ -91,7 +91,7 @@ export function cathedral(l: Land): void {
       lancet(w, x, 2.6, 2, 5.2);
       w.box(x - 3.2, x - 2.4, 0, 8.4, -0.2, 1.4, W);
       w.sub(x - 2.8, 0, Math.PI / 2).plate([[-1.2, 8.4], [0, 8.4], [3.6, 12.6], [3.6, 13.4]], -0.25, 0.25, W);
-      l.sub(s * 6.4, 0, (s * Math.PI) / 2).pane(arch(x, 1.5, 11, 13.6, 1.6), 0.05, 0x2b3547, 0, 0xd8cdb4);
+      l.sub(s * 6.4, 0, (s * Math.PI) / 2).pane(arch(x, 1.5, 11, 13.6, 1.6), 0.05, 0x2b3547, 0, 0x9b978f);
     }
     const t = l.sub(s * 19.4, -12.8, (s * Math.PI) / 2);
     lancet(t, 0, 4, 3.6, 11);
@@ -101,10 +101,10 @@ export function cathedral(l: Land): void {
   const f = l.sub(0, 31);
   f.box(-6, 6, 0, 18, -6, 1, W);
   f.plate([[-6, 18], [6, 18], [0, 27]], -0.6, 1, W);
-  f.pane(disc(2.9, 24, 0, 0).map(([x, y]): P => [x, y + 13.6]), 1.02, 0x2b3547, 0, 0xe0d5bb, 0.4);
-  for (const i of range(12)) { const a = (i / 12) * Math.PI * 2; f.tube([0, 13.6, 1.12], [Math.sin(a) * 2.9, 13.6 + Math.cos(a) * 2.9, 1.12], 0.07, 0xe0d5bb, 0.07, 4); }
-  for (const r of [0.9, 1.9]) f.plate(disc(r + 0.12, 16).map(([x, y]): P => [x, y + 13.6]), 1.06, 1.18, 0xe0d5bb, 'trim', [disc(r - 0.12, 16).map(([x, y]): P => [x, y + 13.6])], false);
-  f.plate([[-3.9, 0], [3.9, 0], [3.9, 6], [0, 11.4], [-3.9, 6]], 1, 2.4, 0xd6cab0, 'trim', [arch(0, 4.4, 0.01, 4.2, 3.4)]);
+  f.pane(disc(2.9, 24, 0, 0).map(([x, y]): P => [x, y + 13.6]), 1.02, 0x2b3547, 0, 0xa5a199, 0.4);
+  for (const i of range(12)) { const a = (i / 12) * Math.PI * 2; f.tube([0, 13.6, 1.12], [Math.sin(a) * 2.9, 13.6 + Math.cos(a) * 2.9, 1.12], 0.07, 0xa5a199, 0.07, 4); }
+  for (const r of [0.9, 1.9]) f.plate(disc(r + 0.12, 16).map(([x, y]): P => [x, y + 13.6]), 1.06, 1.18, 0xa5a199, 'trim', [disc(r - 0.12, 16).map(([x, y]): P => [x, y + 13.6])], false);
+  f.plate([[-3.9, 0], [3.9, 0], [3.9, 6], [0, 11.4], [-3.9, 6]], 1, 2.4, 0x908c84, 'trim', [arch(0, 4.4, 0.01, 4.2, 3.4)]);
   f.pane(arch(0, 4.4, 0.02, 4.2, 3.4), 1.1, 0x4a3323, 0, null);
   for (const x of [-1.5, 1.5]) lancet(f, x * 1.9, 19 - 1.4, 0.9, 2.4, 1.02);
   f.tube([0, 27, 0.2], [0, 29.6, 0.2], 0.12, W); f.tube([-0.8, 28.7, 0.2], [0.8, 28.7, 0.2], 0.1, W);
@@ -120,8 +120,8 @@ export function cathedral(l: Land): void {
       const w = t.sub(0, 0, (i * Math.PI) / 2).sub(0, 3.6);
       lancet(w, 0, 3, 1.8, 5);
       for (const x of [-1.2, 1.2]) { lancet(w, x, 10, 1.1, 4.4); lancet(w, x, 16.6, 1.3, 6.4); }
-      w.box(-3.9, 3.9, 9.1, 9.5, -0.1, 0.35, 0xd8cdb4);
-      w.box(-3.9, 3.9, 15.4, 15.8, -0.1, 0.35, 0xd8cdb4);
+      w.box(-3.9, 3.9, 9.1, 9.5, -0.1, 0.35, 0x9b978f);
+      w.box(-3.9, 3.9, 15.4, 15.8, -0.1, 0.35, 0x9b978f);
       w.plate([[-2.6, 24], [2.6, 24], [0, 29.4]], -0.5, 0.1, W);
     }
     t.lathe(0, 0, [[3.9, 24], [3.5, 25], [3.3, 32]], W, { seg: 8, flat: true, from: Math.PI / 8 });
@@ -158,13 +158,13 @@ export function immanuel(l: Land): void {
     l.sub(0, 0, a).win(0, 3.4, 1.7, 5, { z: 15.05, round: true });
   }
   l.lathe(0, 0, [[15.4, 9.9], [17.2, 9.9], [17.2, 11.4], [15.4, 11.6]], WHITE, { seg: 48, sz: 1.14 });
-  l.dome(0, 0, 12, 14.4, 0x54453b, 8.6);
-  for (const i of range(16)) l.line(range(7).map((k): [number, number, number] => { const e = (k / 6) * 1.35, a = (i / 16) * Math.PI * 2; return [Math.sin(a) * Math.cos(e) * 14.5, 12.05 + Math.sin(e) * 8.6, Math.cos(a) * Math.cos(e) * 14.5]; }), 0.1, 0x46382f, 4);
+  l.dome(0, 0, 12, 14.4, 0x4a4541, 8.6);
+  for (const i of range(16)) l.line(range(7).map((k): [number, number, number] => { const e = (k / 6) * 1.35, a = (i / 16) * Math.PI * 2; return [Math.sin(a) * Math.cos(e) * 14.5, 12.05 + Math.sin(e) * 8.6, Math.cos(a) * Math.cos(e) * 14.5]; }), 0.1, 0x3b3734, 4);
   l.lathe(0, 0, [[2.9, 20], [2.9, 21], [2.3, 21]], WHITE, { seg: 16 });
   l.lathe(0, 0, [[1.4, 21], [1.4, 24.6]], 0x47433c, { seg: 12 });
   for (const i of range(10)) { const a = (i / 10) * Math.PI * 2; l.block(Math.sin(a) * 2, Math.cos(a) * 2, 0.42, 0.42, 21, 24.6, WHITE); }
   l.lathe(0, 0, [[2.7, 24.6], [2.7, 25.3], [2.2, 25.4]], WHITE, { seg: 16 });
-  l.dome(0, 0, 25.3, 2.2, 0x54453b, 1.8, { seg: 16 });
+  l.dome(0, 0, 25.3, 2.2, 0x4a4541, 1.8, { seg: 16 });
   l.tube([0, 27, 0], [0, 29, 0], 0.07, 0xd9b04a);
   // Porticoes to the front and back, six Tuscan columns each.
   for (const t of [0, Math.PI]) {

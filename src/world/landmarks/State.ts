@@ -70,9 +70,11 @@ export function kebangkitan(l: Land): void {
 /** Perpustakaan Nasional: the old town house in front, the 126 m tower with its great white frame behind. */
 export function perpusnas(l: Land): void {
   const p = l.ring('podium'); podium(l, p, 22.2, { wall: 0xe3e1d8, glass: 0x3d5966, bands: [10.5, 21], slits: 7 }); podium(l, l.ring('back'), 18.5, { wall: 0xd9d6cc });
-  const t = l.ring(), [m, q] = [middle(t), size(t)], [a, b] = [q[0] / 2, q[1] / 2]; l.tower(t, 20, 108, { floor: 3.7, bay: 2.6, glass: 0x55666c, wall: 0xdcd9ce, high: 0.6, wide: 0.9 });
-  const w = l.sub(m[0], m[1]); for (const s of [-1, 1]) { w.box(s * (a - 1) - 3.4, s * (a - 1) + 3.4, 20, 126, -b - 0.8, b + 1.6, 0xe9e6db); for (const y of range(24)) w.box(s * (a - 1) - 3.45, s * (a - 1) + 3.45, 26 + y * 4, 26.2 + y * 4, -b - 0.85, b + 1.65, 0xcfccc0); }
-  w.box(-a, a, 114, 126, -b - 0.8, b + 1.6, 0xe9e6db); w.box(-a + 4, a - 4, 108, 114, -b + 2, b - 3, 0x5f6a6e); for (const s of [-1, 1]) for (const x of spread(-a + 5, a - 5, 9)) w.box(x - 0.2, x + 0.2, 20, 114, s > 0 ? b : -b - 0.7, s > 0 ? b + 0.7 : -b, 0xe3e0d5);
+  const t = l.ring(), [m, q] = [middle(t), size(t)], [a, b] = [q[0] / 2, q[1] / 2]; l.tower(t, 20, 116, { floor: 3.9, bay: 2.6, glass: 0x26364a, wall: 0x46576a, high: 0.84, wide: 0.9, fin: 0.3, finCol: 0x6f8092 });
+  // Dark glass in a white frame open to the street, white strips down the corners behind, and a great thin plate floating over the roof.
+  const w = l.sub(m[0], m[1]), F = 0xf0f0ec; for (const s of [-1, 1]) { w.box(s * (a - 2) - 3.4, s * (a - 2) + 3.4, 20, 118, b - 7, b + 2.4, F); w.box(s * a - 0.9, s * a + 0.9, 20, 116, -b - 0.8, -b + 3, F); for (const y of range(19)) w.box(s * (a - 2) - 3.45, s * (a - 2) + 3.45, 25 + y * 5, 25.15 + y * 5, b - 7.05, b + 2.45, 0xcfd2d0); }
+  w.box(-a + 1.4, a - 1.4, 104, 118, b - 7, b + 2.4, F); w.box(-a + 3, a - 3, 116, 121, -b + 3, b - 3, 0x3a4653); for (const x of [-a + 2, a - 2]) for (const z of [-b + 2, b - 2]) w.block(x, z, 0.9, 0.9, 116, 123, 0xc9cdcc);
+  w.sweep([[[-a - 3, 122.6, b + 4], [a + 3, 122.6, b + 4], [a + 3, 122.6, -b - 4], [-a - 3, 122.6, -b - 4]], [[-a - 5, 124, b + 6], [a + 5, 124, b + 6], [a + 5, 124, -b - 6], [-a - 5, 124, -b - 6]]], 0xdfe2e1);
   // Slanting canopy of the foyer, as if a book lay open.
   skin(l, (u, v) => [-24 + u * 50, 12 + Math.abs(u - 0.5) * 9, 62 - v * 20], 8, 1, 0.5, 0xeeece4);
   const h = l.ring('front'), z1 = Math.max(...h.map((c) => c[1])), [c, s] = [middle(h), size(h)]; front(l, cut(h, z1 - 5), 5.6, { wall: CREAM, gap: 4, w: 1.5, shutters: 0x7f8f7c, round: false }); portico(l, c[0] - s[0] * 0.42, c[0] + s[0] * 0.42, z1 - 5, z1, 4.8, 8, { r: 0.36, base: 0.6 });
@@ -108,13 +110,17 @@ export function maramis(l: Land): void {
 
 /** Mahkamah Konstitusi: nine pillars and a golden dome before a sixteen-storey tower. */
 export function mk(l: Land): void {
-  const t = rect(-12.8, 12.8, -34, 10); l.tower(t, 0, 50, { floor: 3.4, bay: 2.8, glass: 0x4a6470, wall: 0xe5e1d4, high: 0.6, wide: 0.72 }); l.walls(t, (w, n) => { for (const x of spread(0, n, Math.round(n / 5.6) + 1)) w.box(x - 0.5, x + 0.5, 0, 51, 0, 0.9, WHITE); w.box(-0.9, n + 0.9, 49.4, 52.4, -0.4, 1.4, WHITE); });
-  l.prism(rect(-12.8, 12.8, 8, 27), 0, 15, 0xece8dc); l.box(-13.4, 13.4, 0, 1.6, 8, 33.6, 0xcac4b6); l.steps(-10, 10, 33.6, 37, 1.6, 0xd3cdc0, 9);
-  for (const i of range(9)) { const a = ((i - 4) / 4) * 1.12; l.column(Math.sin(a) * 13.2, 20 + Math.cos(a) * 12, 0.8, 1.6, 15, WHITE); }
-  l.prism([...range(15).map((i): P => { const a = ((i - 7) / 7) * 1.25; return [Math.sin(a) * 14.2, 20 + Math.cos(a) * 13.2]; }), [13.4, 8], [-13.4, 8]], 15, 17.6, WHITE);
-  const f = l.sub(0, 27); for (const x of spread(-9.6, 9.6, 5)) f.pane([[x - 1.6, 1.7], [x + 1.6, 1.7], [x + 1.6, 12.6], [x - 1.6, 12.6]], 0.06, 0x4a6470, 4, WHITE, 0.2);
-  l.lathe(0, 20, [[9.4, 17.6], [9.4, 21.4], [9.9, 21.4], [9.9, 22.1]], WHITE, { seg: 32 }); for (const i of range(16)) l.sub(0, 20, (i / 16) * Math.PI * 2).pane([[-0.8, 18.2], [0.8, 18.2], [0.8, 20.8], [-0.8, 20.8]], 9.42, 0x4a6470, 4, null);
-  l.dome(0, 20, 22.1, 9.4, 0xc79a3a, 8.2); for (const i of range(16)) { const a = (i / 16) * Math.PI * 2; l.line(range(7).map((k): V3 => { const b = (k / 6) * 1.5; return [Math.sin(a) * Math.cos(b) * 9.5, 22.1 + Math.sin(b) * 8.3, 20 + Math.cos(a) * Math.cos(b) * 9.5]; }), 0.1, 0xe0b85a, 4); } l.tube([0, 30, 20], [0, 34, 20], 0.14, GOLD, 0.04); l.flag(0, 46, 14, 2.8);
+  const t = rect(-12.8, 12.8, -34, 6), S = 0xc9c6bb; l.tower(t, 0, 50, { floor: 3.4, bay: 2.8, glass: 0x4f6672, wall: 0xc3cacb, high: 0.66, wide: 0.66 });
+  // Tall ribs all the way up, and a crown that steps back three times under a short mast.
+  l.walls(t, (w, n) => { for (const x of spread(0, n, Math.round(n / 2.8) + 1)) w.box(x - 0.32, x + 0.32, 0, 51, 0, 0.7, 0xd5dada); w.box(-0.7, n + 0.7, 49.4, 51.4, -0.4, 1, 0xd5dada); });
+  for (const [k, y, h] of [[0.86, 51, 4], [0.68, 55, 4], [0.48, 59, 3.6]]) { const r = rect(-12.8 * k, 12.8 * k, -14 - 20 * k, -14 + 20 * k); l.prism(r, y, y + h, 0xc3cacb); l.walls(r, (w, n) => { for (const x of spread(0, n, Math.round(n / 2.4) + 1)) w.box(x - 0.3, x + 0.3, y, y + h + 1, 0, 0.5, 0xd5dada); }); } l.tube([0, 62, -14], [0, 74, -14], 0.3, 0xc9cdcc, 0.05);
+  // The court in front: a temple nine columns wide on a high flight of steps, a grey ribbed dome behind its beam.
+  l.box(-13.4, 13.4, 0, 2.6, 6, 33.6, 0xa9a396); l.steps(-13, 13, 33.6, 40, 2.6, 0xb5ae9f, 14); l.box(-12.8, 12.8, 2.6, 15, 6, 27, S);
+  for (const x of spread(-12, 12, 9)) l.column(x, 31.6, 0.72, 2.6, 15, 0xd6d3c8); for (const s of [-1, 1]) l.column(s * 12, 28.6, 0.72, 2.6, 15, 0xd6d3c8);
+  l.box(-13.6, 13.6, 15, 18.2, 6, 33, 0xd0cdc2); l.box(-14, 14, 18.2, 18.9, 6, 33.5, 0xdcd9ce); l.box(-13.7, 13.7, 15.9, 16.1, 33, 33.1, 0xa9a69b);
+  const f = l.sub(0, 27); for (const x of spread(-9.6, 9.6, 5)) f.pane([[x - 1.6, 2.7], [x + 1.6, 2.7], [x + 1.6, 12.6], [x - 1.6, 12.6]], 0.06, 0x35434b, 4, S, 0.2);
+  l.lathe(0, 21, [[8, 18.9], [8, 21], [8.5, 21], [8.5, 21.6]], S, { seg: 32 }); l.dome(0, 21, 21.6, 7.9, 0x77837f, 5.4); for (const i of range(20)) { const a = (i / 20) * Math.PI * 2; l.line(range(7).map((k): V3 => { const b = (k / 6) * 1.5; return [Math.sin(a) * Math.cos(b) * 8, 21.6 + Math.sin(b) * 5.5, 21 + Math.cos(a) * Math.cos(b) * 8]; }), 0.13, 0x93a09b, 4); }
+  l.lathe(0, 21, [[1.1, 26.6], [1.1, 28.2], [1.4, 28.3], [0.7, 29.2], [0.05, 30.4]], 0x77837f, { seg: 12 }); l.flag(0, 46, 14, 2.8);
 }
 
 /** Balai Kota: the governor's white house with its columns, and the banded 24-storey block behind. */
